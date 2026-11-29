@@ -110,6 +110,10 @@ const promptLabel = ref('')
 const queryRun = () => (props.embedded ? 'helpRun' : 'run')
 const route = useRoute()
 const router = useRouter()
+const requestedSkillVersion = computed(() => {
+  const value = route.query.skill
+  return !props.embedded && isUuid(value) ? value : undefined
+})
 const requestedMistake = computed(() => {
   const value = route.query.mistake
   return !props.embedded && isUuid(value) ? value : undefined
@@ -156,6 +160,8 @@ watch(
 const { user, refresh } = useSession()
 const { blocked: contestBlocked, recheck } = useContestAgentAccess()
 const catalog = ref<Skill[]>([])
+const catalogError = ref('')
+const unavailableSkillVersion = ref(false)
 const settingsCatalog = computed(() =>
   props.embedded ? catalog.value.filter((skill) => skill.purpose === 'guided_help') : catalog.value,
 )
@@ -596,17 +602,23 @@ async function load() {
   loadingController = new AbortController()
   const { signal } = loadingController
   loading.value = true
-  error.value = ''
+  catalogError.value = ''
+  unavailableSkillVersion.value = false
+  const requestedVersion = requestedSkillVersion.value
+  const fetchCatalog = (version_id?: string) =>
+    api.GET('/api/v1/learning/agent/skills', { params: { query: { version_id } }, signal })
   try {
-    const requestedVersion = isUuid(route.query.skill) ? route.query.skill : undefined
-    const skills = unwrap(
-      await api.GET('/api/v1/learning/agent/skills', {
-        params: { query: { version_id: requestedVersion } },
-        signal,
-      }),
-    )
+    const result = await fetchCatalog(requestedVersion)
+    if (signal.aborted) return
+    const unavailable = !!requestedVersion && result.response.status === 404
+    const skills = unwrap(unavailable ? await fetchCatalog() : result)
     if (signal.aborted) return
     catalog.value = skills.versions
+    unavailableSkillVersion.value = unavailable
+    if (requestedVersion && !selectedSkill.value) {
+      selected.value = unavailable ? '' : requestedVersion
+      return
+    }
     if (!selectedSkill.value) {
       const requested =
         props.embedded ||
@@ -614,7 +626,6 @@ async function load() {
           ? 'guided_help'
           : route.query.purpose
       selected.value =
-        settingsCatalog.value.find((skill) => skill.version_id === requestedVersion)?.version_id ??
         settingsCatalog.value.find((skill) => skill.purpose === requested && skill.binding)
           ?.version_id ??
         settingsCatalog.value.find((skill) => skill.purpose === requested)?.version_id ??
@@ -623,7 +634,7 @@ async function load() {
         ''
     }
   } catch (cause) {
-    if (!signal.aborted) error.value = feedback(cause)
+    if (!signal.aborted) catalogError.value = feedback(cause)
   } finally {
     if (!signal.aborted) loading.value = false
   }
@@ -729,7 +740,7 @@ function saveSkill(mode: 'settings' | 'review' | 'periodic' | 'practice' = 'sett
         ? { ...entry, binding: entry.version_id === skill.version_id ? binding : null }
         : entry,
     )
-    if (skill.origin === 'published') {
+    if (!quick && !props.embedded && skill.origin === 'published') {
       await router.replace({ query: { ...route.query, skill: skill.version_id } })
     }
     if (!signal.aborted) changesSaved.value = true
@@ -1196,6 +1207,17 @@ function savePlan() {
   })
 }
 
+watch(requestedSkillVersion, (version) => {
+  unavailableSkillVersion.value = false
+  if (version) {
+    settingsOpen.value = true
+    changesSaved.value = false
+  }
+  if (selected.value !== version || !selectedSkill.value) {
+    selected.value = ''
+    void load()
+  }
+})
 watch(contextProblem, () => {
   history.value = null
   void load()
@@ -1229,6 +1251,8 @@ watch(
     error.value = ''
     changesSaved.value = false
     catalog.value = []
+    catalogError.value = ''
+    unavailableSkillVersion.value = false
     selected.value = ''
     history.value = null
     trainingRecord.value = undefined
@@ -1237,6 +1261,7 @@ watch(
     pendingPeriodicQuestion.value = periodicNotice.value = ''
     chatIncludeDetails.value = false
     chatSourceExcerpt.value = null
+    if (requestedSkillVersion.value) settingsOpen.value = true
     submission.value = props.embedded
       ? (props.contextSubmission ?? '')
       : isUuid(route.query.submission)
@@ -1356,12 +1381,20 @@ onBeforeUnmount(() => {
           />
         </aside>
         <aside v-show="settingsOpen" class="agent-settings" aria-label="技能配置">
+          <p v-if="catalogError" role="alert">
+            {{ catalogError }}
+            <el-button v-if="settingsCatalog.length" text :loading="loading" @click="load">
+              重试读取
+            </el-button>
+          </p>
+          <p v-if="unavailableSkillVersion" role="status">此技能版本已不可配置，请选择其他版本。</p>
           <p v-if="loading && !settingsCatalog.length" role="status">正在读取技能…</p>
           <el-button v-else-if="!settingsCatalog.length" @click="load">重试读取</el-button>
           <template v-else>
             <label class="field">
               <span>技能与版本</span>
-              <select v-model="selected" :disabled="busy">
+              <select v-model="selected" :disabled="busy || loading">
+                <option v-if="!selected" value="" disabled>请选择一个版本</option>
                 <option
                   v-for="skill in settingsCatalog"
                   :key="skill.version_id"
@@ -1827,10 +1860,18 @@ onBeforeUnmount(() => {
                 @keydown.enter="composerEnter"
               />
             </label>
-            <p v-if="toReview && !reviewSkill" class="small muted" role="status">
+            <p
+              v-if="catalogError && (toReview || toPeriodic || toTraining)"
+              class="small muted"
+              role="status"
+            >
+              暂时无法读取技能目录。
+              <button type="button" :disabled="loading" @click="load">重试</button>
+            </p>
+            <p v-else-if="toReview && !reviewSkill" class="small muted" role="status">
               当前没有可用的提交复盘技能。
             </p>
-            <p v-if="toPeriodic && !periodicSkill" class="small muted" role="status">
+            <p v-else-if="toPeriodic && !periodicSkill" class="small muted" role="status">
               当前没有可用的阶段复习技能。
             </p>
             <p v-if="periodicNotice" class="small muted" role="status">{{ periodicNotice }}</p>
@@ -1968,6 +2009,9 @@ onBeforeUnmount(() => {
   :is(.agent-settings, .agent-history, .agent-mistakes, .chat-source) {
   max-height: 13rem;
   overflow: auto;
+}
+.agent-layout--conversing .agent-settings {
+  max-height: min(27rem, 52dvh);
 }
 .agent-toolbar,
 .agent-modes {
