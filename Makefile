@@ -68,7 +68,7 @@ coordinator:
 	cd judge && $(CARGO) run --locked -p kf-coordinator
 
 sandbox-probe:
-	cd judge && $(CARGO) run --locked -p kf-sandbox -- probe
+	cd judge && $(CARGO) run --locked -p kf-sandbox --bin kf-sandbox -- probe
 
 learning-worker:
 	cd backend && $(UV) run --locked kf-learning-worker
