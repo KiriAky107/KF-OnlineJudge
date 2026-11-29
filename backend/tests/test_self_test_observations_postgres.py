@@ -54,7 +54,9 @@ async def observed_diagnostic(app, principal, version):
     return request_id
 
 
-async def finish_self_test(app, operator, self_test_id, stdout, *, truncated=False, wrong_id=False):
+async def finish_self_test(
+    app, operator, self_test_id, stdout, *, truncated=False, wrong_id=False, verified=True
+):
     stored = await operator.fetchrow(
         "SELECT s.*, e.id AS evaluation_id FROM self_tests s "
         "JOIN evaluations e ON e.self_test_id=s.id WHERE s.id=$1",
@@ -97,6 +99,8 @@ async def finish_self_test(app, operator, self_test_id, stdout, *, truncated=Fal
     report.validate_for_manifest(manifest, manifest_hash)
     if wrong_id:
         data["binding"]["attempt_id"] = str(uuid4())
+    body = json.dumps(data, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
+    digest = hashlib.sha256(body.encode()).hexdigest() if verified else None
     async with operator.transaction():
         await operator.execute(
             "INSERT INTO judge_attempts "
@@ -113,11 +117,12 @@ async def finish_self_test(app, operator, self_test_id, stdout, *, truncated=Fal
         await operator.execute(
             "UPDATE evaluations SET state='finished',verdict='accepted',current_attempt_id=$2,"
             "fencing_version=1,attempts_count=1,updated_at=clock_timestamp(),"
-            "final_report=$3::jsonb "
+            "final_report=$3::jsonb,final_report_digest=$4 "
             "WHERE id=$1",
             stored["evaluation_id"],
             attempt,
-            json.dumps(data),
+            body,
+            digest,
         )
 
 
@@ -192,6 +197,7 @@ def test_self_test_observation_sources_and_lossy_outputs(postgres_url, tmp_path,
                     diagnostic=reference,
                     truncated=False,
                     wrong_id=False,
+                    verified=True,
                 ):
                     body = {
                         "problem_version_id": str(version),
@@ -215,6 +221,7 @@ def test_self_test_observation_sources_and_lossy_outputs(postgres_url, tmp_path,
                         stdout,
                         truncated=truncated,
                         wrong_id=wrong_id,
+                        verified=verified,
                     )
                     return self_test_id
 
@@ -226,6 +233,7 @@ def test_self_test_observation_sources_and_lossy_outputs(postgres_url, tmp_path,
                 await create(learner, stdout="partial", truncated=True)
                 await create(learner, stdout="\ufffd")
                 await create(learner, stdout="3\n", wrong_id=True)
+                await create(learner, stdout="4\n", verified=False)
                 context_query = (
                     "SELECT diagnostic_request_id FROM self_test_public_comparisons "
                     "WHERE self_test_id=$1"

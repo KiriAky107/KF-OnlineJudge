@@ -274,8 +274,17 @@ async def team_training_verdict_totals(
     return await team_verdict_totals(session, cohort, version_ids, as_of=as_of)
 
 
-async def training_acceptance_totals(session, cohort) -> dict[str, tuple[int, int, int]]:
-    """Count assigned, attempted and passed exercises in a fixed observation window."""
+@dataclass(frozen=True, slots=True)
+class TrainingAcceptanceTotals:
+    exercises: int = 0
+    attempted: int = 0
+    accepted: int = 0
+    hinted: int = 0
+    hinted_accepted: int = 0
+
+
+async def training_acceptance_totals(session, cohort) -> dict[str, TrainingAcceptanceTotals]:
+    """Count attempts, passes and earlier hint exposure in a fixed observation window."""
     from .learning_queries import acceptance_totals
 
     return await acceptance_totals(session, cohort)

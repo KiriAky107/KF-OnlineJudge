@@ -44,7 +44,7 @@ async def seed_training_observations(app, url, admin, version, password):
             )
             return created
 
-        async def finish(account, verdict, *, offset):
+        async def finish(account, verdict, *, offset, verified=True):
             submitted = await app.state.submissions.create(
                 account,
                 CreateSubmission(
@@ -59,10 +59,22 @@ async def seed_training_observations(app, url, admin, version, password):
                 "UPDATE submissions SET created_at=$2 WHERE id=$1", submitted.submission_id, at
             )
             await db.execute(
-                "UPDATE evaluations SET state='finished',verdict=$2,updated_at=$3 WHERE id=$1",
+                "UPDATE evaluations SET state='finished',verdict=$2,updated_at=$3,"
+                "final_report=$4::jsonb,final_report_digest=$5 WHERE id=$1",
                 submitted.evaluation_id,
                 verdict,
                 at + timedelta(seconds=1),
+                "{}" if verified else None,
+                "5" * 64 if verified else None,
+            )
+
+        async def provide_hint(account, *, offset):
+            await db.execute(
+                "INSERT INTO learning_hint_usage(owner_id,version_id,first_provided_at) "
+                "VALUES ($1,$2,$3)",
+                account.account_id,
+                version,
+                began + timedelta(days=offset),
             )
 
         async def draft(account, *, purpose="focused_training", saved=None, search=False, items=1):
@@ -123,12 +135,23 @@ async def seed_training_observations(app, url, admin, version, password):
         direct = await actor("direct")
         await dated_plan(direct)
         await dated_plan(direct, age=11)
-        await finish(direct, "accepted", offset=3)
+        await finish(direct, "wrong_answer", offset=2)
+        await provide_hint(direct, offset=3)
+        await finish(direct, "accepted", offset=4)
         solved = await actor("solved")
         await dated_plan(solved)
         await finish(solved, "accepted", offset=-1)
         immature = await actor("immature")
         await dated_plan(immature, age=3)
+        unverified_prior = await actor("unverified_prior")
+        await dated_plan(unverified_prior)
+        await finish(unverified_prior, "accepted", offset=-1, verified=False)
+        await finish(unverified_prior, "wrong_answer", offset=2)
+        await provide_hint(unverified_prior, offset=-1)
+        unverified_follow_up = await actor("unverified_follow_up")
+        await dated_plan(unverified_follow_up)
+        await finish(unverified_follow_up, "accepted", offset=2, verified=False)
+        await provide_hint(unverified_follow_up, offset=1)
 
         assisted = await actor("assisted")
         ready = await dated_plan(assisted)
@@ -151,6 +174,7 @@ async def seed_training_observations(app, url, admin, version, password):
         copy = await app.state.learning.start_official(shared, publication.id, app.state.identity)
         await db.execute("UPDATE learning_plans SET created_at=$2 WHERE id=$1", copy.id, began)
         await finish(shared, "accepted", offset=1)
+        await provide_hint(shared, offset=0)
     finally:
         await db.close()
 
@@ -202,8 +226,8 @@ def test_training_observation_windows_and_separate_sources(postgres_url, tmp_pat
             assert payload["practice"] == [
                 {
                     "cohort": "direct",
-                    "exercise_count": 1,
-                    "attempted_count": 1,
+                    "exercise_count": 3,
+                    "attempted_count": 2,
                     "accepted_count": 1,
                 },
                 {
@@ -219,10 +243,15 @@ def test_training_observation_windows_and_separate_sources(postgres_url, tmp_pat
                     "accepted_count": 1,
                 },
             ]
+            assert payload["hint_exposure"] == [
+                {"hint_before_first_attempt": False, "attempted_count": 2, "accepted_count": 1},
+                {"hint_before_first_attempt": True, "attempted_count": 2, "accepted_count": 1},
+            ]
 
             recent = (await admin.get(_TRAINING, params={"days": 7})).json()
             assert all(draft["draft_count"] == 0 for draft in recent["drafts"])
             assert recent["practice"] == payload["practice"]
+            assert recent["hint_exposure"] == payload["hint_exposure"]
             assert (await admin.get(_TRAINING, params={"days": 0})).status_code == 422
 
     asyncio.run(exercise())

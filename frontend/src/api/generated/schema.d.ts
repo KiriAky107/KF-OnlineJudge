@@ -3627,6 +3627,15 @@ export interface components {
             /** Exercise Count */
             exercise_count: number;
         };
+        /** PracticeHintAcceptanceCount */
+        PracticeHintAcceptanceCount: {
+            /** Accepted Count */
+            accepted_count: number;
+            /** Attempted Count */
+            attempted_count: number;
+            /** Hint Before First Attempt */
+            hint_before_first_attempt: boolean;
+        };
         /** PracticeObservations */
         PracticeObservations: {
             /** Drafts */
@@ -3638,6 +3647,8 @@ export interface components {
             end_at: string;
             /** Follow Up Days */
             follow_up_days: number;
+            /** Hint Exposure */
+            hint_exposure: components["schemas"]["PracticeHintAcceptanceCount"][];
             /** Practice */
             practice: components["schemas"]["PracticeAcceptanceCount"][];
             /** Self Tests */

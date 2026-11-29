@@ -4872,6 +4872,30 @@
         "title": "PracticeAcceptanceCount",
         "type": "object"
       },
+      "PracticeHintAcceptanceCount": {
+        "additionalProperties": false,
+        "properties": {
+          "accepted_count": {
+            "title": "Accepted Count",
+            "type": "integer"
+          },
+          "attempted_count": {
+            "title": "Attempted Count",
+            "type": "integer"
+          },
+          "hint_before_first_attempt": {
+            "title": "Hint Before First Attempt",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "hint_before_first_attempt",
+          "attempted_count",
+          "accepted_count"
+        ],
+        "title": "PracticeHintAcceptanceCount",
+        "type": "object"
+      },
       "PracticeObservations": {
         "additionalProperties": false,
         "properties": {
@@ -4890,6 +4914,13 @@
           "follow_up_days": {
             "title": "Follow Up Days",
             "type": "integer"
+          },
+          "hint_exposure": {
+            "items": {
+              "$ref": "#/components/schemas/PracticeHintAcceptanceCount"
+            },
+            "title": "Hint Exposure",
+            "type": "array"
           },
           "practice": {
             "items": {
@@ -4917,6 +4948,7 @@
           "follow_up_days",
           "drafts",
           "practice",
+          "hint_exposure",
           "self_tests"
         ],
         "title": "PracticeObservations",

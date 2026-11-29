@@ -1,6 +1,6 @@
 """Owned submission projections. Infrastructure attempts never count as student attempts."""
 
-from sqlalchemy import String, and_, case, cast, func, or_, select, tuple_
+from sqlalchemy import String, and_, case, cast, func, or_, select, true, tuple_
 from sqlalchemy.dialects.postgresql import distinct_on
 
 from kf_oj.contracts.learning_model import (
@@ -14,6 +14,7 @@ from kf_oj.modules.submissions.public import (
     LearningPractice,
     LearningProgress,
     LearningRecord,
+    TrainingAcceptanceTotals,
 )
 
 ORDINARY = (
@@ -342,7 +343,7 @@ async def team_verdict_totals(session, cohort, version_ids, *, as_of):
     return grouped
 
 
-async def acceptance_totals(session, cohort) -> dict[str, tuple[int, int, int]]:
+async def acceptance_totals(session, cohort) -> dict[str, TrainingAcceptanceTotals]:
     grade = (
         select(1)
         .select_from(Submission)
@@ -352,6 +353,7 @@ async def acceptance_totals(session, cohort) -> dict[str, tuple[int, int, int]]:
             Submission.problem_version_id == cohort.c.version_id,
             Evaluation.state == "finished",
             Evaluation.failure_code.is_(None),
+            Evaluation.final_report_digest.is_not(None),
         )
         .correlate(cohort)
     )
@@ -360,26 +362,34 @@ async def acceptance_totals(session, cohort) -> dict[str, tuple[int, int, int]]:
         Evaluation.updated_at < cohort.c.since,
         Evaluation.verdict == "accepted",
     ).exists()
-    during = grade.where(
-        Submission.created_at >= cohort.c.since,
-        Submission.created_at < cohort.c.until,
-        Evaluation.updated_at < cohort.c.until,
-        Evaluation.verdict.in_(ORDINARY),
+    during = (
+        grade.where(
+            Submission.created_at >= cohort.c.since,
+            Submission.created_at < cohort.c.until,
+            Evaluation.updated_at < cohort.c.until,
+            Evaluation.verdict.in_(ORDINARY),
+        )
+        .with_only_columns(
+            func.min(Submission.created_at).label("first_attempt"),
+            func.bool_or(Evaluation.verdict == "accepted").label("accepted"),
+        )
+        .lateral()
     )
+    hinted = cohort.c.first_hint_at < during.c.first_attempt
     rows = await session.execute(
         select(
             cohort.c.source,
             func.count(),
-            func.count().filter(during.exists()),
-            func.count().filter(during.where(Evaluation.verdict == "accepted").exists()),
+            func.count(during.c.first_attempt),
+            func.count().filter(during.c.accepted),
+            func.count().filter(hinted),
+            func.count().filter(hinted, during.c.accepted),
         )
-        .select_from(cohort)
+        .select_from(cohort.join(during, true()))
         .where(~already_passed)
         .group_by(cohort.c.source)
     )
-    return {
-        source: (assigned, attempted, accepted) for source, assigned, attempted, accepted in rows
-    }
+    return {row.source: TrainingAcceptanceTotals(*row[1:]) for row in rows}
 
 
 async def self_test_comparison_totals(session, start, end) -> dict[bool, tuple[int, int, int]]:
@@ -418,6 +428,8 @@ async def self_test_comparison_totals(session, start, end) -> dict[bool, tuple[i
         .join(Evaluation, Evaluation.self_test_id == SelfTestPublicComparison.self_test_id)
         .where(
             Evaluation.state == "finished",
+            Evaluation.final_report_digest.is_not(None),
+            report.is_not(None),
             Evaluation.updated_at >= start,
             Evaluation.updated_at < end,
         )

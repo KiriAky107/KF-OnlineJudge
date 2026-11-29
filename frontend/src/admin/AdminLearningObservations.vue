@@ -202,7 +202,7 @@ onBeforeUnmount(() => {
         </table>
       </div>
       <p class="admin-muted">
-        只比较由服务端核验过输入的公开样例。分母要求正常退出且输出完整可比对，输出与题面预期不同计为一次检出。
+        统计有最终评测回执的公开样例自测。可比对样本须正常退出并有完整输出，输出与题面预期不同计为一次检出。
       </p>
     </section>
     <section class="admin-real-panel observation-panel" aria-label="训练观察">
@@ -246,15 +246,45 @@ onBeforeUnmount(() => {
             </tbody>
           </table>
         </div>
+        <template v-if="training.hint_exposure?.length">
+          <h3>首次提交前的站内提示</h3>
+          <div class="observation-table">
+            <table class="training-table">
+              <thead>
+                <tr>
+                  <th scope="col">同一题目版本的提示记录</th>
+                  <th scope="col">通过 / 已尝试</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr
+                  v-for="row in training.hint_exposure"
+                  :key="Number(row.hint_before_first_attempt)"
+                >
+                  <th scope="row">
+                    {{ row.hint_before_first_attempt ? '已有站内提示记录' : '此前无站内提示记录' }}
+                  </th>
+                  <td>{{ formatRate(row.accepted_count, row.attempted_count) }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="admin-muted">
+            仅统计首次有效提交前，本站为同题同版本提供过的 L1–L3
+            提示。独立练习由单独的对照样本记录。
+          </p>
+        </template>
         <details class="metric-definitions">
           <DisclosureHeading icon="trainings" tone="muted">训练指标口径</DisclosureHeading>
           <ul>
             <li>保存率统计所选时段内已完成、有题目的助手草案。查题请求不计入草案。</li>
             <li>
               后续通过率统计在所选时段内完成了 {{ training.follow_up_days }} 天观察的练习题。
-              每个账号和题目版本只取最早一份题单，练习前已通过的题目排除。
+              每个账号和题目版本只取最早一份题单，排除练习前已有通过回执的题目。
             </li>
-            <li>通过率的分母为观察期内有正式评测的练习题。各来源分别展示，因果对照须单独评估。</li>
+            <li>
+              通过率的分母为观察期内有正式评测回执的练习题。各题单来源分别展示，因果对照单独评估。
+            </li>
           </ul>
         </details>
       </template>
