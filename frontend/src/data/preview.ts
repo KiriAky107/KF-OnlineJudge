@@ -463,3 +463,8 @@ export function findProblem(id: string) {
 export function acceptance(problem: Pick<Problem, 'accepted' | 'submissions'>) {
   return Math.round((problem.accepted / problem.submissions) * 100)
 }
+
+export const profilePreview = {
+  achievement: '第一次通过一道题',
+  contribution: '分享一份公开训练集',
+}

@@ -264,6 +264,25 @@ def test_public_sample_diagnostic_routes_require_same_live_owner_and_consent(
                     "created_at": record["created_at"],
                     "updated_at": record["created_at"],
                 }
+                related = f"{MISTAKES}/related"
+                link = {
+                    key: record[key]
+                    for key in ("request_id", "submission_id", "problem_version_id")
+                }
+                for context, identifier in (
+                    ("submission", record["submission_id"]),
+                    ("problem", record["problem_version_id"]),
+                ):
+                    params = {"context": context, "ids": [identifier, str(uuid4())]}
+                    assert (await same_owner_new_session.get(related, params=params)).json() == [
+                        link
+                    ]
+                    assert (await foreign.get(related, params=params)).json() == []
+                assert (
+                    await owner.get(
+                        related, params={"context": "problem", "ids": [str(version)] * 25}
+                    )
+                ).status_code == 422
                 assert (await foreign.get(MISTAKES)).json()["items"] == []
                 assert (await foreign.get(mistake_path)).status_code == 404
                 assert (

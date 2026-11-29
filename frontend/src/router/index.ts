@@ -133,6 +133,12 @@ export const router = createRouter({
       meta: { title: '个人主页' },
       component: () => import('../views/ProfileView.vue'),
     },
+    {
+      path: '/users/:username/notes',
+      name: 'profile-notes',
+      meta: { title: '我的笔记' },
+      component: () => import('../views/ProfileNotesView.vue'),
+    },
     { path: '/login', meta: { title: '登录' }, component: () => import('../views/AuthView.vue') },
     {
       path: '/register',
@@ -166,6 +172,7 @@ router.beforeEach(async (to) => {
   if (to.path === '/about' && to.hash === '#system') return '/about/developers#system'
   if (
     to.name === 'profile' ||
+    to.name === 'profile-notes' ||
     to.path === '/submissions' ||
     to.path.startsWith('/submissions/') ||
     to.path === '/logout'

@@ -4,7 +4,7 @@ from collections.abc import Awaitable
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from kf_oj.api.dependencies import current_principal, unsafe_principal
 from kf_oj.contracts.learning import (
@@ -14,6 +14,7 @@ from kf_oj.contracts.learning import (
     LearningOverview,
     LearningParameters,
     LearningRecommendations,
+    PersonalNotePage,
     ProblemNoteView,
     TeamTrainingReview,
     TrainingDetail,
@@ -55,6 +56,20 @@ async def recommendations(
     principal: Annotated[Principal, Depends(unsafe_principal)],
 ):
     return await service(request).recommend(principal, body)
+
+
+@router.get("/learning/notes", response_model=PersonalNotePage)
+async def personal_notes(
+    request: Request,
+    principal: Annotated[Principal, Depends(current_principal)],
+    search: Annotated[str, Query(max_length=80, pattern=r"^[^\x00]*$")] = "",
+    after: Annotated[
+        str | None,
+        Query(pattern=r"^(problem|training):[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$"),
+    ] = None,
+    limit: Annotated[int, Query(ge=1, le=50)] = 24,
+):
+    return await service(request).notes(principal, search=search.strip(), after=after, limit=limit)
 
 
 @router.get("/learning/problem-notes/{problem_version_id}", response_model=ProblemNoteView)

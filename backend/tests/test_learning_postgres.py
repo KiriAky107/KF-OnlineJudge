@@ -10,7 +10,7 @@ from uuid import uuid4
 
 import httpx
 import pytest
-from sqlalchemy import text
+from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import create_async_engine
 from test_submission_create import setup_app
 
@@ -48,9 +48,13 @@ def test_problem_note_is_private_and_persistent(postgres_url, tmp_path, monkeypa
             async with app.router.lifespan_context(app), client() as owner, client() as other:
                 version = await app.state.problems.import_directory(tmp_path / "import")
                 path = f"/api/v1/learning/problem-notes/{version}"
+                notes_url = "/api/v1/learning/notes"
+                empty = {"items": [], "next_after": None}
                 assert (await owner.get(path)).status_code == 401
+                assert (await owner.get(notes_url)).status_code == 401
                 await login(owner, "problem_note_owner")
                 await login(other, "problem_note_other")
+                assert (await owner.get(notes_url)).json() == empty
                 assert (await owner.get(path)).json() == {
                     "problem_version_id": str(version),
                     "note": "",
@@ -68,10 +72,100 @@ def test_problem_note_is_private_and_persistent(postgres_url, tmp_path, monkeypa
                 own_other = await other.put(path, json={"note": "另一份笔记"})
                 assert own_other.status_code == 200
                 assert (await owner.get(path)).json() == saved.json()
+
+                plan = await owner.post(
+                    "/api/v1/trainings",
+                    json={"idempotency_key": str(uuid4()), "count": 1, "title": "循环训练"},
+                )
+                assert plan.status_code == 201
+                plan = plan.json()
+                item_id = plan["items"][0]["id"]
+                item_url = f"/api/v1/trainings/{plan['id']}/items/{item_id}"
+                plans_url = "/api/v1/trainings"
+                assert (await owner.get(plans_url)).json()["resume"] == {
+                    "training_id": plan["id"],
+                    "problem_version_id": str(version),
+                }
+                assert "resume" not in (await other.get(plans_url)).json()
+                assert len((await owner.get(notes_url)).json()["items"]) == 1
+                assert (
+                    await owner.patch(item_url, json={"note": "复习循环不变量"})
+                ).status_code == 200
+                assert (await other.patch(item_url, json=draft)).status_code == 404
+
+                first = await owner.get(notes_url, params={"search": "sYnThEtIc", "limit": 1})
+                assert first.headers["Cache-Control"] == "no-store"
+                assert first.json() == {
+                    "items": [
+                        {
+                            "source": "problem",
+                            "id": str(version),
+                            "problem_version_id": str(version),
+                            "problem_title": "Synthetic problem",
+                            "problem_available": True,
+                            "note": draft["note"],
+                            "training_id": None,
+                            "training_title": None,
+                        }
+                    ],
+                    "next_after": f"problem:{version}",
+                }
+                second = await owner.get(
+                    notes_url, params={"after": first.json()["next_after"], "limit": 1}
+                )
+                assert second.json() == {
+                    "items": [
+                        {
+                            "source": "training",
+                            "id": item_id,
+                            "problem_version_id": str(version),
+                            "problem_title": "Synthetic problem",
+                            "problem_available": True,
+                            "note": "复习循环不变量",
+                            "training_id": plan["id"],
+                            "training_title": "循环训练",
+                        }
+                    ],
+                    "next_after": None,
+                }
+                assert [n["note"] for n in (await other.get(notes_url)).json()["items"]] == [
+                    "另一份笔记"
+                ]
+                for term in ("%", "_", "复习循环不变量", "循环训练"):
+                    assert (await owner.get(notes_url, params={"search": term})).json() == empty
+                assert (await owner.get(notes_url, params={"search": "\x00"})).status_code == 422
+                assert (await owner.get(notes_url, params={"after": "bad"})).status_code == 422
+
+                new_version = await app.state.problems.import_directory(tmp_path / "import")
+                assert new_version != version
+                assert (await owner.get(notes_url)).json()["items"][0]["problem_version_id"] == str(
+                    version
+                )
                 cleared = await owner.put(path, json={"note": ""})
                 assert cleared.status_code == 200 and cleared.json()["updated_at"] is None
                 assert (await owner.get(path)).json()["note"] == ""
                 assert (await other.get(path)).json() == own_other.json()
+                assert (await owner.get(notes_url)).json()["items"] == second.json()["items"]
+                async with operator.begin() as db:
+                    await db.execute(text("UPDATE problems SET enabled=false"))
+                assert "resume" not in (await owner.get(plans_url)).json()
+                training_note = (await owner.get(notes_url)).json()["items"][0]
+                assert training_note["note"] == "复习循环不变量"
+                assert training_note["training_id"] == plan["id"]
+                assert not training_note["problem_available"]
+                other_note = (await other.get(notes_url)).json()["items"][0]
+                assert other_note["note"] == "另一份笔记" and not other_note["problem_available"]
+                assert (await owner.put(path, json=draft)).status_code == 404
+                archived_note = {"note": "下架后只修改我自己的笔记。"}
+                assert (await other.put(path, json=archived_note)).status_code == 200
+                assert (await other.get(notes_url)).json()["items"][0]["note"] == archived_note[
+                    "note"
+                ]
+                assert (await other.put(path, json={"note": ""})).status_code == 200
+                assert (await other.get(notes_url)).json() == empty
+                assert (await other.put(path, json=archived_note)).status_code == 404
+                assert (await owner.patch(item_url, json={"note": ""})).status_code == 200
+                assert (await owner.get(notes_url)).json() == empty
                 missing = "/api/v1/learning/problem-notes/" + str(uuid4())
                 assert (await owner.put(missing, json=draft)).status_code == 404
                 async with operator.connect() as db:
@@ -164,9 +258,44 @@ def test_real_plan_storage_scope_history_and_progress(postgres_url, tmp_path, mo
                 assert (await app.state.learning.detail(a, plan.id)).items[
                     0
                 ].progress == "attempted"
+                assert (await app.state.learning.page(a)).resume.problem_version_id == version
                 ac = await submit(a, version)
                 await submit(a, version, "wrong_answer")
                 assert (await app.state.learning.detail(a, plan.id)).completed_count == 1
+                assert (await app.state.learning.page(a)).resume is None
+
+                recent_plans = []
+                for number in range(49):
+                    recent_plans.append(
+                        await app.state.learning.create(
+                            a,
+                            CreateTraining(
+                                idempotency_key=uuid4(), count=1, title=f"练习 {number}"
+                            ),
+                        )
+                    )
+                await submit(a, version, "wrong_answer")
+                await submit(b, version)
+                progress_queries = []
+
+                def count_progress(_connection, _cursor, statement, *_):
+                    query = statement.lower()
+                    if "submissions" in query and "evaluations" in query:
+                        progress_queries.append(statement)
+
+                event.listen(engine.sync_engine, "before_cursor_execute", count_progress)
+                try:
+                    training_page = await app.state.learning.page(a)
+                finally:
+                    event.remove(engine.sync_engine, "before_cursor_execute", count_progress)
+                assert len(training_page.items) == 50
+                assert training_page.resume.training_id == recent_plans[-1].id
+                assert training_page.resume.problem_version_id == version
+                assert sum(row.completed_count for row in training_page.items) == 1
+                assert training_page.items[-1].id == plan.id
+                assert training_page.items[-1].completed_count == 1
+                assert len(progress_queries) == 1
+
                 updated = await app.state.learning.note(
                     a, plan.id, plan.items[0].id, UpdateTrainingNote(note="保留复习笔记")
                 )

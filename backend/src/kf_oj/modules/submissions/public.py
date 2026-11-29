@@ -265,6 +265,19 @@ async def learning_progress(
     return await progress(session, principal, version_ids, since=since, as_of=as_of)
 
 
+async def learning_item_activity(
+    session,
+    principal,
+    items: tuple[tuple[UUID, UUID, datetime], ...],
+    *,
+    as_of: datetime,
+) -> dict[UUID, bool]:
+    """Return attempted item IDs and whether each has a pass within its plan window."""
+    from .learning_queries import training_item_activity
+
+    return await training_item_activity(session, principal, items, as_of=as_of)
+
+
 async def team_training_verdict_totals(
     session, cohort, version_ids: set[UUID], *, as_of: datetime
 ) -> dict[UUID, dict[str, int]]:

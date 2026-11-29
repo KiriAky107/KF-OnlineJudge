@@ -148,10 +148,16 @@ class ConfirmPersonalMistake(UpdatePersonalMistake):
         return True
 
 
-class DiagnosticMistakeEvidence(WireModel):
+MistakeLinkContext = Literal["submission", "problem"]
+
+
+class PersonalMistakeLink(WireModel):
     request_id: Identifier
     submission_id: Identifier
     problem_version_id: Identifier
+
+
+class DiagnosticMistakeEvidence(PersonalMistakeLink):
     sample_ordinal: Annotated[StrictInt, Field(ge=0, le=65535)]
     finding: UbsanFinding
 

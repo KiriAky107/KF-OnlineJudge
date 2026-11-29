@@ -3,6 +3,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field, model_validator
 
+from kf_oj.contracts.difficulty import DifficultyKey
 from kf_oj.contracts.judging import (
     MAX_SOURCE_BYTES,
     CompilationStatus,
@@ -82,9 +83,17 @@ class SubmissionComparison(WireModel):
     same_version: bool
 
 
+class SubmissionProblemVersion(WireModel):
+    title: str
+    available: bool
+
+
 class SubmissionPage(WireModel):
     items: tuple[SubmissionSummary, ...]
     next_after: str | None
+    problem_versions: dict[Identifier, SubmissionProblemVersion] = Field(
+        default_factory=dict, exclude_if=lambda value: not value
+    )
 
 
 class SubmissionActivityDay(WireModel):
@@ -92,11 +101,21 @@ class SubmissionActivityDay(WireModel):
     count: Annotated[int, Field(ge=1)]
 
 
+class SolvedDifficultyCounts(WireModel):
+    easy: int = 0
+    medium: int = 0
+    hard: int = 0
+    unrated: int = 0
+
+
 class SubmissionActivity(WireModel):
     start: date
     end: date
     time_zone: Literal["Asia/Shanghai"] = "Asia/Shanghai"
     days: Annotated[tuple[SubmissionActivityDay, ...], Field(max_length=365)]
+    solved_by_difficulty: SolvedDifficultyCounts | None = None
+    solved_by_difficulty_key: dict[DifficultyKey, int] | None = None
+    oi_score: Annotated[int, Field(ge=0)] | None = None
 
 
 class ProblemSubmissionStatus(WireModel):

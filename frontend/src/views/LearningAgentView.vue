@@ -110,6 +110,22 @@ const promptLabel = ref('')
 const queryRun = () => (props.embedded ? 'helpRun' : 'run')
 const route = useRoute()
 const router = useRouter()
+const requestedMistake = computed(() => {
+  const value = route.query.mistake
+  return !props.embedded && isUuid(value) ? value : undefined
+})
+const allMistakesLocation = computed(() => {
+  const query = { ...route.query }
+  delete query.mistake
+  return { query }
+})
+watch(
+  requestedMistake,
+  (id) => {
+    if (id) mistakesOpen.value = true
+  },
+  { immediate: true },
+)
 const contextProblem = computed(() => {
   if (props.contextProblemVersion) return props.contextProblemVersion
   if (!props.embedded && isUuid(route.query.problem)) return route.query.problem
@@ -1327,9 +1343,14 @@ onBeforeUnmount(() => {
         <RouterLink class="text-link" :to="loginPath">登录</RouterLink>后使用学习助手。
       </p>
       <template v-else>
-        <aside v-if="mistakesOpen" :key="user.id" class="agent-mistakes" aria-label="个人错因">
+        <aside v-if="mistakesOpen" class="agent-mistakes" aria-label="个人错因">
+          <RouterLink v-if="requestedMistake" class="small text-link" :to="allMistakesLocation">
+            查看全部错因
+          </RouterLink>
           <LearningPersonalMistakes
+            :key="user.id + ':' + (requestedMistake ?? '')"
             :revision="mistakeRevision"
+            :request-id="requestedMistake"
             @withdrawn="onMistakeWithdrawn"
             @practice="practiceFromRecord"
           />

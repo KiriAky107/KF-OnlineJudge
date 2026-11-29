@@ -7,6 +7,7 @@ import { useSession } from '../composables/useSession'
 import TrainingNoteEditor from './TrainingNoteEditor.vue'
 
 const props = defineProps<{ versionId: string; title: string }>()
+const emit = defineEmits<{ saved: [note: string] }>()
 const { user } = useSession()
 const route = useRoute()
 const login = computed(() => ({ path: '/login', query: { next: route.fullPath } }))
@@ -55,7 +56,10 @@ async function save() {
         signal,
       }),
     )
-    if (!signal.aborted) saved.value = note.value = result.note
+    if (!signal.aborted) {
+      saved.value = note.value = result.note
+      emit('saved', result.note)
+    }
   } catch (cause) {
     if (!signal.aborted) error.value = errorText(cause)
   } finally {

@@ -62,6 +62,7 @@ async def publish_version(session, problem, manifest, preview, version_id, cases
         run_limits=manifest.run_limits.model_dump(mode="json") if legacy else None,
         job_wall_time_us=manifest.job_wall_time_us if legacy else None,
         comparison=manifest.comparison,
+        oi_case_points=None if manifest.oi_case_points is None else list(manifest.oi_case_points),
         public_samples=[s.model_dump(mode="json") for s in preview.samples],
     )
     return await persist_published_version(session, problem, version, cases)

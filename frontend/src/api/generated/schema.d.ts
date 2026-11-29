@@ -845,6 +845,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/learning/agent/mistakes/related": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Related Personal Mistakes */
+        get: operations["related_personal_mistakes_api_v1_learning_agent_mistakes_related_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/learning/agent/mistakes/{request_id}": {
         parameters: {
             query?: never;
@@ -1254,6 +1271,23 @@ export interface paths {
         get?: never;
         /** Configure Skill */
         put: operations["configure_skill_api_v1_learning_agent_skills__version_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/learning/notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Personal Notes */
+        get: operations["personal_notes_api_v1_learning_notes_get"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -3606,12 +3640,65 @@ export interface components {
              */
             updated_at: string;
         };
+        /** PersonalMistakeLink */
+        PersonalMistakeLink: {
+            /**
+             * Problem Version Id
+             * Format: uuid
+             */
+            problem_version_id: string;
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
+            /**
+             * Submission Id
+             * Format: uuid
+             */
+            submission_id: string;
+        };
         /** PersonalMistakePage */
         PersonalMistakePage: {
             /** Items */
             items: components["schemas"]["PersonalMistake"][];
             /** Next Before */
             next_before: string | null;
+        };
+        /** PersonalNote */
+        PersonalNote: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Note */
+            note: string;
+            /** Problem Available */
+            problem_available: boolean;
+            /** Problem Title */
+            problem_title: string;
+            /**
+             * Problem Version Id
+             * Format: uuid
+             */
+            problem_version_id: string;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "problem" | "training";
+            /** Training Id */
+            training_id: string | null;
+            /** Training Title */
+            training_title: string | null;
+        };
+        /** PersonalNotePage */
+        PersonalNotePage: {
+            /** Items */
+            items: components["schemas"]["PersonalNote"][];
+            /** Next After */
+            next_after: string | null;
         };
         /** PracticeAcceptanceCount */
         PracticeAcceptanceCount: {
@@ -4760,6 +4847,29 @@ export interface components {
              */
             version_id: string;
         };
+        /** SolvedDifficultyCounts */
+        SolvedDifficultyCounts: {
+            /**
+             * Easy
+             * @default 0
+             */
+            easy: number;
+            /**
+             * Hard
+             * @default 0
+             */
+            hard: number;
+            /**
+             * Medium
+             * @default 0
+             */
+            medium: number;
+            /**
+             * Unrated
+             * @default 0
+             */
+            unrated: number;
+        };
         /** SourceLineRange */
         SourceLineRange: {
             /** End Line */
@@ -4831,6 +4941,13 @@ export interface components {
              * Format: date
              */
             end: string;
+            /** Oi Score */
+            oi_score?: number | null;
+            solved_by_difficulty?: components["schemas"]["SolvedDifficultyCounts"] | null;
+            /** Solved By Difficulty Key */
+            solved_by_difficulty_key?: {
+                [key: string]: number;
+            } | null;
             /**
              * Start
              * Format: date
@@ -4958,6 +5075,10 @@ export interface components {
             items: components["schemas"]["SubmissionSummary"][];
             /** Next After */
             next_after: string | null;
+            /** Problem Versions */
+            problem_versions?: {
+                [key: string]: components["schemas"]["SubmissionProblemVersion"];
+            };
         };
         /** SubmissionPerformance */
         SubmissionPerformance: {
@@ -5005,6 +5126,13 @@ export interface components {
              * @constant
              */
             window_limit: 10000;
+        };
+        /** SubmissionProblemVersion */
+        SubmissionProblemVersion: {
+            /** Available */
+            available: boolean;
+            /** Title */
+            title: string;
         };
         /** SubmissionReviewResult */
         SubmissionReviewResult: {
@@ -5414,6 +5542,7 @@ export interface components {
              * @default 50
              */
             limit: number;
+            resume?: components["schemas"]["TrainingResume"] | null;
             /**
              * Truncated
              * @default false
@@ -5490,6 +5619,19 @@ export interface components {
             item_count: number;
             /** Title */
             title: string;
+        };
+        /** TrainingResume */
+        TrainingResume: {
+            /**
+             * Problem Version Id
+             * Format: uuid
+             */
+            problem_version_id: string;
+            /**
+             * Training Id
+             * Format: uuid
+             */
+            training_id: string;
         };
         /** TrainingSearch */
         TrainingSearch: {
@@ -7331,6 +7473,38 @@ export interface operations {
             };
         };
     };
+    related_personal_mistakes_api_v1_learning_agent_mistakes_related_get: {
+        parameters: {
+            query: {
+                context: "submission" | "problem";
+                ids: string[];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonalMistakeLink"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     personal_mistake_api_v1_learning_agent_mistakes__request_id__get: {
         parameters: {
             query?: never;
@@ -8363,6 +8537,39 @@ export interface operations {
             };
         };
     };
+    personal_notes_api_v1_learning_notes_get: {
+        parameters: {
+            query?: {
+                search?: string;
+                after?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonalNotePage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     overview_api_v1_learning_overview_get: {
         parameters: {
             query?: never;
@@ -8722,6 +8929,7 @@ export interface operations {
                 limit?: number;
                 problem_version_id?: string | null;
                 language?: components["schemas"]["Language-Input"] | null;
+                include_problem_versions?: boolean;
             };
             header?: never;
             path?: never;

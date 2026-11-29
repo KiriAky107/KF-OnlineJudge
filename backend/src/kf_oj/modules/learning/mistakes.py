@@ -1,18 +1,20 @@
 """Personal learning records confirmed from an owned diagnostic."""
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from uuid import UUID
 
 from sqlalchemy import delete, func, select, tuple_, update
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.dialects.postgresql import distinct_on, insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from kf_oj.contracts.agent_api import (
     DiagnosticMistakeEvidence,
+    MistakeLinkContext,
     MistakePractice,
     MistakePracticeItem,
     MistakePracticeRequest,
     PersonalMistake,
+    PersonalMistakeLink,
     PersonalMistakePage,
 )
 from kf_oj.contracts.agent_learning import FocusedTrainingParameters
@@ -128,6 +130,22 @@ class PersonalMistakes:
                 items=tuple(_record(row) for row in rows[:limit]),
                 next_before=rows[limit - 1].request_id if len(rows) > limit else None,
             )
+
+    async def related(
+        self, principal: Principal, context: MistakeLinkContext, ids: Sequence[UUID]
+    ) -> tuple[PersonalMistakeLink, ...]:
+        row = PersonalMistakeRow
+        source = row.submission_id if context == "submission" else row.problem_version_id
+        query = (
+            select(row.request_id, row.submission_id, row.problem_version_id)
+            .where(row.owner_id == principal.account_id, source.in_(ids))
+            .ext(distinct_on(source))
+            .order_by(source, row.created_at.desc(), row.request_id.desc())
+        )
+        async with self._sessions.begin() as db:
+            await self._authorize(db, principal)
+            rows = (await db.execute(query)).mappings()
+            return tuple(PersonalMistakeLink.model_validate(row) for row in rows)
 
     async def practice(
         self,

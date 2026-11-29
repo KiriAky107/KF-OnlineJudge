@@ -249,6 +249,84 @@ def synthetic_report(g, m, verdict="accepted"):
     )
 
 
+def test_oi_score_uses_best_confirmed_result_per_problem(postgres_url, tmp_path, monkeypatch):
+    def scored_package(path, *, slug="fixture-problem", points=(40, 60)):
+        package, policy = import_fixture(path, slug=slug)
+        (path / "problem.json").write_text(json.dumps(package | {"oi_case_points": list(points)}))
+        return package, policy
+
+    async def run():
+        async with fixture(postgres_url, tmp_path, monkeypatch, import_builder=scored_package) as (
+            client,
+            connection,
+            workers,
+            _,
+            create,
+        ):
+            app = client.fixture_app
+            owner = client.fixture_account
+            queries = app.state.submission_queries
+            assert (await queries.activity(owner)).oi_score is None
+
+            async def complete(created, accepted_cases):
+                worker = workers[0]
+                grant = await claim(client, created, worker)
+                await stages(client, worker, grant)
+                report = synthetic_report(grant, await manifest(connection, grant), "wrong_answer")
+                for index in accepted_cases:
+                    report["cases"][index]["verdict"] = "accepted"
+                if len(accepted_cases) == len(report["cases"]):
+                    report["verdict"] = "accepted"
+                response = await client.post(
+                    "/internal/report", json=report, headers=worker_headers(worker, grant)
+                )
+                assert response.status_code == 204, response.text
+
+            async def submit(actor, version):
+                return await app.state.submissions.create(
+                    actor,
+                    CreateSubmission(
+                        problem_version_id=version,
+                        language="c17",
+                        idempotency_key=uuid4(),
+                        source="OI score fixture only; never executed",
+                    ),
+                )
+
+            pending = await create()
+            assert (await queries.activity(owner)).oi_score is None
+            await complete(pending, [])
+            assert (await queries.activity(owner)).oi_score == 0
+            await complete(await create(), [0])
+            best = await create()
+            await complete(best, [1])
+            await connection.execute(
+                "UPDATE submissions SET created_at=clock_timestamp()-interval '400 days' "
+                "WHERE id=$1",
+                best.submission_id,
+            )
+            scored_package(tmp_path / "revised", points=(35, 65))
+            revised = await app.state.problems.import_directory(tmp_path / "revised")
+            await complete(await submit(owner, revised), [0])
+            assert (await queries.activity(owner)).oi_score == 60
+
+            scored_package(tmp_path / "second", slug="second-oi", points=(25, 75))
+            second = await app.state.problems.import_directory(tmp_path / "second")
+            await complete(await submit(owner, second), [])
+            assert (await queries.activity(owner)).oi_score == 60
+            await complete(await submit(owner, second), [0])
+
+            import_fixture(tmp_path / "ordinary", slug="ordinary")
+            ordinary = await app.state.problems.import_directory(tmp_path / "ordinary")
+            await complete(await submit(owner, ordinary), [0, 1])
+            other = await app.state.identity.create_account("oi_other", secrets.token_urlsafe(24))
+            await complete(await submit(other, second), [0, 1])
+            assert (await queries.activity(owner)).oi_score == 85
+            assert (await queries.activity(other)).oi_score == 100
+
+    asyncio.run(run())
+
+
 def test_actual_auth_claim_competition_stage_fence_and_report(postgres_url, tmp_path, monkeypatch):
     async def run():
         async with fixture(postgres_url, tmp_path, monkeypatch) as (

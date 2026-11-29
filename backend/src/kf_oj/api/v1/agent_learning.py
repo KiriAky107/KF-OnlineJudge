@@ -19,9 +19,11 @@ from kf_oj.contracts.agent_api import (
     ConversationPage,
     CreateLearningSession,
     LearningSessionView,
+    MistakeLinkContext,
     MistakePractice,
     MistakePracticeRequest,
     PersonalMistake,
+    PersonalMistakeLink,
     PersonalMistakePage,
     PublicDiagnosticAvailability,
     PublicDiagnosticView,
@@ -369,6 +371,16 @@ async def list_personal_mistakes(
     limit: Annotated[int, Query(ge=1, le=30)] = 12,
 ) -> PersonalMistakePage:
     return await _action(agent.mistakes.list(principal, before, limit))
+
+
+@router.get("/mistakes/related", response_model=tuple[PersonalMistakeLink, ...])
+async def related_personal_mistakes(
+    agent: Agent,
+    principal: Reader,
+    context: MistakeLinkContext,
+    ids: Annotated[list[Identifier], Query(min_length=1, max_length=24)],
+) -> tuple[PersonalMistakeLink, ...]:
+    return await _action(agent.mistakes.related(principal, context, ids))
 
 
 @router.get("/mistakes/{request_id}", response_model=PersonalMistake)

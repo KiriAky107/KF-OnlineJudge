@@ -136,6 +136,45 @@ async def learning_versions(session, version_ids: set[UUID]) -> dict[UUID, Learn
     return await versions(session, version_ids)
 
 
+def learning_version_labels():
+    """Project labels, effective difficulty and availability for published versions."""
+    from sqlalchemy import func, select
+
+    from .learning_models import ProblemLearningMetadata
+    from .models import Problem, ProblemVersion
+
+    return (
+        select(
+            ProblemVersion.id,
+            ProblemVersion.title,
+            ProblemLearningMetadata.difficulty,
+            func.coalesce(
+                ProblemLearningMetadata.difficulty_key, ProblemLearningMetadata.difficulty
+            ).label("difficulty_key"),
+            Problem.enabled.label("available"),
+        )
+        .join(Problem, Problem.id == ProblemVersion.problem_id)
+        .outerjoin(
+            ProblemLearningMetadata, ProblemLearningMetadata.problem_version_id == ProblemVersion.id
+        )
+        .where(ProblemVersion.published_at.is_not(None))
+        .subquery()
+    )
+
+
+def oi_scoring_versions():
+    """Project scoring weights for published OI versions, in case position order."""
+    from sqlalchemy import select
+
+    from .models import ProblemVersion
+
+    return (
+        select(ProblemVersion.id, ProblemVersion.oi_case_points.label("case_points"))
+        .where(ProblemVersion.published_at.is_not(None), ProblemVersion.oi_case_points.is_not(None))
+        .subquery()
+    )
+
+
 async def learning_selected(
     session, version_ids: set[UUID], *, current_only: bool = True
 ) -> dict[UUID, LearningCandidate]:

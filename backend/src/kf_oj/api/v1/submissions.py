@@ -74,9 +74,17 @@ async def history(
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     problem_version_id: UUID | None = None,
     language: Language | None = None,
+    include_problem_versions: bool = False,
 ):
     try:
-        return await queries(request).page(principal, after, limit, problem_version_id, language)
+        return await queries(request).page(
+            principal,
+            after,
+            limit,
+            problem_version_id,
+            language,
+            include_problem_versions=include_problem_versions,
+        )
     except ValueError:
         raise HTTPException(422, "invalid history request") from None
 

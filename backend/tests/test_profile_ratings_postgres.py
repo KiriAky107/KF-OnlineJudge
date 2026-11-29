@@ -1,6 +1,7 @@
 """Exercise real aggregate and settlement data without running any submissions."""
 
 import asyncio
+import json
 import secrets
 from datetime import UTC, datetime, time, timedelta
 from uuid import uuid4
@@ -9,6 +10,7 @@ from zoneinfo import ZoneInfo
 import httpx
 from conftest import connect
 from test_maintenance_authority import set_administrator
+from test_problems import import_fixture
 from test_submission_create import setup_app
 
 from kf_oj.contracts.submissions import CreateSubmission
@@ -18,6 +20,128 @@ from kf_oj.modules.contests.rating import rating_deltas
 def test_cf_style_delta_reference_cases():
     assert rating_deltas([1400, 1400], [1, 2]) == [65, -67]
     assert rating_deltas([1400, 1400, 1400], [1, 2, 2]) == [65, -34, -34]
+
+
+def test_profile_activity_counts_verified_owned_problems_once(postgres_url, tmp_path, monkeypatch):
+    async def run():
+        app, engine, mod = await setup_app(postgres_url, tmp_path)
+        monkeypatch.setattr(mod, "build_engine", lambda _: engine)
+        async with app.router.lifespan_context(app):
+            password = secrets.token_urlsafe(24)
+            owner = await app.state.identity.create_account("profile_owner", password)
+            other = await app.state.identity.create_account(
+                "profile_other", secrets.token_urlsafe(24)
+            )
+            fixture = tmp_path / "import"
+            old = await app.state.problems.import_directory(fixture)
+            manifest = json.loads((fixture / "problem.json").read_text())
+            (fixture / "problem.json").write_text(
+                json.dumps(manifest | {"title": "Revised interval queries"})
+            )
+            current = await app.state.problems.import_directory(fixture)
+            for slug in ("archived-notes", "outside-window"):
+                import_fixture(tmp_path / slug, slug=slug)
+            archived = await app.state.problems.import_directory(tmp_path / "archived-notes")
+            historical = await app.state.problems.import_directory(tmp_path / "outside-window")
+
+            async def create(actor, version_id):
+                return await app.state.submissions.create(
+                    actor,
+                    CreateSubmission(
+                        problem_version_id=version_id,
+                        language="c17",
+                        idempotency_key=uuid4(),
+                        source="synthetic profile receipt; never executed",
+                    ),
+                )
+
+            owner_rows = [
+                await create(owner, key) for key in (old, current, old, archived, historical)
+            ]
+            foreign = await create(other, historical)
+            now = datetime.now(UTC)
+            fixture_rows = [
+                (owner_rows[0], now - timedelta(days=20), "a" * 64),
+                (owner_rows[1], now - timedelta(days=10), "b" * 64),
+                (owner_rows[2], now - timedelta(days=1), None),
+                (owner_rows[3], now - timedelta(days=2), "c" * 64),
+                (owner_rows[4], now - timedelta(days=365), "d" * 64),
+                (foreign, now - timedelta(days=1), "e" * 64),
+            ]
+            conn = await connect(postgres_url)
+            try:
+                async with conn.transaction():
+                    for submission, submitted_at, digest in fixture_rows:
+                        await conn.execute(
+                            "UPDATE submissions SET created_at=$1 WHERE id=$2",
+                            submitted_at,
+                            submission.submission_id,
+                        )
+                        await conn.execute(
+                            "UPDATE evaluations SET state='finished', verdict='accepted',"
+                            "updated_at=$1, final_report_digest=$2, final_report=$3::jsonb "
+                            "WHERE id=$4",
+                            submitted_at,
+                            digest,
+                            "{}" if digest is not None else None,
+                            submission.evaluation_id,
+                        )
+                    await conn.executemany(
+                        "INSERT INTO problem_learning_metadata"
+                        "(problem_version_id, tags, difficulty, revision) VALUES ($1,'[]',$2,1)",
+                        [(old, "easy"), (current, "hard"), (historical, "medium")],
+                    )
+                    await conn.execute(
+                        "UPDATE problem_learning_metadata SET difficulty_key='luogu_provincial' "
+                        "WHERE problem_version_id=$1",
+                        current,
+                    )
+                    await conn.execute(
+                        "UPDATE problems SET enabled=false WHERE slug='archived-notes'"
+                    )
+            finally:
+                await conn.close()
+
+            origin = "http://localhost:8000"
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url=origin, headers={"Origin": origin}
+            ) as client:
+                (
+                    await client.post(
+                        "/api/v1/auth/login",
+                        json={"username": owner.username, "password": password},
+                    )
+                ).raise_for_status()
+                activity = (
+                    (await client.get("/api/v1/submissions/activity")).raise_for_status().json()
+                )
+                assert sum(day["count"] for day in activity["days"]) == 4
+                assert activity["solved_by_difficulty"] == dict(easy=0, medium=0, hard=1, unrated=1)
+                assert activity["solved_by_difficulty_key"] == {"luogu_provincial": 1}
+                assert activity["oi_score"] is None
+
+                history = "/api/v1/submissions"
+                ordinary = (
+                    (await client.get(history, params={"limit": 4})).raise_for_status().json()
+                )
+                assert "problem_versions" not in ordinary
+                identified = (
+                    (
+                        await client.get(
+                            history, params={"limit": 4, "include_problem_versions": True}
+                        )
+                    )
+                    .raise_for_status()
+                    .json()
+                )
+                assert identified["items"] == ordinary["items"]
+                assert identified["problem_versions"] == {
+                    str(current): {"title": "Revised interval queries", "available": True},
+                    str(old): {"title": "Synthetic problem", "available": True},
+                    str(archived): {"title": "Synthetic problem", "available": False},
+                }
+
+    asyncio.run(run())
 
 
 def test_owner_activity_final_standings_and_custom_difficulty(postgres_url, tmp_path, monkeypatch):

@@ -4808,6 +4808,33 @@
         "title": "PersonalMistake",
         "type": "object"
       },
+      "PersonalMistakeLink": {
+        "additionalProperties": false,
+        "properties": {
+          "problem_version_id": {
+            "format": "uuid",
+            "title": "Problem Version Id",
+            "type": "string"
+          },
+          "request_id": {
+            "format": "uuid",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "submission_id": {
+            "format": "uuid",
+            "title": "Submission Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "submission_id",
+          "problem_version_id"
+        ],
+        "title": "PersonalMistakeLink",
+        "type": "object"
+      },
       "PersonalMistakePage": {
         "additionalProperties": false,
         "properties": {
@@ -4836,6 +4863,105 @@
           "next_before"
         ],
         "title": "PersonalMistakePage",
+        "type": "object"
+      },
+      "PersonalNote": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "problem_available": {
+            "title": "Problem Available",
+            "type": "boolean"
+          },
+          "problem_title": {
+            "title": "Problem Title",
+            "type": "string"
+          },
+          "problem_version_id": {
+            "format": "uuid",
+            "title": "Problem Version Id",
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "problem",
+              "training"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "training_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Training Id"
+          },
+          "training_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Training Title"
+          }
+        },
+        "required": [
+          "source",
+          "id",
+          "problem_version_id",
+          "problem_title",
+          "problem_available",
+          "note",
+          "training_id",
+          "training_title"
+        ],
+        "title": "PersonalNote",
+        "type": "object"
+      },
+      "PersonalNotePage": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PersonalNote"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next After"
+          }
+        },
+        "required": [
+          "items",
+          "next_after"
+        ],
+        "title": "PersonalNotePage",
         "type": "object"
       },
       "PracticeAcceptanceCount": {
@@ -7746,6 +7872,33 @@
         "title": "SkillVersionView",
         "type": "object"
       },
+      "SolvedDifficultyCounts": {
+        "additionalProperties": false,
+        "properties": {
+          "easy": {
+            "default": 0,
+            "title": "Easy",
+            "type": "integer"
+          },
+          "hard": {
+            "default": 0,
+            "title": "Hard",
+            "type": "integer"
+          },
+          "medium": {
+            "default": 0,
+            "title": "Medium",
+            "type": "integer"
+          },
+          "unrated": {
+            "default": 0,
+            "title": "Unrated",
+            "type": "integer"
+          }
+        },
+        "title": "SolvedDifficultyCounts",
+        "type": "object"
+      },
       "SourceLineRange": {
         "additionalProperties": false,
         "properties": {
@@ -7951,6 +8104,45 @@
             "format": "date",
             "title": "End",
             "type": "string"
+          },
+          "oi_score": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Oi Score"
+          },
+          "solved_by_difficulty": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SolvedDifficultyCounts"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "solved_by_difficulty_key": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "propertyNames": {
+                  "$ref": "#/components/schemas/DifficultyKey"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Solved By Difficulty Key"
           },
           "start": {
             "format": "date",
@@ -8267,6 +8459,16 @@
               }
             ],
             "title": "Next After"
+          },
+          "problem_versions": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/SubmissionProblemVersion"
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "title": "Problem Versions",
+            "type": "object"
           }
         },
         "required": [
@@ -8352,6 +8554,25 @@
           "memory"
         ],
         "title": "SubmissionPerformance",
+        "type": "object"
+      },
+      "SubmissionProblemVersion": {
+        "additionalProperties": false,
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "available"
+        ],
+        "title": "SubmissionProblemVersion",
         "type": "object"
       },
       "SubmissionReviewResult": {
@@ -9480,6 +9701,16 @@
             "title": "Limit",
             "type": "integer"
           },
+          "resume": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TrainingResume"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "truncated": {
             "default": false,
             "title": "Truncated",
@@ -9671,6 +9902,27 @@
           "item_count"
         ],
         "title": "TrainingPublicationSummary",
+        "type": "object"
+      },
+      "TrainingResume": {
+        "additionalProperties": false,
+        "properties": {
+          "problem_version_id": {
+            "format": "uuid",
+            "title": "Problem Version Id",
+            "type": "string"
+          },
+          "training_id": {
+            "format": "uuid",
+            "title": "Training Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "training_id",
+          "problem_version_id"
+        ],
+        "title": "TrainingResume",
         "type": "object"
       },
       "TrainingSearch": {
@@ -12782,6 +13034,71 @@
         ]
       }
     },
+    "/api/v1/learning/agent/mistakes/related": {
+      "get": {
+        "operationId": "related_personal_mistakes_api_v1_learning_agent_mistakes_related_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "context",
+            "required": true,
+            "schema": {
+              "enum": [
+                "submission",
+                "problem"
+              ],
+              "title": "Context",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ids",
+            "required": true,
+            "schema": {
+              "items": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "maxItems": 24,
+              "minItems": 1,
+              "title": "Ids",
+              "type": "array"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PersonalMistakeLink"
+                  },
+                  "title": "Response Related Personal Mistakes Api V1 Learning Agent Mistakes Related Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Related Personal Mistakes",
+        "tags": [
+          "learning-agent"
+        ]
+      }
+    },
     "/api/v1/learning/agent/mistakes/{request_id}": {
       "delete": {
         "operationId": "withdraw_personal_mistake_api_v1_learning_agent_mistakes__request_id__delete",
@@ -14311,6 +14628,80 @@
         ]
       }
     },
+    "/api/v1/learning/notes": {
+      "get": {
+        "operationId": "personal_notes_api_v1_learning_notes_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 80,
+              "pattern": "^[^\\x00]*$",
+              "title": "Search",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^(problem|training):[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "After"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 24,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonalNotePage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Personal Notes",
+        "tags": [
+          "learning"
+        ]
+      }
+    },
     "/api/v1/learning/overview": {
       "get": {
         "operationId": "overview_api_v1_learning_overview_get",
@@ -14925,6 +15316,16 @@
                 }
               ],
               "title": "Language"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_problem_versions",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Problem Versions",
+              "type": "boolean"
             }
           }
         ],
