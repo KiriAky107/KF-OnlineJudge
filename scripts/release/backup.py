@@ -293,6 +293,7 @@ def capture(backup_id: str, references_file: Path, references_sha: str) -> dict:
         target.mkdir(mode=0o700)
         tree = target / "objects"
         tree.mkdir(mode=0o700)
+        writeback = backup_objects.WritebackWindow(tree, deadline)
         dirs, files, total, stored = [], [], 0, 0
         objects = {}
         captured = {}
@@ -309,6 +310,7 @@ def capture(backup_id: str, references_file: Path, references_sha: str) -> dict:
                     executor,
                     deadline,
                     remaining_bytes=backup_manifest.MAX_BYTES - stored,
+                    writeback=writeback,
                 )
                 for (_, _, entry), (fingerprint, added) in zip(batch, results, strict=True):
                     entry["sha256"] = fingerprint

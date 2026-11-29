@@ -15,13 +15,41 @@ from . import file_copy
 from .policy import DeliveryError, sha256
 
 CHUNK = 1024 * 1024
+WRITEBACK_BYTES = 16 * 1024**2
+WRITEBACK_OBJECTS = 256
+
+
+class WritebackWindow:
+    """Limit dirty data and metadata charged to the backup service cgroup."""
+
+    def __init__(self, directory: Path, deadline: float):
+        self.directory = directory
+        self.deadline = deadline
+        self.bytes = 0
+        self.objects = 0
+
+    def sync(self) -> None:
+        sync_filesystem(self.directory, self.deadline)
+        self.bytes = 0
+        self.objects = 0
+
+    def wrote(self, stream, count: int) -> None:
+        self.bytes += count
+        if self.bytes >= WRITEBACK_BYTES:
+            stream.flush()
+            self.sync()
+
+    def published(self) -> None:
+        self.objects += 1
+        if self.objects >= WRITEBACK_OBJECTS:
+            self.sync()
 
 
 def identity(info: os.stat_result) -> tuple[int, ...]:
     return file_copy._identity(info)
 
 
-def read_stream(incoming, before, deadline: float, outgoing=None) -> str:
+def read_stream(incoming, before, deadline: float, outgoing=None, *, writeback=None) -> str:
     if identity(os.fstat(incoming.fileno())) != identity(before):
         raise DeliveryError("backup source changed before capture")
     count, digest = 0, hashlib.sha256()
@@ -32,6 +60,8 @@ def read_stream(incoming, before, deadline: float, outgoing=None) -> str:
         digest.update(block)
         if outgoing is not None:
             outgoing.write(block)
+            if writeback is not None:
+                writeback.wrote(outgoing, len(block))
     if (
         count != before.st_size
         or time.monotonic() >= deadline
@@ -147,6 +177,7 @@ def store(
     candidates: dict[tuple[str, int], str] | None = None,
     _prehashed: _SourceHash | None = None,
     _captured: dict[str, tuple[int, ...]] | None = None,
+    writeback: WritebackWindow | None = None,
 ) -> tuple[str, int]:
     """Read every source; reuse only a verified current capture content digest.
 
@@ -226,7 +257,12 @@ def store(
             ) as outgoing:
                 os.fchmod(outgoing.fileno(), 0o600)
                 incoming.seek(0)
-                if read_stream(incoming, before, deadline, outgoing) != digest:
+                copied = (
+                    read_stream(incoming, before, deadline, outgoing)
+                    if writeback is None
+                    else read_stream(incoming, before, deadline, outgoing, writeback=writeback)
+                )
+                if copied != digest:
                     raise DeliveryError("backup source bytes changed between reads")
                 outgoing.flush()
                 discard_consumed_cache(outgoing, before.st_size)
@@ -236,6 +272,8 @@ def store(
             os.link(pending, objects / digest, follow_symlinks=False)
             # Only this operation's completed, exclusively created staging link.
             pending.unlink()
+            if writeback is not None:
+                writeback.published()
             seen[digest] = before.st_size
             added = before.st_size
             if _captured is not None:
@@ -261,6 +299,7 @@ def store_batch(
     deadline: float,
     *,
     remaining_bytes: int,
+    writeback: WritebackWindow | None = None,
 ) -> list[tuple[str, int]]:
     """Read at most four whole sources, then publish serially with one owner.
 
@@ -299,6 +338,7 @@ def store_batch(
             seen,
             deadline,
             remaining_bytes=remaining_bytes,
+            writeback=writeback,
             _prehashed=fingerprint,
             _captured=captured,
         )

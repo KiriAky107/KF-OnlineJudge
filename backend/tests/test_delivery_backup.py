@@ -275,6 +275,41 @@ def test_failed_second_source_read_retains_incomplete_private_copy(tmp_path, mon
     assert not (tmp_path / "manifest.json").exists()
 
 
+def test_backup_syncs_buffered_data_and_published_objects_within_the_capture(tmp_path, monkeypatch):
+    target = tmp_path / "objects"
+    target.mkdir()
+    pending = target / ".pending"
+    flushes = []
+
+    def sync(directory, deadline):
+        assert directory == target and deadline > time.monotonic()
+        flushes.append(
+            (pending.stat().st_size if pending.is_file() else None, len(list(target.iterdir())))
+        )
+
+    monkeypatch.setattr(backup_objects, "CHUNK", 4)
+    monkeypatch.setattr(backup_objects, "WRITEBACK_BYTES", 4)
+    monkeypatch.setattr(backup_objects, "WRITEBACK_OBJECTS", 2)
+    monkeypatch.setattr(backup_objects, "sync_filesystem", sync)
+    deadline = time.monotonic() + 10
+    writeback = backup_objects.WritebackWindow(target, deadline)
+    seen = {}
+    for label, contents in (("first", b"123456789"), ("second", b"x")):
+        source = tmp_path / label
+        source.write_bytes(contents)
+        digest, added = backup_objects.store(
+            source,
+            source.stat(),
+            target,
+            seen,
+            deadline,
+            remaining_bytes=100,
+            writeback=writeback,
+        )
+        assert added == len(contents) and (target / digest).read_bytes() == contents
+    assert flushes == [(4, 1), (8, 1), (None, 2)]
+
+
 @pytest.mark.parametrize("unsupported", [errno.EINVAL, errno.ENOSYS, errno.EOPNOTSUPP])
 def test_unsupported_cache_advice_preserves_full_read_and_deduplicated_bytes(
     tmp_path, monkeypatch, unsupported
