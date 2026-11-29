@@ -2,7 +2,7 @@
 
 import asyncio
 import secrets
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import httpx
 from conftest import connect
@@ -11,14 +11,16 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from test_maintenance_authority import set_administrator
 from test_submission_create import setup_app
 
+from kf_oj.modules.learning.agent_tool_policy import PostgresToolPolicy
 from kf_oj.modules.learning.agent_worker import LearningWorker
+from kf_oj.modules.learning.public import SUBMISSION_HISTORY
 
 ROOT = "/api/v1/learning/agent"
 REVIEWS = "/api/v1/admin/skill-reviews"
 ORIGIN = "http://localhost:5173"
 
 
-def test_admin_hold_disables_discovery_new_and_queued_runs_for_one_version(
+def test_admin_hold_disables_discovery_new_queued_and_running_work_for_one_version(
     postgres_url, tmp_path, monkeypatch
 ):
     async def exercise():
@@ -154,12 +156,50 @@ def test_admin_hold_disables_discovery_new_and_queued_runs_for_one_version(
                 old_url = f"{ROOT}/runs/{running.json()['run_id']}"
                 baseline = await learner.get(old_url)
                 assert baseline.json()["state"] == "succeeded", baseline.text
+
+                in_flight = await new_run(learner, version)
+                assert in_flight.status_code == 202
+                live_id = UUID(in_flight.json()["run_id"])
+                live_url = f"{ROOT}/runs/{live_id}"
                 queued = await new_run(learner, version)
                 assert queued.status_code == 202
                 queued_url = f"{ROOT}/runs/{queued.json()['run_id']}"
 
-                stopped = await admin.post(hold_url, json=action)
-                assert stopped.status_code == 200, stopped.text
+                # Pause a real tool after it reads evidence and before it returns the result.
+                evidence_read = asyncio.Event()
+                return_result = asyncio.Event()
+                recheck = PostgresToolPolicy.require_current
+
+                async def wait_after_read(self, context, tool):
+                    if context.run_id == live_id and tool.key == SUBMISSION_HISTORY:
+                        evidence_read.set()
+                        await return_result.wait()
+                    await recheck(self, context, tool)
+
+                with monkeypatch.context() as paused:
+                    paused.setattr(PostgresToolPolicy, "require_current", wait_after_read)
+                    async with asyncio.TaskGroup() as tasks:
+                        live_worker = tasks.create_task(worker.run_once())
+                        try:
+                            async with asyncio.timeout(10):
+                                await evidence_read.wait()
+                            assert (await learner.get(live_url)).json()["state"] == "running"
+                            stopped = await admin.post(hold_url, json=action)
+                            assert stopped.status_code == 200, stopped.text
+                        finally:
+                            return_result.set()
+                    assert live_worker.result()
+
+                live = (await learner.get(live_url)).json()
+                assert live["state"] == "failed" and live["failure_code"] == "tool_unavailable"
+                assert live["result"] is None
+                live_trace = (await learner.get(f"{live_url}/trace")).json()
+                assert live_trace["finished_tool_calls"] == 1
+                assert [step["state"] for step in live_trace["steps"]] == ["failed"]
+                assert not await operator.fetchval(
+                    "SELECT EXISTS(SELECT 1 FROM learning_agent_checkpoints WHERE run_id=$1)",
+                    live_id,
+                )
                 view = stopped.json()
                 assert view["state"] == "disabled" and view["disable_reason"] == action["reason"]
                 assert view["content_digest"] == original["content_digest"] and view["disabled_at"]

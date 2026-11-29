@@ -2,16 +2,19 @@
 
 import asyncio
 import secrets
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import httpx
+import pytest
 from conftest import connect
 from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from test_maintenance_authority import set_administrator
 from test_submission_create import setup_app
 
+from kf_oj.modules.learning.agent_tools import ScopedAgentTools
 from kf_oj.modules.learning.agent_worker import LearningWorker
+from kf_oj.modules.learning.public import TRAINING_CANDIDATES
 
 ROOT = "/api/v1/learning/agent"
 ORIGIN = "http://localhost:5173"
@@ -25,6 +28,19 @@ def test_published_skill_configuration_keeps_runs_on_explicitly_selected_version
         monkeypatch.setattr(module, "build_engine", lambda _: engine)
         operator = await connect(postgres_url)
         worker_engine = create_async_engine(postgres_url)
+        lost_plan = None
+
+        class ResponseLoss(httpx.ASGITransport):
+            async def handle_async_request(self, request):
+                nonlocal lost_plan
+                response = await super().handle_async_request(request)
+                if response.is_success and request.url.path.endswith("/training"):
+                    await response.aread()
+                    if lost_plan is None:
+                        lost_plan = response.json()
+                        await response.aclose()
+                        raise httpx.ReadError("response lost after save", request=request)
+                return response
 
         @event.listens_for(worker_engine.sync_engine, "connect")
         def restrict_worker(connection, _):
@@ -34,7 +50,7 @@ def test_published_skill_configuration_keeps_runs_on_explicitly_selected_version
 
         def http():
             return httpx.AsyncClient(
-                transport=httpx.ASGITransport(app), base_url=ORIGIN, headers={"origin": ORIGIN}
+                transport=ResponseLoss(app), base_url=ORIGIN, headers={"origin": ORIGIN}
             )
 
         async def login(client, username, *, reviewer=False):
@@ -74,10 +90,12 @@ def test_published_skill_configuration_keeps_runs_on_explicitly_selected_version
                 app.router.lifespan_context(app),
                 http() as author,
                 http() as learner,
+                http() as other_learner,
                 http() as reviewer,
             ):
                 await login(author, "runtime_author")
                 await login(learner, "runtime_reader")
+                await login(other_learner, "runtime_other_reader")
                 await login(reviewer, "runtime_reviewer", reviewer=True)
                 problem = await app.state.problems.import_directory(tmp_path / "import")
                 tools = [
@@ -137,7 +155,24 @@ def test_published_skill_configuration_keeps_runs_on_explicitly_selected_version
                 assert (await start(author, original)).status_code == 404
                 pending = await start(learner, original)
                 assert pending.status_code == 202, pending.text
-                run_url = f"{ROOT}/runs/{pending.json()['run_id']}"
+                run_id = UUID(pending.json()["run_id"])
+                run_url = f"{ROOT}/runs/{run_id}"
+
+                sessions = async_sessionmaker(worker_engine, expire_on_commit=False)
+                worker = LearningWorker(sessions)
+                invoke = ScopedAgentTools.invoke
+
+                async def stop_after_history(self, context, key, arguments):
+                    if key == TRAINING_CANDIDATES:
+                        raise asyncio.CancelledError()
+                    return await invoke(self, context, key, arguments)
+
+                with monkeypatch.context() as interrupted:
+                    interrupted.setattr(ScopedAgentTools, "invoke", stop_after_history)
+                    with pytest.raises(asyncio.CancelledError):
+                        await worker.run_once()
+                before = (await learner.get(f"{run_url}/trace")).json()
+                assert [step["state"] for step in before["steps"]] == ["succeeded", "running"]
 
                 change = await author.put(
                     draft,
@@ -162,15 +197,52 @@ def test_published_skill_configuration_keeps_runs_on_explicitly_selected_version
                 assert swapped.status_code == 200, swapped.text
                 assert swapped.json()["parameters"]["cycle_days"] == 42
 
-                worker = LearningWorker(async_sessionmaker(worker_engine, expire_on_commit=False))
-                assert await worker.run_once()
+                assert (await other_learner.put(newer_url, json=preferences)).status_code == 200
+                other_run = await start(other_learner, newer)
+                assert other_run.status_code == 202
+                other_url = f"{ROOT}/runs/{other_run.json()['run_id']}"
+                assert (await other_learner.post(f"{run_url}/cancel")).status_code == 404
+                assert (await learner.get(f"{other_url}/trace")).status_code == 404
+                await operator.execute(
+                    "UPDATE learning_agent_tasks SET lease_expires_at="
+                    " clock_timestamp() - interval '1 second' WHERE run_id=$1",
+                    run_id,
+                )
+                assert all(
+                    await asyncio.gather(worker.run_once(), LearningWorker(sessions).run_once())
+                )
                 done = (await learner.get(run_url)).json()
                 assert done["skill_version_id"] == original and done["state"] == "succeeded", done
                 assert (
                     done["result"]["cycle_days"] == 21 and done["result"]["sessions_per_week"] == 2
                 )
                 assert done["result"]["items"][0]["problem_version_id"] == str(problem)
-                assert (await learner.get(f"{run_url}/trace")).json()["finished_tool_calls"] == 2
+                trace = (await learner.get(f"{run_url}/trace")).json()
+                assert trace["attempts"] == trace["tool_calls"] == trace["finished_tool_calls"] == 2
+                assert [step["state"] for step in trace["steps"]] == [
+                    "succeeded",
+                    "failed",
+                    "succeeded",
+                ]
+                assert trace["steps"][0] == before["steps"][0]
+                other_done = (await other_learner.get(other_url)).json()
+                assert other_done["skill_version_id"] == newer
+                assert (
+                    other_done["state"] == "succeeded" and other_done["result"]["cycle_days"] == 42
+                )
+
+                assert (await other_learner.post(f"{run_url}/training")).status_code == 404
+                with pytest.raises(httpx.ReadError, match="response lost after save"):
+                    await learner.post(f"{run_url}/training")
+                retries = await asyncio.gather(
+                    *(learner.post(f"{run_url}/training") for _ in range(2))
+                )
+                assert lost_plan is not None and all(reply.status_code == 200 for reply in retries)
+                assert {reply.json()["id"] for reply in retries} == {lost_plan["id"]}
+                own_plans = await learner.get("/api/v1/trainings")
+                assert [plan["id"] for plan in own_plans.json()["items"]] == [lost_plan["id"]]
+                assert (await other_learner.get("/api/v1/trainings")).json()["items"] == []
+
                 assert (await start(learner, original)).status_code == 404
                 queued = await start(learner, newer)
                 assert queued.status_code == 202

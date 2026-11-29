@@ -1,6 +1,7 @@
 """Versioned, server-owned tools and their dispatch boundary."""
 
 import asyncio
+import logging
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
 from types import MappingProxyType
@@ -8,6 +9,8 @@ from typing import Protocol
 from uuid import UUID
 
 from pydantic import BaseModel, ValidationError
+
+_LOG = logging.getLogger(__name__)
 
 
 class ToolDenied(PermissionError):
@@ -24,6 +27,10 @@ class ToolArgumentsInvalid(ValueError):
 
 class ToolResultInvalid(ValueError):
     """The tool returned a result outside its declared contract or budget."""
+
+
+class ToolExecutionFailed(RuntimeError):
+    """An authorized tool handler could not complete its work."""
 
 
 class ToolTimedOut(TimeoutError):
@@ -131,6 +138,14 @@ class ToolRegistry:
                     output = await tool.handler(parsed)
             except TimeoutError:
                 raise ToolTimedOut(retryable=tool.retry_on_timeout) from None
+            except RuntimeError as error:
+                _LOG.warning(
+                    "Learning tool %s v%d failed (%s)",
+                    key.name,
+                    key.version,
+                    type(error).__name__,
+                )
+                raise ToolExecutionFailed("learning tool could not complete") from None
             result = self._validated_result(tool, output)
             await policy.require_current(context, tool)
             return result

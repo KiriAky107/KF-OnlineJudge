@@ -42,6 +42,9 @@ const stepErrors: Record<string, string> = {
   learning_attempts_exhausted: '已用完接续次数',
   tool_timeout: '工具响应超时',
   tool_unavailable: '本次未获工具授权',
+  tool_arguments_invalid: '工具参数未通过校验',
+  tool_result_invalid: '工具结果未通过校验',
+  tool_execution_failed: '工具执行失败',
   tool_budget_exhausted: '已用完工具额度',
 }
 

@@ -544,20 +544,9 @@ class PostgresAgentStorage:
             return None if row is None else _run_record(row)
 
     async def workflow_input(self, running: AgentRun) -> StoredAgentLearningInput:
-        async with self._sessions() as db:
-            row = await db.scalar(
-                select(AgentWorkflowRow).where(
-                    AgentWorkflowRow.run_id.in_(
-                        self._owned_runs()
-                        .with_only_columns(AgentRunRow.id)
-                        .where(
-                            AgentRunRow.id == running.run_id,
-                            AgentRunRow.revision == running.revision,
-                            AgentRunRow.state == RunState.RUNNING.value,
-                        )
-                    )
-                )
-            )
+        async with self._sessions.begin() as db:
+            await self.require_running(db, running)
+            row = await db.get(AgentWorkflowRow, running.run_id)
             if row is None:
                 raise AgentRecordUnavailable("Agent workflow unavailable")
             return StoredAgentLearningInput.model_validate(row.input)
