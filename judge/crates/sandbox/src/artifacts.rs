@@ -55,6 +55,23 @@ impl SnapshotFile {
     pub fn bytes(&self) -> u64 {
         self.bytes
     }
+
+    /// Seal bytes already held by the caller without reopening a staged path.
+    pub fn from_bytes(bytes: &[u8]) -> io::Result<Self> {
+        let length = u64::try_from(bytes.len()).map_err(|_| refused("snapshot length"))?;
+        if length > MAX_SNAPSHOT_BYTES {
+            return Err(refused("snapshot ceiling"));
+        }
+        let mut target = File::from(rustix::fs::memfd_create(
+            "kf-artifact",
+            MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING | MemfdFlags::NOEXEC_SEAL,
+        )?);
+        target.write_all(bytes)?;
+        rustix::fs::fchmod(&target, Mode::from_raw_mode(0o444))?;
+        rustix::fs::fcntl_add_seals(&target, SEALS)?;
+        Self::from_received(readonly_handle(&target)?.into(), length)
+    }
+
     pub(crate) fn from_capture(capture: &crate::io::Capture) -> io::Result<Self> {
         let bytes = capture.status().retained;
         if bytes > MAX_SNAPSHOT_BYTES {

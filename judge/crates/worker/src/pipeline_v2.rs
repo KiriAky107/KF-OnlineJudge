@@ -155,14 +155,9 @@ impl<A: ArtifactPort> engine::PreparationPort for RuntimeAttempt<'_, A> {
                 .put("source", &mut source.as_slice(), m.source.bytes)
                 .map_err(artifact_error)?;
             let checked_source = if m.language == v2::Language::Python313 {
-                let file = publication
-                    .root()
-                    .snapshot_artifact("source", m.source.bytes)
-                    .map_err(artifact_error)?;
-                if snapshot_reference(&file)? != m.source {
-                    return Err(failure(v1::FailureCode::ArtifactUnavailable, true));
-                }
-                Some(file)
+                // The ordinary Worker holds the verified bytes. The sandbox
+                // still resolves the staged source independently.
+                Some(SnapshotFile::from_bytes(&source).map_err(artifact_error)?)
             } else {
                 None
             };
