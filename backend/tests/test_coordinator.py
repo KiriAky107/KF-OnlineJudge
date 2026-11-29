@@ -46,6 +46,7 @@ async def fixture(
     import_builder=import_fixture,
     node_policy=None,
     measurement_epochs=None,
+    recovery_seconds=1,
 ):
     _, policy = import_builder(tmp_path / "import")
     engine = create_async_engine(postgres_url)
@@ -90,7 +91,7 @@ async def fixture(
                 platform_token=platform,
                 admission=(node_policy or policy).model_dump(mode="json"),
                 lease_seconds=5,
-                recovery_seconds=1,
+                recovery_seconds=recovery_seconds,
             )
         )
     )
@@ -174,8 +175,12 @@ async def fixture(
             ).returncode
             != 0
         )
-        await c.execute(f"DROP ROLE {role}")
-        await c.close()
+        if c.is_closed():
+            c = await asyncpg.connect(url.set(drivername="postgresql").render_as_string())
+        try:
+            await c.execute(f"DROP ROLE {role}")
+        finally:
+            await c.close()
 
 
 def notice(eid):
@@ -505,6 +510,66 @@ def test_actual_report_transaction_rollback(postgres_url, tmp_path, monkeypatch)
     asyncio.run(run())
 
 
+def test_renewal_waits_for_brief_database_contention(postgres_url, tmp_path, monkeypatch):
+    async def run():
+        async with fixture(postgres_url, tmp_path, monkeypatch, recovery_seconds=60) as (
+            client,
+            connection,
+            workers,
+            _,
+            create,
+        ):
+            grant = await claim(client, await create(), workers[0])
+            pending = await create()
+
+            async def renew():
+                return await client.post(
+                    "/internal/renew",
+                    json=grant["binding"],
+                    headers=worker_headers(workers[0], grant),
+                )
+
+            async def wait_for_all_database_slots():
+                async with asyncio.timeout(2):
+                    while True:
+                        await connection.execute("SELECT pg_stat_clear_snapshot()")
+                        blocked = await connection.fetchval(
+                            """SELECT count(*) FROM pg_stat_activity
+                               WHERE usename=$1 AND wait_event_type='Lock'
+                                 AND query='SELECT pg_advisory_xact_lock(1262907471,0)'""",
+                            client.coordinator_role,
+                        )
+                        if blocked == 4:
+                            return
+                        await asyncio.sleep(0.01)
+
+            for brief in (True, False):
+                async with asyncio.TaskGroup() as requests:
+                    async with connection.transaction():
+                        await connection.execute("SELECT pg_advisory_xact_lock(1262907471,0)")
+                        for _ in range(4):
+                            requests.create_task(
+                                client.post(
+                                    "/internal/claim",
+                                    json=notice(pending.evaluation_id),
+                                    headers=worker_headers(workers[1]),
+                                )
+                            )
+                        await wait_for_all_database_slots()
+                        renewal = requests.create_task(renew())
+                        if brief:
+                            await asyncio.wait({renewal}, timeout=0.05)
+                        else:
+                            response = await asyncio.wait_for(renewal, timeout=1)
+                            assert response.status_code == 429, response.text
+                if brief:
+                    response = renewal.result()
+                    assert response.status_code == 200, response.text
+                    assert response.json()["expires_at_unix_ms"] > grant["expires_at_unix_ms"]
+
+    asyncio.run(run())
+
+
 def test_actual_expiry_stopping_quarantine_retry_and_old_attempt(
     postgres_url, tmp_path, monkeypatch
 ):
@@ -514,23 +579,61 @@ def test_actual_expiry_stopping_quarantine_retry_and_old_attempt(
             other = await create()
             w = workers[0]
             g = await claim(client, created, w)
-            # Expired server-side lease (not a client clock claim) causes actual recovery scan.
+            recovery_write = "UPDATE judge_attempts SET revoked_at=coalesce%"
+            competing_claim = "SELECT *,not_before<=clock_timestamp() due FROM evaluations%"
+
+            async def wait_for_blocked_queries(*patterns):
+                async with asyncio.timeout(4):
+                    while True:
+                        await c.execute("SELECT pg_stat_clear_snapshot()")
+                        blocked = await c.fetchval(
+                            """SELECT count(*) FROM pg_stat_activity
+                               WHERE datname=current_database() AND wait_event_type='Lock'
+                                 AND query LIKE ANY($1::text[])""",
+                            patterns,
+                        )
+                        if blocked == len(patterns):
+                            return
+                        await asyncio.sleep(0.01)
+
+            # Lock the attempt after making its deadline imminent. Recovery can lock the
+            # evaluation but cannot revoke the attempt until this transaction releases it.
+            attempt_id = UUID(g["binding"]["attempt_id"])
             await c.execute(
-                "UPDATE judge_attempts SET expires_at=clock_timestamp()-interval '1 second'"
+                "UPDATE judge_attempts SET expires_at=clock_timestamp()+interval '1 second' "
+                "WHERE id=$1",
+                attempt_id,
+            )
+            async with asyncio.TaskGroup() as requests:
+                async with c.transaction():
+                    await c.execute(
+                        "SELECT id FROM judge_attempts WHERE id=$1 FOR UPDATE", attempt_id
+                    )
+                    await wait_for_blocked_queries(recovery_write)
+                    late = requests.create_task(
+                        client.post(
+                            "/internal/claim",
+                            json=notice(created.evaluation_id),
+                            headers=worker_headers(workers[1]),
+                        )
+                    )
+                    await wait_for_blocked_queries(recovery_write, competing_claim)
+            assert late.result().status_code == 204
+            assert (
+                await c.fetchval(
+                    "SELECT count(*) FROM judge_attempts WHERE evaluation_id=$1",
+                    created.evaluation_id,
+                )
+                == 1
             )
             assert (
                 await client.post(
                     "/internal/renew", json=g["binding"], headers=worker_headers(w, g)
                 )
             ).status_code == 409
-            for _ in range(40):
-                pending = (
-                    await client.get("/internal/pending-stops", headers=worker_headers(w))
-                ).json()
-                if pending:
-                    break
-                await asyncio.sleep(0.05)
-            assert pending[0]["binding"] == g["binding"]
+            pending = (
+                await client.get("/internal/pending-stops", headers=worker_headers(w))
+            ).json()
             assert pending == [dict(binding=g["binding"], case_count=2)]
             stopped = dict(
                 schema_version=1, kind="judge.stopped", binding=g["binding"], cleanup_complete=False
@@ -584,6 +687,98 @@ def test_actual_expiry_stopping_quarantine_retry_and_old_attempt(
             assert (
                 await client.post("/internal/stopped", json=stopped, headers=worker_headers(w))
             ).status_code == 409
+
+    asyncio.run(run())
+
+
+def test_concurrent_cancel_and_report_keep_only_the_first_terminal_outcome(
+    postgres_url, tmp_path, monkeypatch
+):
+    async def run():
+        async with fixture(postgres_url, tmp_path, monkeypatch) as (
+            client,
+            connection,
+            workers,
+            platform,
+            create,
+        ):
+            worker = workers[0]
+
+            async def wait_for_writers(expected):
+                async with asyncio.timeout(2):
+                    while True:
+                        await connection.execute("SELECT pg_stat_clear_snapshot()")
+                        count = await connection.fetchval("""
+                            SELECT count(*) FROM pg_stat_activity
+                            WHERE datname = current_database() AND wait_event_type = 'Lock'
+                              AND (query LIKE 'SELECT state,current_attempt_id FROM evaluations%'
+                                OR query LIKE 'SELECT e.*,a.worker_id,%FOR UPDATE OF e,a')
+                        """)
+                        if count == expected:
+                            return
+                        await asyncio.sleep(0.01)
+
+            for winner in ("cancel", "report"):
+                created = await create()
+                evaluation = created.evaluation_id
+                grant = await claim(client, created, worker)
+                await stages(client, worker, grant)
+                report = synthetic_report(grant, await manifest(connection, grant))
+                requests = {
+                    "cancel": {
+                        "json": notice(evaluation),
+                        "headers": {"Authorization": "Bearer " + platform},
+                    },
+                    "report": {"json": report, "headers": worker_headers(worker, grant)},
+                }
+                order = (winner, next(action for action in requests if action != winner))
+                async with asyncio.TaskGroup() as group:
+                    async with connection.transaction():
+                        await connection.execute(
+                            "SELECT id FROM evaluations WHERE id=$1 FOR UPDATE", evaluation
+                        )
+                        calls = {}
+                        for position, action in enumerate(order, 1):
+                            calls[action] = group.create_task(
+                                client.post(f"/internal/{action}", **requests[action])
+                            )
+                            await wait_for_writers(position)
+
+                assert calls["cancel"].result().status_code == 204
+                if winner == "cancel":
+                    assert calls["report"].result().status_code == 409
+                    stopped = await client.post(
+                        "/internal/stopped",
+                        json={
+                            "schema_version": 1,
+                            "kind": "judge.stopped",
+                            "binding": grant["binding"],
+                            "cleanup_complete": True,
+                        },
+                        headers=worker_headers(worker),
+                    )
+                    assert stopped.status_code == 204
+                    expected = ("cancelled", "cancelled", False, 0)
+                else:
+                    assert calls["report"].result().status_code == 204
+                    expected = ("finished", "accepted", True, len(report["cases"]))
+
+                assert (
+                    await client.post("/internal/report", **requests["report"])
+                ).status_code == calls["report"].result().status_code
+                state = await connection.fetchrow(
+                    """SELECT e.state, e.verdict, e.final_report_digest IS NOT NULL,
+                       (SELECT count(*) FROM case_results WHERE evaluation_id=e.id)
+                       FROM evaluations e WHERE e.id=$1""",
+                    evaluation,
+                )
+                assert tuple(state) == expected
+                assert (
+                    await connection.fetchval(
+                        "SELECT count(*) FROM judge_attempts WHERE evaluation_id=$1", evaluation
+                    )
+                    == 1
+                )
 
     asyncio.run(run())
 
