@@ -51,6 +51,13 @@ const problem = ref<components['schemas']['ProblemDetail'] | null>(null)
 const { language, code, state, save } = useCodeDraft(id)
 const session = useSession()
 const dock = ref<InstanceType<typeof ProblemDock>>()
+watch(
+  [dock, () => route.query.panel],
+  ([workspace, panel]) => {
+    if (!props.versionId && panel === 'notes') workspace?.open('notes')
+  },
+  { flush: 'post' },
+)
 const requestedSelfTestSample = computed(() => {
   const value = route.query.selfTestSample
   if (!problem.value || typeof value !== 'string' || !/^[1-9]\d{0,4}$/.test(value)) return null

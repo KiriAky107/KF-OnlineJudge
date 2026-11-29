@@ -1,7 +1,7 @@
 //! Explicit v2 preparation and typed program execution; legacy wire stays separate.
 //! Ports own clocks/cancellation/storage/execution; this module is pure domain.
 use super::submission::{
-    ControlPort, ExpectedPort, SkipReason, SkippedCase, StageFailure, classify,
+    ControlPort, ExpectedPort, SkipReason, SkippedCase, StageFailure, classify, compare_expected,
 };
 use crate::{ExecutionKind, Observation};
 use kf_contracts::judging_v2::*;
@@ -182,7 +182,7 @@ pub fn judge_submission<P: PreparationPort + RunPort + ExpectedPort + ControlPor
                                     if bytes.len() as u64 == c.expected.bytes
                                         && bytes.len() as u64 <= m.run_limits.stdout_bytes =>
                                 {
-                                    classify(&o, &bytes)
+                                    compare_expected(p, &o, &bytes)
                                 }
                                 Ok(_) => {
                                     failure_code = Some(FailureCode::ArtifactUnavailable);
@@ -312,6 +312,7 @@ mod tests {
         prepares: usize,
         runs: usize,
         expected_reads: usize,
+        compared_cases: usize,
         cancel_after: usize,
         clock: u64,
         advance_us: u64,
@@ -370,6 +371,9 @@ mod tests {
         fn stage(&mut self, _: Stage, _: Option<u16>) -> Result<(), StageFailure> {
             Ok(())
         }
+        fn comparison_completed(&mut self, _: u64) {
+            self.compared_cases += 1;
+        }
     }
     fn fixture(language: &str) -> (JobManifest, LeaseBinding, Digest, Port) {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -401,6 +405,7 @@ mod tests {
             prepares: 0,
             runs: 0,
             expected_reads: 0,
+            compared_cases: 0,
             cancel_after: usize::MAX,
             clock: 0,
             advance_us: 0,
@@ -420,6 +425,7 @@ mod tests {
             p.observations[0].stderr = b"diagnostic\0".to_vec();
             let r = judge_submission(&mut p, &m, b, d.clone()).unwrap();
             assert_eq!(p.expected_reads, 0);
+            assert_eq!(p.compared_cases, 0);
             assert_eq!(r.report.verdict, Verdict::Accepted);
             let output = r.report.self_test_output.as_ref().unwrap();
             assert_eq!(output.stdout, "arbitrary�output");
@@ -435,6 +441,7 @@ mod tests {
             let r = judge_submission(&mut p, &m, b, d).unwrap();
             assert_eq!(p.prepares, 1);
             assert_eq!(p.runs, m.cases.len());
+            assert_eq!(p.compared_cases, m.cases.len());
             assert_eq!(r.report.verdict, Verdict::Accepted);
             assert_eq!(r.report.run_memory_peak_bytes, None);
             assert_eq!(r.report.compilation.cpu_time_us, None);

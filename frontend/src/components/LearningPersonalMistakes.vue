@@ -6,7 +6,7 @@ import { ApiError, csrfHeaders, errorText, unwrap } from '../api/transport'
 import { diagnosticCategories } from '../lib/diagnostic'
 
 type Mistake = components['schemas']['PersonalMistake']
-const props = defineProps<{ revision: number }>()
+const props = defineProps<{ revision: number; requestId?: string }>()
 const emit = defineEmits<{
   withdrawn: [requestId: string]
   practice: [requestId: string, minutes?: number]
@@ -37,12 +37,24 @@ async function load(before?: string) {
   loading.value = true
   error.value = ''
   try {
-    const page = unwrap(
-      await api.GET('/api/v1/learning/agent/mistakes', {
-        params: { query: { before } },
-        signal: fetchSignal,
-      }),
-    )
+    const page = props.requestId
+      ? {
+          items: [
+            unwrap(
+              await api.GET(path, {
+                params: { path: { request_id: props.requestId } },
+                signal: fetchSignal,
+              }),
+            ),
+          ],
+          next_before: null,
+        }
+      : unwrap(
+          await api.GET('/api/v1/learning/agent/mistakes', {
+            params: { query: { before } },
+            signal: fetchSignal,
+          }),
+        )
     if (fetchSignal.aborted) return
     items.value = before ? [...items.value, ...page.items] : page.items
     cursor.value = page.next_before

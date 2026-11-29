@@ -31,6 +31,7 @@ const favoritePending = ref('')
 const actionError = ref('')
 let controller: AbortController | undefined
 let copyController: AbortController | undefined
+let favoriteController: AbortController | undefined
 
 async function load() {
   controller?.abort()
@@ -38,7 +39,6 @@ async function load() {
   expanded.value.clear()
   error.value = ''
   actionError.value = ''
-  favoritePending.value = ''
   loading.value = false
   if (!user.value) return
   controller = new AbortController()
@@ -87,8 +87,9 @@ function setExpanded(event: Event, version: string) {
   else expanded.value.delete(version)
 }
 async function toggleFavorite(item: Published) {
-  const signal = controller?.signal
-  if (!user.value || !signal || favoritePending.value) return
+  const catalogRequest = controller
+  if (!user.value || !catalogRequest || favoritePending.value) return
+  const { signal } = (favoriteController = new AbortController())
   favoritePending.value = item.skill_id
   actionError.value = ''
   try {
@@ -100,10 +101,10 @@ async function toggleFavorite(item: Published) {
         signal,
       }),
     )
-    if (signal.aborted || !page.value) return
-    if (favoritesOnly.value && !result.favorited) {
-      void load()
-    } else {
+    if (signal.aborted) return
+    if (controller !== catalogRequest || (favoritesOnly.value && !result.favorited)) {
+      await load()
+    } else if (page.value) {
       page.value.items = page.value.items.map((entry) =>
         entry.skill_id === item.skill_id ? { ...entry, favorited: result.favorited } : entry,
       )
@@ -111,18 +112,23 @@ async function toggleFavorite(item: Published) {
   } catch (cause) {
     if (!signal.aborted) actionError.value = errorText(cause)
   } finally {
-    if (!signal.aborted) favoritePending.value = ''
+    if (!signal.aborted) {
+      favoritePending.value = ''
+      favoriteController = undefined
+    }
   }
 }
 watch(
   () => user.value?.id,
   () => {
     copyController?.abort()
+    favoriteController?.abort()
     copying.value = ''
+    favoritePending.value = ''
     actionError.value = ''
     void load()
   },
-  { immediate: true },
+  { immediate: true, flush: 'sync' },
 )
 onMounted(async () => {
   if (user.value) return
@@ -135,6 +141,7 @@ onMounted(async () => {
 onUnmounted(() => {
   controller?.abort()
   copyController?.abort()
+  favoriteController?.abort()
 })
 </script>
 
@@ -198,6 +205,7 @@ onUnmounted(() => {
       </el-button>
       <el-button
         :disabled="!!favoritePending"
+        :loading="favoritePending === item.skill_id"
         :aria-pressed="item.favorited"
         @click="toggleFavorite(item)"
       >

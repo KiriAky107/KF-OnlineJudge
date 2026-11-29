@@ -182,8 +182,8 @@ _LEARNING_BOUNDARY = (
 
 
 _STREAM_CHANNELS = {
-    "response.output_text.delta": "answer",
-    "response.reasoning_text.delta": "reasoning",
+    "response.output_text.delta": ("answer", "message"),
+    "response.reasoning_text.delta": ("reasoning", "reasoning"),
 }
 
 
@@ -191,7 +191,7 @@ def _reasoning_text(items: list[dict], streamed: str) -> str:
     final = "\n".join(
         part["text"]
         for item in items
-        if item.get("type") == "reasoning"
+        if item.get("type") == "reasoning" and "role" not in item
         for part in (item.get("content") or ())
         if part.get("type") == "reasoning_text"
         and isinstance(part.get("text"), str)
@@ -208,11 +208,15 @@ async def _streamed_response(
     allow_tools: bool = False,
 ) -> tuple[dict, str]:
     response.raise_for_status()
-    parts: dict[str, list[str]] = {channel: [] for channel in _STREAM_CHANNELS.values()}
+    parts: dict[str, list[str]] = {channel: [] for channel, _ in _STREAM_CHANNELS.values()}
     published = dict.fromkeys(parts, 0.0)
+    item_types: dict[str, str] = {}
     async for event in _response_events(response):
         kind = event.get("type")
-        if (channel := _STREAM_CHANNELS.get(kind)) is not None:
+        if (source := _STREAM_CHANNELS.get(kind)) is not None:
+            channel, expected_item = source
+            if item_types and item_types.get(event.get("item_id")) != expected_item:
+                raise ValueError("Responses delta does not match its output item")
             delta = event["delta"]
             if not isinstance(delta, str) or "\x00" in delta:
                 raise ValueError("invalid Responses text delta")
@@ -231,10 +235,18 @@ async def _streamed_response(
                     else:
                         await on_output("answer", preview)
                     published[channel] = now
-        elif kind == "response.output_item.added" and not allow_tools:
-            item = event.get("item")
-            if isinstance(item, dict) and item.get("type") == "function_call":
+        elif kind in {"response.output_item.added", "response.output_item.done"}:
+            item = event["item"]
+            item_type = item["type"]
+            if (item_type == "message" and item.get("role") != "assistant") or (
+                item_type in {"reasoning", "function_call"} and "role" in item
+            ):
+                raise ValueError("invalid role in Responses output item")
+            if item_type == "function_call" and not allow_tools:
                 raise ValueError("model proposed an unavailable tool")
+            if isinstance(identifier := item.get("id"), str):
+                if item_types.setdefault(identifier, item_type) != item_type:
+                    raise ValueError("Responses output item changed its type")
         elif kind in {"response.completed", "response.incomplete", "response.failed"}:
             result = event["response"]
             if (
@@ -447,6 +459,8 @@ class ResponsesLearningHint:
                     instructions += (
                         "用户提到对拍、缩减、边界测量或上次诊断时，读取 batch_diagnostics。"
                         "可按已登记的类型建议发起诊断，由用户在聊天中确认。"
+                        "输入的 batch_diagnostics 是已核验的历史结果。工具的 results 只补充"
+                        "尚未提供的回执，两处一起用于答复。"
                         "已有结果只描述其实际分类，不据此推断所有测试或实际资源数值。"
                     )
         elif isinstance(content, PlanModelFacts):

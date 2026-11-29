@@ -32,6 +32,7 @@ pub trait ControlPort {
     fn elapsed_us(&self) -> u64;
     fn cancelled(&self) -> bool;
     fn stage(&mut self, stage: Stage, case_index: Option<u16>) -> Result<(), StageFailure>;
+    fn comparison_completed(&mut self, _duration_us: u64) {}
 }
 #[derive(Debug, Serialize)]
 pub struct SkippedCase {
@@ -80,6 +81,17 @@ pub(crate) fn classify(o: &Observation, expected: &[u8]) -> Verdict {
         ExecutionKind::Cancelled => Verdict::Cancelled,
         ExecutionKind::InfrastructureFailure => Verdict::SystemError,
     }
+}
+pub(crate) fn compare_expected(
+    port: &mut impl ControlPort,
+    observation: &Observation,
+    expected: &[u8],
+) -> Verdict {
+    let start = port.elapsed_us();
+    let verdict = classify(observation, expected);
+    let duration = port.elapsed_us().saturating_sub(start);
+    port.comparison_completed(duration);
+    verdict
 }
 fn failure(code: FailureCode) -> StageFailure {
     StageFailure {
@@ -204,7 +216,7 @@ pub fn judge_submission<P: CompilationPort + RunPort + ExpectedPort + ControlPor
                                     if bytes.len() as u64 == c.expected.bytes
                                         && bytes.len() as u64 <= m.run_limits.stdout_bytes =>
                                 {
-                                    classify(&o, &bytes)
+                                    compare_expected(p, &o, &bytes)
                                 }
                                 Ok(_) => {
                                     failure_code = Some(FailureCode::ArtifactUnavailable);
@@ -353,6 +365,7 @@ mod tests {
         calls: usize,
         compile_calls: usize,
         expected_calls: usize,
+        compared_cases: usize,
         cancel_after: usize,
         clock: u64,
         advance_us: u64,
@@ -411,6 +424,9 @@ mod tests {
         fn stage(&mut self, _: Stage, _: Option<u16>) -> Result<(), StageFailure> {
             Ok(())
         }
+        fn comparison_completed(&mut self, _: u64) {
+            self.compared_cases += 1;
+        }
     }
     fn fixture() -> (JobManifest, LeaseBinding, Digest) {
         let m: JobManifest = serde_json::from_str(include_str!(
@@ -441,6 +457,7 @@ mod tests {
             calls: 0,
             compile_calls: 0,
             expected_calls: 0,
+            compared_cases: 0,
             cancel_after: usize::MAX,
             clock: 0,
             advance_us: 0,
@@ -459,6 +476,7 @@ mod tests {
         p.observed[0].stderr = vec![255; 70000];
         let r = judge_submission(&mut p, &m, b, d.clone()).unwrap();
         assert_eq!(p.expected_calls, 0);
+        assert_eq!(p.compared_cases, 0);
         assert_eq!(r.report.verdict, Verdict::Accepted);
         let output = r.report.self_test_output.as_ref().unwrap();
         assert_eq!(output.stdout, "arbitrary output");
@@ -477,6 +495,7 @@ mod tests {
         let r = judge_submission(&mut p, &m, b, d).unwrap();
         assert_eq!(p.compile_calls, 1);
         assert_eq!(p.calls, m.cases.len());
+        assert_eq!(p.compared_cases, m.cases.len());
         assert_eq!(r.report.verdict, Verdict::Accepted);
         assert_eq!(r.report.run_cpu_time_us, Some(3 * m.cases.len() as u64));
         assert_eq!(r.report.run_memory_peak_bytes, None);

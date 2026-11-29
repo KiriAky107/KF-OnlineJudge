@@ -43,6 +43,12 @@ class PracticeAcceptanceCount(WireModel):
     accepted_count: int
 
 
+class PracticeHintAcceptanceCount(WireModel):
+    hint_before_first_attempt: bool
+    attempted_count: int
+    accepted_count: int
+
+
 class SelfTestComparisonCount(WireModel):
     cohort: SelfTestCohort
     completed_count: int
@@ -56,4 +62,5 @@ class PracticeObservations(WireModel):
     follow_up_days: int
     drafts: tuple[TrainingDraftCount, ...]
     practice: tuple[PracticeAcceptanceCount, ...]
+    hint_exposure: tuple[PracticeHintAcceptanceCount, ...]
     self_tests: tuple[SelfTestComparisonCount, ...]

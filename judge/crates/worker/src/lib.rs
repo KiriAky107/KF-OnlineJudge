@@ -136,3 +136,6 @@ mod java_entry;
 
 #[cfg(target_os = "linux")]
 pub mod consumer;
+
+#[cfg(target_os = "linux")]
+mod attempt_trace;

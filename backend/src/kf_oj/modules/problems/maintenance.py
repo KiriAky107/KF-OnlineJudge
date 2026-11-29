@@ -388,6 +388,7 @@ class ProblemMaintenance:
                 run_limits=previous.run_limits,
                 job_wall_time_us=previous.job_wall_time_us,
                 comparison=previous.comparison,
+                oi_case_points=previous.oi_case_points,
             )
             await persist_published_version(session, problem, version, cases)
             tags, difficulty = request.metadata.tags, request.metadata.difficulty

@@ -7,6 +7,7 @@ use kf_coordinator::{
 };
 use std::{net::SocketAddr, path::PathBuf};
 use tokio::net::TcpListener;
+use tracing_subscriber::{EnvFilter, filter::filter_fn, prelude::*};
 #[derive(Parser)]
 #[command(version, about = "KF persistent judge coordinator")]
 struct Cli {
@@ -71,6 +72,19 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
 }
 #[tokio::main]
 async fn main() -> std::process::ExitCode {
+    tracing_subscriber::registry()
+        .with(
+            tracing_subscriber::fmt::layer()
+                .with_writer(std::io::stderr)
+                .json()
+                .with_filter(filter_fn(|event| {
+                    event.target() == "kf_coordinator::attempt"
+                }))
+                .with_filter(
+                    EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("off")),
+                ),
+        )
+        .init();
     match run().await {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(_) => {

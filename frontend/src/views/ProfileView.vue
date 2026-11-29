@@ -1,62 +1,142 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api/client'
 import { errorText, unwrap } from '../api/transport'
 import type { components } from '../api/generated/schema'
+import { relatedMistakes, type MistakeLink } from '../api/relatedMistakes'
 import { useSession } from '../composables/useSession'
+import { profilePreview } from '../data/preview'
+import { confirmedMistakeReview } from '../lib/assistantNavigation'
 import { displayTime } from '../lib/presentation'
 import EmptyState from '../components/EmptyState.vue'
 import JudgementStatus from '../components/JudgementStatus.vue'
 import PanelCard from '../components/PanelCard.vue'
 import SubmissionHeatmap from '../components/SubmissionHeatmap.vue'
+import UiIcon from '../components/UiIcon.vue'
 
 const route = useRoute()
+const router = useRouter()
 const session = useSession()
 const owner = computed(() => {
   const user = session.user.value
   return user?.username === route.params.username ? user : null
 })
+const showingContests = computed(() => route.query.tab === 'contests')
+const showingSolved = computed(() => route.query.records === 'solved')
+const submissionMistakes = ref<Record<string, MistakeLink>>({})
 const page = ref<components['schemas']['SubmissionPage'] | null>(null)
-const titles = ref<Record<string, string>>({})
+const versions = computed(() => page.value?.problem_versions ?? {})
 const error = ref('')
 const activity = ref<components['schemas']['SubmissionActivity']>()
+const difficultyLevels = ref<components['schemas']['DifficultyLevel'][]>()
+const difficultyError = ref('')
 const activityError = ref('')
 const rating = ref<components['schemas']['ContestRating']>()
 const ratingError = ref('')
+const resumingTraining = ref(false)
+const resumeError = ref('')
+let resumeRequest: AbortController | undefined
 const limit = 100
 const languages = { c17: 'C17', cpp20: 'C++20', python313: 'Python 3.13', java21: 'Java 21' }
 const records = computed(() => page.value?.items ?? [])
-const judged = computed(() =>
-  records.value.filter((item) => item.state === 'finished' && item.verdict !== null),
+const solved = computed(() => {
+  const recent = new Map<string, components['schemas']['SubmissionSummary']>()
+  for (const record of records.value) {
+    if (
+      record.state === 'finished' &&
+      record.verdict === 'accepted' &&
+      !recent.has(record.problem_version_id)
+    ) {
+      recent.set(record.problem_version_id, record)
+      if (recent.size === 8) break
+    }
+  }
+  return [...recent.values()]
+})
+const submissionCount = computed(() =>
+  activity.value?.days.reduce((total, day) => total + day.count, 0),
 )
-const accepted = computed(() => judged.value.filter((item) => item.verdict === 'accepted'))
-const solved = computed(() => [...new Set(accepted.value.map((item) => item.problem_version_id))])
-const rate = computed(() =>
-  judged.value.length
-    ? new Intl.NumberFormat('zh-CN', { style: 'percent', maximumFractionDigits: 1 }).format(
-        accepted.value.length / judged.value.length,
-      )
-    : '—',
-)
+const difficultyLabels = { easy: '简单', medium: '中等', hard: '困难', unrated: '未标注' } as const
+const difficulties = computed(() => {
+  const counts = activity.value?.solved_by_difficulty
+  if (!counts) return undefined
+  const precise = activity.value?.solved_by_difficulty_key
+  if (precise) {
+    if (!difficultyLevels.value) return undefined
+    return [
+      ...difficultyLevels.value.map(({ key, label, color }) => ({
+        key,
+        label,
+        color,
+        count: precise[key] ?? 0,
+      })),
+      { key: 'unrated', label: '未标注', color: undefined, count: counts.unrated ?? 0 },
+    ]
+  }
+  return (Object.keys(difficultyLabels) as (keyof typeof difficultyLabels)[]).map((key) => ({
+    key,
+    label: difficultyLabels[key],
+    color: undefined,
+    count: counts[key] ?? 0,
+  }))
+})
+const solvedCount = computed(() => {
+  const counts = activity.value?.solved_by_difficulty
+  return counts ? Object.values(counts).reduce((total, count) => total + count, 0) : undefined
+})
 function problemTitle(version: string) {
-  return titles.value[version] ?? `题目版本 ${version.slice(0, 8)}`
+  return versions.value[version]?.title ?? `题目版本 ${version.slice(0, 8)}`
+}
+
+async function resumeTraining() {
+  if (!owner.value || resumingTraining.value) return
+  const request = new AbortController()
+  resumeRequest = request
+  const { signal } = request
+  resumingTraining.value = true
+  resumeError.value = ''
+  try {
+    const plans = unwrap(await api.GET('/api/v1/trainings', { signal }))
+    if (signal.aborted) return
+    const target = plans.resume
+    await router.push(
+      target
+        ? {
+            name: 'training-detail',
+            params: { id: target.training_id },
+            query: { tab: 'problems', problem: target.problem_version_id },
+          }
+        : { path: '/trainings', query: { progress: 'active' } },
+    )
+  } catch (cause) {
+    if (!signal.aborted) resumeError.value = errorText(cause)
+  } finally {
+    if (!signal.aborted) resumingTraining.value = false
+  }
 }
 
 watch(
-  owner,
+  () => owner.value?.id,
   async (user, _, onCleanup) => {
     page.value = null
-    titles.value = {}
+    submissionMistakes.value = {}
     error.value = ''
     activity.value = undefined
     activityError.value = ''
+    difficultyLevels.value = undefined
+    difficultyError.value = ''
     rating.value = undefined
     ratingError.value = ''
+    resumingTraining.value = false
+    resumeError.value = ''
     if (!user) return
 
     const request = new AbortController()
-    onCleanup(() => request.abort())
+    onCleanup(() => {
+      request.abort()
+      resumeRequest?.abort()
+    })
     const { signal } = request
     const loadRating = api
       .GET('/api/v1/contests/my-rating', { signal })
@@ -76,55 +156,139 @@ watch(
       .catch((cause) => {
         if (!signal.aborted) activityError.value = errorText(cause)
       })
+    const loadDifficultyLevels = api
+      .GET('/api/v1/problems/difficulty-levels', { signal })
+      .then(unwrap)
+      .then((result) => {
+        if (!signal.aborted) difficultyLevels.value = result
+      })
+      .catch((cause) => {
+        if (!signal.aborted) difficultyError.value = errorText(cause)
+      })
     try {
       const result = unwrap(
-        await api.GET('/api/v1/submissions', { params: { query: { limit } }, signal }),
+        await api.GET('/api/v1/submissions', {
+          params: { query: { limit, include_problem_versions: true } },
+          signal,
+        }),
       )
       if (signal.aborted) return
       page.value = result
-      if (result.items.length) {
-        const catalog = await api.GET('/api/v1/problems', {
-          params: { query: { limit } },
-          signal,
-        })
-        if (!signal.aborted && catalog.data) {
-          titles.value = Object.fromEntries(
-            catalog.data.items.map((item) => [item.version_id, item.title]),
-          )
-        }
+      const findings = await relatedMistakes(
+        'submission',
+        result.items.slice(0, 8).map((item) => item.submission_id),
+        signal,
+      )
+      if (!signal.aborted) {
+        submissionMistakes.value = Object.fromEntries(
+          findings.map((finding) => [finding.submission_id, finding]),
+        )
       }
     } catch (cause) {
       if (!signal.aborted && page.value === null) error.value = errorText(cause)
     } finally {
-      await Promise.all([loadActivity, loadRating])
+      await Promise.all([loadActivity, loadDifficultyLevels, loadRating])
     }
   },
-  { immediate: true },
+  { immediate: true, flush: 'sync' },
 )
 </script>
 
 <template>
-  <template v-if="owner">
-    <div class="profile-banner">
-      <span class="avatar profile-avatar" aria-hidden="true">{{
-        owner.username[0]?.toUpperCase()
-      }}</span>
-      <div>
-        <p>个人主页</p>
-        <h1>{{ owner.username }}</h1>
-        <span v-if="owner.capabilities?.problem_maintenance" class="tag">管理员</span>
-      </div>
-      <div class="profile-actions">
-        <RouterLink class="el-button" to="/trainings">我的训练</RouterLink>
-        <RouterLink class="el-button el-button--primary" to="/submissions">全部提交</RouterLink>
-      </div>
+  <div v-if="owner" class="profile-shell">
+    <div class="profile-overview" :class="{ 'profile-overview--wide': showingContests }">
+      <section class="panel profile-identity-card">
+        <div class="profile-identity-row">
+          <div class="profile-identity">
+            <span class="avatar profile-avatar" aria-hidden="true">{{
+              owner.username[0]?.toUpperCase()
+            }}</span>
+            <div>
+              <h1>{{ owner.username }}</h1>
+              <span v-if="owner.capabilities?.problem_maintenance" class="tag">管理员</span>
+            </div>
+          </div>
+          <div class="profile-actions">
+            <el-button type="primary" :loading="resumingTraining" @click="resumeTraining">
+              继续训练
+            </el-button>
+            <RouterLink class="el-button" to="/trainings">我的训练</RouterLink>
+          </div>
+        </div>
+        <p v-if="resumeError" role="alert">{{ resumeError }}</p>
+        <dl class="profile-summary">
+          <div class="profile-stat profile-stat--submissions">
+            <dt><UiIcon name="submissions" />近 365 天提交</dt>
+            <dd>{{ submissionCount?.toLocaleString('zh-CN') ?? '—' }}</dd>
+          </div>
+          <div class="profile-stat profile-stat--solved">
+            <dt><UiIcon name="problems" />近 365 天通过题数</dt>
+            <dd>{{ solvedCount?.toLocaleString('zh-CN') ?? '—' }}</dd>
+          </div>
+          <div class="profile-stat profile-stat--oi">
+            <dt><UiIcon name="rankings" />OI 得分</dt>
+            <dd>{{ activity?.oi_score?.toLocaleString('zh-CN') ?? '—' }}</dd>
+          </div>
+          <div class="profile-stat profile-stat--rating">
+            <dt><UiIcon name="contests" />CF 得分</dt>
+            <dd>{{ rating ? (rating.rating?.toLocaleString('zh-CN') ?? '未定级') : '—' }}</dd>
+          </div>
+        </dl>
+      </section>
+      <PanelCard
+        v-if="!showingContests"
+        class="profile-progress"
+        title="解题难度分布"
+        icon="problems"
+      >
+        <p class="small muted profile-progress-caption">
+          近 365 天按题目去重，以最近通过版本的难度归类。
+        </p>
+        <p v-if="activityError" role="alert">{{ activityError }}</p>
+        <p v-else-if="!activity" role="status">正在读取解题记录…</p>
+        <p v-else-if="activity.solved_by_difficulty_key && difficultyError" role="alert">
+          {{ difficultyError }}
+        </p>
+        <p v-else-if="activity.solved_by_difficulty_key && !difficultyLevels" role="status">
+          正在读取难度档位…
+        </p>
+        <p v-else-if="!difficulties" class="small muted">暂时没有难度统计</p>
+        <dl v-else class="solved-difficulties">
+          <div
+            v-for="row in difficulties"
+            :key="row.color ? `level:${row.key}` : row.key"
+            :data-difficulty="row.key"
+            :style="{ '--difficulty-ink': row.color }"
+          >
+            <dt>{{ row.label }}</dt>
+            <dd>
+              <progress :value="row.count" :max="solvedCount || 1" :aria-label="row.label" />
+              <span>{{ row.count }}</span>
+            </dd>
+          </div>
+        </dl>
+      </PanelCard>
     </div>
-    <PanelCard class="profile-calendar" title="交题热力图" icon="rankings">
+    <nav class="panel profile-nav" aria-label="个人主页">
+      <RouterLink :to="{ path: route.path }" :aria-current="!showingContests ? 'page' : undefined">
+        <UiIcon name="submissions" /> 练习动态
+      </RouterLink>
+      <RouterLink
+        :to="{ path: route.path, query: { tab: 'contests' } }"
+        :aria-current="showingContests ? 'page' : undefined"
+      >
+        <UiIcon name="contests" /> 比赛
+      </RouterLink>
+      <RouterLink :to="{ name: 'profile-notes', params: { username: owner.username } }">
+        <UiIcon name="document" /> 我的笔记
+      </RouterLink>
+    </nav>
+    <PanelCard v-if="!showingContests" class="profile-calendar" title="交题热力图" icon="rankings">
       <SubmissionHeatmap v-if="activity" :activity="activity" />
       <p v-else-if="activityError" role="alert">{{ activityError }}</p>
       <p v-else role="status">正在读取交题活动…</p>
     </PanelCard>
-    <PanelCard class="profile-calendar" title="比赛评分" icon="contests">
+    <PanelCard v-if="showingContests" class="profile-calendar" title="比赛评分" icon="contests">
       <p v-if="ratingError" role="alert">{{ ratingError }}</p>
       <p v-else-if="!rating" role="status">正在读取比赛评分…</p>
       <p v-else-if="rating.rating === null" class="muted">
@@ -185,72 +349,102 @@ watch(
         </p>
       </template>
     </PanelCard>
-    <p v-if="error" role="alert">{{ error }}</p>
-    <p v-else-if="!page" role="status">正在读取提交记录…</p>
-    <template v-else>
-      <p v-if="page.next_after" class="small muted">统计范围为最近 {{ limit }} 条提交。</p>
-      <div class="summary-grid profile-stats">
-        <div class="summary-card">
-          <p>提交数</p>
-          <strong>{{ records.length }}</strong>
-        </div>
-        <div class="summary-card">
-          <p>通过的题目版本</p>
-          <strong>{{ solved.length }}</strong>
-        </div>
-        <div class="summary-card">
-          <p>已判提交通过率</p>
-          <strong>{{ rate }}</strong>
-        </div>
-      </div>
-      <div class="content-with-aside">
-        <div class="stack">
-          <PanelCard title="最近提交" icon="submissions">
-            <el-table :data="records.slice(0, 8)" empty-text="暂无提交">
-              <el-table-column label="题目" min-width="140">
-                <template #default="{ row }">
+    <template v-if="!showingContests">
+      <div class="profile-lower">
+        <PanelCard title="近期记录" icon="submissions">
+          <template #actions>
+            <RouterLink class="text-link" to="/submissions"
+              >全部提交 <UiIcon name="arrow"
+            /></RouterLink>
+          </template>
+          <nav class="profile-record-nav" aria-label="近期记录">
+            <RouterLink
+              :to="{ path: route.path }"
+              :aria-current="!showingSolved ? 'page' : undefined"
+            >
+              最近提交
+            </RouterLink>
+            <RouterLink
+              :to="{ path: route.path, query: { records: 'solved' } }"
+              :aria-current="showingSolved ? 'page' : undefined"
+            >
+              最近通过
+            </RouterLink>
+          </nav>
+          <p v-if="error" role="alert">{{ error }}</p>
+          <p v-else-if="!page" role="status">正在读取记录…</p>
+          <template v-else-if="showingSolved">
+            <p v-if="!solved.length" class="profile-record-empty muted">暂无通过记录</p>
+            <ul v-else class="profile-record-list" aria-label="最近通过的题目版本">
+              <li
+                v-for="row in solved"
+                :key="row.problem_version_id"
+                class="profile-record profile-record--solved"
+              >
+                <div class="profile-record-main">
+                  <RouterLink
+                    v-if="versions[row.problem_version_id]?.available"
+                    :to="'/problems/' + row.problem_version_id"
+                    class="text-link"
+                  >
+                    {{ problemTitle(row.problem_version_id) }}
+                  </RouterLink>
+                  <span v-else>{{ problemTitle(row.problem_version_id) }}</span>
+                  <small v-if="versions[row.problem_version_id]?.available === false" class="muted">
+                    题目暂不可用
+                  </small>
+                </div>
+                <span class="profile-record-language">{{ languages[row.language] }}</span>
+                <time :datetime="row.created_at">{{ displayTime(row.created_at) }}</time>
+              </li>
+            </ul>
+          </template>
+          <template v-else>
+            <p v-if="!records.length" class="profile-record-empty muted">暂无提交</p>
+            <ul v-else class="profile-record-list" aria-label="最近提交">
+              <li
+                v-for="row in records.slice(0, 8)"
+                :key="row.submission_id"
+                class="profile-record"
+              >
+                <div class="profile-record-main">
                   <RouterLink :to="'/submissions/' + row.submission_id" class="text-link">
                     {{ problemTitle(row.problem_version_id) }}
                   </RouterLink>
-                </template>
-              </el-table-column>
-              <el-table-column label="语言" width="105">
-                <template #default="{ row }">{{
-                  languages[row.language as keyof typeof languages]
-                }}</template>
-              </el-table-column>
-              <el-table-column label="状态" min-width="95">
-                <template #default="{ row }">
-                  <JudgementStatus
-                    :state="row.state"
-                    :verdict="row.verdict"
-                    :language="row.language"
-                  />
-                </template>
-              </el-table-column>
-              <el-table-column label="提交时间" min-width="155">
-                <template #default="{ row }">
-                  <time :datetime="row.created_at">{{ displayTime(row.created_at) }}</time>
-                </template>
-              </el-table-column>
-            </el-table>
-          </PanelCard>
-        </div>
-        <div class="stack">
-          <PanelCard title="通过的题目版本" icon="problems">
-            <p v-if="!solved.length" class="small muted">暂无通过记录</p>
-            <ul v-else class="solved-versions">
-              <li v-for="version in solved" :key="version">
-                <RouterLink :to="'/problems/' + version" class="text-link">{{
-                  problemTitle(version)
-                }}</RouterLink>
+                  <RouterLink
+                    v-if="submissionMistakes[row.submission_id]"
+                    :to="confirmedMistakeReview(submissionMistakes[row.submission_id]!)"
+                    class="small text-link mistake-link"
+                  >
+                    按错因复盘
+                  </RouterLink>
+                </div>
+                <span class="profile-record-language">{{ languages[row.language] }}</span>
+                <JudgementStatus
+                  :state="row.state"
+                  :verdict="row.verdict"
+                  :language="row.language"
+                />
+                <time :datetime="row.created_at">{{ displayTime(row.created_at) }}</time>
               </li>
             </ul>
-          </PanelCard>
-        </div>
+          </template>
+        </PanelCard>
+        <PanelCard class="profile-preview" title="成就与贡献" icon="contests">
+          <dl class="profile-preview-list">
+            <div>
+              <dt><UiIcon name="contests" />成就</dt>
+              <dd>{{ profilePreview.achievement }}</dd>
+            </div>
+            <div>
+              <dt><UiIcon name="trainings" />贡献</dt>
+              <dd>{{ profilePreview.contribution }}</dd>
+            </div>
+          </dl>
+        </PanelCard>
       </div>
     </template>
-  </template>
+  </div>
   <EmptyState v-else title="公开个人资料尚未开放">
     <RouterLink
       v-if="session.user.value"
@@ -263,15 +457,226 @@ watch(
 </template>
 
 <style scoped>
-.profile-avatar {
-  background: var(--el-color-primary-light-9);
-  color: var(--el-color-primary-dark-2);
+.profile-shell {
+  display: grid;
+  gap: 0.85rem;
+  max-width: 72rem;
+  margin-inline: auto;
 }
-.profile-stats {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+.profile-overview,
+.profile-lower {
+  display: grid;
+  gap: 0.85rem;
+  grid-template-columns: minmax(0, 1.7fr) minmax(18rem, 1fr);
+}
+.profile-overview--wide {
+  grid-template-columns: minmax(0, 1fr);
+}
+.profile-identity-card {
+  display: grid;
+  align-content: space-between;
+  gap: 0.95rem;
+  padding: 1.12rem;
+  background: linear-gradient(
+    150deg,
+    color-mix(in srgb, var(--accent-bg) 65%, var(--surface)),
+    var(--surface) 72%
+  );
+}
+.profile-identity-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.82rem 1rem;
+}
+.profile-identity {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.profile-identity h1 {
+  margin: 0 0 0.16rem;
+  color: var(--strong-ink);
+  font-size: clamp(1.35rem, 3vw, 1.72rem);
+  line-height: 1.24;
+  font-weight: 720;
+}
+.profile-avatar {
+  flex: 0 0 auto;
+  width: 3.65rem;
+  height: 3.65rem;
+  border: 1px solid var(--accent-border);
+  border-radius: 1.05rem;
+  font-size: 1.47rem;
+  font-weight: 700;
+  background: var(--accent-bg);
+  color: var(--accent-ink);
+}
+.profile-actions {
+  flex-wrap: wrap;
+  margin-left: 0;
+}
+.profile-actions .el-button + .el-button {
+  margin-left: 0;
+}
+.profile-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.55rem;
+  margin: 0;
+}
+.profile-stat {
+  --stat-background: var(--accent-bg);
+  --stat-ink: var(--accent-ink);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 0.68rem 0.72rem;
+  border-radius: 0.72rem;
+  background: var(--stat-background);
+}
+.profile-stat--solved {
+  --stat-background: var(--success-soft);
+  --stat-ink: var(--success-ink);
+}
+.profile-stat--oi {
+  --stat-background: var(--violet-soft);
+  --stat-ink: var(--violet-ink);
+}
+.profile-stat--rating {
+  --stat-background: var(--warn-soft);
+  --stat-ink: var(--warn-ink);
+}
+.profile-summary dt {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  color: var(--stat-ink);
+  line-height: 1.35;
+  font-size: 0.76rem;
+}
+.profile-summary dt .el-icon {
+  flex: 0 0 auto;
+}
+.profile-summary dd {
+  margin: 0.32rem 0 0;
+  color: var(--strong-ink);
+  font-size: 1.35rem;
+  line-height: 1.2;
+  font-weight: 710;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.profile-progress-caption {
+  margin-top: 0;
+}
+.profile-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.15rem 0.6rem;
+  padding: 0.28rem 0.65rem;
+}
+.profile-nav a,
+.profile-record-nav a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.55rem 0.65rem;
+  border-radius: var(--el-border-radius-base);
+  color: var(--secondary-ink);
+}
+.profile-nav a:hover,
+.profile-nav a[aria-current='page'],
+.profile-record-nav a:hover,
+.profile-record-nav a[aria-current='page'] {
+  background: var(--accent-bg);
+  color: var(--accent-ink);
 }
 .profile-calendar {
-  margin-block: 0.9rem;
+  min-width: 0;
+}
+.profile-lower {
+  grid-template-columns: minmax(0, 1fr) minmax(15rem, 0.36fr);
+  align-items: start;
+}
+.profile-record-nav {
+  display: flex;
+  gap: 0.4rem;
+  margin-bottom: 0.7rem;
+}
+.profile-record-nav a {
+  font-size: 0.86rem;
+}
+.profile-record-list {
+  display: grid;
+  gap: 0.35rem;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.profile-record {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 5.4rem 5rem 9rem;
+  align-items: center;
+  gap: 0.45rem 0.65rem;
+  min-width: 0;
+  padding: 0.65rem 0.8rem;
+  border-radius: 0.62rem;
+  background: var(--surface-soft);
+}
+.profile-record--solved {
+  grid-template-columns: minmax(0, 1fr) 5.4rem 9rem;
+}
+.profile-record-main {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 620;
+}
+.profile-record-main small {
+  display: block;
+  margin-block-start: 0.15rem;
+  font-weight: 400;
+}
+.profile-record-language,
+.profile-record time {
+  color: var(--secondary-ink);
+  font-size: 0.78rem;
+}
+.profile-record time {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+.profile-record-empty {
+  margin: 0;
+  padding: 1rem 0.8rem;
+  border-radius: 0.62rem;
+  background: var(--surface-soft);
+}
+.profile-preview-list {
+  display: grid;
+  gap: 0.7rem;
+  margin: 0.25rem 0 0;
+}
+.profile-preview-list div {
+  padding: 0.72rem;
+  border: 1px solid var(--line);
+  border-radius: 0.65rem;
+  background: var(--surface-soft);
+}
+.profile-preview-list dt {
+  display: flex;
+  align-items: center;
+  gap: 0.42rem;
+  color: var(--secondary-ink);
+  font-size: 0.82rem;
+}
+.profile-preview-list dd {
+  margin: 0.28rem 0 0;
+  color: var(--strong-ink);
+  font-weight: 600;
 }
 .rating-summary {
   display: flex;
@@ -295,16 +700,83 @@ watch(
 .rating-fall {
   color: var(--danger-ink);
 }
-.solved-versions {
-  display: grid;
-  gap: 8px;
-  list-style: none;
-  padding: 0;
-  margin: 0;
+.mistake-link {
+  display: block;
+  margin-block-start: 0.15rem;
+  font-weight: 400;
 }
-@media (max-width: 560px) {
-  .profile-stats {
-    grid-template-columns: 1fr;
+.solved-difficulties {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr));
+  gap: 0.45rem 1.15rem;
+  margin: 0.75rem 0 0;
+  font-size: 0.82rem;
+}
+.solved-difficulties div {
+  display: grid;
+  gap: 0.1rem;
+}
+.solved-difficulties dd {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 1.8rem;
+  align-items: center;
+  gap: 0.65rem;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+.solved-difficulties progress {
+  appearance: none;
+  width: 100%;
+  height: 0.45rem;
+  border: 0;
+  border-radius: 100px;
+  background: var(--surface-raised);
+}
+.solved-difficulties progress::-webkit-progress-bar {
+  border-radius: inherit;
+  background: var(--surface-raised);
+}
+.solved-difficulties progress::-webkit-progress-value {
+  border-radius: inherit;
+  background: var(--difficulty-ink, var(--muted));
+}
+.solved-difficulties progress::-moz-progress-bar {
+  border-radius: inherit;
+  background: var(--difficulty-ink, var(--muted));
+}
+.solved-difficulties [data-difficulty='easy'] {
+  --difficulty-ink: var(--success-ink);
+}
+.solved-difficulties [data-difficulty='medium'] {
+  --difficulty-ink: var(--warn-ink);
+}
+.solved-difficulties [data-difficulty='hard'] {
+  --difficulty-ink: var(--danger-ink);
+}
+@media (max-width: 920px) {
+  .profile-overview,
+  .profile-lower {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 600px) {
+  .profile-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .profile-record {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .profile-record-main {
+    grid-column: 1 / -1;
+  }
+  .profile-record time {
+    grid-column: 1 / -1;
+    text-align: start;
+  }
+  .profile-record--solved time {
+    grid-column: auto;
+    text-align: end;
   }
 }
 </style>

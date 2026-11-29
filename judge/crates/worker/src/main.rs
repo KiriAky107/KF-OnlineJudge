@@ -1,5 +1,6 @@
 use clap::{Parser, Subcommand};
 use std::{path::PathBuf, process::ExitCode};
+use tracing_subscriber::{EnvFilter, filter::filter_fn, prelude::*};
 #[derive(Parser)]
 #[command(
     version,
@@ -206,6 +207,18 @@ async fn main() -> ExitCode {
             }
         }
         Some(Command::Serve { config }) => {
+            tracing_subscriber::registry()
+                .with(
+                    tracing_subscriber::fmt::layer()
+                        .with_writer(std::io::stderr)
+                        .json()
+                        .with_filter(filter_fn(|event| event.target() == "kf_worker::attempt"))
+                        .with_filter(
+                            EnvFilter::try_from_default_env()
+                                .unwrap_or_else(|_| EnvFilter::new("off")),
+                        ),
+                )
+                .init();
             let c = match kf_worker::consumer::Config::load(&config) {
                 Ok(c) => c,
                 Err(_) => {

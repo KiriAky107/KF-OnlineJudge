@@ -1,4 +1,5 @@
 //! Ordinary transport adapter. AMQP is a bounded wake-up; claim is sole authority.
+use crate::attempt_trace::{AttemptTrace, micros_since};
 use crate::pipeline::{ArtifactPort, Attempt};
 use crate::{pipeline_v2::RuntimeAttempt, runtime_specs::AuthorizedJob};
 use futures_lite::{StreamExt, future::block_on};
@@ -502,15 +503,27 @@ fn execute(c: &Config, r: &Remote, g: Grant, stop: &AtomicBool) -> io::Result<()
     if g.binding.worker_id != c.worker_id {
         return Err(error());
     }
+    let mut trace = AttemptTrace::start(&g.binding, g.version);
     let artifacts = RemoteArtifacts {
         client: r.artifact_client.clone(),
         base: c.platform_url.trim_end_matches('/').into(),
         grant: g.clone(),
     };
-    let m = artifacts.manifest()?;
-    c.admission
-        .admit(&m, g.attempt_number)
-        .map_err(|_| error())?;
+    let manifest = artifacts.manifest();
+    if let Some(trace) = &mut trace {
+        trace.submission_id = match &manifest {
+            Ok(VersionedManifest::V1(m)) if !m.self_test => Some(m.submission_id),
+            Ok(VersionedManifest::V2(m)) if !m.self_test => Some(m.submission_id),
+            _ => None,
+        };
+        trace.event("manifest_read_finished", Some(manifest.is_ok()), None);
+    }
+    let m = manifest?;
+    let admission = c.admission.admit(&m, g.attempt_number).map_err(|_| error());
+    if let Some(trace) = trace {
+        trace.event("manifest_admission_finished", Some(admission.is_ok()), None);
+    }
+    admission?;
     let cancel = AtomicBool::new(false);
     let done = AtomicBool::new(false);
     let reason = Mutex::new(None);
@@ -580,7 +593,8 @@ fn execute(c: &Config, r: &Remote, g: Grant, stop: &AtomicBool) -> io::Result<()
                         manifest.job_wall_time_us,
                         &cancel,
                     )?
-                    .with_control(&mut control);
+                    .with_control(&mut control)
+                    .with_trace(trace);
                     versions::JudgementReport::V1(
                         judge_submission(
                             &mut adapter,
@@ -608,7 +622,8 @@ fn execute(c: &Config, r: &Remote, g: Grant, stop: &AtomicBool) -> io::Result<()
                         c.staging.clone(),
                         &cancel,
                     )?
-                    .with_control(&mut control);
+                    .with_control(&mut control)
+                    .with_trace(trace);
                     versions::JudgementReport::V2(
                         submission_v2::judge_submission(
                             &mut adapter,
@@ -634,7 +649,19 @@ fn execute(c: &Config, r: &Remote, g: Grant, stop: &AtomicBool) -> io::Result<()
                 .map_err(|_| error())?;
             // Same immutable report only; a transport ambiguity never becomes success.
             for _ in 0..3 {
-                match r.post("/internal/report", &report, Some(&g)) {
+                let started = trace.map(|trace| {
+                    trace.event("report_send_started", None, None);
+                    Instant::now()
+                });
+                let response = r.post("/internal/report", &report, Some(&g));
+                if let Some(trace) = trace {
+                    trace.event(
+                        "report_send_finished",
+                        Some(response.as_ref().is_ok_and(|r| r.status().as_u16() == 204)),
+                        started.map(micros_since),
+                    );
+                }
+                match response {
                     Ok(response) if response.status().as_u16() == 204 => return Ok(()),
                     Ok(response) => {
                         let failure = ControlFailure::http(response.status().as_u16());
@@ -651,6 +678,9 @@ fn execute(c: &Config, r: &Remote, g: Grant, stop: &AtomicBool) -> io::Result<()
         })();
         done.store(true, Ordering::Release);
         renew.join().map_err(|_| error())?;
+        if let Some(trace) = trace {
+            trace.event("attempt_transport_finished", Some(result.is_ok()), None);
+        }
         result
     })
 }
@@ -1156,6 +1186,186 @@ mod tests {
             g.version = version;
             g.manifest_digest = "f".repeat(64).try_into().unwrap();
             assert!(authorized_manifest(raw, &g).is_err());
+        }
+    }
+
+    #[test]
+    fn attempt_trace_records_failed_preparation_and_report_retry() {
+        use std::{
+            io::{BufRead, BufReader, Write},
+            net::TcpListener,
+        };
+        #[derive(Clone, Default)]
+        struct EventBuffer(Arc<Mutex<Vec<u8>>>);
+        impl Write for EventBuffer {
+            fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+                self.0.lock().unwrap().write(bytes)
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+
+        for (raw, admission) in [
+            (
+                include_bytes!("../../../../tests/fixtures/contracts/judge-manifest.valid.json")
+                    .as_slice(),
+                include_bytes!("../../../../tests/fixtures/contracts/judge-admission.valid.json")
+                    .as_slice(),
+            ),
+            (
+                include_bytes!(
+                    "../../../../tests/fixtures/contracts-v2/judge-manifest.valid-python313.json"
+                )
+                .as_slice(),
+                include_bytes!(
+                    "../../../../tests/fixtures/contracts-v2/judge-admission.valid.json"
+                )
+                .as_slice(),
+            ),
+        ] {
+            let m: VersionedManifest = decode_wire(raw).unwrap();
+            let mut g: Grant = decode_wire::<versions::LeaseGrant>(include_bytes!(
+                "../../../../tests/fixtures/contracts-v2/judge-lease.valid.json"
+            ))
+            .unwrap()
+            .into();
+            let mut c: Config = serde_json::from_value(config_value()).unwrap();
+            c.admission = decode_wire(admission).unwrap();
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            c.platform_url = format!("http://{}", listener.local_addr().unwrap());
+            c.coordinator_url = c.platform_url.clone();
+            g.binding.worker_id = c.worker_id;
+            g.binding.evaluation_id = m.evaluation_id();
+            g.version = m.version();
+            g.manifest_digest = format!("{:x}", Sha256::digest(m.canonical_bytes().unwrap()))
+                .try_into()
+                .unwrap();
+            g.expires_at_unix_ms = (SystemTime::now().duration_since(UNIX_EPOCH).unwrap()
+                + Duration::from_secs(30))
+            .as_millis()
+            .try_into()
+            .unwrap();
+
+            listener.set_nonblocking(true).unwrap();
+            let server = std::thread::spawn(move || {
+                let end = Instant::now() + Duration::from_secs(5);
+                let mut reports = Vec::new();
+                for (path, status, body) in [
+                    ("/manifest", 200, raw),
+                    ("/internal/stage", 204, b"".as_slice()),
+                    ("/artifacts/", 404, b"".as_slice()),
+                    ("/internal/report", 503, b"".as_slice()),
+                    ("/internal/report", 204, b"".as_slice()),
+                ] {
+                    let mut stream = loop {
+                        match listener.accept() {
+                            Ok((stream, _)) => break stream,
+                            Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                                assert!(Instant::now() < end, "no request for {path}");
+                                std::thread::sleep(Duration::from_millis(5));
+                            }
+                            Err(e) => panic!("fixture listener: {e}"),
+                        }
+                    };
+                    stream
+                        .set_read_timeout(Some(Duration::from_secs(2)))
+                        .unwrap();
+                    let mut reader = BufReader::new(&mut stream);
+                    let mut line = String::new();
+                    reader.read_line(&mut line).unwrap();
+                    assert!(line.split_whitespace().nth(1).unwrap().contains(path));
+                    let mut length = 0;
+                    loop {
+                        line.clear();
+                        assert!(reader.read_line(&mut line).unwrap() > 0);
+                        if line == "\r\n" {
+                            break;
+                        }
+                        if let Some(value) =
+                            line.to_ascii_lowercase().strip_prefix("content-length:")
+                        {
+                            length = value.trim().parse().unwrap();
+                        }
+                    }
+                    let mut payload = vec![0; length];
+                    reader.read_exact(&mut payload).unwrap();
+                    if path == "/internal/report" {
+                        reports.push(payload);
+                    }
+                    write!(
+                        stream,
+                        "HTTP/1.1 {status} Test\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    )
+                    .unwrap();
+                    stream.write_all(body).unwrap();
+                }
+                reports
+            });
+            let output = EventBuffer::default();
+            let capture = output.clone();
+            let subscriber = tracing_subscriber::fmt()
+                .json()
+                .with_writer(move || capture.clone())
+                .with_max_level(tracing::Level::DEBUG)
+                .finish();
+            let r = Remote::new(&c).unwrap();
+            tracing::subscriber::with_default(subscriber, || {
+                execute(&c, &r, g.clone(), &AtomicBool::new(false))
+            })
+            .unwrap();
+            let reports = server.join().unwrap();
+            assert_eq!(reports[0], reports[1]);
+            let report: versions::JudgementReport = decode_wire(&reports[0]).unwrap();
+            report
+                .validate_for_manifest(&m, &g.manifest_digest)
+                .unwrap();
+            let report: serde_json::Value = serde_json::from_slice(&reports[0]).unwrap();
+            assert_eq!(report["failure_code"], "artifact_unavailable");
+
+            let output = output.0.lock().unwrap();
+            let events: Vec<_> = std::str::from_utf8(&output)
+                .unwrap()
+                .lines()
+                .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+                .filter(|event| event["target"] == "kf_worker::attempt")
+                .map(|event| event["fields"].clone())
+                .collect();
+            assert_eq!(
+                events
+                    .iter()
+                    .map(|event| event["operation"].as_str().unwrap())
+                    .collect::<Vec<_>>(),
+                [
+                    "manifest_read_finished",
+                    "manifest_admission_finished",
+                    "execution_input_preparation_started",
+                    "report_send_started",
+                    "report_send_finished",
+                    "report_send_started",
+                    "report_send_finished",
+                    "attempt_transport_finished",
+                ]
+            );
+            assert_eq!(events[2]["stage"], "compiling");
+            assert_eq!(events[4]["success"], false);
+            assert_eq!(events[6]["success"], true);
+            for event in &events {
+                assert_eq!(event["evaluation_id"], report["binding"]["evaluation_id"]);
+                assert_eq!(event["attempt_id"], report["binding"]["attempt_id"]);
+                assert_eq!(event["worker_id"], report["binding"]["worker_id"]);
+                assert_eq!(event["fencing_version"], g.binding.fencing_version);
+                assert_eq!(event["protocol_version"], g.version);
+                assert!(!event.to_string().contains(g.lease_token.expose_secret()));
+                assert!(!event.to_string().contains(g.manifest_digest.as_str()));
+            }
+            assert!(
+                events
+                    .windows(2)
+                    .all(|pair| pair[0]["elapsed_us"].as_u64().unwrap()
+                        <= pair[1]["elapsed_us"].as_u64().unwrap())
+            );
         }
     }
     #[test]

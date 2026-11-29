@@ -18,7 +18,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from kf_oj.infra.db.base import Base
@@ -57,6 +57,14 @@ class ProblemVersion(CreatedAt, Base):
         CheckConstraint("job_wall_time_us BETWEEN 1000 AND 3600000000", name="job_wall"),
         CheckConstraint("judging_schema_version IN (1,2)", name="judging_schema"),
         CheckConstraint(
+            "oi_case_points IS NULL OR (array_ndims(oi_case_points) = 1 "
+            "AND cardinality(oi_case_points) BETWEEN 1 AND 256 "
+            "AND array_lower(oi_case_points, 1) = 1 "
+            "AND array_position(oi_case_points, NULL) IS NULL "
+            "AND 1 <= ALL(oi_case_points) AND 10000 >= ALL(oi_case_points))",
+            name="oi_case_points",
+        ),
+        CheckConstraint(
             "(judging_schema_version = 1 AND language_configurations IS NULL "
             "AND toolchain IS NOT NULL AND compile_limits IS NOT NULL "
             "AND run_limits IS NOT NULL AND job_wall_time_us IS NOT NULL) OR "
@@ -82,6 +90,7 @@ class ProblemVersion(CreatedAt, Base):
     run_limits: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
     job_wall_time_us: Mapped[int | None] = mapped_column(BigInteger)
     comparison: Mapped[str] = mapped_column(String(16), server_default="exact_bytes")
+    oi_case_points: Mapped[list[int] | None] = mapped_column(ARRAY(Integer))
     public_samples: Mapped[list[dict]] = mapped_column(JSONB)
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 

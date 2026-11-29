@@ -10,6 +10,7 @@ import httpx
 from conftest import connect
 from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
 from test_diagnostic_batch_queue_postgres import registered_boundary
 from test_problems import import_fixture, platform_role
 
@@ -107,6 +108,8 @@ def test_registered_batch_options_accept_only_the_original_confirming_session(
             }
             assert (await foreign.get(f"{_ROOT}/options", params=params)).status_code == 404
             provider_views = []
+            initial_receipts = []
+            complete_during_review = None
 
             class BatchReviewModel:
                 supports_review_mcp = True
@@ -116,6 +119,11 @@ def test_registered_batch_options_accept_only_the_original_confirming_session(
                     raise AssertionError("batch review must use its MCP session")
 
                 async def review_with_tools(self, content, resources, continue_request):
+                    initial_receipts.append(
+                        [outcome.model_dump(mode="json") for outcome in content.batch_diagnostics]
+                    )
+                    if complete_during_review is not None:
+                        await complete_during_review()
                     async with review_session(resources) as mcp:
                         available = (await mcp.list_tools()).tools
                         assert any(tool.name == "batch_diagnostics" for tool in available)
@@ -144,7 +152,7 @@ def test_registered_batch_options_accept_only_the_original_confirming_session(
             finally:
                 await operator.close()
 
-            worker_engine = create_async_engine(postgres_url)
+            worker_engine = create_async_engine(postgres_url, poolclass=NullPool)
 
             @event.listens_for(worker_engine.sync_engine, "connect")
             def worker_role(connection, _):
@@ -199,6 +207,7 @@ def test_registered_batch_options_accept_only_the_original_confirming_session(
             first_review = await review(owner, session, "能测一下边界吗？")
             discovery = {"options": [{"title": offer.title, "purpose": "boundary"}], "results": []}
             assert provider_views == [discovery]
+            assert initial_receipts == [[]]
             assert (await owner.get(path)).status_code == 404
 
             body = params | {
@@ -253,12 +262,31 @@ def test_registered_batch_options_accept_only_the_original_confirming_session(
                 "summary": summary.model_dump(mode="json"),
             }
             await review(owner, session, "刚才的诊断是什么结果？")
-            assert provider_views[-1] == discovery | {
-                "results": [{"purpose": "boundary", "outcome": "resource_limit"}]
-            }
+            outcome = {"purpose": "boundary", "outcome": "resource_limit"}
+            assert initial_receipts[-1] == [outcome]
+            assert provider_views[-1] == discovery
+
+            second_path = f"{_ROOT}/{uuid4()}"
+            assert (await owner.put(second_path, json=body)).status_code == 202
+            second_claim = await queue.claim()
+            assert second_claim and second_claim.request_id != claim.request_id
+
+            async def finish_second():
+                await queue.acknowledge_batch_stopped(second_claim, summary=summary)
+
+            complete_during_review = finish_second
+            await review(owner, session, "再核对新的诊断结果。")
+            complete_during_review = None
+            assert initial_receipts[-1] == [outcome]
+            assert provider_views[-1] == discovery | {"results": [outcome]}
+            await review(owner, session, "两次诊断都结束了吗？")
+            assert initial_receipts[-1] == [outcome, outcome]
+            assert provider_views[-1] == discovery
             await review(owner, await conversation(), "有这个对话的诊断吗？")
+            assert initial_receipts[-1] == []
             assert provider_views[-1] == discovery
             await review(new_session, session, "这个登录会话的诊断是什么？")
+            assert initial_receipts[-1] == []
             assert provider_views[-1] == discovery
             async with worker_engine.connect() as connection:
                 assert not await connection.scalar(
@@ -267,7 +295,7 @@ def test_registered_batch_options_accept_only_the_original_confirming_session(
                 assert not await connection.scalar(
                     text(
                         "SELECT has_function_privilege('kf_oj_platform',"
-                        "'kf_review_batch_context(uuid,bigint)','EXECUTE')"
+                        "'kf_review_batch_receipts(uuid,bigint,text[])','EXECUTE')"
                     )
                 )
             await worker_engine.dispose()
@@ -287,5 +315,32 @@ def test_registered_batch_options_accept_only_the_original_confirming_session(
             assert (await owner.get(following)).json()["state"] == "queued"
             assert (await owner.post(f"{following}/cancel")).status_code == 204
             assert (await owner.get(following)).json()["state"] == "cancelled"
+
+            # A retired registration may have filled the most recent receipt slots.
+            operator = await connect(postgres_url)
+            try:
+                await operator.executemany(
+                    """
+                    INSERT INTO learning_diagnostic_requests
+                    SELECT (jsonb_populate_record(
+                        NULL::learning_diagnostic_requests,
+                        to_jsonb(d) || jsonb_build_object(
+                            'id', $2::uuid, 'execution_id', $3::uuid,
+                            'batch_manifest_digest', $4::text,
+                            'finished_at', clock_timestamp()
+                        )
+                    )).*
+                    FROM learning_diagnostic_requests AS d WHERE d.id = $1
+                    """,
+                    [(claim.request_id, uuid4(), uuid4(), "0" * 64) for _ in range(8)],
+                )
+            finally:
+                await operator.close()
+            app.state.agent_learning.diagnostics = DiagnosticQueue(
+                app.state.sessions, app.state.identity, batch_offers=(offer,)
+            )
+            await review(owner, session, "还有登记中的诊断结果是什么？")
+            assert initial_receipts[-1] == [outcome, outcome]
+            assert provider_views[-1] == discovery
 
     asyncio.run(exercise())

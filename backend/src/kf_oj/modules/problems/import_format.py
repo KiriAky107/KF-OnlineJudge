@@ -17,6 +17,10 @@ from kf_oj.contracts.judging import (
 )
 
 FileName = Annotated[str, Field(strict=True, pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$")]
+type OICasePoints = Annotated[
+    tuple[Annotated[int, Field(strict=True, ge=1, le=10000)], ...],
+    Field(min_length=1, max_length=MAX_CASES),
+]
 
 
 class ImportCase(WireModel):
@@ -43,6 +47,9 @@ class ProblemImport(WireModel):
     job_wall_time_us: Annotated[int, Field(strict=True, ge=1000, le=MAX_JOB_WALL_US)]
     cases: Annotated[tuple[ImportCase, ...], Field(min_length=1, max_length=MAX_CASES)]
     samples: Annotated[tuple[ImportSample, ...], Field(max_length=10)]
+    oi_case_points: OICasePoints | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
     @model_validator(mode="after")
     def unique(self) -> Self:
@@ -52,6 +59,8 @@ class ProblemImport(WireModel):
             raise ValueError("duplicate testcase key")
         if len({(c.input_file, c.expected_file) for c in self.cases}) != len(self.cases):
             raise ValueError("duplicate testcase reference")
+        if self.oi_case_points is not None and len(self.oi_case_points) != len(self.cases):
+            raise ValueError("OI scoring requires a point value for each case")
         return self
 
 
@@ -66,6 +75,9 @@ class ProblemImportV2(WireModel):
     comparison: Literal["exact_bytes"]
     cases: Annotated[tuple[ImportCase, ...], Field(min_length=1, max_length=MAX_CASES)]
     samples: Annotated[tuple[ImportSample, ...], Field(max_length=10)]
+    oi_case_points: OICasePoints | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
     @property
     def languages(self) -> tuple[v2.Language, ...]:
@@ -79,6 +91,8 @@ class ProblemImportV2(WireModel):
             raise ValueError("duplicate testcase key")
         if len({(case.input_file, case.expected_file) for case in self.cases}) != len(self.cases):
             raise ValueError("duplicate testcase reference")
+        if self.oi_case_points is not None and len(self.oi_case_points) != len(self.cases):
+            raise ValueError("OI scoring requires a point value for each case")
         return self
 
 

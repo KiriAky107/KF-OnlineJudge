@@ -1,9 +1,14 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import type { components } from '../api/generated/schema'
 
 const props = defineProps<{ activity: components['schemas']['SubmissionActivity'] }>()
 const selected = ref('')
+const viewport = ref<HTMLDivElement>()
+onMounted(() => {
+  const element = viewport.value
+  if (element) element.scrollLeft = element.scrollWidth
+})
 // The API supplies calendar days in its declared time zone. UTC is used here only for date arithmetic.
 const millisPerDay = 86_400_000
 const weeks = computed(() => {
@@ -26,8 +31,10 @@ const weeks = computed(() => {
         level: count >= 10 ? 4 : count >= 5 ? 3 : count >= 2 ? 2 : count,
       }
     })
-    weeks.push({ days, month: days.find((day) => day?.month)?.month })
+    const month = days.reduce<number | undefined>((latest, day) => day?.month ?? latest, undefined)
+    weeks.push({ days, month })
   }
+  if (weeks[0] && weeks[1]?.month) weeks[0].month = undefined
   return weeks
 })
 const submissions = computed(() => props.activity.days.reduce((total, day) => total + day.count, 0))
@@ -40,7 +47,7 @@ const submissions = computed(() => props.activity.days.reduce((total, day) => to
     <span>{{ activity.start }} 至 {{ activity.end }}</span>
     <span>北京时间</span>
   </div>
-  <div class="calendar-scroll" tabindex="0" aria-label="最近 365 天每日提交">
+  <div ref="viewport" class="calendar-scroll" tabindex="0" aria-label="最近 365 天每日提交">
     <div class="calendar">
       <div class="weekdays" aria-hidden="true"><span>一</span><span>三</span><span>五</span></div>
       <div v-for="(week, index) in weeks" :key="index" class="week">

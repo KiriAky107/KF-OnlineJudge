@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel
-from sqlalchemy import func, select
+from sqlalchemy import ARRAY, Text, cast, func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from kf_oj.contracts.agent_api import (
@@ -126,6 +126,7 @@ from kf_oj.runtime.tools import (
     ToolBudgetExceeded,
     ToolContext,
     ToolDenied,
+    ToolExecutionFailed,
     ToolKey,
     ToolResultInvalid,
     ToolTimedOut,
@@ -136,6 +137,7 @@ _FAILURE_CODES = {
     TimeoutError: "tool_timeout",
     ToolResultInvalid: "tool_result_invalid",
     ToolArgumentsInvalid: "tool_arguments_invalid",
+    ToolExecutionFailed: "tool_execution_failed",
     ToolBudgetExceeded: "tool_budget_exhausted",
     ToolDenied: "tool_unavailable",
     LearningEvidenceUnavailable: "evidence_unavailable",
@@ -988,6 +990,7 @@ class AgentLearning:
         running: AgentRun,
         result: SubmissionReviewResult,
         facts: ReviewModelFacts,
+        initial_batch_receipts: set[UUID],
     ) -> dict[ReviewResourceName, Callable[[], Awaitable[str]]]:
         anchor = result.records[0]
         code = review_model_facts(result, include_code_counts=True)
@@ -1045,7 +1048,11 @@ class AgentLearning:
                         "options": [
                             {"title": offer.title, "purpose": offer.purpose} for offer in offers
                         ],
-                        "results": [row.model_dump(mode="json") for row in outcomes],
+                        "results": [
+                            outcome.model_dump(mode="json")
+                            for request_id, outcome in outcomes.items()
+                            if request_id not in initial_batch_receipts
+                        ],
                     },
                     ensure_ascii=False,
                 )
@@ -1055,27 +1062,34 @@ class AgentLearning:
 
     async def _review_batches(
         self, principal: Principal, running: AgentRun, result: SubmissionReviewResult
-    ) -> tuple[tuple[RegisteredBatchOffer, ...], tuple[ReviewBatchOutcome, ...]]:
-        async with self._sessions.begin() as db:
-            await self._review_resource_access(db, principal, running, "batch_diagnostics")
-            view = await db.scalar(
-                select(func.kf_review_batch_context(running.run_id, running.revision))
-            )
-        if view is None:
-            return (), ()
+    ) -> tuple[tuple[RegisteredBatchOffer, ...], dict[UUID, ReviewBatchOutcome]]:
         anchor = result.records[0]
-        offers = {
-            offer.manifest_sha256: offer
+        offered = tuple(
+            offer
             for offer in self._review_batch_offers
             if offer.problem_version_id == anchor.problem_version_id
-            and offer.language == view["language"]
+        )
+        async with self._sessions.begin() as db:
+            await self._review_resource_access(db, principal, running, "batch_diagnostics")
+            if not offered:
+                return (), {}
+            digests = cast([offer.manifest_sha256 for offer in offered], ARRAY(Text))
+            view = await db.scalar(
+                select(func.kf_review_batch_receipts(running.run_id, running.revision, digests))
+            )
+        if view is None:
+            return (), {}
+        offers = {
+            offer.manifest_sha256: offer for offer in offered if offer.language == view["language"]
         }
-        outcomes = tuple(
-            ReviewBatchOutcome(purpose=row["purpose"], outcome=row["outcome"])
+        outcomes = {
+            UUID(row["request_id"]): ReviewBatchOutcome(
+                purpose=row["purpose"], outcome=row["outcome"]
+            )
             for row in view["outcomes"]
             if (offer := offers.get(row["manifest_sha256"])) is not None
             and row["purpose"] == offer.purpose
-        )
+        }
         return tuple(offers.values())[:8], outcomes
 
     async def _add_model_hint[
@@ -1173,6 +1187,7 @@ class AgentLearning:
         choices = ()
         guarded_diagnostic = False
         review_resources = None
+        initial_batch_receipts: set[UUID] = set()
         if isinstance(content, GuidedChatModelFacts):
             invocation = "responses-guided-chat-v1"
             level = chat.bounded_hint_level() if chat is not None else None
@@ -1218,7 +1233,9 @@ class AgentLearning:
             if content.question is not None and isinstance(result, SubmissionReviewResult):
                 previous_invocations += ("responses-review-mcp-v1", "responses-review-mcp-v2")
                 if isinstance(model, ReviewResourceModel) and model.supports_review_mcp:
-                    review_resources = self._review_resources(principal, running, result, content)
+                    review_resources = self._review_resources(
+                        principal, running, result, content, initial_batch_receipts
+                    )
                     previous_invocations += (invocation,)
                     invocation = "responses-review-mcp-v2"
         elif isinstance(content, GuidedHelpModelFacts):
@@ -1372,7 +1389,10 @@ class AgentLearning:
                 if "batch_diagnostics" in review_resources:
                     assert isinstance(result, SubmissionReviewResult)
                     _, outcomes = await self._review_batches(principal, running, result)
-                    content = content.model_copy(update={"batch_diagnostics": outcomes})
+                    initial_batch_receipts.update(outcomes)
+                    content = content.model_copy(
+                        update={"batch_diagnostics": tuple(outcomes.values())}
+                    )
                 if isinstance(model, StreamingReviewModel):
                     hint = await model.stream_review(
                         content,
@@ -1651,7 +1671,7 @@ class AgentLearning:
                         sequence = await storage.last_step_sequence(running)
                         try:
                             verified = await workflow.verify_review_evidence(parameters, target)
-                        except (ToolBudgetExceeded, ToolTimedOut):
+                        except (ToolBudgetExceeded, ToolTimedOut, ToolExecutionFailed):
                             verified = None
                         if verified is not None:
                             result = result.model_copy(

@@ -2,7 +2,7 @@
 import DisclosureHeading from '../components/DisclosureHeading.vue'
 import { ElInputNumber, vLoading } from 'element-plus'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api/client'
 import { csrfHeaders, errorText, unwrap } from '../api/transport'
 import { trainingIntent } from '../api/trainingIntent'
@@ -18,6 +18,7 @@ import TrainingGoalCoverage from '../components/TrainingGoalCoverage.vue'
 import TrainingPrerequisites from '../components/TrainingPrerequisites.vue'
 import TrainingTimingSource from '../components/TrainingTimingSource.vue'
 const { user, refresh } = useSession()
+const route = useRoute()
 const router = useRouter()
 const overview = ref<components['schemas']['LearningOverview'] | null>(null)
 const page = ref<components['schemas']['TrainingPage'] | null>(null)
@@ -27,6 +28,13 @@ const officialRequest = new AbortController()
 const search = ref('')
 const progressFilter = ref<'all' | 'active' | 'completed'>('all')
 const progressFilters = { all: '全部', active: '待完成', completed: '已完成' } as const
+watch(
+  () => route.query.progress,
+  (progress) => {
+    progressFilter.value = progress === 'active' ? 'active' : 'all'
+  },
+  { immediate: true },
+)
 const visiblePlans = computed(() => {
   const name = search.value.trim().toLocaleLowerCase()
   return (
@@ -158,7 +166,7 @@ watch(
     rankingProfile.value = ''
     title.value = '个人训练计划'
     search.value = ''
-    progressFilter.value = 'all'
+    progressFilter.value = route.query.progress === 'active' ? 'active' : 'all'
     void load()
   },
   { immediate: true },

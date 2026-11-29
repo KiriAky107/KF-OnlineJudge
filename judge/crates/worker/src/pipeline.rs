@@ -1,5 +1,6 @@
 //! Ordinary adapter: fixed GNU command profiles, immutable digest verification,
 //! bounded point-at-a-time data and injected Engine ports. No database or sudo.
+use crate::attempt_trace::{AttemptTrace, micros_since};
 use kf_contracts::judging::*;
 use kf_engine::{ExecutionKind, Observation, submission::*};
 use kf_sandbox::{
@@ -186,6 +187,7 @@ pub struct Attempt<'a, A: ArtifactPort> {
     deadline: Instant,
     program: Option<(ArtifactReference, SnapshotFile)>,
     control: Option<StageControl<'a>>,
+    trace: Option<AttemptTrace<'a>>,
 }
 impl<'a, A: ArtifactPort> Attempt<'a, A> {
     pub fn new(
@@ -213,6 +215,7 @@ impl<'a, A: ArtifactPort> Attempt<'a, A> {
             deadline,
             program: None,
             control: None,
+            trace: None,
         })
     }
     pub fn with_control(
@@ -220,6 +223,10 @@ impl<'a, A: ArtifactPort> Attempt<'a, A> {
         control: impl FnMut(Stage, Option<u16>) -> Result<(), StageFailure> + 'a,
     ) -> Self {
         self.control = Some(Box::new(control));
+        self
+    }
+    pub(crate) fn with_trace(mut self, trace: Option<AttemptTrace<'a>>) -> Self {
+        self.trace = trace;
         self
     }
     pub(crate) fn cap_deadline(mut self, deadline: Instant) -> Self {
@@ -239,13 +246,27 @@ impl<'a, A: ArtifactPort> Attempt<'a, A> {
             .clone()
             .validate_for_factory_client()
             .map_err(|_| stage_error(FailureCode::SandboxUnavailable, true))?;
+        if let Some(trace) = self.trace {
+            trace.event("execution_inputs_ready", None, None);
+        }
+        let request_started = self.trace.map(|_| Instant::now());
         let result = self.factory.execute_controlled(
             spec,
             publication.root(),
             Some(self.deadline),
             Some(self.cancellation),
         );
+        if let Some(trace) = self.trace {
+            trace.event(
+                "execution_rpc_finished",
+                Some(result.is_ok()),
+                request_started.map(micros_since),
+            );
+        }
         let cleanup = publication.cleanup().is_ok();
+        if let Some(trace) = self.trace {
+            trace.event("staging_cleanup_finished", Some(cleanup), None);
+        }
         let (result, pid) = result.map_err(|error| {
             if let Some(rejected) = error.get_ref().and_then(|e| e.downcast_ref::<kf_sandbox::rpc::Rejected>()) {
                 eprintln!("{}", serde_json::json!({"operation":"sandbox_rejected", "failure":rejected.failure, "cleanup_failure":rejected.cleanup_failure}));
@@ -484,9 +505,18 @@ impl<A: ArtifactPort> ControlPort for Attempt<'_, A> {
     }
     fn stage(&mut self, stage: Stage, index: Option<u16>) -> Result<(), StageFailure> {
         if let Some(control) = self.control.as_mut() {
-            control(stage, index)
-        } else {
-            Ok(())
+            control(stage, index)?;
+        }
+        if let Some(trace) = &mut self.trace {
+            trace.stage = Some(stage);
+            trace.case_index = index;
+            trace.event("execution_input_preparation_started", None, None);
+        }
+        Ok(())
+    }
+    fn comparison_completed(&mut self, duration_us: u64) {
+        if let Some(trace) = self.trace {
+            trace.event("answer_compared", None, Some(duration_us));
         }
     }
 }

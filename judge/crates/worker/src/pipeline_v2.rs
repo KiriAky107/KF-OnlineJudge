@@ -122,6 +122,13 @@ impl<'a, A: ArtifactPort> RuntimeAttempt<'a, A> {
         self.io = self.io.with_control(control);
         self
     }
+    pub(crate) fn with_trace(
+        mut self,
+        trace: Option<crate::attempt_trace::AttemptTrace<'a>>,
+    ) -> Self {
+        self.io = self.io.with_trace(trace);
+        self
+    }
     pub fn into_stages(self) -> Vec<StageEvidence> {
         self.io.stages
     }
@@ -391,6 +398,9 @@ impl<A: ArtifactPort> old::ControlPort for RuntimeAttempt<'_, A> {
     }
     fn stage(&mut self, stage: v1::Stage, index: Option<u16>) -> Result<(), old::StageFailure> {
         old::ControlPort::stage(&mut self.io, stage, index)
+    }
+    fn comparison_completed(&mut self, duration_us: u64) {
+        old::ControlPort::comparison_completed(&mut self.io, duration_us);
     }
 }
 pub fn judge_local(

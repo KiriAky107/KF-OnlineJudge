@@ -13,6 +13,7 @@ from kf_oj.contracts.learning_observations import (
     DiagnosticObservations,
     PracticeAcceptanceCount,
     PracticeCohort,
+    PracticeHintAcceptanceCount,
     PracticeObservations,
     SelfTestCohort,
     SelfTestComparisonCount,
@@ -21,6 +22,7 @@ from kf_oj.contracts.learning_observations import (
 )
 from kf_oj.modules.identity.public import AdministrationPort, Principal
 from kf_oj.modules.submissions.public import (
+    TrainingAcceptanceTotals,
     public_self_test_comparison_totals,
     training_acceptance_totals,
 )
@@ -33,7 +35,7 @@ from .agent_models import (
     AgentWorkflowRow,
 )
 from .diagnostic_models import DiagnosticRequestRow as Diagnostic
-from .models import LearningPlan, LearningPlanItem
+from .models import HintUsage, LearningPlan, LearningPlanItem
 
 _METHODS: tuple[DiagnosticMethod, ...] = ("optimization", "ubsan", "differential", "boundary")
 _PURPOSES: tuple[TrainingDraftPurpose, ...] = ("focused_training", "periodic_review")
@@ -151,11 +153,19 @@ def _practice_items(start, end):
             LearningPlanItem.version_id,
             LearningPlan.created_at.label("since"),
             (LearningPlan.created_at + _FOLLOW_UP).label("until"),
+            HintUsage.first_provided_at.label("first_hint_at"),
             source.label("source"),
         )
         .select_from(LearningPlan)
         .join(LearningPlanItem, LearningPlanItem.plan_id == LearningPlan.id)
         .outerjoin(AgentPlanLinkRow, AgentPlanLinkRow.plan_id == LearningPlan.id)
+        .outerjoin(
+            HintUsage,
+            and_(
+                HintUsage.owner_id == LearningPlan.owner_id,
+                HintUsage.version_id == LearningPlanItem.version_id,
+            ),
+        )
         .where(
             LearningPlan.created_at >= start - _FOLLOW_UP,
             LearningPlan.created_at < end - _FOLLOW_UP,
@@ -221,15 +231,29 @@ class LearningObservations:
             )
         practice = []
         for cohort in _PRACTICE_COHORTS:
-            exercise_count, attempted_count, accepted_count = counts.get(cohort, (0, 0, 0))
+            total = counts.get(cohort, TrainingAcceptanceTotals())
             practice.append(
                 PracticeAcceptanceCount(
                     cohort=cohort,
-                    exercise_count=exercise_count,
-                    attempted_count=attempted_count,
-                    accepted_count=accepted_count,
+                    exercise_count=total.exercises,
+                    attempted_count=total.attempted,
+                    accepted_count=total.accepted,
                 )
             )
+        hinted = sum(total.hinted for total in counts.values())
+        hinted_accepted = sum(total.hinted_accepted for total in counts.values())
+        hint_exposure = (
+            PracticeHintAcceptanceCount(
+                hint_before_first_attempt=False,
+                attempted_count=sum(row.attempted_count for row in practice) - hinted,
+                accepted_count=sum(row.accepted_count for row in practice) - hinted_accepted,
+            ),
+            PracticeHintAcceptanceCount(
+                hint_before_first_attempt=True,
+                attempted_count=hinted,
+                accepted_count=hinted_accepted,
+            ),
+        )
         self_tests = []
         for linked, cohort in _SELF_TEST_COHORTS:
             completed, compared, different = comparisons.get(linked, (0, 0, 0))
@@ -247,5 +271,6 @@ class LearningObservations:
             follow_up_days=_FOLLOW_UP.days,
             drafts=tuple(draft_entries),
             practice=tuple(practice),
+            hint_exposure=hint_exposure,
             self_tests=tuple(self_tests),
         )

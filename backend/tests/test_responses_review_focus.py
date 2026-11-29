@@ -17,6 +17,68 @@ from kf_oj.contracts.learning_model import (
 from kf_oj.infra.responses_model import ResponsesLearningHint
 
 
+@pytest.mark.parametrize(
+    ("item_type", "role", "delta_type"),
+    [
+        ("message", "developer", "output_text"),
+        ("reasoning", "user", "reasoning_text"),
+        ("reasoning", None, "output_text"),
+    ],
+)
+def test_stream_rejects_text_with_wrong_output_item(monkeypatch, item_type, role, delta_type):
+    original_client = httpx.AsyncClient
+    previews = []
+    output = {"id": "typed-fixture-item", "type": item_type}
+    if role is not None:
+        output["role"] = role
+    events = [
+        {"type": "response.output_item.added", "output_index": 0, "item": output},
+        {
+            "type": f"response.{delta_type}.delta",
+            "item_id": output["id"],
+            "output_index": 0,
+            "delta": "不属于该输出通道的测试片段。",
+        },
+        {
+            "type": "response.completed",
+            "response": {
+                "id": "fixture-response",
+                "model": "fixture-model",
+                "object": "response",
+                "status": "completed",
+                "output": [
+                    {
+                        "type": "message",
+                        "role": "assistant",
+                        "content": [{"type": "output_text", "text": "检查端点。"}],
+                    }
+                ],
+            },
+        },
+    ]
+
+    def respond(_request):
+        return httpx.Response(
+            200,
+            headers={"content-type": "text/event-stream"},
+            text="".join("data: " + json.dumps(event) + "\n\n" for event in events),
+        )
+
+    def local_client(**kwargs):
+        return original_client(transport=httpx.MockTransport(respond), **kwargs)
+
+    monkeypatch.setattr(httpx, "AsyncClient", local_client)
+    adapter = ResponsesLearningHint("http://127.0.0.1:12345", "fixture-model", None)
+
+    async def publish(channel, content):
+        previews.append((channel, content))
+
+    with pytest.raises(ModelHintUnavailable) as rejected:
+        asyncio.run(adapter.stream_hint(GuidedChatModelFacts(question="怎么检查边界？"), publish))
+    assert rejected.value.code == "model_invalid_response"
+    assert previews == []
+
+
 @pytest.mark.parametrize("reasoning_kind", ["text", "summary"])
 def test_deepseek_chat_streams_only_original_reasoning(monkeypatch, reasoning_kind):
     original_client = httpx.AsyncClient
@@ -59,6 +121,21 @@ def test_deepseek_chat_streams_only_original_reasoning(monkeypatch, reasoning_ki
             result["output"].insert(
                 0, {"type": "reasoning", "summary": [{"type": "summary_text", "text": "摘要。"}]}
             )
+            events[:0] = [
+                {
+                    "type": "response.output_item.added",
+                    "item": {"type": "message", "role": "assistant", "id": "message"},
+                },
+                {
+                    "type": "response.output_item.added",
+                    "item": {"type": "reasoning", "id": "reasoning"},
+                },
+            ]
+            for event in events:
+                if event["type"] == "response.output_text.delta":
+                    event["item_id"] = "message"
+                if event["type"] == "response.reasoning_text.delta":
+                    event["item_id"] = "reasoning"
         events.append({"type": "response.completed", "response": result})
         return httpx.Response(
             200,

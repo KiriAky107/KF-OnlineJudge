@@ -1,6 +1,20 @@
 """Owned submission projections. Infrastructure attempts never count as student attempts."""
 
-from sqlalchemy import String, and_, case, cast, func, or_, select, tuple_
+from sqlalchemy import (
+    DateTime,
+    String,
+    Uuid,
+    and_,
+    case,
+    cast,
+    column,
+    func,
+    or_,
+    select,
+    true,
+    tuple_,
+    values,
+)
 from sqlalchemy.dialects.postgresql import distinct_on
 
 from kf_oj.contracts.learning_model import (
@@ -14,6 +28,7 @@ from kf_oj.modules.submissions.public import (
     LearningPractice,
     LearningProgress,
     LearningRecord,
+    TrainingAcceptanceTotals,
 )
 
 ORDINARY = (
@@ -24,6 +39,11 @@ ORDINARY = (
     "time_limit_exceeded",
     "memory_limit_exceeded",
     "output_limit_exceeded",
+)
+_TRAINING_GRADES = and_(
+    Evaluation.state == "finished",
+    Evaluation.verdict.in_(ORDINARY),
+    Evaluation.failure_code.is_(None),
 )
 
 _REVIEW_CATEGORIES: dict[str, ReviewEvaluationCategory] = {
@@ -277,9 +297,7 @@ async def progress(session, principal, version_ids, *, since, as_of=None):
             Submission.account_id == principal.account_id,
             Submission.problem_version_id.in_(version_ids),
             Submission.created_at >= since,
-            Evaluation.state == "finished",
-            Evaluation.verdict.in_(ORDINARY),
-            Evaluation.failure_code.is_(None),
+            _TRAINING_GRADES,
         )
     )
     if as_of is not None:
@@ -305,6 +323,36 @@ async def progress(session, principal, version_ids, *, since, as_of=None):
         )
         for vid, rows in evidence.items()
     }
+
+
+async def training_item_activity(session, principal, items, *, as_of):
+    if as_of.utcoffset() is None or any(since.utcoffset() is None for _, _, since in items):
+        raise ValueError("timezone required")
+    if not items:
+        return {}
+    scope = values(
+        column("item_id", Uuid),
+        column("version_id", Uuid),
+        column("since", DateTime(timezone=True)),
+        name="training_items",
+    ).data(items)
+    query = (
+        select(scope.c.item_id, func.bool_or(Evaluation.verdict == "accepted"))
+        .select_from(scope)
+        .join(
+            Submission,
+            and_(
+                Submission.account_id == principal.account_id,
+                Submission.problem_version_id == scope.c.version_id,
+                Submission.created_at >= scope.c.since,
+                Submission.created_at <= as_of,
+            ),
+        )
+        .join(Evaluation, Evaluation.submission_id == Submission.id)
+        .where(_TRAINING_GRADES, Evaluation.updated_at <= as_of)
+        .group_by(scope.c.item_id)
+    )
+    return {item_id: accepted for item_id, accepted in await session.execute(query)}
 
 
 async def team_verdict_totals(session, cohort, version_ids, *, as_of):
@@ -342,7 +390,7 @@ async def team_verdict_totals(session, cohort, version_ids, *, as_of):
     return grouped
 
 
-async def acceptance_totals(session, cohort) -> dict[str, tuple[int, int, int]]:
+async def acceptance_totals(session, cohort) -> dict[str, TrainingAcceptanceTotals]:
     grade = (
         select(1)
         .select_from(Submission)
@@ -352,6 +400,7 @@ async def acceptance_totals(session, cohort) -> dict[str, tuple[int, int, int]]:
             Submission.problem_version_id == cohort.c.version_id,
             Evaluation.state == "finished",
             Evaluation.failure_code.is_(None),
+            Evaluation.final_report_digest.is_not(None),
         )
         .correlate(cohort)
     )
@@ -360,26 +409,34 @@ async def acceptance_totals(session, cohort) -> dict[str, tuple[int, int, int]]:
         Evaluation.updated_at < cohort.c.since,
         Evaluation.verdict == "accepted",
     ).exists()
-    during = grade.where(
-        Submission.created_at >= cohort.c.since,
-        Submission.created_at < cohort.c.until,
-        Evaluation.updated_at < cohort.c.until,
-        Evaluation.verdict.in_(ORDINARY),
+    during = (
+        grade.where(
+            Submission.created_at >= cohort.c.since,
+            Submission.created_at < cohort.c.until,
+            Evaluation.updated_at < cohort.c.until,
+            Evaluation.verdict.in_(ORDINARY),
+        )
+        .with_only_columns(
+            func.min(Submission.created_at).label("first_attempt"),
+            func.bool_or(Evaluation.verdict == "accepted").label("accepted"),
+        )
+        .lateral()
     )
+    hinted = cohort.c.first_hint_at < during.c.first_attempt
     rows = await session.execute(
         select(
             cohort.c.source,
             func.count(),
-            func.count().filter(during.exists()),
-            func.count().filter(during.where(Evaluation.verdict == "accepted").exists()),
+            func.count(during.c.first_attempt),
+            func.count().filter(during.c.accepted),
+            func.count().filter(hinted),
+            func.count().filter(hinted, during.c.accepted),
         )
-        .select_from(cohort)
+        .select_from(cohort.join(during, true()))
         .where(~already_passed)
         .group_by(cohort.c.source)
     )
-    return {
-        source: (assigned, attempted, accepted) for source, assigned, attempted, accepted in rows
-    }
+    return {row.source: TrainingAcceptanceTotals(*row[1:]) for row in rows}
 
 
 async def self_test_comparison_totals(session, start, end) -> dict[bool, tuple[int, int, int]]:
@@ -418,6 +475,8 @@ async def self_test_comparison_totals(session, start, end) -> dict[bool, tuple[i
         .join(Evaluation, Evaluation.self_test_id == SelfTestPublicComparison.self_test_id)
         .where(
             Evaluation.state == "finished",
+            Evaluation.final_report_digest.is_not(None),
+            report.is_not(None),
             Evaluation.updated_at >= start,
             Evaluation.updated_at < end,
         )

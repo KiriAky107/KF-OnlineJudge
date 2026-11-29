@@ -288,10 +288,16 @@ class TrainingDetail(TrainingSummary):
     )
 
 
+class TrainingResume(WireModel):
+    training_id: UUID
+    problem_version_id: UUID
+
+
 class TrainingPage(WireModel):
     limit: int = 50
     truncated: bool = False
     items: tuple[TrainingSummary, ...]
+    resume: TrainingResume | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class ConfirmTrainingPublication(WireModel):
@@ -350,6 +356,22 @@ class UpdateTrainingNote(WireModel):
 class ProblemNoteView(UpdateTrainingNote):
     problem_version_id: UUID
     updated_at: AwareDatetime | None
+
+
+class PersonalNote(WireModel):
+    source: Literal["problem", "training"]
+    id: UUID
+    problem_version_id: UUID
+    problem_title: str
+    problem_available: bool
+    note: str
+    training_id: UUID | None
+    training_title: str | None
+
+
+class PersonalNotePage(WireModel):
+    items: tuple[PersonalNote, ...]
+    next_after: str | None
 
 
 class UpdateTrainingFeedback(WireModel):

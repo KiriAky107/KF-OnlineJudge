@@ -24,6 +24,7 @@ from kf_oj.contracts.learning import (
     LearningParameters,
     LearningRecommendations,
     PeriodicReviewSchedule,
+    PersonalNotePage,
     PrerequisiteGap,
     ProblemNoteView,
     RecommendedProblem,
@@ -39,6 +40,7 @@ from kf_oj.contracts.learning import (
     TrainingPublicationPage,
     TrainingPublicationSummary,
     TrainingRankingProfile,
+    TrainingResume,
     TrainingSummary,
     TrainingTiming,
     feedback_priority,
@@ -64,6 +66,7 @@ from .models import (
     TrainingPublication,
     TrainingPublicationItemRow,
 )
+from .notes import personal_notes
 from .practice import first_hint_dates, recent_plan_dates, training_timing
 from .prerequisites import accepted_prerequisite_evidence
 from .public import (
@@ -1164,35 +1167,68 @@ class LearningService:
             ).all()
             truncated = len(plans) > 50
             plans = plans[:50]
+            if not plans:
+                return TrainingPage(items=())
+            versions = problems.learning_version_labels()
             rows = (
-                await session.scalars(
-                    select(LearningPlanItem)
+                await session.execute(
+                    select(
+                        LearningPlanItem.id,
+                        LearningPlanItem.plan_id,
+                        LearningPlanItem.version_id,
+                        versions.c.available.is_(True).label("available"),
+                    )
+                    .select_from(LearningPlanItem)
+                    .outerjoin(versions, versions.c.id == LearningPlanItem.version_id)
                     .where(LearningPlanItem.plan_id.in_([p.id for p in plans]))
                     .order_by(LearningPlanItem.position)
                 )
             ).all()
-            current = await problems.learning_versions(session, {r.version_id for r in rows})
             by_plan = {p.id: [] for p in plans}
             for row in rows:
                 by_plan[row.plan_id].append(row)
-            details = []
-            as_of = datetime.now(UTC)
+            activity = await records.learning_item_activity(
+                session,
+                principal,
+                tuple(
+                    (item.id, item.version_id, plan.created_at)
+                    for plan in plans
+                    for item in by_plan[plan.id]
+                ),
+                as_of=datetime.now(UTC),
+            )
+            summaries = []
+            resume = None
             for plan in plans:
                 items = by_plan[plan.id]
-                progress = await records.learning_progress(
-                    session,
-                    principal,
-                    {r.version_id for r in items},
-                    since=plan.created_at,
-                    as_of=as_of,
+                summaries.append(
+                    TrainingSummary(
+                        id=plan.id,
+                        title=plan.title,
+                        created_at=plan.created_at,
+                        rule_version=plan.rule_version,
+                        item_count=len(items),
+                        completed_count=sum(activity.get(item.id, False) for item in items),
+                    )
                 )
-                details.append(self._project(plan, items, current, progress))
+                if resume is None:
+                    remaining = [
+                        item
+                        for item in items
+                        if item.available and not activity.get(item.id, False)
+                    ]
+                    if remaining:
+                        target = next(
+                            (item for item in remaining if item.id in activity),
+                            remaining[0],
+                        )
+                        resume = TrainingResume(
+                            training_id=plan.id, problem_version_id=target.version_id
+                        )
             return TrainingPage(
                 truncated=truncated,
-                items=tuple(
-                    TrainingSummary(**d.model_dump(include=set(TrainingSummary.model_fields)))
-                    for d in details
-                ),
+                resume=resume,
+                items=tuple(summaries),
             )
 
     @staticmethod
@@ -1211,6 +1247,14 @@ class LearningService:
             raise LearningUnavailable("plan item unavailable")
         return row
 
+    async def notes(
+        self, principal: Principal, *, search: str, after: str | None, limit: int
+    ) -> PersonalNotePage:
+        async with self.sessions() as session:
+            return await personal_notes(
+                session, principal.account_id, search=search, after=after, limit=limit
+            )
+
     async def problem_note(self, principal, version_id: UUID) -> ProblemNoteView:
         async with self.sessions() as session:
             row = await session.get(ProblemNote, (principal.account_id, version_id))
@@ -1228,7 +1272,9 @@ class LearningService:
         async with self.sessions.begin() as session:
             versions = await problems.learning_versions(session, {version_id})
             if version_id not in versions or not versions[version_id].available:
-                raise LearningUnavailable("problem note unavailable")
+                existing = await session.get(ProblemNote, (owner, version_id), with_for_update=True)
+                if existing is None:
+                    raise LearningUnavailable("problem note unavailable")
             if not note:
                 await session.execute(
                     delete(ProblemNote).where(

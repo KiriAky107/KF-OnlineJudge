@@ -59,11 +59,15 @@ impl Database {
         })
     }
     pub async fn session(&self) -> Result<Session> {
-        let slot = self
-            .slots
-            .clone()
-            .try_acquire_owned()
-            .map_err(|_| Error::Busy)?;
+        // Short bursts of claims and recovery may occupy every connection.
+        // Give concurrent lease operations a bounded chance to reach the database.
+        let slot = tokio::time::timeout(
+            Duration::from_millis(250),
+            self.slots.clone().acquire_owned(),
+        )
+        .await
+        .map_err(|_| Error::Busy)?
+        .map_err(|_| Error::Unavailable)?;
         let (client, connection) = self.config.connect(NoTls).await?;
         let task = tokio::spawn(async move {
             let _ = connection.await;

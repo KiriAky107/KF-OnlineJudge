@@ -1,11 +1,13 @@
 import asyncio
 import base64
 import json
+from collections import Counter
 from datetime import UTC, datetime, time, timedelta
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import Date, and_, cast, func, select, tuple_
+from sqlalchemy import Date, and_, cast, func, null, select, tuple_, union_all
+from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from kf_oj.contracts.judging import MAX_SOURCE_BYTES, ArtifactReference, Verdict
@@ -20,18 +22,21 @@ from kf_oj.contracts.submissions import (
     ProblemSubmissionStatus,
     PublicCaseResult,
     PublicJudgement,
+    SolvedDifficultyCounts,
     SubmissionActivity,
     SubmissionActivityDay,
     SubmissionComparison,
     SubmissionDetail,
     SubmissionPage,
+    SubmissionProblemVersion,
     SubmissionSummary,
 )
 from kf_oj.infra.artifacts.models import Artifact
 from kf_oj.infra.artifacts.repository import ArtifactRepository
 from kf_oj.infra.artifacts.store import ArtifactError
 from kf_oj.modules.identity.public import Principal
-from kf_oj.modules.submissions.models import Evaluation, Submission
+from kf_oj.modules.problems.public import learning_version_labels, oi_scoring_versions
+from kf_oj.modules.submissions.models import CaseResult, Evaluation, JudgeAttempt, Submission
 from kf_oj.modules.submissions.public import (
     CancellationPort,
     CancelUnavailable,
@@ -43,6 +48,56 @@ from kf_oj.modules.submissions.source_evidence import (
     compiler_evidence,
     source_excerpt,
 )
+
+_VERIFIED_ACCEPTANCE = and_(
+    Evaluation.state == "finished",
+    Evaluation.verdict == Verdict.ACCEPTED,
+    Evaluation.failure_code.is_(None),
+    Evaluation.final_report_digest.is_not(None),
+)
+
+
+async def _oi_score(session, account_id: UUID, as_of: datetime) -> int | None:
+    scoring = oi_scoring_versions()
+    points = scoring.c.case_points[CaseResult.position + 1]
+    submissions = (
+        select(Submission.problem_id, func.coalesce(func.sum(points), 0).label("points"))
+        .select_from(Submission)
+        .join(Evaluation, Evaluation.submission_id == Submission.id)
+        .join(scoring, scoring.c.id == Submission.problem_version_id)
+        .join(
+            JudgeAttempt,
+            and_(
+                JudgeAttempt.id == Evaluation.current_attempt_id,
+                JudgeAttempt.cleanup_complete.is_(True),
+                JudgeAttempt.report_digest == Evaluation.final_report_digest,
+            ),
+        )
+        .outerjoin(
+            CaseResult,
+            and_(
+                CaseResult.evaluation_id == Evaluation.id,
+                CaseResult.attempt_id == JudgeAttempt.id,
+                CaseResult.verdict == Verdict.ACCEPTED,
+            ),
+        )
+        .where(
+            Submission.account_id == account_id,
+            Submission.created_at <= as_of,
+            Evaluation.updated_at <= as_of,
+            Evaluation.state == "finished",
+            Evaluation.failure_code.is_(None),
+        )
+        .group_by(Submission.problem_id, Evaluation.id)
+        .subquery()
+    )
+    best = (
+        select(func.max(submissions.c.points).label("points"))
+        .group_by(submissions.c.problem_id)
+        .subquery()
+    )
+    total = await session.scalar(select(func.sum(best.c.points)))
+    return int(total) if total is not None else None
 
 
 async def catalog_counts(session, problem_ids: tuple[UUID, ...]) -> dict[UUID, CatalogStatistics]:
@@ -136,6 +191,8 @@ class SubmissionQueries:
         limit: int,
         problem_version_id: UUID | None = None,
         language: str | None = None,
+        *,
+        include_problem_versions: bool = False,
     ) -> SubmissionPage:
         if not 1 <= limit <= 100:
             raise ValueError("invalid history limit")
@@ -154,9 +211,23 @@ class SubmissionQueries:
             query = query.where(tuple_(Submission.created_at, Submission.id) < cursor_decode(after))
         async with self.sessions() as session:
             rows = (await session.execute(query)).all()
+            problem_versions = {}
+            if include_problem_versions and rows:
+                versions = learning_version_labels()
+                identifiers = {submission.problem_version_id for submission, _ in rows[:limit]}
+                labels = await session.execute(
+                    select(versions.c.id, versions.c.title, versions.c.available).where(
+                        versions.c.id.in_(identifiers)
+                    )
+                )
+                problem_versions = {
+                    identifier: SubmissionProblemVersion(title=title, available=available)
+                    for identifier, title, available in labels
+                }
         return SubmissionPage(
             items=tuple(summary(s, e) for s, e in rows[:limit]),
             next_after=cursor_encode(rows[limit - 1][0]) if len(rows) > limit else None,
+            problem_versions=problem_versions,
         )
 
     async def activity(
@@ -166,23 +237,59 @@ class SubmissionQueries:
         now = as_of or datetime.now(UTC)
         end = now.astimezone(zone).date()
         start = end - timedelta(days=364)
-        day = cast(func.timezone(zone.key, Submission.created_at), Date).label("day")
-        query = (
-            select(day, func.count())
+        entries = (
+            select(
+                Submission.id,
+                Submission.problem_id,
+                Submission.problem_version_id,
+                Submission.created_at,
+            )
             .where(
                 Submission.account_id == principal.account_id,
                 Submission.created_at >= datetime.combine(start, time.min, zone),
                 Submission.created_at <= now,
             )
-            .group_by(day)
-            .order_by(day)
+            .cte()
         )
+        day = cast(func.timezone(zone.key, entries.c.created_at), Date).label("day")
+        days = select(day, null(), null(), func.count()).group_by(day)
+        solved = (
+            select(entries.c.problem_id, entries.c.problem_version_id)
+            .join(Evaluation, Evaluation.submission_id == entries.c.id)
+            .where(_VERIFIED_ACCEPTANCE, Evaluation.updated_at <= now)
+            .ext(distinct_on(entries.c.problem_id))
+            .order_by(entries.c.problem_id, entries.c.created_at.desc(), entries.c.id.desc())
+            .subquery()
+        )
+        versions = learning_version_labels()
+        distribution = (
+            select(
+                cast(null(), Date), versions.c.difficulty, versions.c.difficulty_key, func.count()
+            )
+            .select_from(solved)
+            .outerjoin(versions, versions.c.id == solved.c.problem_version_id)
+            .group_by(versions.c.difficulty, versions.c.difficulty_key)
+        )
+        query = union_all(days, distribution).order_by("day")
         async with self.sessions() as session:
             rows = (await session.execute(query)).all()
+            oi_score = await _oi_score(session, principal.account_id, now)
+        counts: Counter[str] = Counter()
+        level_counts: Counter[str] = Counter()
+        for day, tier, key, count in rows:
+            if day is None:
+                counts[tier or "unrated"] += count
+                if key is not None:
+                    level_counts[key] += count
         return SubmissionActivity(
             start=start,
             end=end,
-            days=tuple(SubmissionActivityDay(day=day, count=count) for day, count in rows),
+            days=tuple(
+                SubmissionActivityDay(day=day, count=count) for day, _, _, count in rows if day
+            ),
+            solved_by_difficulty=SolvedDifficultyCounts(**counts),
+            solved_by_difficulty_key=level_counts,
+            oi_score=oi_score,
         )
 
     async def detail(self, principal: Principal, submission_id: UUID) -> SubmissionDetail:
@@ -205,12 +312,7 @@ class SubmissionQueries:
         )
         solved = (
             history.with_only_columns(Submission.id)
-            .where(
-                Evaluation.state == "finished",
-                Evaluation.verdict == Verdict.ACCEPTED,
-                Evaluation.failure_code.is_(None),
-                Evaluation.final_report_digest.is_not(None),
-            )
+            .where(_VERIFIED_ACCEPTANCE)
             .correlate(None)
             .exists()
         )

@@ -265,6 +265,19 @@ async def learning_progress(
     return await progress(session, principal, version_ids, since=since, as_of=as_of)
 
 
+async def learning_item_activity(
+    session,
+    principal,
+    items: tuple[tuple[UUID, UUID, datetime], ...],
+    *,
+    as_of: datetime,
+) -> dict[UUID, bool]:
+    """Return attempted item IDs and whether each has a pass within its plan window."""
+    from .learning_queries import training_item_activity
+
+    return await training_item_activity(session, principal, items, as_of=as_of)
+
+
 async def team_training_verdict_totals(
     session, cohort, version_ids: set[UUID], *, as_of: datetime
 ) -> dict[UUID, dict[str, int]]:
@@ -274,8 +287,17 @@ async def team_training_verdict_totals(
     return await team_verdict_totals(session, cohort, version_ids, as_of=as_of)
 
 
-async def training_acceptance_totals(session, cohort) -> dict[str, tuple[int, int, int]]:
-    """Count assigned, attempted and passed exercises in a fixed observation window."""
+@dataclass(frozen=True, slots=True)
+class TrainingAcceptanceTotals:
+    exercises: int = 0
+    attempted: int = 0
+    accepted: int = 0
+    hinted: int = 0
+    hinted_accepted: int = 0
+
+
+async def training_acceptance_totals(session, cohort) -> dict[str, TrainingAcceptanceTotals]:
+    """Count attempts, passes and earlier hint exposure in a fixed observation window."""
     from .learning_queries import acceptance_totals
 
     return await acceptance_totals(session, cohort)
