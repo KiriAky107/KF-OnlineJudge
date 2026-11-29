@@ -46,6 +46,7 @@ async def fixture(
     import_builder=import_fixture,
     node_policy=None,
     measurement_epochs=None,
+    trace_attempts=False,
     recovery_seconds=1,
 ):
     _, policy = import_builder(tmp_path / "import")
@@ -99,6 +100,14 @@ async def fixture(
     unit = "kf-jp-coord-" + uuid4().hex
     binary = ROOT / "judge/target/debug/kf-coordinator"
     assert binary.is_file(), "build actual Coordinator before this acceptance"
+    trace_options = (
+        [
+            "--setenv=RUST_LOG=kf_coordinator::attempt=debug",
+            f"--property=StandardError=append:{tmp_path / 'attempt-trace.jsonl'}",
+        ]
+        if trace_attempts
+        else []
+    )
     subprocess.run(
         [
             "systemd-run",
@@ -112,6 +121,7 @@ async def fixture(
             "--property=TasksMax=32",
             "--property=RuntimeMaxSec=180",
             "--property=NoNewPrivileges=yes",
+            *trace_options,
             str(binary),
             "--config",
             str(config),
@@ -252,6 +262,66 @@ def synthetic_report(g, m, verdict="accepted"):
         run_cpu_time_us=len(cases) * 100,
         run_memory_peak_bytes=4096,
     )
+
+
+def test_actual_attempt_trace_records_commits_once(postgres_url, tmp_path, monkeypatch):
+    async def run():
+        async with fixture(postgres_url, tmp_path, monkeypatch, trace_attempts=True) as (
+            client,
+            connection,
+            workers,
+            _,
+            create,
+        ):
+            created = await create()
+            worker = workers[0]
+            grant = await claim(client, created, worker)
+            headers = worker_headers(worker, grant)
+            await stages(client, worker, grant)
+            stage = dict(
+                schema_version=1,
+                kind="judge.stage",
+                binding=grant["binding"],
+                sequence=3,
+                stage="running",
+                case_index=1,
+            )
+            assert (
+                await client.post("/internal/stage", headers=headers, json=stage)
+            ).status_code == 204
+            assert (
+                await client.post(
+                    "/internal/stage", headers=headers, json=stage | {"case_index": 0}
+                )
+            ).status_code == 409
+
+            report = synthetic_report(grant, await manifest(connection, grant))
+            report["compilation"]["diagnostics"] = "fixture diagnostics remain in the report"
+            for _ in range(2):
+                response = await client.post("/internal/report", headers=headers, json=report)
+                assert response.status_code == 204, response.text
+
+            trace = (tmp_path / "attempt-trace.jsonl").read_text()
+            entries = [json.loads(line) for line in trace.splitlines() if line.startswith("{")]
+            fields = [
+                entry["fields"] for entry in entries if entry["target"] == "kf_coordinator::attempt"
+            ]
+            assert [(e["operation"], e["state"], e["sequence"]) for e in fields] == [
+                ("claim", "claimed", 0),
+                ("stage", "compiling", 1),
+                ("stage", "running", 2),
+                ("stage", "running", 3),
+                ("report", "finished", 3),
+            ]
+            assert [e.get("case_index") for e in fields] == [None, None, 0, 1, 1]
+            assert fields[-1]["cleanup_complete"] is True
+            for entry in fields:
+                assert all(entry[key] == value for key, value in grant["binding"].items())
+            assert grant["lease_token"] not in trace
+            assert worker["token"] not in trace
+            assert report["compilation"]["diagnostics"] not in trace
+
+    asyncio.run(run())
 
 
 def test_oi_score_uses_best_confirmed_result_per_problem(postgres_url, tmp_path, monkeypatch):

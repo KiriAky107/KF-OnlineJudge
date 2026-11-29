@@ -37,6 +37,30 @@ fn as_wire<T: serde::de::DeserializeOwned>(v: Value) -> Result<T> {
     let b = serde_json::to_vec(&v).map_err(invalid)?;
     decode_wire(&b).map_err(invalid)
 }
+
+fn log_attempt_transition(
+    binding: &LeaseBinding,
+    operation: &'static str,
+    state: &str,
+    sequence: u64,
+    case_index: Option<i32>,
+    cleanup_complete: Option<bool>,
+) {
+    tracing::debug!(
+        target: "kf_coordinator::attempt",
+        operation,
+        state,
+        evaluation_id = %binding.evaluation_id.as_uuid(),
+        attempt_id = %binding.attempt_id.as_uuid(),
+        worker_id = %binding.worker_id.as_uuid(),
+        fencing_version = binding.fencing_version,
+        sequence,
+        case_index,
+        cleanup_complete,
+        "attempt transition committed"
+    );
+}
+
 impl Repository {
     async fn manifest(&self, t: &Transaction<'_>, e: &Row) -> Result<JobManifest> {
         let submission: Option<Uuid> = e.get("submission_id");
@@ -217,20 +241,22 @@ impl Repository {
         let epoch = self.measurement_epochs.get(&worker).map(|e| e.as_str());
         let row=t.query_one("INSERT INTO judge_attempts(id,evaluation_id,worker_id,number,fencing_version,lease_token_hash,expires_at,manifest,manifest_digest,measurement_epoch) VALUES($1,$2,$3,$4,$5,$6,clock_timestamp()+$7::bigint*interval '1 second',$8,$9,$10) RETURNING floor(extract(epoch from expires_at)*1000)::bigint",&[&attempt,&eid.as_uuid(),&worker.as_uuid(),&number,&fence,&hash(token.as_bytes()),&i64::from(self.lease_seconds),&as_value(&m)?,&digest,&epoch]).await?;
         t.execute("UPDATE evaluations SET state='claimed',current_attempt_id=$2,attempts_count=$3,fencing_version=$4,updated_at=clock_timestamp() WHERE id=$1",&[&eid.as_uuid(),&attempt,&number,&fence]).await?;
+        let binding = LeaseBinding {
+            evaluation_id: eid,
+            attempt_id: identifier(attempt),
+            worker_id: worker,
+            fencing_version: fence as u64,
+        };
         let grant = LeaseGrant::for_manifest(
             &m,
-            LeaseBinding {
-                evaluation_id: eid,
-                attempt_id: identifier(attempt),
-                worker_id: worker,
-                fencing_version: fence as u64,
-            },
+            binding.clone(),
             serde_json::from_value(json!(token)).map_err(invalid)?,
             number as u32,
             row.get::<_, i64>(0) as u64,
             digest.try_into().map_err(invalid)?,
         );
         t.commit().await?;
+        log_attempt_transition(&binding, "claim", "claimed", 0, None, None);
         Ok(Some(grant))
     }
     async fn bound(
@@ -342,6 +368,7 @@ impl Repository {
         )
         .await?;
         t.commit().await?;
+        log_attempt_transition(b, "stage", stage, fields.sequence, index, None);
         Ok(())
     }
     async fn finish(
@@ -352,7 +379,7 @@ impl Repository {
         verdict: &str,
         failure: Option<&str>,
         clean: bool,
-    ) -> Result<()> {
+    ) -> Result<&'static str> {
         let cancelled = e
             .get::<_, Option<std::time::SystemTime>>("cancel_requested_at")
             .is_some();
@@ -382,7 +409,7 @@ impl Repository {
             t.execute("UPDATE evaluations SET verdict=NULL,failure_code=NULL,final_report=NULL,final_report_digest=NULL WHERE id=$1",&[&b.evaluation_id.as_uuid()]).await?;
             t.execute("UPDATE outbox SET delivered_at=NULL,next_attempt_at=clock_timestamp()+$2::bigint*interval '1 second' WHERE evaluation_id=$1",&[&b.evaluation_id.as_uuid(),&delay]).await?;
         }
-        Ok(())
+        Ok(state)
     }
     pub async fn report(&self, r: &JudgementReport, token: &str) -> Result<()> {
         let fields = r.fields();
@@ -442,17 +469,26 @@ impl Repository {
         .await?;
         let verdict = serde_json::to_value(fields.verdict).map_err(invalid)?;
         let code = serde_json::to_value(fields.failure_code).map_err(invalid)?;
-        self.finish(
-            &t,
-            &e,
-            b,
-            verdict.as_str().ok_or(Error::Invalid)?,
-            code.as_str(),
-            fields.cleanup_complete,
-        )
-        .await?;
+        let state = self
+            .finish(
+                &t,
+                &e,
+                b,
+                verdict.as_str().ok_or(Error::Invalid)?,
+                code.as_str(),
+                fields.cleanup_complete,
+            )
+            .await?;
         crate::performance::record(&t, &m, r, &digest).await?;
         t.commit().await?;
+        log_attempt_transition(
+            b,
+            "report",
+            state,
+            e.get::<_, i64>("sequence") as u64,
+            e.get("case_index"),
+            Some(fields.cleanup_complete),
+        );
         Ok(())
     }
     pub async fn backfill_performance(&self, evaluation: Identifier) -> Result<u64> {
@@ -533,16 +569,25 @@ impl Repository {
             return Err(Error::Rejected);
         }
         let code = e.get::<_, Option<String>>("failure_code");
-        self.finish(
-            &t,
-            &e,
-            b,
-            "system_error",
-            Some(code.as_deref().unwrap_or("lease_lost")),
-            r.cleanup_complete(),
-        )
-        .await?;
+        let state = self
+            .finish(
+                &t,
+                &e,
+                b,
+                "system_error",
+                Some(code.as_deref().unwrap_or("lease_lost")),
+                r.cleanup_complete(),
+            )
+            .await?;
         t.commit().await?;
+        log_attempt_transition(
+            b,
+            "stopped",
+            state,
+            e.get::<_, i64>("sequence") as u64,
+            e.get("case_index"),
+            Some(r.cleanup_complete()),
+        );
         Ok(())
     }
     pub async fn pending_stops(&self, worker: Identifier) -> Result<Value> {
