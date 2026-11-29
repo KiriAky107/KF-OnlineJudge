@@ -24,6 +24,7 @@ policy = importlib.import_module("scripts.release.policy")
 manifest = importlib.import_module("scripts.release.manifest")
 builder = importlib.import_module("scripts.release.build")
 configuration = importlib.import_module("scripts.release.configuration")
+database = importlib.import_module("scripts.release.database")
 architecture = importlib.import_module("scripts.check_architecture")
 proxy = importlib.import_module("scripts.release.proxy")
 services = importlib.import_module("scripts.release.services")
@@ -666,6 +667,13 @@ def test_postgres_recovery_retains_narrow_existing_role_authorities():
         ("kf_oj_coordinator", False, True, False)
     ]
     assert recovery_identity.memberships("postgres") == []
+
+
+def test_delivery_preprovisions_role_for_learning_worker_migration():
+    role = "kf_oj_learning_worker"
+    assert role in database.GROUPS
+    assert role not in configuration.PROFILES.values()
+    assert role not in database.MEMBERSHIP.values()
 
 
 def postgres_recovery_settings_shape():

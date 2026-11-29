@@ -15,6 +15,7 @@ GROUPS = (
     "kf_oj_problem_import",
     "kf_oj_identity_operator",
     "kf_oj_identity_authority_owner",
+    "kf_oj_learning_worker",
 )
 MEMBERSHIP = {
     "kf_platform": "kf_oj_platform",
