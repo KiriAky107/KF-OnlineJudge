@@ -6,7 +6,7 @@ from kf_oj.contracts.judging import WireModel
 
 
 class EditorCompletionRequest(WireModel):
-    language: Literal["c17", "cpp20"]
+    language: Literal["c17", "cpp20", "python313", "java21"]
     prepare: bool = False
     source: Annotated[str, Field(max_length=128 * 1024)]
     line: Annotated[int, Field(ge=0, lt=128 * 1024)]

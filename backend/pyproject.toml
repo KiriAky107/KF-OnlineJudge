@@ -32,6 +32,11 @@ kf-learning-worker = "kf_oj.workers.learning:main"
 kf-diagnostic-worker = "kf_oj.workers.diagnostic:main"
 kf-outbox-publisher = "kf_oj.workers.outbox:main"
 
+[project.optional-dependencies]
+editor = [
+    "jedi>=0.20,<0.21",
+]
+
 [dependency-groups]
 dev = [
     "ruff>=0.11,<1",

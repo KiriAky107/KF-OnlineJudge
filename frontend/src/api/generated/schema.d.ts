@@ -2971,7 +2971,7 @@ export interface components {
              * Language
              * @enum {string}
              */
-            language: "c17" | "cpp20";
+            language: "c17" | "cpp20" | "python313" | "java21";
             /** Line */
             line: number;
             /**

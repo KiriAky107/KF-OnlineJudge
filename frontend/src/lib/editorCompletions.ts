@@ -22,6 +22,12 @@ type ModelCompletionContext = {
 const models = new WeakMap<monaco.editor.ITextModel, ModelCompletionContext>()
 const identifier = /^[A-Za-z_][A-Za-z_0-9]*$/
 const maxDocumentLength = 128_000
+const semanticLanguages = { c: 'c17', cpp: 'cpp20', python: 'python313', java: 'java21' } as const
+type SemanticLanguage = keyof typeof semanticLanguages
+
+function supportsSemantics(language: string | undefined): language is SemanticLanguage {
+  return language !== undefined && Object.hasOwn(semanticLanguages, language)
+}
 let registered = false
 
 export function enableEditorCompletions(
@@ -54,7 +60,11 @@ function registerCompletionProvider() {
       )
       if (/(?:\.|->|::)\s*$/.test(beforeWord)) {
         const id = owner?.semanticVersion()
-        if (id && (language === 'c' || language === 'cpp')) {
+        if (
+          id &&
+          supportsSemantics(language) &&
+          (language === 'c' || language === 'cpp' || /\.\s*$/.test(beforeWord))
+        ) {
           return semanticCandidates(
             model,
             position,
@@ -229,7 +239,7 @@ async function semanticCandidates(
   model: monaco.editor.ITextModel,
   position: monaco.Position,
   range: monaco.Range,
-  language: 'c' | 'cpp',
+  language: SemanticLanguage,
   id: string,
   warmup: Promise<void> | undefined,
   token: monaco.CancellationToken,
@@ -251,7 +261,7 @@ async function semanticCandidates(
       headers: csrfHeaders(),
       signal: controller.signal,
       body: {
-        language: language === 'c' ? 'c17' : 'cpp20',
+        language: semanticLanguages[language],
         source,
         prepare: false,
         line: position.lineNumber - 1,

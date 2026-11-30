@@ -15,6 +15,7 @@ from .clangd_completion import (
     CompletionUnavailable,
     SemanticCandidate,
 )
+from .editor_analysis import EXTRA_LANGUAGES, EditorAnalysis
 
 _LIMIT = 800 * 1024
 _SCOPE = re.compile(r"[0-9a-f-]{36}/[0-9a-f-]{36}")
@@ -80,7 +81,9 @@ class SocketClangdCompletion:
             raise CompletionUnavailable from None
 
 
-async def serve(listener: socket.socket, completion: ClangdCompletion) -> None:
+async def serve(
+    listener: socket.socket, completion: ClangdCompletion, analysis: EditorAnalysis | None = None
+) -> None:
     if not await completion.available():
         raise SystemExit("isolated clangd probe failed")
     slot = asyncio.Semaphore(1)
@@ -98,17 +101,24 @@ async def serve(listener: socket.socket, completion: ClangdCompletion) -> None:
                 )
                 scope = message.get("scope")
                 scoped = isinstance(scope, str) and _SCOPE.fullmatch(scope) is not None
-                if language in ("c17", "cpp20") and isinstance(source, str):
+                if language in ("c17", "cpp20", *EXTRA_LANGUAGES) and isinstance(source, str):
                     async with slot:
-                        if kind == "prepare" and scoped:
+                        if kind == "prepare" and scoped and language in ("c17", "cpp20"):
                             await completion.prepare(language, source, scope)
                             result = True
                         elif kind == "complete" and (scoped or "scope" not in message):
                             line, character = message.get("line"), message.get("character")
                             if type(line) is int and type(character) is int:
-                                items = await completion.complete(
-                                    language, source, line, character, scope
-                                )
+                                if language in ("c17", "cpp20"):
+                                    items = await completion.complete(
+                                        language, source, line, character, scope
+                                    )
+                                elif analysis is not None:
+                                    items = await analysis.complete(
+                                        language, source, line, character
+                                    )
+                                else:
+                                    items = ()
                                 result = [asdict(item) for item in items]
         except (
             OSError,
@@ -138,6 +148,9 @@ async def serve(listener: socket.socket, completion: ClangdCompletion) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--toolchain-usr", type=Path, required=True)
+    parser.add_argument("--analyzers", type=Path)
+    parser.add_argument("--python-runtime", type=Path)
+    parser.add_argument("--java-runtime", type=Path)
     options = parser.parse_args()
     if os.environ.get("LISTEN_PID") != str(os.getpid()) or os.environ.get("LISTEN_FDS") != "1":
         raise SystemExit("requires one systemd listening socket")
@@ -146,7 +159,13 @@ def main() -> None:
             socket.SOL_SOCKET, socket.SO_ACCEPTCONN
         ):
             raise SystemExit("expected a listening Unix socket")
-        asyncio.run(serve(listener, ClangdCompletion(options.toolchain_usr)))
+        completion = ClangdCompletion(options.toolchain_usr)
+        analysis = None
+        if options.analyzers is not None:
+            analysis = EditorAnalysis(
+                completion, options.python_runtime, options.java_runtime, options.analyzers
+            )
+        asyncio.run(serve(listener, completion, analysis))
 
 
 if __name__ == "__main__":

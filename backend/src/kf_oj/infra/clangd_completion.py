@@ -219,17 +219,7 @@ class ClangdCompletion:
         character: int,
         scope: str | None = None,
     ) -> tuple[SemanticCandidate, ...]:
-        _validate_source(source)
-        lines = source.split("\n")
-        if not 0 <= line < len(lines):
-            raise ValueError("invalid position")
-        current = lines[line].removesuffix("\r").encode("utf-16-le")
-        if not 0 <= character * 2 <= len(current):
-            raise ValueError("invalid position")
-        try:
-            current[: character * 2].decode("utf-16-le")
-        except UnicodeDecodeError:
-            raise ValueError("invalid position") from None
+        completion_offset(source, line, character)
 
         async with self._open(language, scope) as document:
             assert document is not None
@@ -248,6 +238,22 @@ class ClangdCompletion:
 def _validate_source(source: str) -> None:
     if "\x00" in source or len(source.encode("utf-8")) > _MAX_SOURCE_BYTES:
         raise ValueError("invalid source")
+
+
+def completion_offset(source: str, line: int, character: int) -> int:
+    """Convert a zero-based UTF-16 editor position to a Python string offset."""
+    _validate_source(source)
+    lines = source.split("\n")
+    if not 0 <= line < len(lines):
+        raise ValueError("invalid position")
+    current = lines[line].removesuffix("\r").encode("utf-16-le")
+    if not 0 <= character * 2 <= len(current):
+        raise ValueError("invalid position")
+    try:
+        column = len(current[: character * 2].decode("utf-16-le"))
+    except UnicodeDecodeError:
+        raise ValueError("invalid position") from None
+    return sum(len(part) + 1 for part in lines[:line]) + column
 
 
 async def _stop(process: asyncio.subprocess.Process) -> None:

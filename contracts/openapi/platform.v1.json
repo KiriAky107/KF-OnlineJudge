@@ -2580,7 +2580,9 @@
           "language": {
             "enum": [
               "c17",
-              "cpp20"
+              "cpp20",
+              "python313",
+              "java21"
             ],
             "title": "Language",
             "type": "string"
