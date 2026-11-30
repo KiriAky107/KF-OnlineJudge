@@ -14,10 +14,14 @@ const current = ref<string | undefined>()
 const previous = ref<(string | undefined)[]>([])
 const error = ref('')
 const notice = ref('')
+const loadingPage = ref(false)
+const session = useSession()
 let poll: ReturnType<typeof boundedPoll<components['schemas']['SubmissionPage']>> | undefined
 function load(after?: string) {
   poll?.dispose()
+  if (after !== current.value) page.value = null
   current.value = after
+  loadingPage.value = true
   error.value = ''
   notice.value = ''
   poll = boundedPoll({
@@ -29,12 +33,15 @@ function load(after?: string) {
       value.items.every((s) => ['finished', 'failed', 'cancelled'].includes(s.state)),
     result: (value) => {
       page.value = value
+      loadingPage.value = false
     },
     error: (cause) => {
+      loadingPage.value = false
       error.value = errorText(cause)
       if (cause instanceof ApiError && cause.status === 401) page.value = null
     },
     exhausted: () => {
+      loadingPage.value = false
       notice.value = '自动查询已停止，请手动刷新查看最新状态。'
     },
   })
@@ -45,26 +52,30 @@ function visibility() {
   poll?.visible(document.visibilityState === 'visible')
 }
 function forward() {
-  if (!page.value?.next_after) return
+  if (loadingPage.value || !page.value?.next_after) return
   previous.value.push(current.value)
   load(page.value.next_after)
 }
 function back() {
+  if (loadingPage.value || !previous.value.length) return
   load(previous.value.pop())
 }
 watch(
-  () => useSession().user.value?.id,
-  (owner, previousOwner) => {
-    if (previousOwner && owner !== previousOwner) {
-      poll?.dispose()
-      page.value = null
-      error.value = '会话已改变，请重新登录。'
-    }
+  () => session.user.value?.id,
+  (owner) => {
+    poll?.dispose()
+    page.value = null
+    current.value = undefined
+    previous.value = []
+    loadingPage.value = false
+    notice.value = ''
+    if (owner) load()
+    else error.value = '请登录后查看个人提交。'
   },
+  { immediate: true, flush: 'sync' },
 )
 onMounted(() => {
   document.addEventListener('visibilitychange', visibility)
-  load()
 })
 onBeforeUnmount(() => {
   poll?.dispose()
@@ -80,7 +91,10 @@ onBeforeUnmount(() => {
   <PanelCard title="我的提交" icon="submissions"
     ><p v-if="error" role="alert">{{ error }} <RouterLink to="/login">重新登录</RouterLink></p>
     <p v-if="notice" role="status">{{ notice }}</p>
-    <el-table :data="page?.items ?? []" empty-text="当前页没有提交">
+    <el-table
+      :data="page?.items ?? []"
+      :empty-text="loadingPage ? '正在加载提交…' : '当前页没有提交'"
+    >
       <el-table-column label="提交" width="110"
         ><template #default="{ row }"
           ><RouterLink :to="'/submissions/' + row.submission_id" class="text-link"
@@ -103,9 +117,10 @@ onBeforeUnmount(() => {
       >
     </el-table>
     <div class="pagination-row">
-      <el-button @click="load(current)">刷新列表</el-button
-      ><el-button :disabled="!previous.length" @click="back">上一页</el-button
-      ><el-button :disabled="!page?.next_after" @click="forward">下一页</el-button>
+      <el-button :disabled="loadingPage || !session.user.value" @click="load(current)"
+        >刷新列表</el-button
+      ><el-button :disabled="loadingPage || !previous.length" @click="back">上一页</el-button
+      ><el-button :disabled="loadingPage || !page?.next_after" @click="forward">下一页</el-button>
     </div>
   </PanelCard>
 </template>
