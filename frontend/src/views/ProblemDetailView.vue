@@ -136,7 +136,7 @@ watch(
   [() => session.user.value?.id, wireLanguage, settingsOpen],
   async ([account, selected], _, onCleanup) => {
     semanticAvailable.value = false
-    if (!account || (selected !== 'c17' && selected !== 'cpp20')) return
+    if (!account || !selected) return
     const controller = new AbortController()
     onCleanup(() => controller.abort())
     try {
