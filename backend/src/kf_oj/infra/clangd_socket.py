@@ -86,6 +86,8 @@ async def serve(
 ) -> None:
     if not await completion.available():
         raise SystemExit("isolated clangd probe failed")
+    if analysis is not None:
+        analysis.start()
     slot = asyncio.Semaphore(1)
 
     async def handle(reader, writer):
@@ -143,15 +145,31 @@ async def serve(
             await server.serve_forever()
     finally:
         await completion.close()
+        if analysis is not None:
+            await analysis.close()
 
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--toolchain-usr", type=Path, required=True)
+    parser.add_argument("--runtime-root", type=Path)
+    parser.add_argument("--toolchain-usr", type=Path)
     parser.add_argument("--analyzers", type=Path)
     parser.add_argument("--python-runtime", type=Path)
     parser.add_argument("--java-runtime", type=Path)
     options = parser.parse_args()
+    if options.runtime_root is not None:
+        if any(
+            (options.toolchain_usr, options.analyzers, options.python_runtime, options.java_runtime)
+        ):
+            parser.error("--runtime-root cannot be combined with individual runtime paths")
+        options.toolchain_usr = options.runtime_root / "usr"
+        options.analyzers = options.runtime_root / "analyzers"
+        for option, name in (("python_runtime", "python"), ("java_runtime", "java")):
+            runtime = options.runtime_root / name
+            if runtime.is_dir():
+                setattr(options, option, runtime)
+    if options.toolchain_usr is None:
+        parser.error("provide --runtime-root or --toolchain-usr")
     if os.environ.get("LISTEN_PID") != str(os.getpid()) or os.environ.get("LISTEN_FDS") != "1":
         raise SystemExit("requires one systemd listening socket")
     with socket.socket(fileno=3) as listener:

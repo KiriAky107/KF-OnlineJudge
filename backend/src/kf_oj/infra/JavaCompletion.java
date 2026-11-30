@@ -25,10 +25,23 @@ final class JavaCompletion {
     private static final String MARKER = "__kf_member_at_cursor__";
 
     public static void main(String[] args) throws IOException {
+        String warmup = "import java.util.ArrayList; class Main { void run() { "
+                + "var values = new ArrayList<Integer>(); values.ad; } }";
+        analyze(warmup, warmup.indexOf("values.ad") + "values.ad".length());
+        System.out.println("ready");
+        System.out.flush();
         String input = new String(System.in.readAllBytes(), StandardCharsets.UTF_8);
+        if (input.isEmpty()) {
+            return;
+        }
         int newline = input.indexOf('\n');
         int cursor = Integer.parseInt(input.substring(0, newline));
         String source = input.substring(newline + 1);
+        analyze(source, cursor).entrySet().stream().limit(40)
+                .forEach(entry -> System.out.println(entry.getKey() + "\t" + entry.getValue()));
+    }
+
+    private static Map<String, String> analyze(String source, int cursor) throws IOException {
         int start = cursor;
         while (start > 0 && Character.isJavaIdentifierPart(source.charAt(start - 1))) {
             start--;
@@ -38,7 +51,7 @@ final class JavaCompletion {
             dot--;
         }
         if (dot < 0 || source.charAt(dot) != '.') {
-            return;
+            return Map.of();
         }
         int end = cursor;
         while (end < source.length() && Character.isJavaIdentifierPart(source.charAt(end))) {
@@ -47,9 +60,7 @@ final class JavaCompletion {
         String tail = source.substring(end);
         String call = tail.stripLeading().startsWith("(") ? "" : "()";
         String draft = source.substring(0, start) + MARKER + call + tail;
-        complete(draft, start + MARKER.length(), source.substring(start, cursor))
-                .entrySet().stream().limit(40)
-                .forEach(entry -> System.out.println(entry.getKey() + "\t" + entry.getValue()));
+        return complete(draft, start + MARKER.length(), source.substring(start, cursor));
     }
 
     private static Map<String, String> complete(String source, int markerEnd, String prefix)

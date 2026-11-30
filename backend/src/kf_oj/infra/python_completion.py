@@ -17,8 +17,6 @@ _KINDS = {
 
 
 def main() -> None:
-    line, column = map(int, sys.stdin.buffer.readline().split())
-    source = sys.stdin.buffer.read().decode()
     stdlib = sysconfig.get_path("stdlib")
     project = jedi.Project(
         "/work",
@@ -28,6 +26,19 @@ def main() -> None:
     )
     jedi.settings.cache_directory = "/tmp/jedi"
     environment = jedi.create_environment(sys.executable, safe=False)
+    warmup = jedi.Script(
+        "from collections import deque\nitems = []\nitems.app",
+        path="/work/warmup.py",
+        project=project,
+        environment=environment,
+    )
+    warmup.complete(3, 9)
+    print("ready", flush=True)
+    header = sys.stdin.buffer.readline()
+    if not header:
+        return
+    line, column = map(int, header.split())
+    source = sys.stdin.buffer.read().decode()
     script = jedi.Script(source, path="/work/solution.py", project=project, environment=environment)
     count = 0
     for item in script.complete(line, column):
