@@ -20,3 +20,7 @@ class EditorCompletion(WireModel):
 
 class EditorCompletionAccess(WireModel):
     enabled: bool
+    reason: (
+        Literal["not_configured", "service_unavailable", "problem_unavailable", "contest_disabled"]
+        | None
+    ) = None

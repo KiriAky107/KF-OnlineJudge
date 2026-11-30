@@ -30,6 +30,11 @@ import { useSession } from '../composables/useSession'
 import { useCodeDraft, codeTemplates, languageLabels } from '../composables/useCodeDraft'
 import { languageCapability, preparationName } from '../composables/judgingLanguage'
 import CodeEditor from '../components/CodeEditor.vue'
+import {
+  completionHttpError,
+  completionReason,
+  completionTransportError,
+} from '../lib/editorCompletions'
 import EmptyState from '../components/EmptyState.vue'
 import DifficultyTag from '../components/DifficultyTag.vue'
 import UiIcon from '../components/UiIcon.vue'
@@ -132,21 +137,35 @@ const capability = computed(() => languageCapability(problem.value, language.val
 const wireLanguage = computed(() => capability.value?.wire ?? null)
 const semanticAvailable = ref(false)
 const semanticEnabled = ref(true)
+const completionIssue = ref<string>()
+const completionAccessIssue = ref<string>()
+watch([language, semanticAvailable, semanticEnabled], () => {
+  completionIssue.value = undefined
+})
 watch(
   [() => session.user.value?.id, wireLanguage, settingsOpen],
   async ([account, selected], _, onCleanup) => {
     semanticAvailable.value = false
+    completionAccessIssue.value = undefined
     if (!account || !selected) return
     const controller = new AbortController()
     onCleanup(() => controller.abort())
     try {
-      const { data } = await api.GET('/api/v1/problems/versions/{version_id}/editor-completion', {
+      const result = await api.GET('/api/v1/problems/versions/{version_id}/editor-completion', {
         params: { path: { version_id: id } },
         signal: controller.signal,
       })
-      if (!controller.signal.aborted) semanticAvailable.value = data?.enabled === true
-    } catch {
-      // Basic completion remains available when the language service is unavailable.
+      if (controller.signal.aborted) return
+      if (!result.response.ok) {
+        completionAccessIssue.value = completionHttpError(result.response, result.error)
+      } else if (typeof result.data?.enabled === 'boolean') {
+        semanticAvailable.value = result.data.enabled
+        if (result.data.reason) completionAccessIssue.value = completionReason(result.data.reason)
+      } else {
+        completionAccessIssue.value = '补全响应格式错误。'
+      }
+    } catch (error) {
+      if (!controller.signal.aborted) completionAccessIssue.value = completionTransportError(error)
     }
   },
   { immediate: true },
@@ -465,11 +484,16 @@ onBeforeUnmount(() => {
                 <input v-model="semanticEnabled" type="checkbox" /> 语义补全
                 <small class="muted">候选项由站内语言服务分析当前草稿生成。</small>
               </label>
-              <small v-else class="muted">当前仅提供基础补全。</small>
+              <small v-else class="muted">{{
+                completionAccessIssue ?? '当前仅提供基础补全。'
+              }}</small>
               <small class="muted">按 Tab 接受补全候选。</small>
             </div>
           </el-popover>
         </header>
+        <div v-if="completionIssue" class="workbench-notes">
+          <p class="notice-strip" role="status">{{ completionIssue }}</p>
+        </div>
         <div class="editor-area">
           <CodeEditor
             v-model="code"
@@ -477,6 +501,7 @@ onBeforeUnmount(() => {
             :theme="theme"
             :font-size="fontSize"
             :semantic-version-id="semanticAvailable && semanticEnabled ? id : undefined"
+            @completion-issue="completionIssue = $event"
           />
         </div>
         <div

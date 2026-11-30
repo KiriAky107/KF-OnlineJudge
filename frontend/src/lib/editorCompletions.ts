@@ -1,6 +1,6 @@
 import * as monaco from 'monaco-editor/editor/editor.api'
 import { api } from '../api/client'
-import { csrfHeaders } from '../api/transport'
+import { ApiError, csrfHeaders, RequestTimeoutError } from '../api/transport'
 
 const commonC = `auto break case char const continue default do double else enum extern float for goto if inline int long register return short signed sizeof static struct switch typedef union unsigned void volatile while`
 const keywords = new Map<string, string[]>(
@@ -17,6 +17,52 @@ type ModelCompletionContext = {
   language: () => string
   semanticVersion: () => string | undefined
   beforeCompletion: () => Promise<void> | undefined
+  reportIssue: (issue?: string) => void
+  request: number
+}
+
+const completionReasons = new Map([
+  ['not_configured', '本站未启用语义补全。'],
+  ['service_unavailable', '补全服务未就绪。'],
+  ['identity service unavailable', '登录服务未就绪。'],
+  ['problem_unavailable', '题目版本不可用。'],
+  ['contest_disabled', '本场比赛已关闭语义补全。'],
+  ['request origin rejected', '当前网址未获准使用语义补全。'],
+  ['cross-site request rejected', '补全请求来自其他网站。'],
+  ['request token required', '缺少补全请求令牌。'],
+  ['request authentication rejected', '补全请求令牌校验失败。'],
+  ['authentication required', '语义补全需要登录。'],
+  ['source_too_large', '草稿太长，无法分析。'],
+  ['invalid_source', '草稿含无效字符。'],
+  ['invalid_position', '补全位置无效。'],
+  ['invalid request', '补全请求格式错误。'],
+  ['analysis_failed', '分析器运行失败。'],
+  ['invalid_analysis_response', '分析器返回了无效数据。'],
+  ['analysis_timeout', '代码分析超时。'],
+  ['analysis_busy', '分析器繁忙。'],
+  ['language_unavailable', '当前语言的分析器未配置。'],
+])
+
+export function completionReason(reason: string | undefined, status?: number) {
+  const message = reason === undefined ? undefined : completionReasons.get(reason)
+  if (message) return message
+  if (status === 401) return '语义补全需要登录。'
+  if (status !== undefined) return `补全请求失败（HTTP ${status}）。`
+  return '补全服务未返回原因。'
+}
+
+export function completionHttpError(response: Response, error: unknown) {
+  const detail = error && typeof error === 'object' && 'detail' in error ? error.detail : undefined
+  return completionReason(typeof detail === 'string' ? detail : undefined, response.status)
+}
+
+export function completionTransportError(error: unknown) {
+  if (error instanceof ApiError && error.status === 401) return '缺少有效的补全请求令牌。'
+  if (error instanceof RequestTimeoutError) return '补全请求超时。'
+  if (error instanceof SyntaxError) return '补全响应格式错误。'
+  const cause = error instanceof Error ? error.cause : undefined
+  if (cause instanceof TypeError) return '无法连接补全服务。'
+  return '补全请求出错。'
 }
 
 const models = new WeakMap<monaco.editor.ITextModel, ModelCompletionContext>()
@@ -34,9 +80,16 @@ export function enableEditorCompletions(
   model: monaco.editor.ITextModel,
   language: () => string,
   semanticVersion: () => string | undefined,
+  reportIssue: ModelCompletionContext['reportIssue'],
 ) {
   const warmup = trackEditorWarmup(model, language, semanticVersion)
-  models.set(model, { language, semanticVersion, beforeCompletion: warmup.beforeCompletion })
+  models.set(model, {
+    language,
+    semanticVersion,
+    beforeCompletion: warmup.beforeCompletion,
+    reportIssue,
+    request: 0,
+  })
   if (!registered) registerCompletionProvider()
   return warmup.schedule
 }
@@ -61,19 +114,12 @@ function registerCompletionProvider() {
       if (/(?:\.|->|::)\s*$/.test(beforeWord)) {
         const id = owner?.semanticVersion()
         if (
+          owner &&
           id &&
           supportsSemantics(language) &&
           (language === 'c' || language === 'cpp' || /\.\s*$/.test(beforeWord))
         ) {
-          return semanticCandidates(
-            model,
-            position,
-            range,
-            language,
-            id,
-            owner?.beforeCompletion(),
-            token,
-          )
+          return semanticCandidates(model, position, range, language, id, owner, token)
         }
         return { suggestions: [] }
       }
@@ -241,22 +287,40 @@ async function semanticCandidates(
   range: monaco.Range,
   language: SemanticLanguage,
   id: string,
-  warmup: Promise<void> | undefined,
+  owner: ModelCompletionContext,
   token: monaco.CancellationToken,
 ): Promise<monaco.languages.CompletionList> {
-  if (token.isCancellationRequested || model.getValueLength() > maxDocumentLength) {
-    return { suggestions: [] }
+  const empty = { suggestions: [] }
+  if (token.isCancellationRequested) return empty
+  const request = ++owner.request
+  if (model.getValueLength() > maxDocumentLength) {
+    owner.reportIssue(completionReason('source_too_large'))
+    return empty
   }
   const source = model.getValue()
-  if (new TextEncoder().encode(source).byteLength > maxDocumentLength) return { suggestions: [] }
+  if (new TextEncoder().encode(source).byteLength > maxDocumentLength) {
+    owner.reportIssue(completionReason('source_too_large'))
+    return empty
+  }
+  owner.reportIssue()
+  const warmup = owner.beforeCompletion()
   const version = model.getVersionId()
   const cursorOffset = model.getOffsetAt(position)
   const controller = new AbortController()
   const subscription = token.onCancellationRequested(() => controller.abort())
+  const isCurrent = () =>
+    !controller.signal.aborted &&
+    !model.isDisposed() &&
+    owner.request === request &&
+    owner.semanticVersion() === id &&
+    owner.language() === language &&
+    // Monaco can filter suggestions and extend their insertion range as the member is typed.
+    (model.getVersionId() === version ||
+      onlyTypedMemberPrefix(source, cursorOffset, model.getValue()))
   try {
     if (warmup) await warmup
-    if (controller.signal.aborted) return { suggestions: [] }
-    const { data } = await api.POST('/api/v1/problems/versions/{version_id}/editor-completion', {
+    if (!isCurrent()) return empty
+    const result = await api.POST('/api/v1/problems/versions/{version_id}/editor-completion', {
       params: { path: { version_id: id } },
       headers: csrfHeaders(),
       signal: controller.signal,
@@ -268,18 +332,19 @@ async function semanticCandidates(
         character: position.column - 1,
       },
     })
-    const owner = models.get(model)
+    if (!isCurrent()) return empty
+    if (!result.response.ok) {
+      owner.reportIssue(completionHttpError(result.response, result.error))
+      return empty
+    }
+    const { data } = result
     if (
-      !data ||
-      controller.signal.aborted ||
-      model.isDisposed() ||
-      // Monaco can filter suggestions and extend their insertion range as the member is typed.
-      (model.getVersionId() !== version &&
-        !onlyTypedMemberPrefix(source, cursorOffset, model.getValue())) ||
-      owner?.semanticVersion() !== id ||
-      owner?.language() !== language
-    )
-      return { suggestions: [] }
+      !Array.isArray(data) ||
+      data.some((item) => typeof item?.name !== 'string' || typeof item.kind !== 'string')
+    ) {
+      owner.reportIssue('补全响应格式错误。')
+      return empty
+    }
     return {
       incomplete: true,
       suggestions: data.map(({ name, kind }) => ({
@@ -289,8 +354,9 @@ async function semanticCandidates(
         range,
       })),
     }
-  } catch {
-    return { suggestions: [] }
+  } catch (error) {
+    if (isCurrent()) owner.reportIssue(completionTransportError(error))
+    return empty
   } finally {
     subscription.dispose()
   }

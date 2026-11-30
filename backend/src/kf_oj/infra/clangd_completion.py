@@ -28,6 +28,10 @@ _KINDS = {2: "method", 3: "function", 5: "field", 6: "variable", 7: "type", 13: 
 class CompletionUnavailable(Exception):
     """The isolated service could not complete this request."""
 
+    def __init__(self, reason: str = "analysis_failed"):
+        super().__init__(reason)
+        self.reason = reason
+
 
 @dataclass(frozen=True)
 class SemanticCandidate:
@@ -163,6 +167,8 @@ class ClangdCompletion:
 
     @asynccontextmanager
     async def _open(self, language: CompletionLanguage, scope: str | None, *, preparing=False):
+        if language not in _LANGUAGES:
+            raise CompletionUnavailable("language_unavailable")
         async with self._lock:
             loop = asyncio.get_running_loop()
             key = (scope, language) if scope is not None else None
@@ -184,7 +190,13 @@ class ClangdCompletion:
                         self._expires = loop.time() + _LIFETIME_SECONDS
                         await self._document.initialize()
                     yield self._document
-            except (OSError, EOFError, TimeoutError, ValueError, asyncio.LimitOverrunError):
+            except TimeoutError:
+                await self._discard()
+                raise CompletionUnavailable("analysis_timeout") from None
+            except (ValueError, asyncio.LimitOverrunError):
+                await self._discard()
+                raise CompletionUnavailable("invalid_analysis_response") from None
+            except (CompletionUnavailable, OSError, EOFError):
                 await self._discard()
                 raise CompletionUnavailable from None
             except asyncio.CancelledError:
@@ -236,8 +248,14 @@ class ClangdCompletion:
 
 
 def _validate_source(source: str) -> None:
-    if "\x00" in source or len(source.encode("utf-8")) > _MAX_SOURCE_BYTES:
-        raise ValueError("invalid source")
+    if "\x00" in source:
+        raise ValueError("invalid_source")
+    try:
+        length = len(source.encode("utf-8"))
+    except UnicodeEncodeError:
+        raise ValueError("invalid_source") from None
+    if length > _MAX_SOURCE_BYTES:
+        raise ValueError("source_too_large")
 
 
 def completion_offset(source: str, line: int, character: int) -> int:
@@ -245,14 +263,14 @@ def completion_offset(source: str, line: int, character: int) -> int:
     _validate_source(source)
     lines = source.split("\n")
     if not 0 <= line < len(lines):
-        raise ValueError("invalid position")
+        raise ValueError("invalid_position")
     current = lines[line].removesuffix("\r").encode("utf-16-le")
     if not 0 <= character * 2 <= len(current):
-        raise ValueError("invalid position")
+        raise ValueError("invalid_position")
     try:
         column = len(current[: character * 2].decode("utf-16-le"))
     except UnicodeDecodeError:
-        raise ValueError("invalid position") from None
+        raise ValueError("invalid_position") from None
     return sum(len(part) + 1 for part in lines[:line]) + column
 
 
@@ -326,6 +344,8 @@ class _ClangdDocument:
             msg = json.loads(await stdout.readexactly(length))
             if not isinstance(msg, dict) or msg.get("id") != self.sequence:
                 continue
+            if "error" in msg:
+                raise CompletionUnavailable
             if "result" not in msg:
                 raise ValueError("invalid response")
             return msg["result"]
@@ -333,10 +353,12 @@ class _ClangdDocument:
 
 
 def _candidates(reply) -> tuple[SemanticCandidate, ...]:
+    if reply is None:
+        return ()
     if isinstance(reply, dict):
         reply = reply.get("items")
     if not isinstance(reply, list):
-        return ()
+        raise CompletionUnavailable("invalid_analysis_response")
     candidates = {}
     for item in reply[:_MAX_RESULTS]:
         if not isinstance(item, dict):

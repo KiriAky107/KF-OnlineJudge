@@ -2962,6 +2962,8 @@ export interface components {
         EditorCompletionAccess: {
             /** Enabled */
             enabled: boolean;
+            /** Reason */
+            reason?: ("not_configured" | "service_unavailable" | "problem_unavailable" | "contest_disabled") | null;
         };
         /** EditorCompletionRequest */
         EditorCompletionRequest: {
@@ -9116,6 +9118,20 @@ export interface operations {
                     "application/json": components["schemas"]["EditorCompletion"][];
                 };
             };
+            /** @description Browser or contest policy rejected completion */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Problem version is unavailable */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -9124,6 +9140,34 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+            /** @description Analysis capacity is busy */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Language analysis failed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Language analysis is unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Language analysis timed out */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

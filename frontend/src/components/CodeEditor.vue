@@ -25,7 +25,10 @@ const props = defineProps<{
   readOnly?: boolean
   semanticVersionId?: string
 }>()
-const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
+const emit = defineEmits<{
+  'update:modelValue': [value: string]
+  completionIssue: [issue?: string]
+}>()
 const container = ref<HTMLDivElement>()
 const highlightFailed = ref(false)
 let alive = true
@@ -65,6 +68,7 @@ onMounted(async () => {
       model,
       () => props.language,
       () => props.semanticVersionId,
+      (issue) => emit('completionIssue', issue),
     )
     subscription = editor.onDidChangeModelContent(() => {
       emit('update:modelValue', editor!.getValue())

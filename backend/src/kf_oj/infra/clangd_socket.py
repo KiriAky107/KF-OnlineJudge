@@ -44,8 +44,12 @@ class SocketClangdCompletion:
                 writer.write(_frame(message))
                 await writer.drain()
                 return await _read(reader)
-        except (OSError, EOFError, TimeoutError, ValueError, asyncio.LimitOverrunError):
-            raise CompletionUnavailable from None
+        except TimeoutError:
+            raise CompletionUnavailable("analysis_timeout") from None
+        except (OSError, EOFError):
+            raise CompletionUnavailable("service_unavailable") from None
+        except (ValueError, asyncio.LimitOverrunError):
+            raise CompletionUnavailable("invalid_analysis_response") from None
         finally:
             if writer is not None:
                 writer.close()
@@ -73,12 +77,19 @@ class SocketClangdCompletion:
         if scope is not None:
             message["scope"] = scope
         result = await self._request(message)
+        if isinstance(result, dict) and isinstance(result.get("error"), str):
+            raise CompletionUnavailable(result["error"])
+        if result is None:
+            raise CompletionUnavailable("service_unavailable")
         if not isinstance(result, list) or len(result) > 40:
-            raise CompletionUnavailable
+            raise CompletionUnavailable("invalid_analysis_response")
         try:
-            return tuple(SemanticCandidate(**item) for item in result)
+            items = tuple(SemanticCandidate(**item) for item in result)
         except TypeError:
-            raise CompletionUnavailable from None
+            raise CompletionUnavailable("invalid_analysis_response") from None
+        if any(not isinstance(item.name, str) or not isinstance(item.kind, str) for item in items):
+            raise CompletionUnavailable("invalid_analysis_response")
+        return items
 
 
 async def serve(
@@ -97,13 +108,15 @@ async def serve(
                 message = await _read(reader)
             if message == {"kind": "probe"}:
                 result = True
-            elif isinstance(message, dict) and not slot.locked():
+            elif isinstance(message, dict):
                 kind, language, source = (
                     message.get(name) for name in ("kind", "language", "source")
                 )
                 scope = message.get("scope")
                 scoped = isinstance(scope, str) and _SCOPE.fullmatch(scope) is not None
                 if language in ("c17", "cpp20", *EXTRA_LANGUAGES) and isinstance(source, str):
+                    if slot.locked():
+                        raise CompletionUnavailable("analysis_busy")
                     async with slot:
                         if kind == "prepare" and scoped and language in ("c17", "cpp20"):
                             await completion.prepare(language, source, scope)
@@ -120,15 +133,16 @@ async def serve(
                                         language, source, line, character
                                     )
                                 else:
-                                    items = ()
+                                    raise CompletionUnavailable("language_unavailable")
                                 result = [asdict(item) for item in items]
+        except CompletionUnavailable as error:
+            result = {"error": error.reason}
         except (
             OSError,
             EOFError,
             TimeoutError,
             ValueError,
             asyncio.LimitOverrunError,
-            CompletionUnavailable,
         ):
             pass
         try:

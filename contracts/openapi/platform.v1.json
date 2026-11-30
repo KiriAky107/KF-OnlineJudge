@@ -2560,6 +2560,23 @@
           "enabled": {
             "title": "Enabled",
             "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "not_configured",
+                  "service_unavailable",
+                  "problem_unavailable",
+                  "contest_disabled"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
           }
         },
         "required": [
@@ -15514,6 +15531,12 @@
             },
             "description": "Successful Response"
           },
+          "403": {
+            "description": "Browser or contest policy rejected completion"
+          },
+          "404": {
+            "description": "Problem version is unavailable"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -15523,6 +15546,18 @@
               }
             },
             "description": "Validation Error"
+          },
+          "429": {
+            "description": "Analysis capacity is busy"
+          },
+          "502": {
+            "description": "Language analysis failed"
+          },
+          "503": {
+            "description": "Language analysis is unavailable"
+          },
+          "504": {
+            "description": "Language analysis timed out"
           }
         },
         "summary": "Semantic Completion",

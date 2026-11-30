@@ -15,6 +15,8 @@ export class ApiError extends Error {
   }
 }
 
+export class RequestTimeoutError extends Error {}
+
 export function rejectSession401({
   schemaPath,
   response,
@@ -57,19 +59,24 @@ export function boundedFetch(
   return async (input, init) => {
     const version = authorizationVersion()
     const request = new Request(input, init)
+    const signal = requestDeadline(request.signal, deadlineMs)
     try {
       const response = await fetcher(
         new Request(request, {
           credentials: 'same-origin',
           cache: 'no-store',
-          signal: requestDeadline(request.signal, deadlineMs),
+          signal,
         }),
       )
       if (response.status === 401 && version === authorizationVersion()) unauthorized()
       return response
     } catch (error) {
       if (request.signal.aborted) throw error
-      throw new Error('网络中断或请求超时。草稿与提交凭据已保留，可手动重试。', { cause: error })
+      const message = '网络中断或请求超时。草稿与提交凭据已保留，可手动重试。'
+      if (signal.aborted && signal.reason?.name === 'TimeoutError') {
+        throw new RequestTimeoutError(message, { cause: error })
+      }
+      throw new Error(message, { cause: error })
     }
   }
 }

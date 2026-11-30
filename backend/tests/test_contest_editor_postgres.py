@@ -97,8 +97,13 @@ def test_editor_policy_controls_registered_accounts_and_assigned_versions(
                     )
                     assert (await entrant.get(PROBLEMS)).json()[0]["version_id"] == str(version)
                     assert (await practice.get(PROBLEMS)).json() == []
-                    assert (await entrant.get(editor)).json() == {"enabled": False}
-                    assert (await entrant.post(editor, json=payload)).json() == []
+                    assert (await entrant.get(editor)).json() == {
+                        "enabled": False,
+                        "reason": "contest_disabled",
+                    }
+                    denied = await entrant.post(editor, json=payload)
+                    assert denied.status_code == 403
+                    assert denied.json() == {"detail": "contest_disabled"}
                     preamble = payload | {"source": "#include <vector>\n;\n", "prepare": True}
                     assert (await entrant.post(editor, json=preamble)).json() == []
                     assert not calls and not warmups

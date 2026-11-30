@@ -25,7 +25,7 @@ class EditorAnalysis:
     python_runtime: Path | None
     java_runtime: Path | None
     analyzers: Path
-    _prepared: dict[str, asyncio.Task[asyncio.subprocess.Process | None]] = field(
+    _prepared: dict[str, asyncio.Task[asyncio.subprocess.Process | str]] = field(
         default_factory=dict, init=False
     )
     _closing: bool = field(default=False, init=False)
@@ -53,7 +53,7 @@ class EditorAnalysis:
     def _runtime(self, language: str) -> Path | None:
         return {"python313": self.python_runtime, "java21": self.java_runtime}.get(language)
 
-    async def _prepare(self, language: str) -> asyncio.subprocess.Process | None:
+    async def _prepare(self, language: str) -> asyncio.subprocess.Process | str:
         runtime = self._runtime(language)
         assert runtime is not None
         if language == "python313":
@@ -89,10 +89,11 @@ class EditorAnalysis:
                 if await process.stdout.readexactly(6) != b"ready\n":
                     raise CompletionUnavailable
                 return process
-        except (OSError, TimeoutError, EOFError, CompletionUnavailable):
+        except (OSError, TimeoutError, EOFError, CompletionUnavailable) as error:
+            reason = "analysis_timeout" if isinstance(error, TimeoutError) else "analysis_failed"
             if process is not None:
                 await _stop(process)
-            return None
+            return reason
         except asyncio.CancelledError:
             if process is not None:
                 await _stop(process)
@@ -101,7 +102,7 @@ class EditorAnalysis:
     async def complete(self, language: str, source: str, line: int, character: int):
         offset = completion_offset(source, line, character)
         if self._runtime(language) is None:
-            raise CompletionUnavailable
+            raise CompletionUnavailable("language_unavailable")
         if language == "python313":
             line_start = source.rfind("\n", 0, offset) + 1
             position = f"{line + 1} {offset - line_start}"
@@ -112,12 +113,16 @@ class EditorAnalysis:
         process = None
         try:
             async with asyncio.timeout(7):
-                if prepared is not None:
-                    process = await prepared
-                if process is None or process.returncode is not None:
-                    process = await self._prepare(language)
-                if process is None:
-                    raise CompletionUnavailable
+                candidate = (
+                    await prepared if prepared is not None else await self._prepare(language)
+                )
+                if prepared is not None and (
+                    isinstance(candidate, str) or candidate.returncode is not None
+                ):
+                    candidate = await self._prepare(language)
+                if isinstance(candidate, str):
+                    raise CompletionUnavailable(candidate)
+                process = candidate
                 assert process.stdin is not None and process.stdout is not None
                 process.stdin.write(f"{position}\n".encode() + source.encode())
                 await process.stdin.drain()
@@ -130,7 +135,9 @@ class EditorAnalysis:
                     raise CompletionUnavailable
                 if await process.wait() != 0:
                     raise CompletionUnavailable
-        except (OSError, TimeoutError):
+        except TimeoutError:
+            raise CompletionUnavailable("analysis_timeout") from None
+        except OSError:
             raise CompletionUnavailable from None
         finally:
             if process is not None and process.returncode is None:
