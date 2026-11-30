@@ -310,21 +310,24 @@ async function submit() {
     !wireLanguage.value
   )
     return
+  const input: SubmissionInput = {
+    problem_version_id: problem.value.version_id,
+    language: wireLanguage.value,
+    source: code.value,
+  }
+  const clickedOwner = session.user.value?.id
   save()
   busy.value = true
   submitError.value = ''
   try {
-    if (!(await session.refresh())) {
+    const authenticated = await session.refresh()
+    if (!alive) return
+    const owner = session.user.value?.id
+    if (clickedOwner && owner && clickedOwner !== owner) return
+    if (!authenticated || !owner) {
       await router.push({ path: '/login', query: { next: route.fullPath } })
       return
     }
-    const owner = session.user.value!.id
-    const input: SubmissionInput = {
-      problem_version_id: problem.value.version_id,
-      language: wireLanguage.value,
-      source: code.value,
-    }
-    save()
     let intent = intents.get(owner)
     if (!intent) {
       intent = submissionIntent(localStorage, owner)
