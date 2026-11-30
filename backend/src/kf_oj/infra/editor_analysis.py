@@ -98,7 +98,7 @@ class EditorAnalysis:
             str(self.clangd.resource_limiter),
             "--as=2147483648:2147483648",
             "--cpu=6:6",
-            "--fsize=0:0",
+            "--fsize=8388608:8388608",
             "--nofile=64:64",
             "--core=0:0",
             "--",
