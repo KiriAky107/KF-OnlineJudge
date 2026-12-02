@@ -45,6 +45,7 @@ class Settings(BaseSettings):
     identity_operator_database_url: SecretStr | None = None
     amqp_url: SecretStr | None = None
     login_require_trusted_origin: bool = True
+    public_registration_enabled: bool = False
     browser_origins: tuple[str, ...] = (
         "http://localhost:5173",
         "http://localhost:8000",

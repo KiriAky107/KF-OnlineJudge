@@ -29,6 +29,10 @@ class AuthenticationFailed(ValueError):
     pass
 
 
+class UsernameTaken(ValueError):
+    pass
+
+
 class ReservedMaintenancePort(Protocol):
     async def require_reserved_maintenance(self, session, actor_id: UUID, epoch: int) -> None:
         """Recheck/lock an immutable accepted receipt, with no login/session secret access."""

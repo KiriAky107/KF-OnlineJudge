@@ -16,6 +16,10 @@ class LoginRequest(WireModel):
     ]
 
 
+class RegistrationPolicy(WireModel):
+    enabled: bool
+
+
 class AccountCapabilities(WireModel):
     schema_version: Literal[1] = 1
     problem_maintenance: bool = False

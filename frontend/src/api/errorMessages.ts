@@ -1,6 +1,9 @@
 export const apiErrorMessages = new Map([
   ['authentication required', '请登录。'],
   ['invalid credentials', '用户名或密码不正确。'],
+  ['username already taken', '该用户名已被使用，请换一个用户名。'],
+  ['public registration disabled', '本站暂未开放公开注册。如需账号，请联系管理员。'],
+  ['registration temporarily busy', '注册服务繁忙，请稍后重试。'],
   ['login temporarily limited', '登录尝试过多，请 15 分钟后再试。'],
   ['identity service unavailable', '登录服务不可用。'],
   ['request origin rejected', '当前网址未获准发起此请求。'],

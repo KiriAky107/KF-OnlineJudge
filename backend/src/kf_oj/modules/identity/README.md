@@ -5,7 +5,10 @@
 用户身份不能来自前端自报字段或模型参数。
 
 本地管理命令为 `uv run --locked kf-accounts create <username>`。
-创建口令由隐藏终端提示读取和确认，不接受命令行参数、环境中的默认口令或自助注册。
+命令通过隐藏终端提示读取和确认口令。公开注册默认关闭。部署设置
+`KF_OJ_PUBLIC_REGISTRATION_ENABLED=true` 后，前台可通过 `POST /api/v1/auth/register`
+用同一建号流程创建普通账号。前台从该路径的 GET 读取开放状态。注册成功返回 201，
+重名返回 409，关闭注册返回 403。注册后通过登录接口建立会话。
 用户名为 3–24 个小写 ASCII 字母、数字或下划线。口令 8–128 个字符，最多 512 UTF-8 字节。
 密码摘要由新增的 `argon2-cffi` 依赖提供 Argon2id，固定 19 MiB/2 次/1 并行度。
 参数依据 [OWASP](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html)

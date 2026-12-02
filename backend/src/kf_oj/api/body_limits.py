@@ -22,7 +22,11 @@ class BodyLimitMiddleware:
             # before receive(), then its service enforces actual bytes/chunks/deadline.
             await self.app(scope, receive, send)
             return
-        limit = 8192 if scope["path"] == "/api/v1/auth/login" else 1024 * 1024
+        limit = (
+            8192
+            if scope["path"] in {"/api/v1/auth/login", "/api/v1/auth/register"}
+            else 1024 * 1024
+        )
         if scope["path"].startswith("/api/v1/learning/agent/"):
             limit = 32 * 1024
         if scope["path"] == "/api/v1/submissions":

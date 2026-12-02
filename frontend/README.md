@@ -25,7 +25,7 @@ API 类型更新执行根目录 `make contracts`；前端通过 `pnpm check:api`
 登录凭据、模型密钥和数据库连接不能进入 `VITE_` 环境变量。
 
 已有账号登录使用 HttpOnly/Strict cookie 与单独 CSRF cookie；401清除内存身份，
-保护页面重新登录后继续。自助注册暂不开放。密码/会话不存入 localStorage。
+保护页面重新登录后继续。`/register` 根据服务端部署设置开放普通账号注册，成功后使用登录入口。密码/会话不存入 localStorage。
 浏览器与 API 使用同一 origin 的 `/api`，明确配置 `KF_OJ_BROWSER_ORIGINS`；
 生产必须使用 HTTPS、安全 cookie 与独立部署的反向代理。
 

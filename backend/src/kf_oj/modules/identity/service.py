@@ -8,6 +8,7 @@ from datetime import datetime, timedelta
 from uuid import UUID, uuid4
 
 from sqlalchemy import func, select, text, update
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
@@ -26,6 +27,7 @@ from kf_oj.modules.identity.public import (
     LoginThrottled,
     MaintenanceDenied,
     Principal,
+    UsernameTaken,
 )
 
 TOKEN = re.compile(r"[0-9a-f]{64}\Z")
@@ -52,12 +54,24 @@ class IdentityService:
         self._hash_slots = asyncio.Semaphore(2)
         self._dummy_hash = HASHER.hash(secrets.token_hex(32))
 
+    def _available_hash_slot(self) -> asyncio.Semaphore:
+        if self._hash_slots.locked():
+            raise LoginThrottled("password verification capacity exhausted")
+        return self._hash_slots
+
     async def create_account(self, username: str, password: str) -> Principal:
-        hashed = await asyncio.to_thread(hash_password, username, password)
+        async with self._available_hash_slot():
+            hashed = await asyncio.to_thread(hash_password, username, password)
         async with self.sessions.begin() as session:
-            account = Account(id=uuid4(), username=username, password_hash=hashed)
-            session.add(account)
-        return Principal(account.id, username)
+            account_id = await session.scalar(
+                insert(Account)
+                .values(id=uuid4(), username=username, password_hash=hashed)
+                .on_conflict_do_nothing(index_elements=[Account.username])
+                .returning(Account.id)
+            )
+            if account_id is None:
+                raise UsernameTaken("username already taken")
+        return Principal(account_id, username)
 
     async def disable_account(self, username: str) -> bool:
         async with self.sessions.begin() as session:
@@ -76,10 +90,7 @@ class IdentityService:
         validate_account(username, password)
         if not peer or len(peer) > 128:
             raise AuthenticationFailed("invalid login context")
-        # Fail fast instead of allowing an unbounded password-hash queue.
-        if self._hash_slots.locked():
-            raise LoginThrottled("password verification capacity exhausted")
-        async with self._hash_slots:
+        async with self._available_hash_slot():
             async with self.sessions.begin() as session:
                 now = await session.scalar(select(func.now()))
                 assert now is not None

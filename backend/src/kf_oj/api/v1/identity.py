@@ -9,8 +9,19 @@ from kf_oj.api.dependencies import (
     trusted_origin,
     unsafe_principal,
 )
-from kf_oj.contracts.identity import AccountCapabilities, CurrentUser, LoginRequest, LoginResponse
-from kf_oj.modules.identity.public import AuthenticationFailed, LoginThrottled, Principal
+from kf_oj.contracts.identity import (
+    AccountCapabilities,
+    CurrentUser,
+    LoginRequest,
+    LoginResponse,
+    RegistrationPolicy,
+)
+from kf_oj.modules.identity.public import (
+    AuthenticationFailed,
+    LoginThrottled,
+    Principal,
+    UsernameTaken,
+)
 from kf_oj.modules.identity.service import IdentityService
 
 router = APIRouter(prefix="/auth", tags=["identity"])
@@ -32,15 +43,57 @@ def _check_login_origin(request: Request) -> None:
         trusted_origin(request)
 
 
-@router.post("/login", response_model=LoginResponse, dependencies=[Depends(_check_login_origin)])
+def _require_json(request: Request) -> None:
+    if request.headers.get("content-type", "").split(";", 1)[0] != "application/json":
+        raise HTTPException(415, "JSON request required")
+
+
+@router.get("/register")
+async def registration_policy(request: Request) -> RegistrationPolicy:
+    return RegistrationPolicy(enabled=request.app.state.settings.public_registration_enabled)
+
+
+def _require_public_registration(request: Request) -> None:
+    if not request.app.state.settings.public_registration_enabled:
+        raise HTTPException(403, "public registration disabled")
+    trusted_origin(request)
+
+
+@router.post(
+    "/register",
+    status_code=201,
+    dependencies=[Depends(_require_public_registration), Depends(_require_json)],
+    responses={
+        403: {"description": "Public registration disabled or origin rejected"},
+        409: {"description": "Username already taken"},
+        429: {"description": "Registration temporarily busy"},
+    },
+)
+async def register(
+    body: LoginRequest, identity: Annotated[IdentityService, Depends(identity_service)]
+) -> CurrentUser:
+    try:
+        principal = await identity.create_account(body.username, body.password.get_secret_value())
+    except UsernameTaken:
+        raise HTTPException(409, "username already taken") from None
+    except LoginThrottled:
+        raise HTTPException(429, "registration temporarily busy") from None
+    except ValueError:
+        raise HTTPException(422, "invalid request") from None
+    return current_user(principal)
+
+
+@router.post(
+    "/login",
+    response_model=LoginResponse,
+    dependencies=[Depends(_check_login_origin), Depends(_require_json)],
+)
 async def login(
     body: LoginRequest,
     request: Request,
     response: Response,
     identity: Annotated[IdentityService, Depends(identity_service)],
 ) -> LoginResponse:
-    if request.headers.get("content-type", "").split(";", 1)[0] != "application/json":
-        raise HTTPException(415, "JSON request required")
     try:
         issued = await identity.login(
             body.username,
