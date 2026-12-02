@@ -1,22 +1,23 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import type { components } from '../api/generated/schema'
+
+const props = defineProps<{ points: components['schemas']['PracticeDay'][] }>()
 const showAccepted = ref(true)
 const showTotal = ref(true)
-const points = [
-  { day: '09-28', total: 44, accepted: 28 },
-  { day: '09-29', total: 68, accepted: 43 },
-  { day: '09-30', total: 52, accepted: 32 },
-  { day: '10-01', total: 91, accepted: 57 },
-  { day: '10-02', total: 77, accepted: 46 },
-  { day: '10-03', total: 116, accepted: 74 },
-  { day: '10-04', total: 96, accepted: 62 },
-]
+const step = computed(() =>
+  Math.max(1, Math.ceil(Math.max(...props.points.map((day) => day.total)) / 4)),
+)
+const ticks = computed(() => [0, 1, 2, 3, 4].map((n) => n * step.value))
+const summary = computed(() =>
+  props.points.map((p) => p.day + '：总提交 ' + p.total + '，通过 ' + p.accepted).join('；'),
+)
 const active = ref<number | null>(null)
 const x = (index: number) => 55 + index * 111
-const y = (value: number) => 192 - (value / 120) * 155
+const y = (value: number) => 192 - (value / (4 * step.value)) * 155
 const line = (field: 'total' | 'accepted') =>
-  points.map((point, index) => x(index) + ',' + y(point[field])).join(' ')
-const selected = computed(() => (active.value === null ? undefined : points[active.value]))
+  props.points.map((point, index) => x(index) + ',' + y(point[field])).join(' ')
+const selected = computed(() => (active.value === null ? undefined : props.points[active.value]))
 </script>
 <template>
   <div class="submission-chart">
@@ -25,19 +26,15 @@ const selected = computed(() => (active.value === null ? undefined : points[acti
         <span class="chart-dot accepted" />通过</button
       ><button :aria-pressed="showTotal" @click="showTotal = !showTotal">
         <span class="chart-dot total" />总提交</button
-      ><span class="muted">单位：次 · 示例统计</span>
+      ><span class="muted">单位：次</span>
     </div>
-    <svg
-      viewBox="0 0 770 240"
-      role="img"
-      aria-label="近七天示例提交趋势：总提交44、68、52、91、77、116、96次"
-    >
-      <g v-for="tick in [0, 30, 60, 90, 120]" :key="tick">
-        <line x1="55" x2="721" :y1="y(tick)" :y2="y(tick)" stroke="#edf1f6" />
+    <svg viewBox="0 0 770 240" role="img" :aria-label="summary">
+      <g v-for="tick in ticks" :key="tick">
+        <line x1="55" x2="721" :y1="y(tick)" :y2="y(tick)" stroke="var(--line)" />
         <text x="42" :y="y(tick) + 4" text-anchor="end">{{ tick }}</text>
       </g>
       <g v-for="(point, index) in points" :key="point.day">
-        <text :x="x(index)" y="219" text-anchor="middle">{{ point.day }}</text>
+        <text :x="x(index)" y="219" text-anchor="middle">{{ point.day.slice(5) }}</text>
       </g>
       <polyline
         v-if="showTotal"
@@ -89,7 +86,7 @@ const selected = computed(() => (active.value === null ? undefined : points[acti
       {{
         selected
           ? selected.day + ' · 总提交 ' + selected.total + ' 次 · 通过 ' + selected.accepted + ' 次'
-          : '近 7 天的提交与通过情况'
+          : ''
       }}
     </p>
   </div>
@@ -107,7 +104,7 @@ const selected = computed(() => (active.value === null ? undefined : points[acti
 .chart-legend button {
   border: 0;
   background: none;
-  color: #8797ac;
+  color: var(--secondary-ink);
   font-size: 12px;
   display: flex;
   gap: 7px;
@@ -139,11 +136,11 @@ const selected = computed(() => (active.value === null ? undefined : points[acti
     11px Inter,
     'Microsoft YaHei',
     sans-serif;
-  fill: #9aa8b9;
+  fill: var(--muted);
 }
 .chart-detail {
   text-align: center;
-  color: #9cabbd;
+  color: var(--muted);
   font-size: 11px;
   min-height: 20px;
 }

@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { TagCanvas } from '@misskey-dev/tagcanvas-es'
 import { useSiteTheme } from '../composables/useSiteTheme'
 
-const props = defineProps<{ tags: readonly string[] }>()
+const props = defineProps<{ tags: Record<string, number> }>()
 const emit = defineEmits<{ select: [tag: string] }>()
 const stage = ref<HTMLDivElement>()
 const canvas = ref<HTMLCanvasElement>()
@@ -21,18 +21,16 @@ const colors = computed(() =>
     : ['#2878ca', '#5077b3', '#42729a', '#587799'],
 )
 const fontSize = computed(() => {
-  const textArea = props.tags.reduce((sum, tag) => sum + [...tag].length + 1.8, 0)
+  const textArea = Object.entries(props.tags).reduce(
+    (sum, [tag, count]) => sum + tag.length + String(count).length + 3,
+    0,
+  )
   const radius = Math.max(35, (Math.min(width.value, 300) - 68) / 2)
   return Math.max(
     12,
     Math.min(19, Math.sqrt((4 * Math.PI * radius ** 2 * 0.23) / Math.max(1, textArea * 1.35))),
   )
 })
-function weight(tag: string, index: number) {
-  const emphasis = ['动态规划', '图论'].includes(tag) ? 1.2 : index % 3 === 0 ? 1.08 : 1
-  return emphasis * Math.min(1, Math.sqrt(4 / Math.max(1, [...tag].length)))
-}
-
 let cloud: TagCanvas | undefined
 let resizeObserver: ResizeObserver | undefined
 let intersectionObserver: IntersectionObserver | undefined
@@ -46,7 +44,7 @@ function rebuild() {
   cloud?.destroy()
   cloud = undefined
   ready.value = false
-  if (!canvas.value || !stage.value || !source.value || !props.tags.length) return
+  if (!canvas.value || !stage.value || !source.value || !Object.keys(props.tags).length) return
   const ratio = Math.min(2, window.devicePixelRatio || 1)
   canvas.value.width = Math.round(width.value * ratio)
   canvas.value.height = 300 * ratio
@@ -59,7 +57,7 @@ function rebuild() {
       textColor: null,
       textFont: styles.fontFamily,
       textHeight: fontSize.value * ratio,
-      weight: props.tags.length > 1,
+      weight: Object.keys(props.tags).length > 1,
       weightFrom: 'data-weight',
       weightMode: 'size',
       weightSizeMin: (fontSize.value - 1) * ratio,
@@ -154,19 +152,18 @@ onBeforeUnmount(() => {
         aria-label="题目标签"
       >
         <a
-          v-for="(tag, index) in tags"
+          v-for="(count, tag, index) in tags"
           :key="tag"
           :href="'/problems?tag=' + encodeURIComponent(tag)"
           :style="{ color: colors[index % colors.length] }"
-          :data-weight="weight(tag, index)"
+          :data-weight="count"
           @click.prevent="emit('select', tag)"
-          >{{ tag }}</a
+          >{{ tag }} · {{ count }}</a
         >
       </div>
-      <p v-if="!tags.length" class="sphere-empty">暂无题目标签</p>
+      <p v-if="!Object.keys(tags).length" class="sphere-empty">暂无题目标签</p>
     </div>
     <div v-if="ready" class="sphere-controls">
-      <span>点击标签查看题目</span>
       <div class="sphere-control-buttons">
         <button
           :aria-pressed="interaction === 'drag'"
@@ -250,7 +247,7 @@ onBeforeUnmount(() => {
 .sphere-controls {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   flex-wrap: wrap;
   gap: 8px;
   color: var(--muted);

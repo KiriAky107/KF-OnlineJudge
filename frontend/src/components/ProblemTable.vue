@@ -1,39 +1,39 @@
 <script setup lang="ts">
-import { acceptance, type Problem } from '../data/preview'
+import type { components } from '../api/generated/schema'
+import { difficultyLabels, passRate } from '../lib/presentation'
 import DifficultyTag from './DifficultyTag.vue'
-defineProps<{ items: Problem[]; compact?: boolean }>()
+
+type Problem = components['schemas']['CatalogProblem']
+defineProps<{ items: Problem[] }>()
 </script>
 <template>
-  <el-table :data="items" stripe style="width: 100%" empty-text="没有符合条件的题目">
-    <el-table-column prop="id" label="题号" width="90"
-      ><template #default="{ row }"
-        ><span class="mono muted">{{ row.id }}</span></template
-      ></el-table-column
-    >
-    <el-table-column label="题目" min-width="190"
-      ><template #default="{ row }"
-        ><RouterLink class="table-link" :to="`/problems/${row.id}`">{{
+  <el-table :data="items" stripe empty-text="暂无公开题目">
+    <el-table-column prop="slug" label="题号" min-width="100" />
+    <el-table-column label="题目" min-width="155">
+      <template #default="{ row }">
+        <RouterLink class="table-link" :to="'/problems/' + row.version_id">{{
           row.title
-        }}</RouterLink></template
-      ></el-table-column
-    >
-    <el-table-column v-if="!compact" label="标签" min-width="180"
-      ><template #default="{ row }"
-        ><div class="tag-list">
-          <span v-for="tag in row.tags" :key="tag" class="tag">{{ tag }}</span>
-        </div></template
-      ></el-table-column
-    >
-    <el-table-column label="难度" width="90"
-      ><template #default="{ row }"><DifficultyTag :value="row.difficulty" /></template
-    ></el-table-column>
-    <el-table-column label="通过率" width="100" align="right"
-      ><template #default="{ row }"
-        ><span class="muted tabular"
-          >{{ acceptance({ accepted: row.accepted, submissions: row.submissions }) }}%</span
-        ></template
-      ></el-table-column
-    >
-    <el-table-column v-if="!compact" prop="updated" label="更新日期" width="125" />
+        }}</RouterLink>
+      </template>
+    </el-table-column>
+    <el-table-column label="难度" min-width="96">
+      <template #default="{ row }">
+        <DifficultyTag
+          v-if="row.difficulty"
+          :value="difficultyLabels[row.difficulty as keyof typeof difficultyLabels]"
+          :level="row.difficulty_level"
+        />
+        <span v-else class="muted">未标注</span>
+      </template>
+    </el-table-column>
+    <el-table-column label="通过率" width="92" align="right">
+      <template #default="{ row }">
+        <span class="tabular">{{
+          row.judged_submissions
+            ? passRate(row.accepted_submissions, row.judged_submissions).toFixed(1) + '%'
+            : '暂无评测'
+        }}</span>
+      </template>
+    </el-table-column>
   </el-table>
 </template>

@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import type { Difficulty } from '../data/preview'
 import type { components } from '../api/generated/schema'
 defineProps<{
-  value: Difficulty | string
+  value: string
   level?: components['schemas']['DifficultyLevel'] | null
 }>()
 </script>

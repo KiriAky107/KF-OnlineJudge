@@ -1,67 +1,100 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { rankings } from '../data/preview'
-import PanelCard from '../components/PanelCard.vue'
+import { ref, watch } from 'vue'
+import type { components } from '../api/generated/schema'
+import { getRankings } from '../api/rankings'
+import { errorText } from '../api/transport'
+import DiscussionPager from '../components/DiscussionPager.vue'
 import PageHeading from '../components/PageHeading.vue'
+import UiIcon from '../components/UiIcon.vue'
+
 const search = ref('')
-const order = ref('solved')
-const items = computed(() =>
-  [...rankings]
-    .sort((a, b) => (order.value === 'solved' ? b.solved - a.solved : b.rating - a.rating))
-    .map((user, index) => ({ ...user, rank: index + 1 }))
-    .filter((u) => u.username.toLowerCase().includes(search.value.trim().toLowerCase())),
+const order = ref<'solved' | 'rating'>('solved')
+const offset = ref(0)
+const page = ref<components['schemas']['RankingPage']>()
+const error = ref('')
+
+watch(
+  [order, search],
+  () => {
+    offset.value = 0
+  },
+  { flush: 'sync' },
+)
+watch(
+  [order, search, offset],
+  ([order, search, offset], previous, cleanup) => {
+    const controller = new AbortController()
+    page.value = undefined
+    error.value = ''
+    async function load() {
+      try {
+        const result = await getRankings(
+          { order, search: search.trim(), offset, limit: 20 },
+          controller.signal,
+        )
+        if (!controller.signal.aborted) page.value = result
+      } catch (cause) {
+        if (!controller.signal.aborted) error.value = errorText(cause)
+      }
+    }
+    const timer = setTimeout(load, previous.length && search !== previous[1] ? 200 : 0)
+    cleanup(() => {
+      clearTimeout(timer)
+      controller.abort()
+    })
+  },
+  { immediate: true },
 )
 </script>
 <template>
-  <PageHeading title="总排名" eyebrow="RANKINGS" description="保持练习，让每一道题都成为积累。" />
-  <div class="summary-grid">
-    <div v-for="(user, index) in rankings.slice(0, 3)" :key="user.username" class="summary-card">
-      <p>NO. {{ index + 1 }} · 示例过题榜</p>
-      <strong style="font-size: 23px"
-        ><RouterLink :to="'/users/' + user.username">{{ user.username }}</RouterLink></strong
-      ><small>{{ user.solved }} 道已通过 · {{ user.motto }}</small>
-    </div>
-    <div class="summary-card">
-      <p>榜单规则</p>
-      <strong style="font-size: 21px">持续进步</strong><small>默认按照通过题目数排序</small>
-    </div>
-  </div>
-  <PanelCard title="排行榜" icon="rankings" subtitle="示例排名"
-    ><div class="filters">
+  <PageHeading title="总排名" />
+  <section class="panel panel-body" aria-label="排行榜">
+    <div class="filters">
+      <el-radio-group v-model="order" aria-label="榜单排序">
+        <el-radio-button value="solved">过题数</el-radio-button>
+        <el-radio-button value="rating">竞赛积分</el-radio-button>
+      </el-radio-group>
       <el-input
         v-model="search"
         placeholder="搜索用户"
         aria-label="搜索排名用户"
+        :maxlength="24"
         clearable
-      /><el-radio-group v-model="order"
-        ><el-radio-button value="solved">过题数</el-radio-button
-        ><el-radio-button value="rating">竞赛积分</el-radio-button></el-radio-group
       >
+        <template #prefix><UiIcon name="search" /></template>
+      </el-input>
     </div>
-    <el-table :data="items" stripe empty-text="没有找到用户"
-      ><el-table-column label="排名" width="80" align="center"
-        ><template #default="{ row }"
-          ><span class="number-medal" :class="'top-' + row.rank">{{ row.rank }}</span></template
-        ></el-table-column
-      ><el-table-column label="用户" min-width="170"
-        ><template #default="{ row }"
-          ><RouterLink :to="'/users/' + row.username" class="user-inline table-link"
-            ><span class="avatar" :style="{ background: row.color }">{{ row.username[0] }}</span
-            >{{ row.username }}</RouterLink
-          ></template
-        ></el-table-column
-      ><el-table-column label="个人签名" prop="motto" min-width="200" /><el-table-column
-        label="通过题目"
-        prop="solved"
-        width="120"
-        align="right" /><el-table-column
-        label="总提交"
-        prop="submissions"
-        width="110"
-        align="right" /><el-table-column
-        label="竞赛积分"
-        prop="rating"
-        width="110"
-        align="right" /></el-table
-  ></PanelCard>
+    <p v-if="error" role="alert">{{ error }}</p>
+    <p v-else-if="!page" role="status">正在读取排名…</p>
+    <template v-else>
+      <el-table :data="page.items" stripe empty-text="没有找到用户">
+        <el-table-column label="排名" width="80" align="center">
+          <template #default="{ row }"
+            ><span class="number-medal" :class="'top-' + row.rank">{{ row.rank }}</span></template
+          >
+        </el-table-column>
+        <el-table-column label="用户" min-width="160">
+          <template #default="{ row }">
+            <RouterLink :to="'/users/' + row.username" class="user-inline table-link">
+              <span class="avatar" aria-hidden="true">{{ row.username[0] }}</span
+              >{{ row.username }}
+            </RouterLink>
+          </template>
+        </el-table-column>
+        <el-table-column label="通过题目" prop="solved" width="110" align="right" />
+        <el-table-column label="总提交" prop="submissions" width="100" align="right" />
+        <el-table-column label="竞赛积分" width="110" align="right">
+          <template #default="{ row }">{{ row.rating ?? '未定级' }}</template>
+        </el-table-column>
+      </el-table>
+      <DiscussionPager :offset="offset" :next="page.next_offset" @change="offset = $event" />
+    </template>
+  </section>
 </template>
+
+<style scoped>
+.avatar {
+  color: var(--secondary-ink);
+  background: var(--accent-bg);
+}
+</style>

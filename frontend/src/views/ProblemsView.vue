@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { difficultyLabels, passRate } from '../lib/presentation'
 import { api } from '../api/client'
 import type { components } from '../api/generated/schema'
 import { errorText, unwrap } from '../api/transport'
@@ -9,14 +11,20 @@ import PanelCard from '../components/PanelCard.vue'
 
 type Problem = components['schemas']['CatalogProblem']
 type Difficulty = NonNullable<Problem['difficulty']>
-const difficultyLabels: Record<Difficulty, string> = { easy: '简单', medium: '中等', hard: '困难' }
 const difficultyOptions = Object.entries(difficultyLabels) as [Difficulty, string][]
 const items = ref<Problem[]>([])
 const search = ref('')
 const difficulty = ref<string>()
 const levels = ref<components['schemas']['DifficultyLevel'][]>([])
 const levelRequest = new AbortController()
-const tag = ref<string>()
+const route = useRoute()
+const router = useRouter()
+const tag = computed({
+  get: () => (typeof route.query.tag === 'string' ? route.query.tag : undefined),
+  set: (value: string | undefined) => {
+    void router.replace({ query: { ...route.query, tag: value } })
+  },
+})
 const showTags = ref(true)
 const pointedVersion = ref<string>()
 const focusedVersion = ref<string>()
@@ -100,9 +108,6 @@ function back() {
 }
 function chooseTag(value: string) {
   tag.value = tag.value === value ? undefined : value
-}
-function passRate(accepted: number, judged: number) {
-  return judged > 0 ? Math.min((100 * accepted) / judged, 100) : 0
 }
 const verdictLabels = [
   ['accepted', 'AC', 'Accepted', 'success'],
