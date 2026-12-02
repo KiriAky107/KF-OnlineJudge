@@ -3,7 +3,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from uuid import UUID, uuid4, uuid5
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from kf_oj.contracts import judging_v2 as v2
@@ -19,6 +19,7 @@ from kf_oj.contracts.judging import (
     decode_wire,
 )
 from kf_oj.contracts.problems import (
+    CatalogOverview,
     CatalogProblem,
     ProblemDetail,
     ProblemPage,
@@ -33,7 +34,7 @@ from kf_oj.modules.problems.difficulty import difficulty_levels
 from kf_oj.modules.problems.import_format import ImportEnvelope, ProblemImport
 from kf_oj.modules.problems.learning_models import ProblemLearningMetadata
 from kf_oj.modules.problems.local_files import LocalImportFiles
-from kf_oj.modules.problems.models import Problem
+from kf_oj.modules.problems.models import Problem, ProblemVersion
 from kf_oj.modules.problems.public import JudgingVersion, ProblemUnavailable
 from kf_oj.modules.problems.publication import admit_version, publish_version
 from kf_oj.modules.submissions.public import catalog_statistics
@@ -154,39 +155,67 @@ class ProblemService:
                 tag=tag,
             )
             visible = rows[:limit]
-            counts = await catalog_statistics(
-                session, tuple(problem.id for problem, _, _ in visible)
-            )
-            levels = await difficulty_levels(
-                session,
-                {
-                    metadata.difficulty_key or metadata.difficulty
-                    for _, _, metadata in visible
-                    if metadata is not None and metadata.difficulty is not None
-                },
-            )
-            items = []
-            for problem, version, metadata in visible:
-                stats = counts.get(problem.id)
-                verdicts = stats.verdict_counts if stats else {}
-                items.append(
-                    CatalogProblem(
-                        **self._summary(problem, version).model_dump(),
-                        difficulty=metadata.difficulty if metadata else None,
-                        difficulty_level=levels.get(metadata.difficulty_key or metadata.difficulty)
-                        if metadata
-                        else None,
-                        tags=tuple(metadata.tags) if metadata else (),
-                        accepted_submissions=verdicts.get(Verdict.ACCEPTED, 0),
-                        judged_submissions=sum(verdicts.values()),
-                        total_submissions=stats.total if stats else 0,
-                        verdict_counts=verdicts,
-                    )
-                )
+            items = await self._catalog_items(session, visible)
             return ProblemPage(
-                items=tuple(items),
+                items=items,
                 next_after=visible[-1][0].slug if len(rows) > limit else None,
             )
+
+    async def overview(self) -> CatalogOverview:
+        async with self.sessions() as session:
+            catalog = repository.public_catalog()
+            rows = (
+                await session.execute(
+                    catalog.order_by(ProblemVersion.published_at.desc(), Problem.slug).limit(6)
+                )
+            ).all()
+            count = await session.scalar(
+                catalog.with_only_columns(func.count(), maintain_column_froms=True)
+            )
+            tags = catalog.with_only_columns(
+                Problem.id,
+                func.jsonb_array_elements_text(ProblemLearningMetadata.tags).label("tag"),
+            ).subquery()
+            tag_counts = await session.execute(
+                select(tags.c.tag, func.count(tags.c.id.distinct()))
+                .group_by(tags.c.tag)
+                .order_by(tags.c.tag)
+            )
+            return CatalogOverview(
+                problem_count=count,
+                tag_counts=dict(tag_counts.all()),
+                latest=await self._catalog_items(session, rows),
+            )
+
+    async def _catalog_items(self, session, visible):
+        counts = await catalog_statistics(session, tuple(problem.id for problem, _, _ in visible))
+        levels = await difficulty_levels(
+            session,
+            {
+                metadata.difficulty_key or metadata.difficulty
+                for _, _, metadata in visible
+                if metadata is not None and metadata.difficulty is not None
+            },
+        )
+        items = []
+        for problem, version, metadata in visible:
+            stats = counts.get(problem.id)
+            verdicts = stats.verdict_counts if stats else {}
+            items.append(
+                CatalogProblem(
+                    **self._summary(problem, version).model_dump(),
+                    difficulty=metadata.difficulty if metadata else None,
+                    difficulty_level=levels.get(metadata.difficulty_key or metadata.difficulty)
+                    if metadata
+                    else None,
+                    tags=tuple(metadata.tags) if metadata else (),
+                    accepted_submissions=verdicts.get(Verdict.ACCEPTED, 0),
+                    judged_submissions=sum(verdicts.values()),
+                    total_submissions=stats.total if stats else 0,
+                    verdict_counts=verdicts,
+                )
+            )
+        return tuple(items)
 
     async def levels(self):
         async with self.sessions() as session:

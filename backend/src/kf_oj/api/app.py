@@ -24,6 +24,7 @@ from kf_oj.api.v1.learning import router as learning_router
 from kf_oj.api.v1.problems import router as problems_router
 from kf_oj.api.v1.router import router
 from kf_oj.api.v1.self_tests import router as self_test_router
+from kf_oj.api.v1.site import router as site_router
 from kf_oj.api.v1.skill_drafts import router as skill_draft_router
 from kf_oj.api.v1.skill_publications import router as skill_publication_router
 from kf_oj.api.v1.submissions import admin_router as admin_submission_router
@@ -57,6 +58,7 @@ from kf_oj.modules.problems.service import ProblemService
 from kf_oj.modules.skills.public import SkillDrafts, SkillPublications, SkillReports
 from kf_oj.modules.submissions.performance import SubmissionPerformanceQueries
 from kf_oj.modules.submissions.queries import SubmissionQueries
+from kf_oj.modules.submissions.rankings import PracticeStatistics
 from kf_oj.modules.submissions.self_tests import SelfTestService
 from kf_oj.modules.submissions.service import SubmissionService
 from kf_oj.modules.submissions.worker_access import WorkerAccess
@@ -89,6 +91,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     if settings.coordinator_url and settings.coordinator_token
                     else None
                 )
+                app.state.practice_statistics = PracticeStatistics(app.state.sessions)
                 app.state.community = CommunityService(app.state.sessions, app.state.identity)
                 app.state.teams = TeamService(app.state.sessions, app.state.identity)
                 app.state.submission_performance = SubmissionPerformanceQueries(app.state.sessions)
@@ -206,6 +209,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.learning = None
             app.state.learning_observations = None
             app.state.coordinator = None
+            app.state.practice_statistics = None
             app.state.community = None
             app.state.teams = None
             app.state.identity = None
@@ -265,6 +269,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     install_handlers(app)
 
     app.include_router(router, prefix="/api/v1")
+    app.include_router(site_router, prefix="/api/v1")
     app.include_router(community_router, prefix="/api/v1")
     app.include_router(contest_rating_router, prefix="/api/v1")
     app.include_router(contest_schedule_router, prefix="/api/v1")

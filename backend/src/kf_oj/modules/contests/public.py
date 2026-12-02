@@ -61,3 +61,17 @@ async def agent_access(db: AsyncSession, account_id: UUID) -> ContestAgentAccess
         )
     ).one()
     return ContestAgentAccess(blocked_until=end, next_start_at=start, checked_at=now)
+
+
+def latest_public_ratings():
+    """Latest settled display score per account, including negative scores."""
+    from sqlalchemy.dialects.postgresql import distinct_on
+
+    from .models import ContestRatingChange as Change
+
+    return (
+        select(Change.account_id, Change.new_rating.label("rating"))
+        .ext(distinct_on(Change.account_id))
+        .order_by(Change.account_id, Change.round_number.desc())
+        .subquery()
+    )

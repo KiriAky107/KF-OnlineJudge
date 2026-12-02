@@ -153,6 +153,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/notices/{notice_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Save Notice
+         * @description Create or replace a site notice at a stable UUID. Visibility takes effect on commit.
+         */
+        put: operations["save_notice_api_v1_admin_notices__notice_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/problem-difficulty-levels/{key}": {
         parameters: {
             query?: never;
@@ -1553,6 +1573,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/notices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Notices
+         * @description Visible site notices, newest creation first.
+         */
+        get: operations["notices_api_v1_notices_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/official-trainings": {
         parameters: {
             query?: never;
@@ -1638,6 +1678,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/problems/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Catalog Overview
+         * @description Enabled problems with published active versions, tag frequencies and six latest versions.
+         */
+        get: operations["catalog_overview_api_v1_problems_overview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/problems/versions/{version_id}": {
         parameters: {
             query?: never;
@@ -1667,6 +1727,28 @@ export interface paths {
         put?: never;
         /** Semantic Completion */
         post: operations["semantic_completion_api_v1_problems_versions__version_id__editor_completion_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rankings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Rankings
+         * @description Rank enabled accounts by distinct solved problems or latest settled rating (unrated last).
+         *     Count each original submission on a public version once. Only a verified current AC solves a
+         *     problem. Username breaks ties. Literal username search and pagination preserve global ranks.
+         */
+        get: operations["rankings_api_v1_rankings_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1751,6 +1833,27 @@ export interface paths {
         };
         /** Problem Status */
         get: operations["problem_status_api_v1_submissions_problem_status__problem_version_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/submissions/weekly-activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Weekly Activity
+         * @description Seven Shanghai calendar days of submissions by enabled accounts on public versions.
+         *     Count original submissions on their creation day. Accepted requires a verified current AC.
+         */
+        get: operations["weekly_activity_api_v1_submissions_weekly_activity_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2512,6 +2615,17 @@ export interface components {
             statement: string;
             /** Title */
             title: string;
+        };
+        /** CatalogOverview */
+        CatalogOverview: {
+            /** Latest */
+            latest: components["schemas"]["CatalogProblem"][];
+            /** Problem Count */
+            problem_count: number;
+            /** Tag Counts */
+            tag_counts: {
+                [key: string]: number;
+            };
         };
         /** CatalogProblem */
         CatalogProblem: {
@@ -4389,6 +4503,18 @@ export interface components {
             /** Exercise Count */
             exercise_count: number;
         };
+        /** PracticeDay */
+        PracticeDay: {
+            /** Accepted */
+            accepted: number;
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** Total */
+            total: number;
+        };
         /**
          * PracticeHintAcceptanceCount
          * @description Same pairs grouped by recorded L1–L3 hints before the first eligible submission.
@@ -4970,6 +5096,26 @@ export interface components {
              */
             operation_id: string;
         };
+        /** RankingEntry */
+        RankingEntry: {
+            /** Rank */
+            rank: number;
+            /** Rating */
+            rating: number | null;
+            /** Solved */
+            solved: number;
+            /** Submissions */
+            submissions: number;
+            /** Username */
+            username: string;
+        };
+        /** RankingPage */
+        RankingPage: {
+            /** Items */
+            items: components["schemas"]["RankingEntry"][];
+            /** Next Offset */
+            next_offset: number | null;
+        };
         /** RatingChange */
         RatingChange: {
             /** Contest Key */
@@ -5152,6 +5298,17 @@ export interface components {
          * @enum {string}
          */
         RunState: "queued" | "running" | "retry_wait" | "cancel_requested" | "cancelled" | "succeeded" | "failed";
+        /** SaveNotice */
+        SaveNotice: {
+            /** Body */
+            body: string;
+            /** Category */
+            category: string;
+            /** Title */
+            title: string;
+            /** Visible */
+            visible: boolean;
+        };
         /**
          * SelfTestComparisonCount
          * @description Public-sample self-tests with final reports, grouped by verified diagnostic linkage.
@@ -5247,6 +5404,25 @@ export interface components {
             key: string;
             /** Standings */
             standings: components["schemas"]["Standing"][];
+            /** Title */
+            title: string;
+        };
+        /** SiteNotice */
+        SiteNotice: {
+            /** Body */
+            body: string;
+            /** Category */
+            category: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
             /** Title */
             title: string;
         };
@@ -6887,6 +7063,53 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["MaintenanceAuditPage"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_notice_api_v1_admin_notices__notice_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                notice_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveNotice"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Session required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Administrator, trusted origin and session CSRF token required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -10087,6 +10310,37 @@ export interface operations {
             };
         };
     };
+    notices_api_v1_notices_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SiteNotice"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     official_trainings_api_v1_official_trainings_get: {
         parameters: {
             query?: never;
@@ -10221,6 +10475,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DifficultyLevel"][];
+                };
+            };
+        };
+    };
+    catalog_overview_api_v1_problems_overview_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogOverview"];
                 };
             };
         };
@@ -10361,6 +10635,40 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    rankings_api_v1_rankings_get: {
+        parameters: {
+            query?: {
+                order?: "solved" | "rating";
+                search?: string;
+                offset?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RankingPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };
@@ -10543,6 +10851,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    weekly_activity_api_v1_submissions_weekly_activity_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PracticeDay"][];
                 };
             };
         };

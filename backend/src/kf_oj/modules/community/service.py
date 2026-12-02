@@ -18,10 +18,11 @@ from kf_oj.contracts.community import (
     EditDiscussion,
     EditDiscussionComment,
 )
-from kf_oj.modules.identity.public import ActiveSessionPort, Principal
+from kf_oj.contracts.site import SaveNotice, SiteNotice
+from kf_oj.modules.identity.public import AdministrationPort, Principal
 from kf_oj.modules.problems.public import public_version_titles
 
-from .models import CommentLike, PreviousPost, PreviousReply
+from .models import CommentLike, Notice, PreviousPost, PreviousReply
 from .models import DiscussionPost as Post
 from .models import DiscussionReply as Reply
 from .queries import ResourceUnavailable, comment_detail, comments_page, post_detail, posts_page
@@ -100,9 +101,32 @@ def _needs_edit(current: int, requested: int, unchanged: bool, error: str) -> bo
 
 
 class CommunityService:
-    def __init__(self, sessions: async_sessionmaker[AsyncSession], identity: ActiveSessionPort):
+    def __init__(self, sessions: async_sessionmaker[AsyncSession], identity: AdministrationPort):
         self.sessions = sessions
         self.identity = identity
+
+    async def notices(self, limit: int) -> tuple[SiteNotice, ...]:
+        query = (
+            select(Notice)
+            .where(Notice.visible)
+            .order_by(Notice.created_at.desc(), Notice.id.desc())
+            .limit(limit)
+        )
+        async with self.sessions() as db:
+            return tuple(
+                SiteNotice.model_validate(row, from_attributes=True)
+                for row in await db.scalars(query)
+            )
+
+    async def save_notice(self, principal: Principal, notice_id: UUID, content: SaveNotice) -> None:
+        values = content.model_dump()
+        async with self.sessions.begin() as db:
+            await self.identity.require_administrator(db, principal)
+            await db.execute(
+                insert(Notice)
+                .values(id=notice_id, **values)
+                .on_conflict_do_update(index_elements=[Notice.id], set_=values)
+            )
 
     async def page(
         self, search: str, kind: DiscussionKind | None, problem_version_id: UUID | None, offset: int

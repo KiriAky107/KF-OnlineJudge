@@ -64,6 +64,17 @@ async def ordered_cases(session: AsyncSession, version_id: UUID):
     )
 
 
+def public_catalog():
+    return (
+        select(Problem, ProblemVersion, ProblemLearningMetadata)
+        .join(ProblemVersion, ProblemVersion.id == Problem.active_version_id)
+        .outerjoin(
+            ProblemLearningMetadata, ProblemLearningMetadata.problem_version_id == ProblemVersion.id
+        )
+        .where(Problem.enabled.is_(True), ProblemVersion.published_at.is_not(None))
+    )
+
+
 async def list_public(
     session: AsyncSession,
     after: str | None,
@@ -74,14 +85,7 @@ async def list_public(
     difficulty_key=None,
     tag=None,
 ):
-    query = (
-        select(Problem, ProblemVersion, ProblemLearningMetadata)
-        .join(ProblemVersion, ProblemVersion.id == Problem.active_version_id)
-        .outerjoin(
-            ProblemLearningMetadata, ProblemLearningMetadata.problem_version_id == ProblemVersion.id
-        )
-        .where(Problem.enabled.is_(True), ProblemVersion.published_at.is_not(None))
-    )
+    query = public_catalog()
     if after is not None:
         query = query.where(Problem.slug > after)
     if search:

@@ -76,3 +76,9 @@ class ProblemDetail(ProblemSummary):
 class ProblemPage(WireModel):
     items: tuple[CatalogProblem, ...]
     next_after: Label | None
+
+
+class CatalogOverview(WireModel):
+    problem_count: int
+    tag_counts: dict[str, int]
+    latest: tuple[CatalogProblem, ...]

@@ -51,7 +51,7 @@ from kf_oj.modules.submissions.source_evidence import (
     source_excerpt,
 )
 
-_VERIFIED_ACCEPTANCE = and_(
+VERIFIED_ACCEPTANCE = and_(
     Evaluation.state == "finished",
     Evaluation.verdict == Verdict.ACCEPTED,
     Evaluation.failure_code.is_(None),
@@ -264,7 +264,7 @@ class SubmissionQueries:
         solved = (
             select(entries.c.problem_id, entries.c.problem_version_id)
             .join(Evaluation, Evaluation.submission_id == entries.c.id)
-            .where(_VERIFIED_ACCEPTANCE, Evaluation.updated_at <= now, Evaluation.is_current)
+            .where(VERIFIED_ACCEPTANCE, Evaluation.updated_at <= now, Evaluation.is_current)
             .ext(distinct_on(entries.c.problem_id))
             .order_by(entries.c.problem_id, entries.c.created_at.desc(), entries.c.id.desc())
             .subquery()
@@ -366,7 +366,7 @@ class SubmissionQueries:
         )
         solved = (
             history.with_only_columns(Submission.id)
-            .where(_VERIFIED_ACCEPTANCE)
+            .where(VERIFIED_ACCEPTANCE)
             .correlate(None)
             .exists()
         )

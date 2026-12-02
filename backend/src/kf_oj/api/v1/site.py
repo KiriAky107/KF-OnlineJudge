@@ -1,0 +1,70 @@
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+
+from kf_oj.api.v1.community import Community, Writer
+from kf_oj.contracts.site import PracticeDay, RankingOrder, RankingPage, SaveNotice, SiteNotice
+from kf_oj.modules.identity.public import AdministrationDenied
+from kf_oj.modules.submissions.rankings import PracticeStatistics
+
+router = APIRouter(tags=["site"])
+
+
+def practice_statistics(request: Request) -> PracticeStatistics:
+    statistics = getattr(request.app.state, "practice_statistics", None)
+    if statistics is None:
+        raise HTTPException(503, "practice statistics unavailable")
+    return statistics
+
+
+Statistics = Annotated[PracticeStatistics, Depends(practice_statistics)]
+
+
+@router.get("/rankings")
+async def rankings(
+    statistics: Statistics,
+    order: RankingOrder = "solved",
+    search: Annotated[str, Query(max_length=24, pattern=r"^[^\x00]*$")] = "",
+    offset: Annotated[int, Query(ge=0, le=2147483647)] = 0,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+) -> RankingPage:
+    """Rank enabled accounts by distinct solved problems or latest settled rating (unrated last).
+    Count each original submission on a public version once. Only a verified current AC solves a
+    problem. Username breaks ties. Literal username search and pagination preserve global ranks.
+    """
+    return await statistics.rankings(order, search.strip(), offset, limit)
+
+
+@router.get("/submissions/weekly-activity")
+async def weekly_activity(statistics: Statistics) -> tuple[PracticeDay, ...]:
+    """Seven Shanghai calendar days of submissions by enabled accounts on public versions.
+    Count original submissions on their creation day. Accepted requires a verified current AC.
+    """
+    return await statistics.week()
+
+
+@router.get("/notices")
+async def notices(
+    community: Community, limit: Annotated[int, Query(ge=1, le=100)] = 3
+) -> tuple[SiteNotice, ...]:
+    """Visible site notices, newest creation first."""
+    return await community.notices(limit)
+
+
+@router.put(
+    "/admin/notices/{notice_id}",
+    status_code=204,
+    responses={
+        401: {"description": "Session required"},
+        403: {"description": "Administrator, trusted origin and session CSRF token required"},
+    },
+)
+async def save_notice(
+    notice_id: UUID, body: SaveNotice, principal: Writer, community: Community
+) -> None:
+    """Create or replace a site notice at a stable UUID. Visibility takes effect on commit."""
+    try:
+        await community.save_notice(principal, notice_id, body)
+    except AdministrationDenied:
+        raise HTTPException(403, "site notice requires administrator access") from None

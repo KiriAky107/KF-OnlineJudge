@@ -104,3 +104,12 @@ async def enabled_account_names(session, accounts: set[UUID]) -> dict[UUID, str]
         select(Account.id, Account.username).where(Account.id.in_(accounts), Account.enabled)
     )
     return {account: name for account, name in rows}
+
+
+def public_accounts():
+    """Enabled accounts and the only identity field displayed on the public leaderboard."""
+    from sqlalchemy import select
+
+    from .models import Account
+
+    return select(Account.id, Account.username).where(Account.enabled).subquery()

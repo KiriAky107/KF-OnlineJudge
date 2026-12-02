@@ -162,7 +162,7 @@ http {
         location ~ "LEARNING" {
             PROXY
         }
-        location ~ ^/api/v1/(auth|problems|submissions|admin)(/|$) {
+        location ~ ^/api/v1/((auth|problems|submissions|admin)(/|$)|(contests|rankings|notices)$) {
             PROXY
         }
         location ~ ^/(api|internal)(/|$) { return 404; }

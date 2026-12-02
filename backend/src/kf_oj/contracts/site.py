@@ -1,0 +1,58 @@
+from datetime import date
+from typing import Annotated, Literal
+from uuid import UUID
+
+from pydantic import AwareDatetime, StringConstraints
+
+from kf_oj.contracts.judging import WireModel
+
+RankingOrder = Literal["solved", "rating"]
+
+
+class RankingEntry(WireModel):
+    rank: int
+    username: str
+    solved: int
+    submissions: int
+    rating: int | None
+
+
+class RankingPage(WireModel):
+    items: tuple[RankingEntry, ...]
+    next_offset: int | None
+
+
+class PracticeDay(WireModel):
+    day: date
+    total: int
+    accepted: int
+
+
+class NoticeContent(WireModel):
+    title: Annotated[
+        str,
+        StringConstraints(
+            strip_whitespace=True, min_length=1, max_length=120, pattern=r"^[^\x00]*$"
+        ),
+    ]
+    category: Annotated[
+        str,
+        StringConstraints(
+            strip_whitespace=True, min_length=1, max_length=32, pattern=r"^[^\x00]*$"
+        ),
+    ]
+    body: Annotated[
+        str,
+        StringConstraints(
+            strip_whitespace=True, min_length=1, max_length=4000, pattern=r"^[^\x00]*$"
+        ),
+    ]
+
+
+class SaveNotice(NoticeContent):
+    visible: bool
+
+
+class SiteNotice(NoticeContent):
+    id: UUID
+    created_at: AwareDatetime

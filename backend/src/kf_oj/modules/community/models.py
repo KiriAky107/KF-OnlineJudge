@@ -79,3 +79,13 @@ class PreviousReply(_PreviousText, Base):
     __tablename__ = "community_comment_revisions"
 
     entry_id: Mapped[UUID] = mapped_column(ForeignKey("community_comments.id"), primary_key=True)
+
+
+class Notice(CreatedAt, Base):
+    __tablename__ = "site_notices"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    title: Mapped[str] = mapped_column(String(120))
+    category: Mapped[str] = mapped_column(String(32))
+    body: Mapped[str] = mapped_column(String(4000))
+    visible: Mapped[bool]

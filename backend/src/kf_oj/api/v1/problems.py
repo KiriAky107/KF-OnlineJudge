@@ -4,7 +4,7 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, Query, Request
 
 from kf_oj.contracts.difficulty import DifficultyKey, DifficultyLevel
-from kf_oj.contracts.problems import ProblemDetail, ProblemDifficulty, ProblemPage
+from kf_oj.contracts.problems import CatalogOverview, ProblemDetail, ProblemDifficulty, ProblemPage
 from kf_oj.modules.problems.public import ProblemUnavailable
 from kf_oj.modules.problems.service import ProblemService
 
@@ -54,3 +54,9 @@ async def problem_version(version_id: UUID, request: Request) -> ProblemDetail:
         return detail.model_copy(update={"execution_available": execution_available})
     except ProblemUnavailable:
         raise HTTPException(404, "problem version unavailable") from None
+
+
+@router.get("/overview")
+async def catalog_overview(request: Request) -> CatalogOverview:
+    """Enabled problems with published active versions, tag frequencies and six latest versions."""
+    return await service(request).overview()
