@@ -2,7 +2,7 @@
 
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -12,6 +12,7 @@ from kf_oj.contracts.community import (
     DiscussionDetail,
     DiscussionKind,
     DiscussionPage,
+    DiscussionSort,
     DiscussionSummary,
 )
 from kf_oj.modules.problems.public import public_version_titles
@@ -29,11 +30,11 @@ class ResourceUnavailable(ValueError):
 
 def _posts(*, detail=False):
     public = public_version_titles().subquery()
-    comment_count = (
+    visible_comments = (
         select(func.count())
+        .select_from(Reply)
         .where(Reply.post_id == Post.id, Reply.hidden_at.is_(None))
         .correlate(Post)
-        .scalar_subquery()
     )
     query = select(
         Post.id,
@@ -46,7 +47,10 @@ def _posts(*, detail=False):
         Post.created_at,
         Post.updated_at,
         Post.revision,
-        comment_count.label("comment_count"),
+        visible_comments.scalar_subquery().label("comment_count"),
+        visible_comments.join(CommentLike, CommentLike.comment_id == Reply.id)
+        .scalar_subquery()
+        .label("like_count"),
     )
     if detail:
         query = query.add_columns(Post.body)
@@ -68,6 +72,7 @@ async def posts_page(
     kind: DiscussionKind | None,
     problem_version_id: UUID | None,
     offset: int,
+    sort: DiscussionSort,
 ) -> DiscussionPage:
     query = _posts()
     if problem_version_id is not None:
@@ -76,6 +81,8 @@ async def posts_page(
         query = query.where(Post.kind == kind)
     if search:
         query = query.where(Post.title.icontains(search, autoescape=True))
+    if sort == "likes":
+        query = query.order_by(desc("like_count"))
     query = (
         query.order_by(Post.created_at.desc(), Post.id.desc()).offset(offset).limit(_PAGE_SIZE + 1)
     )

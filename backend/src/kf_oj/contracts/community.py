@@ -6,6 +6,7 @@ from pydantic import AwareDatetime, Field, StringConstraints
 from kf_oj.contracts.judging import WireModel
 
 DiscussionKind = Literal["discussion", "solution"]
+DiscussionSort = Literal["latest", "likes"]
 DiscussionTitle = Annotated[
     str,
     StringConstraints(strip_whitespace=True, min_length=1, max_length=120, pattern=r"^[^\x00]*$"),
@@ -61,6 +62,9 @@ class DiscussionSummary(WireModel):
     updated_at: AwareDatetime
     revision: Revision
     comment_count: Annotated[int, Field(ge=0)]
+    like_count: Annotated[
+        int, Field(ge=0, description="Total likes on visible comments and replies")
+    ]
 
 
 class DiscussionDetail(DiscussionSummary):

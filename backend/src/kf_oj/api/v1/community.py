@@ -13,6 +13,7 @@ from kf_oj.contracts.community import (
     DiscussionDetail,
     DiscussionKind,
     DiscussionPage,
+    DiscussionSort,
     EditDiscussion,
     EditDiscussionComment,
     SetCommentLike,
@@ -63,8 +64,9 @@ async def list_discussions(
     kind: DiscussionKind | None = None,
     problem_version_id: UUID | None = None,
     offset: Offset = 0,
+    sort: DiscussionSort = "latest",
 ):
-    return await _action(community.page(search.strip(), kind, problem_version_id, offset))
+    return await _action(community.page(search.strip(), kind, problem_version_id, offset, sort))
 
 
 @router.post("", response_model=DiscussionDetail, status_code=201)

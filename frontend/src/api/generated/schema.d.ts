@@ -3460,6 +3460,11 @@ export interface components {
              * @enum {string}
              */
             kind: "discussion" | "solution";
+            /**
+             * Like Count
+             * @description Total likes on visible comments and replies
+             */
+            like_count: number;
             /** Problem Title */
             problem_title: string;
             /**
@@ -3510,6 +3515,11 @@ export interface components {
              * @enum {string}
              */
             kind: "discussion" | "solution";
+            /**
+             * Like Count
+             * @description Total likes on visible comments and replies
+             */
+            like_count: number;
             /** Problem Title */
             problem_title: string;
             /**
@@ -8272,6 +8282,7 @@ export interface operations {
                 kind?: ("discussion" | "solution") | null;
                 problem_version_id?: string | null;
                 offset?: number;
+                sort?: "latest" | "likes";
             };
             header?: never;
             path?: never;

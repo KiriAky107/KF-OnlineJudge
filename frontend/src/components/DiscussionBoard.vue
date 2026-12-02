@@ -1,26 +1,30 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { kindNames, listDiscussions, type DiscussionKind } from '../api/community'
+import {
+  kindNames,
+  listDiscussions,
+  type DiscussionKind,
+  type DiscussionSort,
+} from '../api/community'
 import type { components } from '../api/generated/schema'
 import { errorText } from '../api/transport'
-import DiscussionPager from '../components/DiscussionPager.vue'
-import NewDiscussion from '../components/NewDiscussion.vue'
-import PageHeading from '../components/PageHeading.vue'
-import PanelCard from '../components/PanelCard.vue'
+import DiscussionPager from './DiscussionPager.vue'
+import DiscussionThread from './DiscussionThread.vue'
+import NewDiscussion from './NewDiscussion.vue'
+import PageHeading from './PageHeading.vue'
+import PanelCard from './PanelCard.vue'
+import UiIcon from './UiIcon.vue'
 import { useSession } from '../composables/useSession'
 import { displayTime } from '../lib/presentation'
 
 const { user } = useSession()
 const route = useRoute()
 const router = useRouter()
-const problem = computed(() =>
-  typeof route.query.problem === 'string' ? route.query.problem : undefined,
-)
-const problemTitle = computed(() =>
-  typeof route.query.title === 'string' ? route.query.title : undefined,
-)
+const props = defineProps<{ problem?: string; problemTitle?: string; embedded?: boolean }>()
 const kind = ref<DiscussionKind | ''>('')
+const sort = ref<DiscussionSort>('latest')
+const selectedPost = ref<string>()
 const searchInput = ref('')
 const search = ref('')
 const offset = ref(0)
@@ -29,22 +33,22 @@ const result = ref<components['schemas']['DiscussionPage']>()
 const error = ref('')
 const composing = ref(false)
 watch(
-  [problem, kind, search],
+  [() => props.problem, kind, sort, search],
   () => {
     offset.value = 0
   },
   { flush: 'sync' },
 )
 watch(
-  [problem, () => user.value?.id],
+  [() => props.problem, () => user.value?.id],
   () => {
     composing.value = false
   },
   { flush: 'sync' },
 )
 watch(
-  [problem, kind, search, offset, retry],
-  async ([version, selectedKind, term, start], _, cleanup) => {
+  [() => props.problem, kind, sort, search, offset, retry],
+  async ([version, selectedKind, order, term, start], _, cleanup) => {
     const controller = new AbortController()
     cleanup(() => controller.abort())
     error.value = ''
@@ -54,6 +58,7 @@ watch(
         {
           problem_version_id: version,
           kind: selectedKind || undefined,
+          sort: order,
           search: term || undefined,
           offset: start,
         },
@@ -66,15 +71,26 @@ watch(
   },
   { immediate: true },
 )
+function openPost(id: string) {
+  composing.value = false
+  if (props.embedded) selectedPost.value = id
+  else void router.push('/discussions/' + id)
+}
+function backToList() {
+  selectedPost.value = undefined
+  retry.value++
+}
 </script>
 <template>
-  <PageHeading title="讨论社区">
-    <el-button v-if="user" type="primary" @click="composing = true">发起讨论</el-button>
-    <RouterLink v-else class="text-link" :to="{ path: '/login', query: { next: route.fullPath } }"
-      >登录后发帖</RouterLink
-    >
-  </PageHeading>
-  <div class="stack">
+  <DiscussionThread
+    v-if="selectedPost"
+    :id="selectedPost"
+    :key="selectedPost"
+    embedded
+    @back="backToList"
+  />
+  <div v-else class="stack">
+    <PageHeading v-if="!embedded" title="讨论社区" />
     <PanelCard v-if="composing && user" title="发帖" icon="document">
       <NewDiscussion
         :key="user.id"
@@ -83,15 +99,26 @@ watch(
         :problem-title="problemTitle"
         :default-kind="kind || undefined"
         @cancel="composing = false"
-        @created="(id) => router.push('/discussions/' + id)"
+        @created="openPost"
       />
     </PanelCard>
-    <PanelCard :title="problem ? '本题帖子' : '最新帖子'" icon="discussions">
-      <template v-if="problem" #actions>
-        <RouterLink class="text-link" :to="'/problems/' + problem">{{
-          problemTitle || '返回题目'
-        }}</RouterLink>
-        <RouterLink class="text-link" to="/discussions">全部题目</RouterLink>
+    <PanelCard v-else :title="problem ? '本题帖子' : '全部帖子'" icon="discussions">
+      <template #actions>
+        <template v-if="problem && !embedded">
+          <RouterLink class="text-link" :to="'/problems/' + problem">{{
+            problemTitle || '返回题目'
+          }}</RouterLink>
+          <RouterLink class="text-link" to="/discussions">全部题目</RouterLink>
+        </template>
+        <el-button v-if="user" size="small" type="primary" @click="composing = true"
+          ><UiIcon name="document" />发帖</el-button
+        >
+        <RouterLink
+          v-else
+          class="text-link"
+          :to="{ path: '/login', query: { next: route.fullPath } }"
+          >登录后发帖</RouterLink
+        >
       </template>
       <form class="filters" @submit.prevent="search = searchInput.trim()">
         <el-radio-group v-model="kind" aria-label="帖子分类">
@@ -99,6 +126,10 @@ watch(
           <el-radio-button v-for="(label, value) in kindNames" :key="value" :value="value">{{
             label
           }}</el-radio-button>
+        </el-radio-group>
+        <el-radio-group v-model="sort" aria-label="帖子排序">
+          <el-radio-button value="latest">最新</el-radio-button>
+          <el-radio-button value="likes">最多点赞</el-radio-button>
         </el-radio-group>
         <el-input
           v-model="searchInput"
@@ -125,15 +156,19 @@ watch(
           <div class="post-info">
             <h2>
               <el-tag size="small" effect="plain">{{ kindNames[post.kind] }}</el-tag
-              ><RouterLink :to="'/discussions/' + post.id">{{ post.title }}</RouterLink>
+              ><button v-if="embedded" class="post-title" type="button" @click="openPost(post.id)">
+                {{ post.title }}
+              </button>
+              <RouterLink v-else :to="'/discussions/' + post.id">{{ post.title }}</RouterLink>
             </h2>
             <p>
-              <RouterLink :to="'/problems/' + post.problem_version_id">{{
+              <RouterLink v-if="!embedded" :to="'/problems/' + post.problem_version_id">{{
                 post.problem_title
               }}</RouterLink>
               <RouterLink :to="'/users/' + post.author_name">{{ post.author_name }}</RouterLink>
               <time :datetime="post.created_at">{{ displayTime(post.created_at) }}</time>
               <span>{{ post.comment_count }} 条评论</span>
+              <span title="主评与楼内回复的获赞总数">{{ post.like_count }} 赞</span>
             </p>
           </div>
         </article>
@@ -147,9 +182,26 @@ watch(
   </div>
 </template>
 <style scoped>
+.discussion-item .avatar {
+  background: var(--accent-bg);
+  color: var(--accent-ink);
+  text-transform: uppercase;
+}
 .post-info {
   min-width: 0;
   overflow-wrap: anywhere;
+}
+.post-title {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.post-title:hover {
+  color: var(--accent-ink);
 }
 .post-info p,
 .filters {

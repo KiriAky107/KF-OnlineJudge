@@ -8,6 +8,7 @@ const zones = { left: '左侧', main: '主区', bottom: '下方', assistant: '�
 type Zone = keyof typeof zones
 const tabs = {
   statement: { label: '题面', icon: 'reading', zone: 'left', closable: false },
+  discussions: { label: '讨论 / 题解', icon: 'discussions', zone: 'left', closable: false },
   submissions: { label: '提交记录', icon: 'submissions', zone: 'left', closable: false },
   notes: { label: '笔记', icon: 'document', zone: 'left', closable: true },
   editor: { label: '代码', icon: 'document', zone: 'main', closable: false },
@@ -25,7 +26,7 @@ const targets = (zone: Zone) => id + '-dock-' + zone
 const positions = reactive(
   Object.fromEntries(tabIds.map((key) => [key, tabs[key].zone])) as Record<Tab, Zone>,
 )
-const opened = reactive(new Set<Tab>(['statement', 'submissions', 'editor']))
+const opened = reactive(new Set<Tab>(['statement', 'discussions', 'submissions', 'editor']))
 const visited = reactive(new Set<Tab>(['statement', 'editor']))
 const selected = reactive<Record<Zone, Tab | undefined>>({
   left: 'statement',
@@ -412,7 +413,9 @@ defineExpose({ open })
             :data-dock-tab="tab"
             role="tabpanel"
             :aria-labelledby="id + '-tab-' + tab"
-            :tabindex="tab === 'statement' || tab === 'result' || tab === 'notes' ? 0 : undefined"
+            :tabindex="
+              ['statement', 'discussions', 'result', 'notes'].includes(tab) ? 0 : undefined
+            "
           >
             <slot v-if="visited.has(tab)" :name="tab" />
           </div>
@@ -705,6 +708,7 @@ defineExpose({ open })
   }
   .dock-tab-content:is(
     [data-dock-tab='statement'],
+    [data-dock-tab='discussions'],
     [data-dock-tab='result'],
     [data-dock-tab='notes']
   ) {

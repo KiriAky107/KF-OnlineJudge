@@ -3056,6 +3056,12 @@
             "title": "Kind",
             "type": "string"
           },
+          "like_count": {
+            "description": "Total likes on visible comments and replies",
+            "minimum": 0.0,
+            "title": "Like Count",
+            "type": "integer"
+          },
           "problem_title": {
             "title": "Problem Title",
             "type": "string"
@@ -3092,6 +3098,7 @@
           "updated_at",
           "revision",
           "comment_count",
+          "like_count",
           "body"
         ],
         "title": "DiscussionDetail",
@@ -3161,6 +3168,12 @@
             "title": "Kind",
             "type": "string"
           },
+          "like_count": {
+            "description": "Total likes on visible comments and replies",
+            "minimum": 0.0,
+            "title": "Like Count",
+            "type": "integer"
+          },
           "problem_title": {
             "title": "Problem Title",
             "type": "string"
@@ -3196,7 +3209,8 @@
           "created_at",
           "updated_at",
           "revision",
-          "comment_count"
+          "comment_count",
+          "like_count"
         ],
         "title": "DiscussionSummary",
         "type": "object"
@@ -14209,6 +14223,20 @@
               "minimum": 0,
               "title": "Offset",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "default": "latest",
+              "enum": [
+                "latest",
+                "likes"
+              ],
+              "title": "Sort",
+              "type": "string"
             }
           }
         ],

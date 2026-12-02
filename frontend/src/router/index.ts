@@ -102,12 +102,17 @@ export const router = createRouter({
     {
       path: '/discussions',
       meta: { title: '讨论' },
-      component: () => import('../views/DiscussionsView.vue'),
+      component: () => import('../components/DiscussionBoard.vue'),
+      props: ({ query }) => ({
+        problem: typeof query.problem === 'string' ? query.problem : undefined,
+        problemTitle: typeof query.title === 'string' ? query.title : undefined,
+      }),
     },
     {
       path: '/discussions/:id',
       meta: { title: '讨论详情' },
-      component: () => import('../views/DiscussionDetailView.vue'),
+      component: () => import('../components/DiscussionThread.vue'),
+      props: true,
     },
     { path: '/teams', meta: { title: '团队' }, component: () => import('../views/TeamsView.vue') },
     {

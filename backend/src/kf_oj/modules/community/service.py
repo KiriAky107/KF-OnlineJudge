@@ -15,6 +15,7 @@ from kf_oj.contracts.community import (
     DiscussionDetail,
     DiscussionKind,
     DiscussionPage,
+    DiscussionSort,
     EditDiscussion,
     EditDiscussionComment,
 )
@@ -129,10 +130,15 @@ class CommunityService:
             )
 
     async def page(
-        self, search: str, kind: DiscussionKind | None, problem_version_id: UUID | None, offset: int
+        self,
+        search: str,
+        kind: DiscussionKind | None,
+        problem_version_id: UUID | None,
+        offset: int,
+        sort: DiscussionSort,
     ) -> DiscussionPage:
         async with self.sessions() as db:
-            return await posts_page(db, search, kind, problem_version_id, offset)
+            return await posts_page(db, search, kind, problem_version_id, offset, sort)
 
     async def detail(self, post_id: UUID) -> DiscussionDetail:
         async with self.sessions() as db:

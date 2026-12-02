@@ -49,6 +49,7 @@ import { useSiteTheme } from '../composables/useSiteTheme'
 
 const props = defineProps<{ versionId?: string; trainingId?: string }>()
 const LearningAgent = defineAsyncComponent(() => import('./LearningAgentView.vue'))
+const DiscussionBoard = defineAsyncComponent(() => import('../components/DiscussionBoard.vue'))
 const route = useRoute()
 const router = useRouter()
 const id = props.versionId ?? String(route.params.id)
@@ -444,6 +445,11 @@ onBeforeUnmount(() => {
           </div>
         </div>
       </section>
+    </template>
+    <template #discussions>
+      <div class="workbench-detail">
+        <DiscussionBoard embedded :problem="problem.version_id" :problem-title="problem.title" />
+      </div>
     </template>
     <template #submissions>
       <div class="workbench-detail">

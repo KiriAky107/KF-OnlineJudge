@@ -12,18 +12,19 @@ import {
   type CommentsPage,
 } from '../api/community'
 import { errorText } from '../api/transport'
-import DiscussionEditor from '../components/DiscussionEditor.vue'
-import DiscussionFloor from '../components/DiscussionFloor.vue'
-import DiscussionPager from '../components/DiscussionPager.vue'
-import PageHeading from '../components/PageHeading.vue'
-import PanelCard from '../components/PanelCard.vue'
-import StatementMarkdown from '../components/StatementMarkdown.vue'
+import DiscussionEditor from './DiscussionEditor.vue'
+import DiscussionFloor from './DiscussionFloor.vue'
+import DiscussionPager from './DiscussionPager.vue'
+import PageHeading from './PageHeading.vue'
+import PanelCard from './PanelCard.vue'
+import StatementMarkdown from './StatementMarkdown.vue'
 import { useSession } from '../composables/useSession'
 import { displayTime } from '../lib/presentation'
 
 const route = useRoute()
 const router = useRouter()
-const id = String(route.params.id)
+const { id, embedded } = defineProps<{ id: string; embedded?: boolean }>()
+const emit = defineEmits<{ back: [] }>()
 const { user } = useSession()
 const moderator = computed(() => user.value?.capabilities?.problem_maintenance === true)
 const post = ref<Discussion>()
@@ -116,10 +117,12 @@ async function hide() {
   try {
     await hideDiscussion(id, scope.signal)
     if (!scope.signal.aborted && owner === user.value?.id) {
-      await router.replace({
-        path: '/discussions',
-        query: { problem: post.value?.problem_version_id, title: post.value?.problem_title },
-      })
+      if (embedded) emit('back')
+      else
+        await router.replace({
+          path: '/discussions',
+          query: { problem: post.value?.problem_version_id, title: post.value?.problem_title },
+        })
     }
   } catch (cause) {
     if (!scope.signal.aborted && owner === user.value?.id) moderationError.value = errorText(cause)
@@ -129,7 +132,10 @@ async function hide() {
 }
 </script>
 <template>
-  <nav class="breadcrumbs" aria-label="返回">
+  <nav v-if="embedded" class="breadcrumbs" aria-label="返回">
+    <el-button link type="primary" @click="emit('back')">返回本题帖子</el-button>
+  </nav>
+  <nav v-else class="breadcrumbs" aria-label="返回">
     <RouterLink to="/discussions">讨论社区</RouterLink>
     <template v-if="post"
       ><span>/</span
@@ -147,13 +153,14 @@ async function hide() {
   </p>
   <p v-else-if="!post" role="status">正在加载帖子…</p>
   <template v-else>
-    <PageHeading :title="post.title"
+    <PageHeading v-if="!embedded" :title="post.title"
       ><el-tag effect="plain">{{ kindNames[post.kind] }}</el-tag></PageHeading
     >
     <p v-if="moderationError" role="alert">{{ moderationError }}</p>
     <div class="stack">
-      <PanelCard title="正文" icon="reading">
+      <PanelCard class="thread-post" :title="embedded ? post.title : '正文'" icon="reading">
         <template #actions>
+          <el-tag v-if="embedded" size="small" effect="plain">{{ kindNames[post.kind] }}</el-tag>
           <el-button
             v-if="user?.id === post.author_id && !editingPost"
             size="small"
@@ -175,9 +182,12 @@ async function hide() {
           <RouterLink :to="'/users/' + post.author_name">{{ post.author_name }}</RouterLink>
           <time :datetime="post.created_at">{{ displayTime(post.created_at) }}</time>
           <span v-if="post.revision > 1">编辑于 {{ displayTime(post.updated_at) }}</span>
-          <RouterLink class="text-link" :to="'/problems/' + post.problem_version_id">{{
-            post.problem_title
-          }}</RouterLink>
+          <RouterLink
+            v-if="!embedded"
+            class="text-link"
+            :to="'/problems/' + post.problem_version_id"
+            >{{ post.problem_title }}</RouterLink
+          >
         </div>
         <DiscussionEditor
           v-if="editingPost"
@@ -229,6 +239,10 @@ async function hide() {
   </template>
 </template>
 <style scoped>
+.thread-post :deep(.panel-heading) {
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
 .detail-meta {
   flex-wrap: wrap;
   margin-bottom: 12px;
