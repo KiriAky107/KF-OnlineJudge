@@ -478,9 +478,8 @@ function sampleText(encoded: string) {
 <template>
   <div class="admin-management" data-testid="admin-problems">
     <header class="admin-page-heading">
-      <p class="eyebrow">PROBLEM MANAGEMENT</p>
       <h1>题目维护</h1>
-      <p>发布生成不可变新版本；下架停止公开读取和新提交，已受理任务继续使用原版本。</p>
+      <p>发布将创建新版本。下架后停止公开访问和新提交，已受理任务继续。</p>
     </header>
     <p v-if="loading" class="admin-feedback" role="status">正在读取维护服务…</p>
     <p v-if="error" class="admin-feedback" role="alert">{{ error }}</p>

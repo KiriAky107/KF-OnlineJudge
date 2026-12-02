@@ -37,7 +37,7 @@ onBeforeUnmount(() => request.abort())
 </script>
 
 <template>
-  <PageHeading title="团队" eyebrow="TEAMS" description="找到一起练习和交流的伙伴。">
+  <PageHeading title="团队">
     <RouterLink to="/teams/create" class="el-button el-button--primary">创建团队</RouterLink>
   </PageHeading>
   <form class="filters" @submit.prevent="search">

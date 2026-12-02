@@ -141,8 +141,12 @@ const showFloatingAssistant = computed(
     <footer class="app-footer">
       <div class="footer-inner">
         <div class="footer-brand">
-          <span class="brand-mark">KF.</span><strong>每一次提交，都有新的收获。</strong>
-          <p>一个面向练习、竞赛与交流的在线评测平台。</p>
+          <span class="brand-mark">KF.</span>
+          <template v-if="activePath === '/about'">
+            <strong>每一次提交，都有新的收获。</strong>
+            <p>一个面向练习、竞赛与交流的在线评测平台。</p>
+          </template>
+          <strong v-else>OnlineJudge</strong>
         </div>
         <div>
           <h3>开始练习</h3>
@@ -165,8 +169,10 @@ const showFloatingAssistant = computed(
         </div>
       </div>
       <div class="footer-bottom">
-        <span>© 2026 KF OnlineJudge</span><span>示例数据 · 备案信息待填写</span
-        ><span>编程 · 练习 · 成长</span>
+        <span>© 2026 KF OnlineJudge</span>
+        <template v-if="activePath === '/about'">
+          <span>示例数据 · 备案信息待填写</span><span>编程 · 练习 · 成长</span>
+        </template>
       </div>
     </footer>
   </div>

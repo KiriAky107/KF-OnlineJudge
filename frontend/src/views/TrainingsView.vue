@@ -318,7 +318,7 @@ onBeforeUnmount(() => {
     </section>
     <details class="training-extra">
       <DisclosureHeading icon="settings" tone="accent">按条件创建</DisclosureHeading>
-      <PanelCard title="按目标生成计划" icon="trainings" subtitle="确定性规则推荐，不是模型分析">
+      <PanelCard title="按目标生成计划" icon="trainings" subtitle="规则推荐">
         <el-form label-position="top" :disabled="busy">
           <el-form-item label="计划名称"><el-input v-model="title" maxlength="120" /></el-form-item>
           <el-form-item label="目标知识点（逗号分隔，最多 10 个；可留空）"
@@ -352,8 +352,8 @@ onBeforeUnmount(() => {
         </el-form>
         <template v-if="recommendations">
           <p class="small muted">
-            本次最多在 {{ recommendations.candidate_limit }} 道候选内排序，不代表全题库排名。{{
-              recommendations.candidates_truncated ? '候选已截断，可缩小目标范围后重试。' : ''
+            候选范围最多 {{ recommendations.candidate_limit }} 题。{{
+              recommendations.candidates_truncated ? '已截断，可缩小目标范围。' : ''
             }}
           </p>
           <TrainingGoalCoverage
@@ -361,10 +361,7 @@ onBeforeUnmount(() => {
             :coverage="recommendations.goal_coverage"
           />
           <p v-for="gap in recommendations.gaps" :key="gap" role="status">{{ gap }}</p>
-          <el-empty
-            v-if="!recommendations.items.length"
-            description="没有符合条件的真实题目，请调整目标或补充题目元数据。"
-          />
+          <el-empty v-if="!recommendations.items.length" description="暂无匹配题目，可调整目标。" />
           <ol>
             <li v-for="item in recommendations.items" :key="item.problem_version_id">
               <RouterLink :to="'/problems/' + item.problem_version_id">{{ item.title }}</RouterLink>
@@ -385,11 +382,7 @@ onBeforeUnmount(() => {
               >
             </li>
           </ol>
-          <p class="small muted">
-            保存时会按当前条件重新核对可用题目并生成，最终内容以保存后的计划为准。规则版本：{{
-              recommendations.rule_version
-            }}
-          </p>
+          <p class="small muted">保存时重新选题 · 规则版本 {{ recommendations.rule_version }}</p>
           <el-button
             type="primary"
             :loading="busy"
@@ -416,7 +409,7 @@ onBeforeUnmount(() => {
           <p v-if="overview.earliest_record_at" class="small muted">
             本次样本最早记录：{{ displayTime(overview.earliest_record_at) }}
           </p>
-          <p v-if="!overview.submission_count">此范围内暂无学习记录。可以按目标选择练习。</p>
+          <p v-if="!overview.submission_count">此范围内暂无学习记录。</p>
           <template v-else>
             <div class="tag-list">
               <span class="tag">{{ overview.submission_count }} 次提交</span
@@ -424,9 +417,7 @@ onBeforeUnmount(() => {
               ><span class="tag">{{ overview.distinct_problem_count }} 道独立题目</span
               ><span class="tag">{{ overview.accepted_problem_count }} 道题至少一个版本 AC</span>
             </div>
-            <p class="small muted">
-              以上均限于本次统计范围；某旧版本 AC 不代表新版本通过。普通非 AC 判定不等于知识点缺陷。
-            </p>
+            <p class="small muted">AC 仅对应通过的版本。知识点统计仅记录评测表现。</p>
             <div class="tag-list">
               <span v-for="(value, verdict) in overview.verdict_counts" :key="verdict" class="tag"
                 >{{ verdict }}：{{ value }}</span

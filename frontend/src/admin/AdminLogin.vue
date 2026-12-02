@@ -27,9 +27,7 @@ async function login() {
 </script>
 <template>
   <section class="admin-real-panel admin-login-panel">
-    <p class="eyebrow">ADMINISTRATION</p>
     <h1>管理员登录</h1>
-    <p>使用已有账号与同源安全会话。维护权限由服务端授予。</p>
     <form class="admin-login-form" @submit.prevent="login">
       <label
         >用户名<input v-model="username" autocomplete="username" required maxlength="24"

@@ -495,7 +495,6 @@ onBeforeUnmount(() => {
               />
               <label v-if="semanticAvailable" class="small">
                 <input v-model="semanticEnabled" type="checkbox" /> 语义补全
-                <small class="muted">候选项由站内语言服务分析当前草稿生成。</small>
               </label>
               <small v-else class="muted">{{
                 completionAccessIssue ?? '当前仅提供基础补全。'

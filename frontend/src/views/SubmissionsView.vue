@@ -83,12 +83,8 @@ onBeforeUnmount(() => {
 })
 </script>
 <template>
-  <PageHeading
-    title="个人提交"
-    eyebrow="SUBMISSIONS"
-    description="仅显示当前登录账号的持久化提交记录。"
-  />
-  <PanelCard title="我的提交" icon="submissions"
+  <PageHeading title="个人提交" />
+  <PanelCard title="提交记录" icon="submissions"
     ><p v-if="error" role="alert">{{ error }} <RouterLink to="/login">重新登录</RouterLink></p>
     <p v-if="notice" role="status">{{ notice }}</p>
     <el-table

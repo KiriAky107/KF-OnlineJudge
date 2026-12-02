@@ -78,8 +78,7 @@ onBeforeUnmount(() => {
 </script>
 <template>
   <section aria-label="本题我的提交" data-testid="problem-my-submissions">
-    <h2>本题我的提交</h2>
-    <p>当前不可变题目版本，仅显示自己的记录。</p>
+    <h2>当前版本 · 我的提交</h2>
     <div class="submission-list-controls">
       <label
         >语言

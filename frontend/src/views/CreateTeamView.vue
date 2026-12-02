@@ -57,10 +57,7 @@ onMounted(() => {
 onBeforeUnmount(() => scope.abort())
 </script>
 <template>
-  <PageHeading
-    title="创建团队"
-    eyebrow="CREATE A TEAM"
-    description="为团队起一个名字，写下你们想一起完成的事情。"
+  <PageHeading title="创建团队"
     ><RouterLink to="/teams"><el-button>返回团队列表</el-button></RouterLink></PageHeading
   >
   <p v-if="error" role="alert">{{ error }}</p>

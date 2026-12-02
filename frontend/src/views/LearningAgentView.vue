@@ -1414,7 +1414,7 @@ onBeforeUnmount(() => {
             <form v-if="selectedSkill" class="stack settings" @submit.prevent="saveSkill()">
               <p class="small muted">{{ selectedSkill.description }}</p>
               <p v-if="selectedSkill.origin === 'trial'" class="small muted">
-                此修订仅你可见。保存你为本次试用选择的参数和工具权限后即可运行。
+                私人试用 · 保存参数与工具权限后可运行。
               </p>
               <fieldset :disabled="busy">
                 <div v-if="selectedSkill.purpose === 'submission_review'" class="fields">
@@ -1739,13 +1739,6 @@ onBeforeUnmount(() => {
             >
               <UiIcon name="assistant-face" />
               <h2>{{ contextProblem ? '需要一点解题提示？' : '今天想练什么？' }}</h2>
-              <p>
-                {{
-                  contextProblem
-                    ? '直接问读题、解题思路或边界条件。'
-                    : '问解题思路，或试试「建一套二分查找入门训练集」。'
-                }}
-              </p>
             </div>
             <p v-else-if="!run && runId && !sendingQuestion" role="status">正在读取对话…</p>
             <template v-else-if="run">

@@ -713,8 +713,8 @@ function save() {
     <div ref="messagesPane" class="message-list" aria-label="训练集对话">
       <div v-if="!messages.length && !run && !pending" class="chat-empty">
         <UiIcon name="trainings" />
-        <h2>想练哪些题？</h2>
-        <p>告诉我知识点、难度和题数，也可以说「优先巩固薄弱知识点」。</p>
+        <h2>训练目标</h2>
+        <p>输入知识点、难度和题数，或选择巩固薄弱知识点。</p>
         <button
           v-if="!sharedComposer"
           type="button"

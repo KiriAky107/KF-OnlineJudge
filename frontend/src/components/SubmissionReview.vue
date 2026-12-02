@@ -96,15 +96,11 @@ onBeforeUnmount(() => {
     <h2>同题提交复盘</h2>
     <el-button v-if="!opened" @click="open">选择我的另一条提交</el-button>
     <template v-else>
-      <p>
-        选择最近 20 条同版本记录中的另一条，或输入本人同题的历史提交
-        ID。左侧是对比记录，右侧是当前记录。
-      </p>
       <div class="filters">
         <el-select
           v-model="otherId"
           :disabled="busy"
-          placeholder="选择近期提交"
+          placeholder="最近 20 条同版本提交"
           aria-label="选择近期提交"
         >
           <el-option
@@ -117,20 +113,16 @@ onBeforeUnmount(() => {
         <el-input
           v-model="otherId"
           :disabled="busy"
-          placeholder="或输入历史提交 ID"
+          placeholder="或输入本人同题提交 ID"
           aria-label="历史提交 ID"
         />
         <el-button :loading="busy" :disabled="!otherId.trim()" @click="compare">比较</el-button>
       </div>
-      <p v-if="!busy && !candidates.length">
-        近期同版本没有其他提交，可输入本人同题的其他历史提交 ID。
-      </p>
+      <p v-if="!busy && !candidates.length">近期没有其他同版本提交。</p>
       <p v-if="error" role="alert">{{ error }}</p>
       <template v-if="result">
         <p role="note">{{ notice }}</p>
-        <p v-if="!result.same_version">
-          已识别为同一道题的不同版本；不按测试点位置拼接结果，无法据此逐点比较。
-        </p>
+        <p v-if="!result.same_version">题目版本不同，无法逐测试点比较。</p>
         <div class="review-summary">
           <div v-for="(item, index) in [result.right, result.left]" :key="index">
             <h3>{{ index === 0 ? '对比提交（左）' : '当前提交（右）' }}</h3>

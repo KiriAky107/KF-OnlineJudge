@@ -345,7 +345,7 @@ onBeforeUnmount(() => {
       </div>
       <p v-if="error" role="alert">{{ error }}</p>
       <p v-if="notice" role="status">{{ notice }}</p>
-      <p v-if="!result && !running && !error" class="muted">运行自测后可在此查看结果。</p>
+      <p v-if="!result && !running && !error" class="muted">暂无自测结果</p>
       <p v-if="changed" class="muted">代码或用例已修改，以下为上次自测的结果。</p>
       <template v-if="result && terminal(result)">
         <p v-if="result.failure_code" role="alert">{{ judgingFailure(result.failure_code) }}</p>

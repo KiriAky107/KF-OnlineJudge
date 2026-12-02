@@ -70,13 +70,9 @@ async function submit() {
       <RouterLink to="/" class="brand"
         ><span class="brand-mark">KF.</span><span class="brand-name">OnlineJudge</span></RouterLink
       >
-      <h1>写下思路，<br />开始这一题。</h1>
-      <p>练习、竞赛、讨论。<br />每一步，都算数。</p>
     </aside>
     <section class="auth-form">
-      <p class="eyebrow">WELCOME TO KF ONLINEJUDGE</p>
-      <h2>{{ registering ? '创建你的账号' : '欢迎回来' }}</h2>
-      <p v-if="!registering">继续你的算法练习之旅。</p>
+      <h1>{{ registering ? '创建账号' : '登录' }}</h1>
       <p v-if="createdUsername" role="status" class="notice-strip">
         账号 {{ createdUsername }} 注册成功，请使用新账号登录。
       </p>
@@ -114,9 +110,6 @@ async function submit() {
         }}</el-button>
       </el-form>
       <p v-if="error" role="alert" class="notice-strip">{{ error }}</p>
-      <p v-if="!registering" class="form-help" style="margin-top: 14px">
-        草稿只保存在当前浏览器，重新登录后可继续编辑。
-      </p>
       <div class="auth-links">
         <RouterLink to="/">← 返回首页</RouterLink
         ><RouterLink

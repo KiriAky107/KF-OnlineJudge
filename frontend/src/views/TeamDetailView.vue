@@ -175,9 +175,9 @@ onBeforeUnmount(() => request.abort())
 
     <PanelCard title="团队介绍">
       <p class="team-description">{{ team.description }}</p>
-      <p v-if="role === 'pending'" role="status">申请已发送，等待队长审核。</p>
-      <p v-else-if="role === 'member'">你已加入团队。</p>
-      <p v-else-if="role === 'captain'">你是这支团队的队长。</p>
+      <el-tag v-if="role === 'pending'" type="warning" role="status">待队长审核</el-tag>
+      <el-tag v-else-if="role === 'member'" type="success">团队成员</el-tag>
+      <el-tag v-else-if="role === 'captain'">队长</el-tag>
     </PanelCard>
 
     <PanelCard v-if="trainingPage" title="团队训练">

@@ -216,7 +216,7 @@ onUnmounted(() => {
         <SkillReporting :version-id="item.version_id" />
       </template>
     </details>
-    <p v-if="page?.truncated" class="small muted">显示最近发布的 50 个版本。可使用搜索缩小范围。</p>
+    <p v-if="page?.truncated" class="small muted">仅显示最近发布的 50 个版本。</p>
   </PanelCard>
 </template>
 

@@ -266,12 +266,7 @@
   background-size: 90%;
   background-position: center bottom;
   background-repeat: no-repeat;
-  min-height: 520px;
-}
-.auth-art h1 {
-  font-size: 33px;
-  max-width: 300px;
-  line-height: 1.5;
+  min-height: 360px;
 }
 .about-feature {
   border-radius: 14px;

@@ -1082,7 +1082,7 @@ p {
   margin: 35px auto;
   display: grid;
   grid-template-columns: 1fr 1fr;
-  min-height: 540px;
+  min-height: 400px;
   background: var(--surface);
   border: 1px solid #e5ecf4;
   border-radius: 8px;
@@ -1092,21 +1092,12 @@ p {
   padding: 48px 40px;
   background: #e9f3ff url('/images/home-banner.svg') center bottom/cover;
 }
-.auth-art h1 {
-  font-size: 33px;
-  color: #4f78a4;
-  margin: 35px 0 15px;
-}
-.auth-art p {
-  font-size: 14px;
-  color: #86a4c5;
-}
 .auth-form {
   padding: 40px;
 }
-.auth-form h2 {
+.auth-form h1 {
   font-size: 25px;
-  margin-bottom: 8px;
+  margin-bottom: 20px;
 }
 .auth-form > p {
   font-size: 12px;
