@@ -14,6 +14,7 @@ from kf_oj.contracts.availability import AvailabilityRecord
 from kf_oj.contracts.diagnostic import DiagnosticResult, DiagnosticRun
 from kf_oj.contracts.diagnostic_batch import DiagnosticBoundaryReport
 from kf_oj.contracts.judge import JudgeTaskNotification
+from kf_oj.contracts.judge_status import JudgeStatus
 from kf_oj.contracts.judging import WIRE_MODELS
 from kf_oj.contracts.judging_v2 import WIRE_MODELS as WIRE_MODELS_V2
 from kf_oj.contracts.problem_maintenance import (
@@ -61,6 +62,7 @@ def main() -> None:
     outputs[root / "contracts/schemas/submission-performance.v1.schema.json"] = performance
     for name, model in {
         "delivery-availability": AvailabilityRecord,
+        "judge-status": JudgeStatus,
         "diagnostic-run": DiagnosticRun,
         "diagnostic-result": DiagnosticResult,
         "diagnostic-boundary-measurements": DiagnosticBoundaryReport,

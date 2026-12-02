@@ -222,6 +222,13 @@ class JudgeAttempt(CreatedAt, Base):
         ),
         CheckConstraint("sequence >= 0", name="sequence"),
         Index("ix_judge_attempts_expiry", "expires_at", "evaluation_id"),
+        Index("ix_judge_attempts_worker_claim", "worker_id", "created_at"),
+        Index(
+            "ix_judge_attempts_outstanding",
+            "worker_id",
+            postgresql_where=text("cleanup_complete IS DISTINCT FROM TRUE"),
+        ),
+        Index("ix_judge_attempts_retries", "created_at", "id", postgresql_where=text("number > 1")),
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True)

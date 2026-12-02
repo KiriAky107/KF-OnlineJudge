@@ -11,6 +11,7 @@ from kf_oj.contracts.judge_state import (
     require_current_lease,
     require_transition,
 )
+from kf_oj.contracts.judge_status import JudgeStatus
 from kf_oj.contracts.judging import (
     MAX_WIRE_BYTES,
     WIRE_MODELS,
@@ -23,13 +24,14 @@ from kf_oj.contracts.judging import (
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = ROOT / "tests/fixtures/contracts"
-PATHS = sorted(p for name in WIRE_MODELS for p in FIXTURES.glob(f"{name}.*.json"))
+EXAMPLE_MODELS = {**WIRE_MODELS, "judge-status": JudgeStatus}
+PATHS = sorted(p for name in EXAMPLE_MODELS for p in FIXTURES.glob(f"{name}.*.json"))
 
 
 @pytest.mark.parametrize("path", PATHS, ids=lambda p: p.stem)
 def test_shared_judging_examples(path: Path) -> None:
     name = path.name.split(".")[0]
-    model = WIRE_MODELS[name]
+    model = EXAMPLE_MODELS[name]
     payload = json.loads(path.read_text())
     schema = json.loads((ROOT / f"contracts/schemas/{name}.v1.schema.json").read_text())
     validator = Draft202012Validator(schema, format_checker=FormatChecker())

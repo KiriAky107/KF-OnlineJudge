@@ -118,4 +118,13 @@ export const apiErrorMessages = new Map([
   ['encoded upload unavailable', '上传请求不支持额外的内容编码。'],
   ['invalid archive length', '题包大小须为 1 字节至 64 MiB。'],
   ['canonical operation UUID required', '导入操作编号格式无效。'],
+  ['judge_status_not_configured', '平台尚未配置判题协调器。'],
+  ['judge_status_access_rejected', '协调器拒绝了平台的观测凭据。'],
+  ['judge_status_timeout', '读取协调器状态超时。'],
+  ['judge_status_unreachable', '平台无法连接判题协调器。'],
+  ['judge_status_invalid_response', '协调器返回的观测数据格式有误。'],
+  ['judge_status_unsupported', '当前协调器版本未提供节点观测接口。'],
+  ['judge_status_busy', '协调器暂时无法受理观测请求。'],
+  ['judge_status_dependency_unavailable', '协调器暂时无法读取持久化的评测记录。'],
+  ['judge_status_upstream_error', '协调器处理观测请求时发生错误。'],
 ])

@@ -2640,6 +2640,20 @@
         "title": "EditorCompletionRequest",
         "type": "object"
       },
+      "EvaluationState": {
+        "enum": [
+          "queued",
+          "claimed",
+          "compiling",
+          "running",
+          "cancelling",
+          "finished",
+          "cancelled",
+          "failed"
+        ],
+        "title": "EvaluationState",
+        "type": "string"
+      },
       "FailureCode": {
         "enum": [
           "artifact_unavailable",
@@ -3105,6 +3119,243 @@
         "type": "object"
       },
       "JsonValue": {},
+      "JudgeBoundedCount": {
+        "additionalProperties": false,
+        "properties": {
+          "count_capped": {
+            "maximum": 128.0,
+            "minimum": 0.0,
+            "title": "Count Capped",
+            "type": "integer"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "count_capped",
+          "truncated"
+        ],
+        "title": "JudgeBoundedCount",
+        "type": "object"
+      },
+      "JudgeCounters": {
+        "additionalProperties": false,
+        "properties": {
+          "cleanup_unconfirmed": {
+            "$ref": "#/components/schemas/JudgeBoundedCount"
+          },
+          "database_clock_unix_ms": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 1.0,
+            "title": "Database Clock Unix Ms",
+            "type": "integer"
+          },
+          "in_flight": {
+            "$ref": "#/components/schemas/JudgeBoundedCount"
+          },
+          "queued": {
+            "$ref": "#/components/schemas/JudgeBoundedCount"
+          }
+        },
+        "required": [
+          "queued",
+          "in_flight",
+          "cleanup_unconfirmed",
+          "database_clock_unix_ms"
+        ],
+        "title": "JudgeCounters",
+        "type": "object"
+      },
+      "JudgeResourceBudget": {
+        "additionalProperties": false,
+        "properties": {
+          "cpu_millicores": {
+            "maximum": 1.8446744073709552e+19,
+            "minimum": 1.0,
+            "title": "Cpu Millicores",
+            "type": "integer"
+          },
+          "memory_bytes": {
+            "maximum": 1.8446744073709552e+19,
+            "minimum": 1.0,
+            "title": "Memory Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cpu_millicores",
+          "memory_bytes"
+        ],
+        "title": "JudgeResourceBudget",
+        "type": "object"
+      },
+      "JudgeRetry": {
+        "additionalProperties": false,
+        "properties": {
+          "attempt_number": {
+            "maximum": 5.0,
+            "minimum": 2.0,
+            "title": "Attempt Number",
+            "type": "integer"
+          },
+          "claimed_at_unix_ms": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 1.0,
+            "title": "Claimed At Unix Ms",
+            "type": "integer"
+          },
+          "evaluation_state": {
+            "$ref": "#/components/schemas/EvaluationState"
+          },
+          "previous_worker_id": {
+            "format": "uuid",
+            "title": "Previous Worker Id",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FailureCode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "worker_id": {
+            "format": "uuid",
+            "title": "Worker Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "previous_worker_id",
+          "worker_id",
+          "attempt_number",
+          "claimed_at_unix_ms",
+          "evaluation_state",
+          "reason"
+        ],
+        "title": "JudgeRetry",
+        "type": "object"
+      },
+      "JudgeStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "counters": {
+            "$ref": "#/components/schemas/JudgeCounters"
+          },
+          "lease_seconds": {
+            "maximum": 300.0,
+            "minimum": 5.0,
+            "title": "Lease Seconds",
+            "type": "integer"
+          },
+          "max_concurrent_jobs": {
+            "maximum": 64.0,
+            "minimum": 1.0,
+            "title": "Max Concurrent Jobs",
+            "type": "integer"
+          },
+          "recent_retries": {
+            "items": {
+              "$ref": "#/components/schemas/JudgeRetry"
+            },
+            "maxItems": 20,
+            "title": "Recent Retries",
+            "type": "array"
+          },
+          "retries_truncated": {
+            "title": "Retries Truncated",
+            "type": "boolean"
+          },
+          "schema_version": {
+            "const": 1,
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "workers": {
+            "items": {
+              "$ref": "#/components/schemas/JudgeWorkerStatus"
+            },
+            "maxItems": 64,
+            "minItems": 1,
+            "title": "Workers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "schema_version",
+          "max_concurrent_jobs",
+          "lease_seconds",
+          "counters",
+          "workers",
+          "recent_retries",
+          "retries_truncated"
+        ],
+        "title": "JudgeStatus",
+        "type": "object"
+      },
+      "JudgeWorkerStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "last_claimed_at_unix_ms": {
+            "anyOf": [
+              {
+                "maximum": 9.223372036854776e+18,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Claimed At Unix Ms"
+          },
+          "outstanding": {
+            "$ref": "#/components/schemas/JudgeBoundedCount"
+          },
+          "resource_budget": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JudgeResourceBudget"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "slots": {
+            "maximum": 64.0,
+            "minimum": 1.0,
+            "title": "Slots",
+            "type": "integer"
+          },
+          "task_cpu_millicores": {
+            "maximum": 1.8446744073709552e+19,
+            "minimum": 1.0,
+            "title": "Task Cpu Millicores",
+            "type": "integer"
+          },
+          "worker_id": {
+            "format": "uuid",
+            "title": "Worker Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "worker_id",
+          "slots",
+          "task_cpu_millicores",
+          "resource_budget",
+          "outstanding",
+          "last_claimed_at_unix_ms"
+        ],
+        "title": "JudgeWorkerStatus",
+        "type": "object"
+      },
       "Language-Input": {
         "enum": [
           "c17",
@@ -10941,6 +11192,27 @@
         "summary": "Settle",
         "tags": [
           "contest-ratings"
+        ]
+      }
+    },
+    "/api/v1/admin/judge-status": {
+      "get": {
+        "operationId": "admin_judge_status_api_v1_admin_judge_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JudgeStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Admin Judge Status",
+        "tags": [
+          "admin-judges"
         ]
       }
     },

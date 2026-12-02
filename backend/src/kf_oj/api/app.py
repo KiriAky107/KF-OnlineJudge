@@ -11,6 +11,7 @@ from kf_oj.api.availability import AvailabilityMiddleware
 from kf_oj.api.body_limits import BodyLimitMiddleware
 from kf_oj.api.dependency_errors import install_handlers
 from kf_oj.api.v1.admin_imports import router as import_router
+from kf_oj.api.v1.admin_judges import router as admin_judge_router
 from kf_oj.api.v1.admin_learning import router as admin_learning_router
 from kf_oj.api.v1.admin_problems import router as maintenance_router
 from kf_oj.api.v1.agent_learning import router as agent_learning_router
@@ -78,6 +79,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 app.state.sessions = build_session_factory(engine)
                 app.state.identity = IdentityService(
                     app.state.sessions, lifetime_seconds=settings.session_lifetime_seconds
+                )
+                app.state.coordinator = (
+                    CoordinatorControl(
+                        settings.coordinator_url, settings.coordinator_token.get_secret_value()
+                    )
+                    if settings.coordinator_url and settings.coordinator_token
+                    else None
                 )
                 app.state.teams = TeamService(app.state.sessions, app.state.identity)
                 app.state.submission_performance = SubmissionPerformanceQueries(app.state.sessions)
@@ -150,14 +158,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     app.state.worker_access = WorkerAccess(
                         app.state.sessions, app.state.problems, artifacts
                     )
-                    cancellation = (
-                        CoordinatorControl(
-                            settings.coordinator_url, settings.coordinator_token.get_secret_value()
-                        )
-                        if settings.coordinator_url and settings.coordinator_token
-                        else None
+                    source_reader = SubmissionQueries(
+                        app.state.sessions, artifacts, app.state.coordinator
                     )
-                    source_reader = SubmissionQueries(app.state.sessions, artifacts, cancellation)
                     app.state.submission_queries = source_reader
                 app.state.agent_learning = AgentLearning(
                     app.state.sessions,
@@ -199,6 +202,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.agent_learning = None
             app.state.learning = None
             app.state.learning_observations = None
+            app.state.coordinator = None
             app.state.teams = None
             app.state.identity = None
             app.state.problems = None
@@ -261,6 +265,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(editor_router, prefix="/api/v1")
     app.include_router(identity_router, prefix="/api/v1")
     app.include_router(learning_router, prefix="/api/v1")
+    app.include_router(admin_judge_router, prefix="/api/v1")
     app.include_router(admin_learning_router, prefix="/api/v1")
     app.include_router(team_router, prefix="/api/v1")
     app.include_router(agent_learning_router, prefix="/api/v1")

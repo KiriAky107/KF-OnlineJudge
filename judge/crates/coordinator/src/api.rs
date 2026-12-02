@@ -145,6 +145,15 @@ async fn operations(State(app): State<App>, headers: HeaderMap) -> ApiResult<Jso
         "counters": counters,
     })))
 }
+async fn judge_status(
+    State(app): State<App>,
+    headers: HeaderMap,
+) -> ApiResult<Json<crate::operations::JudgeStatus>> {
+    platform(&app, &headers)?;
+    Ok(Json(
+        crate::operations::judge_status(&app.repository.database, &app.config).await?,
+    ))
+}
 async fn notification_probe_id(
     State(app): State<App>,
     headers: HeaderMap,
@@ -222,6 +231,7 @@ pub fn application(app: App) -> Router {
         .route("/health/live", get(live))
         .route("/health/ready", get(ready))
         .route("/internal/operations/status", get(operations))
+        .route("/internal/operations/judges", get(judge_status))
         .route("/internal/operations/probe-id", get(notification_probe_id))
         .route("/internal/claim", post(claim))
         .route("/internal/renew", post(renew))

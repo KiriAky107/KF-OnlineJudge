@@ -9,15 +9,11 @@ const section = computed(() => String(route.params.section || 'overview'))
 const current = computed(() => adminSections.find((item) => item.id === section.value))
 </script>
 <template>
-  <PageHeading
-    :title="current?.title ?? '页面不存在'"
-    eyebrow="ADMINISTRATION"
-    description="题目维护与审计已接通真实服务。"
-  />
+  <PageHeading :title="current?.title ?? '页面不存在'" eyebrow="ADMINISTRATION" />
   <PanelCard v-if="section === 'overview'" title="管理工作台" icon="connection"
     ><p>在题目维护中查看版本、下架或恢复题目、查询审计，以及查看题包导入状态。</p>
     <RouterLink to="/problems">打开题目维护</RouterLink>
-    <p>比赛、用户管理、评测节点和站点设置仍在开发中。</p></PanelCard
+    <RouterLink to="/judges">查看判题节点与任务积压</RouterLink></PanelCard
   >
   <PanelCard v-else-if="current" :title="`${current.title} · 预览`" :icon="current.icon"
     ><p>本区尚未接入业务接口，暂无真实统计或写入操作。</p>

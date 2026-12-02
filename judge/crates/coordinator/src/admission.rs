@@ -3,9 +3,9 @@ use kf_contracts::{
     judging as v1, judging_v2 as v2,
     judging_versions::{JobManifest, NodeAdmission},
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct ResourceBudget {
     /// CPU quota capacity (1000 = one core), not task CPU duration.

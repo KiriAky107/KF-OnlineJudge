@@ -56,6 +56,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/judge-status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Admin Judge Status */
+        get: operations["admin_judge_status_api_v1_admin_judge_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/learning/diagnostics": {
         parameters: {
             query?: never;
@@ -3020,6 +3037,11 @@ export interface components {
             source: string;
         };
         /**
+         * EvaluationState
+         * @enum {string}
+         */
+        EvaluationState: "queued" | "claimed" | "compiling" | "running" | "cancelling" | "finished" | "cancelled" | "failed";
+        /**
          * FailureCode
          * @enum {string}
          */
@@ -3174,6 +3196,82 @@ export interface components {
             toolchain: components["schemas"]["Toolchain"];
         };
         JsonValue: unknown;
+        /** JudgeBoundedCount */
+        JudgeBoundedCount: {
+            /** Count Capped */
+            count_capped: number;
+            /** Truncated */
+            truncated: boolean;
+        };
+        /** JudgeCounters */
+        JudgeCounters: {
+            cleanup_unconfirmed: components["schemas"]["JudgeBoundedCount"];
+            /** Database Clock Unix Ms */
+            database_clock_unix_ms: number;
+            in_flight: components["schemas"]["JudgeBoundedCount"];
+            queued: components["schemas"]["JudgeBoundedCount"];
+        };
+        /** JudgeResourceBudget */
+        JudgeResourceBudget: {
+            /** Cpu Millicores */
+            cpu_millicores: number;
+            /** Memory Bytes */
+            memory_bytes: number;
+        };
+        /** JudgeRetry */
+        JudgeRetry: {
+            /** Attempt Number */
+            attempt_number: number;
+            /** Claimed At Unix Ms */
+            claimed_at_unix_ms: number;
+            evaluation_state: components["schemas"]["EvaluationState"];
+            /**
+             * Previous Worker Id
+             * Format: uuid
+             */
+            previous_worker_id: string;
+            reason: components["schemas"]["FailureCode"] | null;
+            /**
+             * Worker Id
+             * Format: uuid
+             */
+            worker_id: string;
+        };
+        /** JudgeStatus */
+        JudgeStatus: {
+            counters: components["schemas"]["JudgeCounters"];
+            /** Lease Seconds */
+            lease_seconds: number;
+            /** Max Concurrent Jobs */
+            max_concurrent_jobs: number;
+            /** Recent Retries */
+            recent_retries: components["schemas"]["JudgeRetry"][];
+            /** Retries Truncated */
+            retries_truncated: boolean;
+            /**
+             * Schema Version
+             * @constant
+             */
+            schema_version: 1;
+            /** Workers */
+            workers: components["schemas"]["JudgeWorkerStatus"][];
+        };
+        /** JudgeWorkerStatus */
+        JudgeWorkerStatus: {
+            /** Last Claimed At Unix Ms */
+            last_claimed_at_unix_ms: number | null;
+            outstanding: components["schemas"]["JudgeBoundedCount"];
+            resource_budget: components["schemas"]["JudgeResourceBudget"] | null;
+            /** Slots */
+            slots: number;
+            /** Task Cpu Millicores */
+            task_cpu_millicores: number;
+            /**
+             * Worker Id
+             * Format: uuid
+             */
+            worker_id: string;
+        };
         /**
          * Language
          * @enum {string}
@@ -6120,6 +6218,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_judge_status_api_v1_admin_judge_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JudgeStatus"];
                 };
             };
         };

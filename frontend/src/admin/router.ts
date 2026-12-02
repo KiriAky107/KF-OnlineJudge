@@ -29,6 +29,7 @@ export const adminRouter = createRouter({
       component: () => import('./AdminProblemEditor.vue'),
     },
     { path: '/submissions', component: () => import('./AdminSubmissionRejudge.vue') },
+    { path: '/judges', component: () => import('./AdminJudgeStatus.vue') },
     { path: '/:section?', component: () => import('./AdminView.vue') },
   ],
 })
