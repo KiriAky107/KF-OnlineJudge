@@ -1,0 +1,93 @@
+<script setup lang="ts">
+import { onBeforeUnmount, ref } from 'vue'
+import { api } from '../api/client'
+import { createDiscussion, kindNames, type DiscussionKind } from '../api/community'
+import type { components } from '../api/generated/schema'
+import { errorText, unwrap } from '../api/transport'
+import DiscussionEditor from './DiscussionEditor.vue'
+
+const props = defineProps<{
+  problem?: string
+  problemTitle?: string
+  owner: string
+  defaultKind?: DiscussionKind
+}>()
+const emit = defineEmits<{ cancel: []; created: [id: string] }>()
+const selection = ref(props.problem)
+const kind = ref<DiscussionKind>(props.defaultKind ?? 'discussion')
+const options = ref<components['schemas']['CatalogProblem'][]>([])
+const loading = ref(false)
+const error = ref('')
+let request: AbortController | undefined
+async function findProblems(search: string) {
+  request?.abort()
+  const current = new AbortController()
+  request = current
+  loading.value = true
+  error.value = ''
+  try {
+    const page = unwrap(
+      await api.GET('/api/v1/problems', {
+        params: { query: { search: search.trim().slice(0, 80) || undefined, limit: 20 } },
+        signal: current.signal,
+      }),
+    )
+    if (!current.signal.aborted) options.value = page.items
+  } catch (cause) {
+    if (!current.signal.aborted) error.value = errorText(cause)
+  } finally {
+    if (!current.signal.aborted) loading.value = false
+  }
+}
+async function publish(title: string, body: string, key: string, signal: AbortSignal) {
+  if (!selection.value) throw new Error('请先选择相关题目。')
+  const post = await createDiscussion(
+    { problem_version_id: selection.value, kind: kind.value, title, body, idempotency_key: key },
+    signal,
+  )
+  if (!signal.aborted) emit('created', post.id)
+}
+onBeforeUnmount(() => request?.abort())
+</script>
+<template>
+  <DiscussionEditor
+    initial-title=""
+    submit-label="发布"
+    :creation-scope="JSON.stringify([owner, selection, kind])"
+    :disabled="!selection"
+    cancelable
+    :save="publish"
+    @cancel="$emit('cancel')"
+  >
+    <el-form-item label="相关题目">
+      <RouterLink v-if="problem" :to="'/problems/' + problem" class="text-link">{{
+        problemTitle || '查看当前题目'
+      }}</RouterLink>
+      <el-select
+        v-else
+        v-model="selection"
+        filterable
+        remote
+        :remote-method="findProblems"
+        :loading="loading"
+        placeholder="按题号或标题搜索"
+        @visible-change="(open: boolean) => open && findProblems('')"
+      >
+        <el-option
+          v-for="item in options"
+          :key="item.version_id"
+          :label="item.slug + ' · ' + item.title"
+          :value="item.version_id"
+        />
+      </el-select>
+      <span v-if="error" role="alert">{{ error }}</span>
+    </el-form-item>
+    <el-form-item label="分类"
+      ><el-radio-group v-model="kind">
+        <el-radio-button v-for="(label, value) in kindNames" :key="value" :value="value">{{
+          label
+        }}</el-radio-button>
+      </el-radio-group></el-form-item
+    >
+  </DiscussionEditor>
+</template>

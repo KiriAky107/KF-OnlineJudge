@@ -1,40 +1,252 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import { useRoute } from 'vue-router'
-import { discussions } from '../data/preview'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import {
+  createComment,
+  editDiscussion,
+  fetchDiscussion,
+  hideDiscussion,
+  kindNames,
+  listComments,
+  type Discussion,
+  type CommentsPage,
+} from '../api/community'
+import { errorText } from '../api/transport'
+import DiscussionEditor from '../components/DiscussionEditor.vue'
+import DiscussionFloor from '../components/DiscussionFloor.vue'
+import DiscussionPager from '../components/DiscussionPager.vue'
 import PageHeading from '../components/PageHeading.vue'
 import PanelCard from '../components/PanelCard.vue'
-import EmptyState from '../components/EmptyState.vue'
+import StatementMarkdown from '../components/StatementMarkdown.vue'
+import { useSession } from '../composables/useSession'
+import { displayTime } from '../lib/presentation'
+
 const route = useRoute()
-const discussion = computed(() => discussions.find((d) => d.id === route.params.id))
+const router = useRouter()
+const id = String(route.params.id)
+const { user } = useSession()
+const moderator = computed(() => user.value?.capabilities?.problem_maintenance === true)
+const post = ref<Discussion>()
+const page = ref<CommentsPage>()
+const offset = ref(0)
+const reloadPost = ref(0)
+const reloadComments = ref(0)
+const postError = ref('')
+const commentsError = ref('')
+const moderationError = ref('')
+const editingPost = ref<Discussion>()
+const moderating = ref(false)
+const scope = new AbortController()
+onBeforeUnmount(() => scope.abort())
+
+watch(
+  reloadPost,
+  async (_value, _previous, cleanup) => {
+    const request = new AbortController()
+    cleanup(() => request.abort())
+    postError.value = ''
+    try {
+      const data = await fetchDiscussion(id, request.signal)
+      if (!request.signal.aborted) post.value = data
+    } catch (cause) {
+      if (!request.signal.aborted) {
+        post.value = undefined
+        postError.value = errorText(cause)
+      }
+    }
+  },
+  { immediate: true },
+)
+
+watch(
+  [() => post.value?.id, offset, () => user.value?.id, reloadComments],
+  async ([topicId, start, viewer], previous, cleanup) => {
+    const request = new AbortController()
+    cleanup(() => request.abort())
+    if (topicId !== previous[0] || start !== previous[1] || viewer !== previous[2])
+      page.value = undefined
+    commentsError.value = ''
+    if (!topicId) return
+    try {
+      const data = await listComments(topicId, start, request.signal)
+      if (!request.signal.aborted) page.value = data
+    } catch (cause) {
+      if (!request.signal.aborted) commentsError.value = errorText(cause)
+    }
+  },
+  { immediate: true },
+)
+watch(
+  () => user.value?.id,
+  () => {
+    editingPost.value = undefined
+    moderationError.value = ''
+  },
+)
+
+async function updatePost(title: string, body: string, _key: string, signal: AbortSignal) {
+  const original = editingPost.value
+  if (!original) return
+  const updated = await editDiscussion(id, { title, body, revision: original.revision }, signal)
+  if (!signal.aborted) {
+    post.value = updated
+    editingPost.value = undefined
+  }
+}
+function reloadAfterComment() {
+  reloadPost.value++
+  reloadComments.value++
+}
+async function reply(_title: string, body: string, key: string, signal: AbortSignal) {
+  await createComment(id, { body, idempotency_key: key }, signal)
+  if (!signal.aborted) {
+    offset.value = 0
+    reloadAfterComment()
+  }
+}
+function hiddenFloor() {
+  if (page.value?.items.length === 1 && offset.value) offset.value -= 20
+  reloadAfterComment()
+}
+async function hide() {
+  if (!moderator.value || moderating.value) return
+  const owner = user.value?.id
+  moderating.value = true
+  moderationError.value = ''
+  try {
+    await hideDiscussion(id, scope.signal)
+    if (!scope.signal.aborted && owner === user.value?.id) {
+      await router.replace({
+        path: '/discussions',
+        query: { problem: post.value?.problem_version_id, title: post.value?.problem_title },
+      })
+    }
+  } catch (cause) {
+    if (!scope.signal.aborted && owner === user.value?.id) moderationError.value = errorText(cause)
+  } finally {
+    moderating.value = false
+  }
+}
 </script>
 <template>
-  <template v-if="discussion"
-    ><div class="breadcrumbs">
-      <RouterLink to="/discussions">讨论</RouterLink><span>/</span
-      ><span>{{ discussion.category }}</span>
+  <nav class="breadcrumbs" aria-label="返回">
+    <RouterLink to="/discussions">讨论社区</RouterLink>
+    <template v-if="post"
+      ><span>/</span
+      ><RouterLink
+        :to="{
+          path: '/discussions',
+          query: { problem: post.problem_version_id, title: post.problem_title },
+        }"
+        >本题帖子</RouterLink
+      ></template
+    >
+  </nav>
+  <p v-if="postError" role="alert">
+    {{ postError }} <el-button size="small" @click="reloadPost++">重试</el-button>
+  </p>
+  <p v-else-if="!post" role="status">正在加载帖子…</p>
+  <template v-else>
+    <PageHeading :title="post.title"
+      ><el-tag effect="plain">{{ kindNames[post.kind] }}</el-tag></PageHeading
+    >
+    <p v-if="moderationError" role="alert">{{ moderationError }}</p>
+    <div class="stack">
+      <PanelCard title="正文" icon="reading">
+        <template #actions>
+          <el-button
+            v-if="user?.id === post.author_id && !editingPost"
+            size="small"
+            @click="editingPost = post"
+            >编辑帖子</el-button
+          >
+          <el-popconfirm
+            v-if="moderator"
+            title="隐藏这篇帖子及其评论？"
+            confirm-button-text="隐藏"
+            cancel-button-text="取消"
+            @confirm="hide()"
+            ><template #reference
+              ><el-button size="small" :disabled="moderating">隐藏帖子</el-button></template
+            ></el-popconfirm
+          >
+        </template>
+        <div class="detail-meta">
+          <RouterLink :to="'/users/' + post.author_name">{{ post.author_name }}</RouterLink>
+          <time :datetime="post.created_at">{{ displayTime(post.created_at) }}</time>
+          <span v-if="post.revision > 1">编辑于 {{ displayTime(post.updated_at) }}</span>
+          <RouterLink class="text-link" :to="'/problems/' + post.problem_version_id">{{
+            post.problem_title
+          }}</RouterLink>
+        </div>
+        <DiscussionEditor
+          v-if="editingPost"
+          :initial-title="editingPost.title"
+          :initial-body="editingPost.body"
+          :save="updatePost"
+          submit-label="保存帖子"
+          cancelable
+          @cancel="editingPost = undefined"
+        />
+        <StatementMarkdown v-else :source="post.body" />
+      </PanelCard>
+      <PanelCard title="评论区" icon="discussions">
+        <DiscussionEditor
+          v-if="user"
+          :key="user.id"
+          :creation-scope="JSON.stringify([user.id, id])"
+          :save="reply"
+          submit-label="发表评论"
+        />
+        <RouterLink
+          v-else
+          class="text-link"
+          :to="{ path: '/login', query: { next: route.fullPath } }"
+          >登录后发表评论</RouterLink
+        >
+        <h3 class="comments-heading">
+          全部评论 <span>{{ post.comment_count }}</span>
+        </h3>
+        <p v-if="commentsError" role="alert">
+          {{ commentsError }} <el-button size="small" @click="reloadComments++">重试</el-button>
+        </p>
+        <p v-else-if="!page" role="status">正在加载评论…</p>
+        <template v-else>
+          <DiscussionFloor
+            v-for="(item, index) in page.items"
+            :key="item.id"
+            :post-id="id"
+            :floor="item"
+            @updated="page.items[index] = $event"
+            @hidden="hiddenFloor"
+            @recount="reloadAfterComment"
+          />
+          <p v-if="!page.items.length" class="muted">暂无评论。</p>
+          <DiscussionPager :offset="offset" :next="page.next_offset" @change="offset = $event" />
+        </template>
+      </PanelCard>
     </div>
-    <PageHeading :title="discussion.title"
-      ><el-tag effect="plain">{{ discussion.category }}</el-tag></PageHeading
-    ><PanelCard title="正文" icon="reading" subtitle="示例文章"
-      ><div class="detail-meta">
-        <RouterLink :to="'/users/' + discussion.author">{{ discussion.author }}</RouterLink
-        ><time>{{ discussion.date }}</time
-        ><span>{{ discussion.views }} 次浏览</span>
-      </div>
-      <div class="detail-prose">
-        <p>{{ discussion.content }}</p>
-      </div>
-      <RouterLink
-        v-if="discussion.problemId"
-        class="text-link"
-        :to="'/problems/' + discussion.problemId"
-        style="display: inline-block; margin-top: 24px"
-        >查看相关题目 →</RouterLink
-      >
-      <div class="comment-placeholder">评论功能将在社区服务接入后开放。</div></PanelCard
-    ></template
-  ><EmptyState v-else title="讨论不存在"
-    ><RouterLink to="/discussions"><el-button>返回讨论列表</el-button></RouterLink></EmptyState
-  >
+  </template>
 </template>
+<style scoped>
+.detail-meta {
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+  overflow-wrap: anywhere;
+}
+.comments-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 24px 0 0;
+  font-size: 16px;
+  color: var(--strong-ink);
+}
+.comments-heading span {
+  padding: 2px 8px;
+  border-radius: 10px;
+  background: var(--accent-bg);
+  color: var(--accent-ink);
+  font-size: 12px;
+}
+</style>

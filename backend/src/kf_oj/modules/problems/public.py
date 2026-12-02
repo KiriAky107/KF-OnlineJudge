@@ -256,6 +256,24 @@ async def public_diagnostic_sample(
     return PublicDiagnosticSample(version_id, ordinal, content, expected)
 
 
+def public_version_titles(*, version_id: UUID | None = None, lock: bool = False):
+    """Select only the version ID and title visible on the public problem page."""
+    from sqlalchemy import select
+
+    from .models import Problem, ProblemVersion
+
+    query = (
+        select(ProblemVersion.id, ProblemVersion.title)
+        .join(Problem, Problem.id == ProblemVersion.problem_id)
+        .where(ProblemVersion.published_at.is_not(None), Problem.enabled.is_(True))
+    )
+    if version_id is not None:
+        query = query.where(ProblemVersion.id == version_id)
+    if lock:
+        query = query.with_for_update(read=True, of=Problem)
+    return query
+
+
 async def editor_problem_titles(session, version_ids: tuple[UUID, ...]) -> dict[UUID, str]:
     """Project only public, enabled versions, without judging data."""
     from sqlalchemy import select

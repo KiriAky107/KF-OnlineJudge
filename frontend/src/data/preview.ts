@@ -395,68 +395,6 @@ export const submissions: {
     created: '2026-10-04 14:08:51',
   },
 ]
-export const discussions = [
-  {
-    id: '1',
-    title: '第一次使用在线评测，可以从哪里开始？',
-    category: '交流',
-    author: 'Kronecker',
-    replies: 12,
-    views: 328,
-    date: '2026-10-04',
-    pinned: true,
-    content:
-      '欢迎来到 KF OnlineJudge！可以先打开「从零开始 · 编程基础」题单，了解标准输入输出，再尝试 A + B Problem。\n\n遇到问题时，记录题号、语言和具体报错，把自己的思路一起写出来，讨论会更容易展开。',
-  },
-  {
-    id: '2',
-    title: 'A + B Problem：输入输出与整数范围',
-    category: '题解',
-    author: 'Ada',
-    replies: 8,
-    views: 216,
-    date: '2026-10-04',
-    pinned: false,
-    content:
-      '读取两个整数，计算它们的和，输出结果。\n\n记得检查整数范围。Rust 可以选择 i64；Python 的整数可以直接参与计算。输出只需要答案和换行。',
-    problemId: '1001',
-  },
-  {
-    id: '3',
-    title: '动态规划中的状态应该怎么定义？',
-    category: '问答',
-    author: 'Sora',
-    replies: 6,
-    views: 184,
-    date: '2026-10-03',
-    pinned: false,
-    content:
-      '练习背包问题时，我经常卡在状态定义上。现在尝试先描述「已经处理哪些物品」和「剩余多少容量」，再考虑每一步有哪些选择。\n\n大家平时会怎样从题意里提取状态？',
-  },
-  {
-    id: '4',
-    title: '分享我的 Rust 刷题输入模板',
-    category: '交流',
-    author: 'Lin',
-    replies: 4,
-    views: 152,
-    date: '2026-10-02',
-    pinned: false,
-    content:
-      '先用 read_to_string 获取输入，再按空白分隔。\n\n不同题目的输入结构可能不同，使用模板之前还是需要认真阅读题面。',
-  },
-  {
-    id: '5',
-    title: '关于题库筛选的一点建议',
-    category: '反馈',
-    author: 'Mika',
-    replies: 2,
-    views: 96,
-    date: '2026-10-01',
-    pinned: false,
-    content: '希望题库可以同时按照标签和难度筛选，这样练习某个知识点会更方便。',
-  },
-]
 export function findProblem(id: string) {
   return problems.find((problem) => problem.id === id)
 }

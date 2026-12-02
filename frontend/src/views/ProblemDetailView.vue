@@ -431,7 +431,17 @@ onBeforeUnmount(() => {
               problem.languages.join(' / ')
             }}。隐藏测试数据不会公开。
           </p>
-          <RouterLink to="/submissions" class="text-link">查看个人提交记录</RouterLink>
+          <div class="problem-related-links">
+            <RouterLink to="/submissions" class="text-link">查看个人提交记录</RouterLink>
+            <RouterLink
+              :to="{
+                path: '/discussions',
+                query: { problem: problem.version_id, title: problem.title },
+              }"
+              class="text-link"
+              >题目讨论与题解</RouterLink
+            >
+          </div>
         </div>
       </section>
     </template>
@@ -873,5 +883,10 @@ onBeforeUnmount(() => {
 }
 .status-notice {
   flex-basis: 100%;
+}
+.problem-related-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
 }
 </style>

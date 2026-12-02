@@ -1,8 +1,7 @@
 # Vue 前端工程
 
 Vue 3 + TypeScript + Vite + Element Plus，使用 Vue Router 与 Pinia。
-登录、已发布题库、题面、提交与个人成绩页面使用真实 API。训练、比赛、社区等
-本轮以外页面仍为明确的开发预览，不提供这些尚未实现的业务能力。
+登录、已发布题库、题面、提交与个人成绩页面使用平台 API。讨论社区支持按题目浏览、发表题解和评论。
 
 ```bash
 pnpm install --frozen-lockfile

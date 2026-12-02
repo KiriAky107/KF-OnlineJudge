@@ -1,0 +1,155 @@
+"""Public read projections shared by list, detail and mutation confirmations."""
+
+from uuid import UUID
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
+
+from kf_oj.contracts.community import (
+    DiscussionComment,
+    DiscussionCommentsPage,
+    DiscussionDetail,
+    DiscussionKind,
+    DiscussionPage,
+    DiscussionSummary,
+)
+from kf_oj.modules.problems.public import public_version_titles
+
+from .models import CommentLike
+from .models import DiscussionPost as Post
+from .models import DiscussionReply as Reply
+
+_PAGE_SIZE = 20
+
+
+class ResourceUnavailable(ValueError):
+    pass
+
+
+def _posts(*, detail=False):
+    public = public_version_titles().subquery()
+    comment_count = (
+        select(func.count())
+        .where(Reply.post_id == Post.id, Reply.hidden_at.is_(None))
+        .correlate(Post)
+        .scalar_subquery()
+    )
+    query = select(
+        Post.id,
+        Post.problem_version_id,
+        public.c.title.label("problem_title"),
+        Post.kind,
+        Post.title,
+        Post.author_id,
+        Post.author_name,
+        Post.created_at,
+        Post.updated_at,
+        Post.revision,
+        comment_count.label("comment_count"),
+    )
+    if detail:
+        query = query.add_columns(Post.body)
+    return query.join(public, public.c.id == Post.problem_version_id).where(
+        Post.hidden_at.is_(None)
+    )
+
+
+async def post_detail(db: AsyncSession, post_id: UUID) -> DiscussionDetail:
+    row = (await db.execute(_posts(detail=True).where(Post.id == post_id))).mappings().one_or_none()
+    if row is None:
+        raise ResourceUnavailable("discussion_unavailable")
+    return DiscussionDetail.model_validate(row)
+
+
+async def posts_page(
+    db: AsyncSession,
+    search: str,
+    kind: DiscussionKind | None,
+    problem_version_id: UUID | None,
+    offset: int,
+) -> DiscussionPage:
+    query = _posts()
+    if problem_version_id is not None:
+        query = query.where(Post.problem_version_id == problem_version_id)
+    if kind is not None:
+        query = query.where(Post.kind == kind)
+    if search:
+        query = query.where(Post.title.icontains(search, autoescape=True))
+    query = (
+        query.order_by(Post.created_at.desc(), Post.id.desc()).offset(offset).limit(_PAGE_SIZE + 1)
+    )
+    rows = (await db.execute(query)).mappings().all()
+    return DiscussionPage(
+        items=tuple(DiscussionSummary.model_validate(row) for row in rows[:_PAGE_SIZE]),
+        next_offset=offset + _PAGE_SIZE if len(rows) > _PAGE_SIZE else None,
+    )
+
+
+def _comments(viewer_id: UUID | None):
+    child = aliased(Reply)
+    target = aliased(Reply)
+    likes = select(CommentLike.account_id).where(CommentLike.comment_id == Reply.id)
+    return select(
+        Reply.id,
+        Reply.author_id,
+        Reply.author_name,
+        Reply.body,
+        Reply.created_at,
+        Reply.updated_at,
+        Reply.revision,
+        select(target.author_name)
+        .where(target.id == Reply.reply_to_id, target.hidden_at.is_(None))
+        .scalar_subquery()
+        .label("reply_to_name"),
+        select(func.count())
+        .where(child.root_id == Reply.id, child.hidden_at.is_(None))
+        .scalar_subquery()
+        .label("reply_count"),
+        likes.with_only_columns(func.count()).scalar_subquery().label("like_count"),
+        likes.where(CommentLike.account_id == viewer_id).exists().label("liked"),
+    )
+
+
+async def comment_detail(db: AsyncSession, comment_id: UUID, viewer_id: UUID) -> DiscussionComment:
+    row = (await db.execute(_comments(viewer_id).where(Reply.id == comment_id))).mappings().one()
+    return DiscussionComment.model_validate(row)
+
+
+async def comments_page(
+    db: AsyncSession, post_id: UUID, offset: int, root_id: UUID | None, viewer_id: UUID | None
+) -> DiscussionCommentsPage:
+    public = public_version_titles().subquery()
+    visible_post = (
+        select(Post.id)
+        .join(public, public.c.id == Post.problem_version_id)
+        .where(Post.id == post_id, Post.hidden_at.is_(None))
+    )
+    query = (
+        _comments(viewer_id)
+        .where(Reply.post_id.in_(visible_post), Reply.root_id == root_id, Reply.hidden_at.is_(None))
+        .order_by(Reply.created_at.desc(), Reply.id.desc())
+        .offset(offset)
+        .limit(_PAGE_SIZE + 1)
+    )
+    rows = (await db.execute(query)).mappings().all()
+    if not rows:
+        if await db.scalar(visible_post) is None:
+            raise ResourceUnavailable("discussion_unavailable")
+        if (
+            root_id is not None
+            and await db.scalar(
+                select(Reply.id).where(
+                    Reply.post_id == post_id,
+                    Reply.id == root_id,
+                    Reply.root_id.is_(None),
+                    Reply.hidden_at.is_(None),
+                )
+            )
+            is None
+        ):
+            raise ResourceUnavailable("comment_unavailable")
+    return DiscussionCommentsPage(
+        items=tuple(DiscussionComment.model_validate(row) for row in rows[:_PAGE_SIZE]),
+        next_offset=offset + _PAGE_SIZE if len(rows) > _PAGE_SIZE else None,
+    )
