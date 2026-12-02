@@ -1,13 +1,16 @@
 """Counts over observed diagnostics, with explicit evaluated samples and outcomes."""
 
 from datetime import timedelta
+from uuid import UUID
 
 from sqlalchemy import BigInteger, and_, case, cast, func, or_, select
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from kf_oj.contracts.diagnostic import DiagnosticObservation
 from kf_oj.contracts.learning_observations import (
     DiagnosticCohort,
+    DiagnosticExecutionEvidence,
     DiagnosticMethod,
     DiagnosticObservationCount,
     DiagnosticObservations,
@@ -185,6 +188,57 @@ class LearningObservations:
     def __init__(self, sessions: async_sessionmaker[AsyncSession], identity: AdministrationPort):
         self.sessions = sessions
         self.identity = identity
+
+    async def diagnostic_evidence(
+        self, principal: Principal, owner_id: UUID, request_id: UUID
+    ) -> DiagnosticExecutionEvidence | None:
+        async with self.sessions.begin() as session:
+            await self.identity.require_administrator(session, principal)
+            row = (
+                await session.execute(
+                    select(
+                        Diagnostic.submission_id,
+                        Diagnostic.problem_version_id,
+                        Diagnostic.mode,
+                        Diagnostic.batch_purpose,
+                        Diagnostic.sample_ordinal,
+                        Diagnostic.batch_manifest_digest,
+                        Diagnostic.state,
+                        Diagnostic.o2,
+                        Diagnostic.o0,
+                        Diagnostic.ubsan,
+                        Diagnostic.batch_outcome,
+                        Diagnostic.failure_code,
+                        Diagnostic.execution_started_at,
+                        Diagnostic.finished_at,
+                        Diagnostic.execution_profile,
+                        Diagnostic.review_context,
+                    ).where(
+                        Diagnostic.owner_id == owner_id,
+                        Diagnostic.id == request_id,
+                        Diagnostic.state.in_(("observed", "failed")),
+                    )
+                )
+            ).one_or_none()
+        if row is None:
+            return None
+        result = row.failure_code or row.batch_outcome or row.ubsan
+        if row.o2 is not None:
+            result = DiagnosticObservation(o2=row.o2, o0=row.o0)
+        return DiagnosticExecutionEvidence(
+            request_id=request_id,
+            submission_id=row.submission_id,
+            problem_version_id=row.problem_version_id,
+            method=row.batch_purpose or row.mode,
+            sample_ordinal=row.sample_ordinal,
+            batch_manifest_sha256=row.batch_manifest_digest,
+            state=row.state,
+            result=result,
+            execution_started_at=row.execution_started_at,
+            finished_at=row.finished_at,
+            execution_profile=row.execution_profile,
+            review_context=row.review_context,
+        )
 
     async def diagnostics(
         self, principal: Principal, days: int, cohort: DiagnosticCohort

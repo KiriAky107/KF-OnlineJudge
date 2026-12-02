@@ -5,10 +5,9 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from hashlib import sha256
-from typing import Annotated, Literal
+from typing import Literal
 from uuid import UUID, uuid4, uuid5
 
-from pydantic import Field
 from sqlalchemy import and_, func, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -27,7 +26,12 @@ from kf_oj.contracts.diagnostic_batch import (
     ConfirmBatchDiagnostic,
     RegisteredBatchOffer,
 )
-from kf_oj.contracts.judging import Digest, FailureCode, Verdict, WireModel
+from kf_oj.contracts.judging import FailureCode, Verdict
+from kf_oj.contracts.learning_observations import (
+    DiagnosticExecutionProfile,
+    DiagnosticExecutorSettings,
+    DiagnosticReviewContext,
+)
 from kf_oj.infra.artifacts.repository import ArtifactRepository
 from kf_oj.infra.artifacts.store import ArtifactError, ArtifactStore
 from kf_oj.modules.contests.public import AgentUnavailableDuringContest, require_agent_access
@@ -72,23 +76,6 @@ class DiagnosticBusy(ValueError):
 
 class DiagnosticRequestConflict(ValueError):
     pass
-
-
-class DiagnosticExecutorSettings(WireModel):
-    factory_config_sha256: Digest
-    admission_sha256: Digest
-
-
-class DiagnosticExecutionProfile(DiagnosticExecutorSettings):
-    tool: Literal["public-sample-v1", "registered-batch-v1"]
-    configuration_sha256: Digest
-    sandbox_wall_budget_us: Annotated[int, Field(strict=True, gt=0)]
-
-
-class DiagnosticReviewContext(WireModel):
-    run_id: UUID
-    skill_version_id: UUID
-    configuration_sha256: Digest
 
 
 @dataclass(frozen=True, slots=True)

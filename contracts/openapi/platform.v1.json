@@ -2358,6 +2358,214 @@
         "title": "CurrentUser",
         "type": "object"
       },
+      "DiagnosticExecutionEvidence": {
+        "additionalProperties": false,
+        "description": "One recorded outcome for an owner-scoped request. Older records may lack provenance.",
+        "properties": {
+          "batch_manifest_sha256": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 64,
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Batch Manifest Sha256"
+          },
+          "claim_to_finish_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Elapsed milliseconds when both database timestamps define a measurable interval.",
+            "readOnly": true,
+            "title": "Claim To Finish Ms"
+          },
+          "execution_profile": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DiagnosticExecutionProfile"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "execution_started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Execution Started At"
+          },
+          "finished_at": {
+            "format": "date-time",
+            "title": "Finished At",
+            "type": "string"
+          },
+          "method": {
+            "enum": [
+              "optimization",
+              "ubsan",
+              "differential",
+              "boundary"
+            ],
+            "title": "Method",
+            "type": "string"
+          },
+          "problem_version_id": {
+            "format": "uuid",
+            "title": "Problem Version Id",
+            "type": "string"
+          },
+          "request_id": {
+            "format": "uuid",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DiagnosticObservation"
+              },
+              {
+                "$ref": "#/components/schemas/UbsanObservation"
+              },
+              {
+                "enum": [
+                  "reference_pending",
+                  "input_not_verified",
+                  "reduction_verified",
+                  "reduction_unverified",
+                  "accepted",
+                  "completed",
+                  "compilation_error",
+                  "wrong_answer",
+                  "runtime_error",
+                  "resource_limit"
+                ],
+                "type": "string"
+              },
+              {
+                "$ref": "#/components/schemas/FailureCode"
+              }
+            ],
+            "title": "Result"
+          },
+          "review_context": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DiagnosticReviewContext"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sample_ordinal": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sample Ordinal"
+          },
+          "state": {
+            "enum": [
+              "observed",
+              "failed"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "submission_id": {
+            "format": "uuid",
+            "title": "Submission Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "submission_id",
+          "problem_version_id",
+          "method",
+          "sample_ordinal",
+          "batch_manifest_sha256",
+          "state",
+          "result",
+          "execution_started_at",
+          "finished_at",
+          "execution_profile",
+          "review_context",
+          "claim_to_finish_ms"
+        ],
+        "title": "DiagnosticExecutionEvidence",
+        "type": "object"
+      },
+      "DiagnosticExecutionProfile": {
+        "additionalProperties": false,
+        "properties": {
+          "admission_sha256": {
+            "maxLength": 64,
+            "minLength": 64,
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Admission Sha256",
+            "type": "string"
+          },
+          "configuration_sha256": {
+            "maxLength": 64,
+            "minLength": 64,
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Configuration Sha256",
+            "type": "string"
+          },
+          "factory_config_sha256": {
+            "maxLength": 64,
+            "minLength": 64,
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Factory Config Sha256",
+            "type": "string"
+          },
+          "sandbox_wall_budget_us": {
+            "exclusiveMinimum": 0.0,
+            "title": "Sandbox Wall Budget Us",
+            "type": "integer"
+          },
+          "tool": {
+            "enum": [
+              "public-sample-v1",
+              "registered-batch-v1"
+            ],
+            "title": "Tool",
+            "type": "string"
+          }
+        },
+        "required": [
+          "factory_config_sha256",
+          "admission_sha256",
+          "tool",
+          "configuration_sha256",
+          "sandbox_wall_budget_us"
+        ],
+        "title": "DiagnosticExecutionProfile",
+        "type": "object"
+      },
       "DiagnosticMistakeEvidence": {
         "additionalProperties": false,
         "properties": {
@@ -2422,6 +2630,7 @@
       },
       "DiagnosticObservationCount": {
         "additionalProperties": false,
+        "description": "One observation per completed diagnostic request, including repeat executions.\n\nOptimization considers an O2 pass or a paired O2/O0 result, with differing verdicts\ncounted as findings. UBSan considers non-compilation verdicts and counts recorded findings.\nDifferential considers accepted, wrong_answer and both reduction outcomes, counting\nwrong_answer and reduction_verified. Boundary considers completed, runtime_error and\nresource_limit, counting resource_limit. All denominators require an execution profile.",
         "properties": {
           "eligible_count": {
             "title": "Eligible Count",
@@ -2430,6 +2639,19 @@
           "finding_count": {
             "title": "Finding Count",
             "type": "integer"
+          },
+          "finding_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Findings / eligible executions with a recorded profile. Null for an empty denominator.",
+            "readOnly": true,
+            "title": "Finding Rate"
           },
           "max_sandbox_budget_us": {
             "anyOf": [
@@ -2479,13 +2701,15 @@
           "eligible_count",
           "finding_count",
           "mean_claim_to_finish_ms",
-          "max_sandbox_budget_us"
+          "max_sandbox_budget_us",
+          "finding_rate"
         ],
         "title": "DiagnosticObservationCount",
         "type": "object"
       },
       "DiagnosticObservations": {
         "additionalProperties": false,
+        "description": "Completions in [start_at, end_at), grouped by method and verified review linkage.",
         "properties": {
           "cohort": {
             "enum": [
@@ -2521,6 +2745,35 @@
           "items"
         ],
         "title": "DiagnosticObservations",
+        "type": "object"
+      },
+      "DiagnosticReviewContext": {
+        "additionalProperties": false,
+        "properties": {
+          "configuration_sha256": {
+            "maxLength": 64,
+            "minLength": 64,
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Configuration Sha256",
+            "type": "string"
+          },
+          "run_id": {
+            "format": "uuid",
+            "title": "Run Id",
+            "type": "string"
+          },
+          "skill_version_id": {
+            "format": "uuid",
+            "title": "Skill Version Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "skill_version_id",
+          "configuration_sha256"
+        ],
+        "title": "DiagnosticReviewContext",
         "type": "object"
       },
       "DifficultyKey": {
@@ -5797,7 +6050,21 @@
       },
       "PracticeAcceptanceCount": {
         "additionalProperties": false,
+        "description": "Follow-up by plan origin. Direct creation describes the plan, not independent work.",
         "properties": {
+          "acceptance_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pairs passing / pairs with an eligible attempt in seven days. Null if none attempted.",
+            "readOnly": true,
+            "title": "Acceptance Rate"
+          },
           "accepted_count": {
             "title": "Accepted Count",
             "type": "integer"
@@ -5821,17 +6088,32 @@
           }
         },
         "required": [
+          "attempted_count",
+          "accepted_count",
           "cohort",
           "exercise_count",
-          "attempted_count",
-          "accepted_count"
+          "acceptance_rate"
         ],
         "title": "PracticeAcceptanceCount",
         "type": "object"
       },
       "PracticeHintAcceptanceCount": {
         "additionalProperties": false,
+        "description": "Same pairs grouped by recorded L1–L3 hints before the first eligible submission.",
         "properties": {
+          "acceptance_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pairs passing / pairs with an eligible attempt in seven days. Null if none attempted.",
+            "readOnly": true,
+            "title": "Acceptance Rate"
+          },
           "accepted_count": {
             "title": "Accepted Count",
             "type": "integer"
@@ -5846,15 +6128,17 @@
           }
         },
         "required": [
-          "hint_before_first_attempt",
           "attempted_count",
-          "accepted_count"
+          "accepted_count",
+          "hint_before_first_attempt",
+          "acceptance_rate"
         ],
         "title": "PracticeHintAcceptanceCount",
         "type": "object"
       },
       "PracticeObservations": {
         "additionalProperties": false,
+        "description": "Follow-up counts use mature seven-day windows ending in [start_at, end_at).\n\nEach account and problem version contributes its earliest qualifying plan in the cohort\nwindow. Prior verified passes are excluded. Attempts require original, ordinary final\nevaluations with receipts. Absence of a recorded hint or diagnostic link leaves other\nassistance unknown. Independently assessed samples require separate controlled records.",
         "properties": {
           "drafts": {
             "items": {
@@ -7648,6 +7932,7 @@
       },
       "SelfTestComparisonCount": {
         "additionalProperties": false,
+        "description": "Public-sample self-tests with final reports, grouped by verified diagnostic linkage.\n\nA comparison requires a successful execution, matching attempt and case, and complete\ncaptured stdout without truncation or UTF-8 replacement characters. The expected digest\nis fixed when the server binds the public sample. Direct samples have no verified link.",
         "properties": {
           "cohort": {
             "enum": [
@@ -7668,13 +7953,27 @@
           "mismatch_count": {
             "title": "Mismatch Count",
             "type": "integer"
+          },
+          "mismatch_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Byte mismatches / bound, complete, comparable outputs. Null for an empty denominator.",
+            "readOnly": true,
+            "title": "Mismatch Rate"
           }
         },
         "required": [
           "cohort",
           "completed_count",
           "compared_count",
-          "mismatch_count"
+          "mismatch_count",
+          "mismatch_rate"
         ],
         "title": "SelfTestComparisonCount",
         "type": "object"
@@ -10311,6 +10610,7 @@
       },
       "TrainingDraftCount": {
         "additionalProperties": false,
+        "description": "Successful 1–10 item assistant drafts completed in the window, excluding searches.",
         "properties": {
           "draft_count": {
             "title": "Draft Count",
@@ -10324,6 +10624,19 @@
             "title": "Purpose",
             "type": "string"
           },
+          "save_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Drafts linked to a saved plan by the cutoff / drafts. Null for an empty denominator.",
+            "readOnly": true,
+            "title": "Save Rate"
+          },
           "saved_count": {
             "title": "Saved Count",
             "type": "integer"
@@ -10332,7 +10645,8 @@
         "required": [
           "purpose",
           "draft_count",
-          "saved_count"
+          "saved_count",
+          "save_rate"
         ],
         "title": "TrainingDraftCount",
         "type": "object"
@@ -11672,6 +11986,7 @@
     },
     "/api/v1/admin/learning/diagnostics": {
       "get": {
+        "description": "Group completed diagnostic requests by method and verified submission-review linkage.\n\nAn unlinked request has no verified review reference. Independent work requires\nseparate controlled evidence.",
         "operationId": "diagnostic_observations_api_v1_admin_learning_diagnostics_get",
         "parameters": [
           {
@@ -11713,6 +12028,12 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "description": "Active session required"
+          },
+          "403": {
+            "description": "Administrator required"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -11730,8 +12051,72 @@
         ]
       }
     },
+    "/api/v1/admin/learning/diagnostics/{owner_id}/{request_id}": {
+      "get": {
+        "description": "Read the recorded result, execution configuration and linked review for one diagnostic.",
+        "operationId": "diagnostic_evidence_api_v1_admin_learning_diagnostics__owner_id___request_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "owner_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Owner Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Request Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiagnosticExecutionEvidence"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Active session required"
+          },
+          "403": {
+            "description": "Administrator required"
+          },
+          "404": {
+            "description": "No recorded execution outcome for this owner and request"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Diagnostic Evidence",
+        "tags": [
+          "admin-learning"
+        ]
+      }
+    },
     "/api/v1/admin/learning/practice": {
       "get": {
+        "description": "Report self-test comparisons, assistant draft saves and seven-day follow-up separately.",
         "operationId": "practice_observations_api_v1_admin_learning_practice_get",
         "parameters": [
           {
@@ -11757,6 +12142,12 @@
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "description": "Active session required"
+          },
+          "403": {
+            "description": "Administrator required"
           },
           "422": {
             "content": {

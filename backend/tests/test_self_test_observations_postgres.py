@@ -266,12 +266,14 @@ def test_self_test_observation_sources_and_lossy_outputs(postgres_url, tmp_path,
                         "completed_count": 3,
                         "compared_count": 3,
                         "mismatch_count": 0,
+                        "mismatch_rate": 0.0,
                     },
                     {
                         "cohort": "diagnostic_sample",
                         "completed_count": 4,
                         "compared_count": 1,
                         "mismatch_count": 1,
+                        "mismatch_rate": 1.0,
                     },
                 ]
                 assert str(reference) not in report.text

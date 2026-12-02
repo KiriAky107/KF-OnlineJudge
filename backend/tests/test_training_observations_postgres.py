@@ -220,8 +220,18 @@ def test_training_observation_windows_and_separate_sources(postgres_url, tmp_pat
             payload = report.json()
             assert payload["follow_up_days"] == 7
             assert payload["drafts"] == [
-                {"purpose": "focused_training", "draft_count": 2, "saved_count": 1},
-                {"purpose": "periodic_review", "draft_count": 2, "saved_count": 1},
+                {
+                    "purpose": "focused_training",
+                    "draft_count": 2,
+                    "saved_count": 1,
+                    "save_rate": 0.5,
+                },
+                {
+                    "purpose": "periodic_review",
+                    "draft_count": 2,
+                    "saved_count": 1,
+                    "save_rate": 0.5,
+                },
             ]
             assert payload["practice"] == [
                 {
@@ -229,27 +239,36 @@ def test_training_observation_windows_and_separate_sources(postgres_url, tmp_pat
                     "exercise_count": 3,
                     "attempted_count": 2,
                     "accepted_count": 1,
+                    "acceptance_rate": 0.5,
                 },
                 {
                     "cohort": "assistant_saved",
                     "exercise_count": 2,
                     "attempted_count": 1,
                     "accepted_count": 0,
+                    "acceptance_rate": 0.0,
                 },
                 {
                     "cohort": "shared",
                     "exercise_count": 1,
                     "attempted_count": 1,
                     "accepted_count": 1,
+                    "acceptance_rate": 1.0,
                 },
             ]
             assert payload["hint_exposure"] == [
-                {"hint_before_first_attempt": False, "attempted_count": 2, "accepted_count": 1},
-                {"hint_before_first_attempt": True, "attempted_count": 2, "accepted_count": 1},
+                {
+                    "hint_before_first_attempt": hinted,
+                    "attempted_count": 2,
+                    "accepted_count": 1,
+                    "acceptance_rate": 0.5,
+                }
+                for hinted in (False, True)
             ]
 
             recent = (await admin.get(_TRAINING, params={"days": 7})).json()
             assert all(draft["draft_count"] == 0 for draft in recent["drafts"])
+            assert all(draft["save_rate"] is None for draft in recent["drafts"])
             assert recent["practice"] == payload["practice"]
             assert recent["hint_exposure"] == payload["hint_exposure"]
             assert (await admin.get(_TRAINING, params={"days": 0})).status_code == 422

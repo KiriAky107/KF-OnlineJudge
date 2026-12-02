@@ -42,11 +42,13 @@ async def seed_observations(app, principal, version):
         "skill_version_id": str(uuid4()),
         "configuration_sha256": "e" * 64,
     }
+    linked_id = uuid4()
     async with app.state.sessions.begin() as session:
         now = await session.scalar(select(func.clock_timestamp()))
         cases = [
             {"mode": "optimization", "o2": "accepted"},
             {
+                "id": linked_id,
                 "mode": "optimization",
                 "o2": "wrong_answer",
                 "o0": "accepted",
@@ -106,7 +108,7 @@ async def seed_observations(app, principal, version):
             }
             session.add(
                 DiagnosticRequestRow(
-                    id=uuid4(),
+                    id=case.pop("id", uuid4()),
                     owner_id=principal.account_id,
                     submission_id=submission.submission_id,
                     problem_version_id=version,
@@ -126,6 +128,7 @@ async def seed_observations(app, principal, version):
                     **case,
                 )
             )
+    return linked_id, submission.submission_id, profile, linked
 
 
 def test_admin_observations_define_denominators_and_recheck_authority(
@@ -166,9 +169,26 @@ def test_admin_observations_define_denominators_and_recheck_authority(
             empty = await admin.get(_ROOT)
             assert empty.status_code == 200 and empty.headers["cache-control"] == "no-store"
             assert all(row["eligible_count"] == 0 for row in empty.json()["items"])
+            assert all(row["finding_rate"] is None for row in empty.json()["items"])
             version = await app.state.problems.import_directory(tmp_path / "import")
             principal = await app.state.identity.authenticate(learner.cookies["kf_session"])
-            await seed_observations(app, principal, version)
+            request_id, submission_id, profile, review = await seed_observations(
+                app, principal, version
+            )
+            detail = f"{_ROOT}/{principal.account_id}/{request_id}"
+            assert (await guest.get(detail)).status_code == 401
+            assert (await learner.get(detail)).status_code == 403
+            assert (await admin.get(f"{_ROOT}/{uuid4()}/{request_id}")).status_code == 404
+            receipt = await admin.get(detail)
+            assert receipt.status_code == 200 and receipt.headers["cache-control"] == "no-store"
+            evidence = receipt.json()
+            assert evidence["request_id"] == str(request_id)
+            assert evidence["submission_id"] == str(submission_id)
+            assert evidence["problem_version_id"] == str(version)
+            assert evidence["execution_profile"] == profile
+            assert evidence["review_context"] == review
+            assert evidence["result"] == {"o2": "wrong_answer", "o0": "accepted"}
+            assert evidence["claim_to_finish_ms"] == 125
 
             response = await admin.get(_ROOT, params={"days": 7})
             assert response.status_code == 200, response.text
@@ -198,6 +218,7 @@ def test_admin_observations_define_denominators_and_recheck_authority(
                     ),
                     "mean_claim_to_finish_ms": 125,
                     "max_sandbox_budget_us": 25_000_000,
+                    "finding_rate": counts[3] / counts[2],
                 }
 
             longer = await admin.get(_ROOT, params={"days": 30})

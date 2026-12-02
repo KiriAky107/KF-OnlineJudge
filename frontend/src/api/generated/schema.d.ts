@@ -80,8 +80,34 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Diagnostic Observations */
+        /**
+         * Diagnostic Observations
+         * @description Group completed diagnostic requests by method and verified submission-review linkage.
+         *
+         *     An unlinked request has no verified review reference. Independent work requires
+         *     separate controlled evidence.
+         */
         get: operations["diagnostic_observations_api_v1_admin_learning_diagnostics_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/learning/diagnostics/{owner_id}/{request_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Diagnostic Evidence
+         * @description Read the recorded result, execution configuration and linked review for one diagnostic.
+         */
+        get: operations["diagnostic_evidence_api_v1_admin_learning_diagnostics__owner_id___request_id__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -97,7 +123,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Practice Observations */
+        /**
+         * Practice Observations
+         * @description Report self-test comparisons, assistant draft saves and seven-day follow-up separately.
+         */
         get: operations["practice_observations_api_v1_admin_learning_practice_get"];
         put?: never;
         post?: never;
@@ -3049,6 +3078,73 @@ export interface components {
             /** Username */
             username: string;
         };
+        /**
+         * DiagnosticExecutionEvidence
+         * @description One recorded outcome for an owner-scoped request. Older records may lack provenance.
+         */
+        DiagnosticExecutionEvidence: {
+            /** Batch Manifest Sha256 */
+            batch_manifest_sha256: string | null;
+            /**
+             * Claim To Finish Ms
+             * @description Elapsed milliseconds when both database timestamps define a measurable interval.
+             */
+            readonly claim_to_finish_ms: number | null;
+            execution_profile: components["schemas"]["DiagnosticExecutionProfile"] | null;
+            /** Execution Started At */
+            execution_started_at: string | null;
+            /**
+             * Finished At
+             * Format: date-time
+             */
+            finished_at: string;
+            /**
+             * Method
+             * @enum {string}
+             */
+            method: "optimization" | "ubsan" | "differential" | "boundary";
+            /**
+             * Problem Version Id
+             * Format: uuid
+             */
+            problem_version_id: string;
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
+            /** Result */
+            result: components["schemas"]["DiagnosticObservation"] | components["schemas"]["UbsanObservation"] | ("reference_pending" | "input_not_verified" | "reduction_verified" | "reduction_unverified" | "accepted" | "completed" | "compilation_error" | "wrong_answer" | "runtime_error" | "resource_limit") | components["schemas"]["FailureCode"];
+            review_context: components["schemas"]["DiagnosticReviewContext"] | null;
+            /** Sample Ordinal */
+            sample_ordinal: number | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "observed" | "failed";
+            /**
+             * Submission Id
+             * Format: uuid
+             */
+            submission_id: string;
+        };
+        /** DiagnosticExecutionProfile */
+        DiagnosticExecutionProfile: {
+            /** Admission Sha256 */
+            admission_sha256: string;
+            /** Configuration Sha256 */
+            configuration_sha256: string;
+            /** Factory Config Sha256 */
+            factory_config_sha256: string;
+            /** Sandbox Wall Budget Us */
+            sandbox_wall_budget_us: number;
+            /**
+             * Tool
+             * @enum {string}
+             */
+            tool: "public-sample-v1" | "registered-batch-v1";
+        };
         /** DiagnosticMistakeEvidence */
         DiagnosticMistakeEvidence: {
             finding: components["schemas"]["UbsanFinding"];
@@ -3075,12 +3171,26 @@ export interface components {
             o0: components["schemas"]["Verdict"] | null;
             o2: components["schemas"]["Verdict"];
         };
-        /** DiagnosticObservationCount */
+        /**
+         * DiagnosticObservationCount
+         * @description One observation per completed diagnostic request, including repeat executions.
+         *
+         *     Optimization considers an O2 pass or a paired O2/O0 result, with differing verdicts
+         *     counted as findings. UBSan considers non-compilation verdicts and counts recorded findings.
+         *     Differential considers accepted, wrong_answer and both reduction outcomes, counting
+         *     wrong_answer and reduction_verified. Boundary considers completed, runtime_error and
+         *     resource_limit, counting resource_limit. All denominators require an execution profile.
+         */
         DiagnosticObservationCount: {
             /** Eligible Count */
             eligible_count: number;
             /** Finding Count */
             finding_count: number;
+            /**
+             * Finding Rate
+             * @description Findings / eligible executions with a recorded profile. Null for an empty denominator.
+             */
+            readonly finding_rate: number | null;
             /** Max Sandbox Budget Us */
             max_sandbox_budget_us: number | null;
             /** Mean Claim To Finish Ms */
@@ -3095,7 +3205,10 @@ export interface components {
             /** Untracked Count */
             untracked_count: number;
         };
-        /** DiagnosticObservations */
+        /**
+         * DiagnosticObservations
+         * @description Completions in [start_at, end_at), grouped by method and verified review linkage.
+         */
         DiagnosticObservations: {
             /**
              * Cohort
@@ -3114,6 +3227,21 @@ export interface components {
              * Format: date-time
              */
             start_at: string;
+        };
+        /** DiagnosticReviewContext */
+        DiagnosticReviewContext: {
+            /** Configuration Sha256 */
+            configuration_sha256: string;
+            /**
+             * Run Id
+             * Format: uuid
+             */
+            run_id: string;
+            /**
+             * Skill Version Id
+             * Format: uuid
+             */
+            skill_version_id: string;
         };
         DifficultyKey: string;
         /** DifficultyLevel */
@@ -4238,8 +4366,16 @@ export interface components {
             /** Next After */
             next_after: string | null;
         };
-        /** PracticeAcceptanceCount */
+        /**
+         * PracticeAcceptanceCount
+         * @description Follow-up by plan origin. Direct creation describes the plan, not independent work.
+         */
         PracticeAcceptanceCount: {
+            /**
+             * Acceptance Rate
+             * @description Pairs passing / pairs with an eligible attempt in seven days. Null if none attempted.
+             */
+            readonly acceptance_rate: number | null;
             /** Accepted Count */
             accepted_count: number;
             /** Attempted Count */
@@ -4252,8 +4388,16 @@ export interface components {
             /** Exercise Count */
             exercise_count: number;
         };
-        /** PracticeHintAcceptanceCount */
+        /**
+         * PracticeHintAcceptanceCount
+         * @description Same pairs grouped by recorded L1–L3 hints before the first eligible submission.
+         */
         PracticeHintAcceptanceCount: {
+            /**
+             * Acceptance Rate
+             * @description Pairs passing / pairs with an eligible attempt in seven days. Null if none attempted.
+             */
+            readonly acceptance_rate: number | null;
             /** Accepted Count */
             accepted_count: number;
             /** Attempted Count */
@@ -4261,7 +4405,15 @@ export interface components {
             /** Hint Before First Attempt */
             hint_before_first_attempt: boolean;
         };
-        /** PracticeObservations */
+        /**
+         * PracticeObservations
+         * @description Follow-up counts use mature seven-day windows ending in [start_at, end_at).
+         *
+         *     Each account and problem version contributes its earliest qualifying plan in the cohort
+         *     window. Prior verified passes are excluded. Attempts require original, ordinary final
+         *     evaluations with receipts. Absence of a recorded hint or diagnostic link leaves other
+         *     assistance unknown. Independently assessed samples require separate controlled records.
+         */
         PracticeObservations: {
             /** Drafts */
             drafts: components["schemas"]["TrainingDraftCount"][];
@@ -4999,7 +5151,14 @@ export interface components {
          * @enum {string}
          */
         RunState: "queued" | "running" | "retry_wait" | "cancel_requested" | "cancelled" | "succeeded" | "failed";
-        /** SelfTestComparisonCount */
+        /**
+         * SelfTestComparisonCount
+         * @description Public-sample self-tests with final reports, grouped by verified diagnostic linkage.
+         *
+         *     A comparison requires a successful execution, matching attempt and case, and complete
+         *     captured stdout without truncation or UTF-8 replacement characters. The expected digest
+         *     is fixed when the server binds the public sample. Direct samples have no verified link.
+         */
         SelfTestComparisonCount: {
             /**
              * Cohort
@@ -5012,6 +5171,11 @@ export interface components {
             completed_count: number;
             /** Mismatch Count */
             mismatch_count: number;
+            /**
+             * Mismatch Rate
+             * @description Byte mismatches / bound, complete, comparable outputs. Null for an empty denominator.
+             */
+            readonly mismatch_rate: number | null;
         };
         /** SelfTestDetail */
         SelfTestDetail: {
@@ -5987,7 +6151,10 @@ export interface components {
             /** Title */
             title: string;
         };
-        /** TrainingDraftCount */
+        /**
+         * TrainingDraftCount
+         * @description Successful 1–10 item assistant drafts completed in the window, excluding searches.
+         */
         TrainingDraftCount: {
             /** Draft Count */
             draft_count: number;
@@ -5996,6 +6163,11 @@ export interface components {
              * @enum {string}
              */
             purpose: "focused_training" | "periodic_review";
+            /**
+             * Save Rate
+             * @description Drafts linked to a saved plan by the cutoff / drafts. Null for an empty denominator.
+             */
+            readonly save_rate: number | null;
             /** Saved Count */
             saved_count: number;
         };
@@ -6570,6 +6742,73 @@ export interface operations {
                     "application/json": components["schemas"]["DiagnosticObservations"];
                 };
             };
+            /** @description Active session required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Administrator required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    diagnostic_evidence_api_v1_admin_learning_diagnostics__owner_id___request_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                owner_id: string;
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiagnosticExecutionEvidence"];
+                };
+            };
+            /** @description Active session required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Administrator required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No recorded execution outcome for this owner and request */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -6600,6 +6839,20 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["PracticeObservations"];
                 };
+            };
+            /** @description Active session required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Administrator required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
