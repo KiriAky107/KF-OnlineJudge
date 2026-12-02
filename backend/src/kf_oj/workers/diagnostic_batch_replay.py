@@ -19,6 +19,7 @@ from kf_oj.contracts import judging_v2 as v2
 from kf_oj.contracts.diagnostic import MAX_CONTROL_BYTES
 from kf_oj.contracts.diagnostic_batch import (
     BatchDiagnosticSummary,
+    BoundaryEvidence,
     ConfirmBatchDiagnostic,
     DiagnosticBoundaryReport,
 )
@@ -387,7 +388,7 @@ async def replay_admitted_batch(
         v2.JudgementReport,
     )
     if reference.verdict != v1.Verdict.ACCEPTED:
-        return receipt | {"state": "reference_pending"}
+        return receipt | {"state": "reference_pending", "expected_output_status": "pending_review"}
     candidate_cases = sequence
     if reduction and not search:
         candidate_cases = _repeat_pair(sequence)
@@ -482,6 +483,10 @@ async def replay_confirmed_batch(
     return batch_summary(batch, initial, private)
 
 
+def boundary_evidence(private: dict) -> BoundaryEvidence:
+    return BoundaryEvidence(sampling=private["sampling"], measurements=private["measurements"])
+
+
 def batch_summary(
     batch: DiagnosticBatch, source: DiagnosticSourceReference, private: dict
 ) -> BatchDiagnosticSummary:
@@ -490,15 +495,9 @@ def batch_summary(
         case "candidate_observed":
             outcome = private["category"]
         case "boundary_observed":
-            observed = {sample["outcome"] for sample in private["measurements"]}
-            if observed & {"time_limit", "memory_limit", "output_limit", "other_limit"}:
-                outcome = "resource_limit"
-            elif "runtime_error" in observed:
-                outcome = "runtime_error"
-            elif observed == {"completed"}:
-                outcome = "completed"
-            else:
-                raise DiagnosticInputsUnavailable("diagnostic result unavailable")
+            return boundary_evidence(private).summary(
+                source.submission_id, source.problem_version_id
+            )
         case (
             "reference_pending"
             | "input_not_verified"

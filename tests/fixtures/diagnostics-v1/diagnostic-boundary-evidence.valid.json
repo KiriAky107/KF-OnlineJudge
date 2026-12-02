@@ -1,0 +1,38 @@
+{
+  "sampling": {
+    "kernel": "fixture-kernel",
+    "architecture": "x86_64",
+    "toolchain": {
+      "toolchain_id": "gnu-cxx-v1",
+      "image_kind": "linux_gnu_cxx_x86_64_v1",
+      "image_revision": 1,
+      "image_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "runtime_version": "gnu-cxx-v1"
+    },
+    "run_limits": {
+      "cpu_time_us": 1000000,
+      "wall_time_us": 3000000,
+      "memory_bytes": 67108864,
+      "stack_bytes": 8388608,
+      "processes": 8,
+      "open_files": 64,
+      "stdout_bytes": 1048576,
+      "stderr_bytes": 1048576,
+      "file_bytes": 16777216,
+      "workdir_bytes": 67108864
+    },
+    "factory_config_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+  },
+  "measurements": [
+    {
+      "outcome": "completed",
+      "cpu_time_us": 9103,
+      "memory_peak_bytes": 1642496
+    },
+    {
+      "outcome": "time_limit",
+      "cpu_time_us": 1000283,
+      "memory_peak_bytes": 1667072
+    }
+  ]
+}

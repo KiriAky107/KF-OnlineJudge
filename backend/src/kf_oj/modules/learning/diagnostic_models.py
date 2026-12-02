@@ -1,7 +1,16 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, Index, String, text
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Index,
+    String,
+    text,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -130,3 +139,18 @@ class DiagnosticRequestRow(Base):
     o2: Mapped[str | None] = mapped_column(String(24))
     o0: Mapped[str | None] = mapped_column(String(24))
     failure_code: Mapped[str | None] = mapped_column(String(32))
+
+
+class DiagnosticBoundaryEvidenceRow(Base):
+    __tablename__ = "learning_diagnostic_boundary_evidence"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["owner_id", "request_id"],
+            ["learning_diagnostic_requests.owner_id", "learning_diagnostic_requests.id"],
+            ondelete="CASCADE",
+        ),
+    )
+
+    owner_id: Mapped[UUID] = mapped_column(primary_key=True)
+    request_id: Mapped[UUID] = mapped_column(primary_key=True)
+    evidence: Mapped[dict] = mapped_column(JSONB)

@@ -56,7 +56,7 @@ const states: Record<Receipt['state'], string> = {
   failed: '诊断运行失败',
 }
 const outcomes: Record<Outcome, string> = {
-  reference_pending: '参考解仍待核验',
+  reference_pending: '参考解及其给出的预期输出待核对',
   input_not_verified: '输入校验未通过',
   reduction_verified: '较小输入稳定复现差异',
   reduction_unverified: '较小输入未稳定复现差异',

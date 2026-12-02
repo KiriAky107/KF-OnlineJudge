@@ -705,6 +705,7 @@
         "additionalProperties": false,
         "properties": {
           "outcome": {
+            "description": "reference_pending means the reference and its proposed outputs await verification.",
             "enum": [
               "reference_pending",
               "input_not_verified",

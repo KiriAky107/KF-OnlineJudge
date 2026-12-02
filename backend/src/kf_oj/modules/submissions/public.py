@@ -107,6 +107,7 @@ async def reviewed_diagnostic_reference(
                 Submission.problem_version_id == version_id,
                 Submission.language == language,
                 Evaluation.id == evaluation_id,
+                Evaluation.is_current.is_(True),
                 Evaluation.state == "finished",
                 Evaluation.verdict == Verdict.ACCEPTED,
                 Evaluation.failure_code.is_(None),

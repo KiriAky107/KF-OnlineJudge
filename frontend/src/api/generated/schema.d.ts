@@ -2421,6 +2421,7 @@ export interface components {
         BatchDiagnosticSummary: {
             /**
              * Outcome
+             * @description reference_pending means the reference and its proposed outputs await verification.
              * @enum {string}
              */
             outcome: "reference_pending" | "input_not_verified" | "reduction_verified" | "reduction_unverified" | "accepted" | "completed" | "compilation_error" | "wrong_answer" | "runtime_error" | "resource_limit";

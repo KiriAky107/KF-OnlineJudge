@@ -7,6 +7,7 @@ from uuid import uuid4
 import pytest
 from conftest import connect
 from test_diagnostic_batch_replay import batch as batch_fixture
+from test_diagnostic_batch_replay import sample_boundary_evidence
 from test_submission_create import setup_app
 
 from kf_oj.contracts.diagnostic_batch import ConfirmBatchDiagnostic
@@ -109,10 +110,7 @@ def test_diagnostic_inputs_require_explicit_live_owner_and_public_version(
                     await identity.logout(owner.token, owner.csrf_token)
                 return batch.receipt() | {
                     "state": "boundary_observed",
-                    "measurements": [
-                        {"outcome": "time_limit", "cpu_time_us": 123, "memory_peak_bytes": 456}
-                    ],
-                    "sampling": {"kernel": "internal-host"},
+                    **sample_boundary_evidence().model_dump(mode="json"),
                 }
 
             monkeypatch.setattr(diagnostic_batch_replay, "replay_batch", run_batch)

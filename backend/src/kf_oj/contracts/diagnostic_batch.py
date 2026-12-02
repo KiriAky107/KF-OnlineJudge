@@ -5,6 +5,7 @@ from typing import Annotated, Literal, Self
 from pydantic import AwareDatetime, Field, StringConstraints, field_validator, model_validator
 
 from kf_oj.contracts import judging as v1
+from kf_oj.contracts import judging_v2 as v2
 
 MAX_DIAGNOSTIC_BATCH_CASES = 4
 MAX_BATCH_MANIFEST_BYTES = 32 * 1024
@@ -43,7 +44,11 @@ class BatchDiagnosticSummary(v1.WireModel):
     submission_id: v1.Identifier
     problem_version_id: v1.Identifier
     purpose: BatchPurpose
-    outcome: BatchDiagnosticOutcome
+    outcome: BatchDiagnosticOutcome = Field(
+        description=(
+            "reference_pending means the reference and its proposed outputs await verification."
+        )
+    )
 
     @model_validator(mode="after")
     def scope(self) -> Self:
@@ -100,6 +105,7 @@ class BatchFile(v1.WireModel):
 class GeneratedCase(v1.WireModel):
     input: BatchFile
     independent_expected: BatchFile | None = None
+    pending_expected: BatchFile | None = None
 
 
 class GenerationRecord(v1.WireModel):
@@ -124,7 +130,7 @@ class ReductionProposal(v1.WireModel):
 
 
 class ReviewedReference(v1.WireModel):
-    origin: Literal["operator_reviewed"]
+    origin: Literal["operator_reviewed", "model_reviewed"]
     submission_id: v1.Identifier
     evaluation_id: v1.Identifier
     accepted_report_sha256: v1.Digest
@@ -161,6 +167,12 @@ class DiagnosticBatchManifest(v1.WireModel):
     @model_validator(mode="after")
     def scope(self) -> Self:
         expected = tuple(case.independent_expected for case in self.cases)
+        if self.generation.revision.artifact.bytes == 0:
+            raise ValueError("generation requires a nonempty pinned revision")
+        if not isinstance(self.reference, ModelReferenceCandidate) and any(
+            case.pending_expected is not None for case in self.cases
+        ):
+            raise ValueError("proposed outputs belong only to an unverified model reference")
         if self.purpose == "differential":
             if self.reference is None:
                 raise ValueError("differential cases require a reference")
@@ -169,6 +181,7 @@ class DiagnosticBatchManifest(v1.WireModel):
                     raise ValueError("differential cases require independent expected results")
             elif (
                 not all(expected)
+                or self.oracle.revision.artifact.bytes == 0
                 or self.oracle.revision.artifact.digest == self.reference.source.digest
                 or self.oracle.revision.artifact.digest == self.generation.revision.artifact.digest
             ):
@@ -223,13 +236,51 @@ class DiagnosticBatchManifest(v1.WireModel):
         return self
 
 
-class BoundaryMeasurement(v1.WireModel):
-    case_id: v1.Identifier
+class BoundarySample(v1.WireModel):
     outcome: Literal[
         "completed", "runtime_error", "time_limit", "memory_limit", "output_limit", "other_limit"
     ]
     cpu_time_us: v1.Measurement
     memory_peak_bytes: v1.Measurement
+
+
+class BoundaryMeasurement(BoundarySample):
+    case_id: v1.Identifier
+
+
+class BoundarySamplingEnvironment(v1.WireModel):
+    kernel: str
+    architecture: str
+    toolchain: v2.RuntimeIdentity
+    run_limits: v1.RunLimits
+    factory_config_sha256: v1.Digest
+
+
+class BoundaryEvidence(v1.WireModel):
+    """Restricted measurements in the order of the registered batch inputs."""
+
+    sampling: BoundarySamplingEnvironment
+    measurements: Annotated[
+        tuple[BoundarySample, ...], Field(min_length=2, max_length=MAX_DIAGNOSTIC_BATCH_CASES)
+    ]
+
+    def summary(
+        self, submission_id: v1.Identifier, version_id: v1.Identifier
+    ) -> BatchDiagnosticSummary:
+        outcomes = {sample.outcome for sample in self.measurements}
+        if outcomes & {"time_limit", "memory_limit", "output_limit", "other_limit"}:
+            outcome = "resource_limit"
+        elif "runtime_error" in outcomes:
+            outcome = "runtime_error"
+        else:
+            outcome = "completed"
+        return BatchDiagnosticSummary(
+            schema_version=1,
+            submission_id=submission_id,
+            problem_version_id=version_id,
+            purpose="boundary",
+            outcome=outcome,
+        )
 
 
 class DiagnosticBoundaryReport(v1.WireModel):

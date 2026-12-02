@@ -23,6 +23,7 @@ from kf_oj.contracts.diagnostic_batch import (
     BatchDiagnosticOption,
     BatchDiagnosticSummary,
     BatchPurpose,
+    BoundaryEvidence,
     ConfirmBatchDiagnostic,
     RegisteredBatchOffer,
 )
@@ -58,7 +59,7 @@ from .diagnostic_inputs import (
     resolve_owned_diagnostic_source,
     resolve_public_sample_diagnostic_inputs,
 )
-from .diagnostic_models import DiagnosticRequestRow
+from .diagnostic_models import DiagnosticBoundaryEvidenceRow, DiagnosticRequestRow
 from .diagnostic_runtime import diagnostic_configuration
 
 _QUEUE_DURATION = timedelta(minutes=2)
@@ -353,6 +354,12 @@ class DiagnosticQueue:
             fields += (DiagnosticRequestRow.ubsan,)
         if self._load_batch is not None:
             fields += (DiagnosticRequestRow.batch_outcome,)
+            if not await db.scalar(
+                select(
+                    func.has_table_privilege(DiagnosticBoundaryEvidenceRow.__tablename__, "INSERT")
+                )
+            ):
+                return False
         await db.execute(select(DiagnosticRequestRow).limit(0))
         return (
             await db.scalar(
@@ -929,9 +936,14 @@ class DiagnosticQueue:
         claim: BatchDiagnosticClaim,
         *,
         summary: BatchDiagnosticSummary | None = None,
+        boundary: BoundaryEvidence | None = None,
         failure_code: FailureCode | None = None,
     ) -> BatchDiagnosticRequest:
-        """Record only a bound, coarse outcome after the trusted executor confirms cleanup."""
+        """Commit the coarse receipt and any restricted samples together after cleanup."""
+        if boundary is not None:
+            if summary is not None:
+                raise ValueError("boundary measurements supply their own outcome")
+            summary = boundary.summary(claim.source.submission_id, claim.source.problem_version_id)
         if summary is not None and (
             not isinstance(summary, BatchDiagnosticSummary)
             or failure_code is not None
@@ -940,6 +952,13 @@ class DiagnosticQueue:
             or summary.purpose != claim.purpose
         ):
             raise ValueError("diagnostic batch outcome does not match its claim")
+        if (
+            boundary is None
+            and summary is not None
+            and summary.purpose == "boundary"
+            and summary.outcome != "input_not_verified"
+        ):
+            raise ValueError("measured boundary outcome requires its samples")
         self._check_failure(failure_code)
         async with self._sessions.begin() as db:
             await _lock(db)
@@ -955,6 +974,14 @@ class DiagnosticQueue:
             self._finish(row, now, authorized, summary is not None, failure_code)
             if row.state == "observed":
                 row.batch_outcome = summary.outcome
+                if boundary is not None:
+                    db.add(
+                        DiagnosticBoundaryEvidenceRow(
+                            owner_id=row.owner_id,
+                            request_id=row.id,
+                            evidence=boundary.model_dump(mode="json"),
+                        )
+                    )
             return _batch_request(row)
 
     @staticmethod

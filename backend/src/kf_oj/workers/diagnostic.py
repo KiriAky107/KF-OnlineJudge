@@ -320,6 +320,7 @@ async def _dispatch_batch(
     from kf_oj.workers.diagnostic_batch_replay import (
         DiagnosticReplayStopped,
         batch_summary,
+        boundary_evidence,
         replay_admitted_batch,
     )
 
@@ -349,6 +350,7 @@ async def _dispatch_batch(
     remaining = (claim.execution_deadline - datetime.now(UTC)).total_seconds()
     deadline = asyncio.get_running_loop().time() + remaining
     summary = None
+    boundary = None
     failure = None
     try:
         result = await replay_admitted_batch(
@@ -360,7 +362,10 @@ async def _dispatch_batch(
             claim_deadline=deadline,
             check_current=check_current,
         )
-        summary = batch_summary(batch, claim.source, result)
+        if result["state"] == "boundary_observed":
+            boundary = boundary_evidence(result)
+        else:
+            summary = batch_summary(batch, claim.source, result)
     except DiagnosticReplayStopped:
         failure = v1.FailureCode.WORKER_SHUTDOWN
     except TimeoutError:
@@ -369,7 +374,9 @@ async def _dispatch_batch(
         failure = v1.FailureCode.ARTIFACT_UNAVAILABLE
     if not await worker.confirm_cleanup(lock_fd) or not _clear_batch_inputs(directory):
         raise DiagnosticCleanupUnconfirmed("batch cleanup was not confirmed")
-    return await queue.acknowledge_batch_stopped(claim, summary=summary, failure_code=failure)
+    return await queue.acknowledge_batch_stopped(
+        claim, summary=summary, boundary=boundary, failure_code=failure
+    )
 
 
 async def dispatch_once(

@@ -12,6 +12,7 @@ from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 from test_diagnostic_batch_queue_postgres import registered_boundary
+from test_diagnostic_batch_replay import sample_boundary_evidence
 from test_problems import import_fixture, platform_role
 
 from kf_oj.api.app import create_app
@@ -254,7 +255,8 @@ def test_registered_batch_options_accept_only_the_original_confirming_session(
                 purpose="boundary",
                 outcome="resource_limit",
             )
-            await queue.acknowledge_batch_stopped(claim, summary=summary)
+            evidence = sample_boundary_evidence()
+            await queue.acknowledge_batch_stopped(claim, boundary=evidence)
             observed = await owner.get(path)
             assert observed.status_code == 200
             assert observed.json() == accepted.json() | {
@@ -272,7 +274,7 @@ def test_registered_batch_options_accept_only_the_original_confirming_session(
             assert second_claim and second_claim.request_id != claim.request_id
 
             async def finish_second():
-                await queue.acknowledge_batch_stopped(second_claim, summary=summary)
+                await queue.acknowledge_batch_stopped(second_claim, boundary=evidence)
 
             complete_during_review = finish_second
             await review(owner, session, "再核对新的诊断结果。")

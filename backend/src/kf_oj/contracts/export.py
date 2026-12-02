@@ -12,7 +12,11 @@ from kf_oj.contracts.admin_problems import (
 )
 from kf_oj.contracts.availability import AvailabilityRecord
 from kf_oj.contracts.diagnostic import DiagnosticResult, DiagnosticRun
-from kf_oj.contracts.diagnostic_batch import DiagnosticBoundaryReport
+from kf_oj.contracts.diagnostic_batch import (
+    BoundaryEvidence,
+    DiagnosticBatchManifest,
+    DiagnosticBoundaryReport,
+)
 from kf_oj.contracts.judge import JudgeTaskNotification
 from kf_oj.contracts.judge_status import JudgeStatus
 from kf_oj.contracts.judging import WIRE_MODELS
@@ -65,6 +69,8 @@ def main() -> None:
         "judge-status": JudgeStatus,
         "diagnostic-run": DiagnosticRun,
         "diagnostic-result": DiagnosticResult,
+        "diagnostic-batch-inputs": DiagnosticBatchManifest,
+        "diagnostic-boundary-evidence": BoundaryEvidence,
         "diagnostic-boundary-measurements": DiagnosticBoundaryReport,
         "restore-io-request": RestoreIORequest,
         "restore-io-reply": RestoreIOReply,

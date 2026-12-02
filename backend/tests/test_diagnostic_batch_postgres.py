@@ -167,6 +167,8 @@ def test_operator_batch_preflight_binds_reference_and_generated_cases(
                 if propose:
                     assert receipt["state"] == "verification_pending"
                     return receipt
+                if receipt["state"] == "reference_pending":
+                    assert receipt.pop("expected_output_status") == "pending_review"
                 assert set(receipt) == {
                     "schema_version",
                     "problem_version_id",
@@ -251,6 +253,15 @@ def test_operator_batch_preflight_binds_reference_and_generated_cases(
                     item.pop("independent_expected")
                 assert (await check(pending))["state"] == "reference_pending"
 
+                proposed = deepcopy(pending)
+                proposed["cases"][0]["pending_expected"] = file("model-answer", b"6\n")
+                assert (await check(proposed))["state"] == "reference_pending"
+                reviewed = deepcopy(batch)
+                reviewed["reference"]["origin"] = "model_reviewed"
+                assert (await check(reviewed))["state"] == "ready_for_replay"
+                proposed["reference"] = reviewed["reference"]
+                await check(proposed, code=1)
+
                 boundary = deepcopy(pending)
                 boundary["purpose"] = "boundary"
                 boundary.pop("reference")
@@ -272,6 +283,10 @@ def test_operator_batch_preflight_binds_reference_and_generated_cases(
                     )
                 await check(bigger, code=1)
                 assert await db.fetchval("SELECT count(*) FROM evaluations") == 1
+                await db.execute(
+                    "UPDATE evaluations SET is_current=false WHERE id=$1", created.evaluation_id
+                )
+                await check(reviewed, code=1)
             finally:
                 await db.execute(f"DROP ROLE {role}")
 

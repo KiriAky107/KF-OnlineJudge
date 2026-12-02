@@ -43,16 +43,19 @@ class DiagnosticBatch:
     input_check: DiagnosticInputCheck | None = None
 
     def receipt(self) -> dict:
-        return {
+        receipt = {
             "schema_version": 1,
             "problem_version_id": str(self.manifest.problem_version_id),
             "purpose": self.manifest.purpose,
             "manifest_sha256": self.manifest_sha256,
             "runtime_sha256": sha256(self.configuration.model_dump_json().encode()).hexdigest(),
-            "state": "reference_pending"
-            if isinstance(self.manifest.reference, ModelReferenceCandidate)
-            else "ready_for_replay",
         }
+        if isinstance(self.manifest.reference, ModelReferenceCandidate):
+            return receipt | {
+                "state": "reference_pending",
+                "expected_output_status": "pending_review",
+            }
+        return receipt | {"state": "ready_for_replay"}
 
 
 def draft_counted_list_reduction(batch: DiagnosticBatch) -> dict:
@@ -129,7 +132,7 @@ async def resolve_diagnostic_batch(
     members = tuple(
         file
         for case in manifest.cases
-        for file in (case.input, case.independent_expected)
+        for file in (case.input, case.independent_expected, case.pending_expected)
         if file is not None
     )
     configuration = diagnostic_batch_configuration(
@@ -192,6 +195,9 @@ async def resolve_diagnostic_batch(
         )
         for case in manifest.cases
     )
+    for case in manifest.cases:
+        if case.pending_expected is not None:
+            checked_file(case.pending_expected)
     reference_source = None
     if isinstance(reference, ReviewedReference):
         if not await reviewed_diagnostic_reference(

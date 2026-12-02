@@ -12,6 +12,7 @@ import pytest
 from kf_oj.contracts import judging as v1
 from kf_oj.contracts import judging_v2 as v2
 from kf_oj.contracts.diagnostic_batch import (
+    BoundaryEvidence,
     BoundaryMeasurement,
     DiagnosticBatchManifest,
     DiagnosticBoundaryReport,
@@ -29,6 +30,13 @@ from kf_oj.workers.diagnostic import DiagnosticCleanupUnconfirmed
 _REFERENCE = b"reviewed reference bytes"
 _CANDIDATE = b"candidate bytes"
 _CASES = ((b"1 2\n", b"3\n"), (b"4 6\n", b"10\n"))
+
+
+def sample_boundary_evidence():
+    path = Path(__file__).resolve().parents[2] / "tests/fixtures/diagnostics-v1"
+    return BoundaryEvidence.model_validate_json(
+        (path / "diagnostic-boundary-evidence.valid.json").read_bytes()
+    )
 
 
 def batch(*, model_candidate=False, boundary=False):
@@ -136,12 +144,14 @@ def test_candidate_runs_only_after_the_reference(
         assert result["category"] == "wrong_answer"
     else:
         assert "category" not in result
+        assert result["expected_output_status"] == "pending_review"
     assert not list(tmp_path.iterdir())
 
 
 def test_pending_model_reference_does_not_start_a_worker():
     result = asyncio.run(replay.replay_batch(batch(model_candidate=True), _CANDIDATE, None))
     assert result["state"] == "reference_pending"
+    assert result["expected_output_status"] == "pending_review"
 
 
 def test_replay_refuses_if_prior_cleanup_cannot_be_confirmed(tmp_path):

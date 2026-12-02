@@ -11,6 +11,7 @@ import pytest
 from conftest import connect
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from test_diagnostic_batch_replay import sample_boundary_evidence
 from test_problems import platform_role
 from test_submission_create import setup_app
 
@@ -266,10 +267,15 @@ def test_registered_batches_share_the_sample_slot_and_recheck_evidence(
                     with pytest.raises(ValueError, match="outcome"):
                         await queue.acknowledge_batch_stopped(
                             batch_claim,
-                            summary=summary.model_copy(update={"submission_id": uuid4()}),
+                            summary=summary.model_copy(
+                                update={"submission_id": uuid4(), "outcome": "input_not_verified"}
+                            ),
                         )
-                    assert (
+                    with pytest.raises(ValueError, match="requires its samples"):
                         await queue.acknowledge_batch_stopped(batch_claim, summary=summary)
+                    evidence = sample_boundary_evidence()
+                    assert (
+                        await queue.acknowledge_batch_stopped(batch_claim, boundary=evidence)
                     ).summary == summary
                     assert (await queue.read_batch(owner.principal, next_batch)).summary == summary
                     with pytest.raises(DiagnosticBusy):
@@ -291,7 +297,7 @@ def test_registered_batches_share_the_sample_slot_and_recheck_evidence(
                     )
                     with pytest.raises(DiagnosticRequestConflict):
                         await queue.acknowledge_batch_stopped(
-                            replace(batch_claim, execution_id=uuid4()), summary=summary
+                            replace(batch_claim, execution_id=uuid4()), boundary=evidence
                         )
 
                     uncertain = uuid4()
@@ -456,6 +462,34 @@ def test_registered_batches_share_the_sample_slot_and_recheck_evidence(
                         "sandbox_wall_budget_us",
                     }
                     assert recorded["finished_at"] >= recorded["execution_started_at"]
+                    stored = json.loads(
+                        await operator.fetchval(
+                            "SELECT evidence FROM learning_diagnostic_boundary_evidence "
+                            "WHERE owner_id=$1 AND request_id=$2",
+                            next_actor.principal.account_id,
+                            next_key,
+                        )
+                    )
+                    assert (
+                        stored["measurements"]
+                        == [{"outcome": "completed", "cpu_time_us": 12, "memory_peak_bytes": 4096}]
+                        * 2
+                    )
+                    assert (
+                        stored["sampling"]["factory_config_sha256"] == worker.factory_config_sha256
+                    )
+                    assert stored["sampling"]["kernel"] and stored["sampling"]["architecture"]
+                    assert not await operator.fetchval(
+                        "SELECT has_table_privilege('kf_oj_platform', "
+                        "'learning_diagnostic_boundary_evidence', 'SELECT') OR "
+                        "has_table_privilege('kf_oj_learning_worker', "
+                        "'learning_diagnostic_boundary_evidence', 'SELECT')"
+                    )
+                    assert not await operator.fetchval(
+                        "SELECT EXISTS(SELECT FROM learning_diagnostic_boundary_evidence "
+                        "WHERE request_id=$1)",
+                        uncertain,
+                    )
                     assert not list(tmp_path.glob(".kf-diagnostic-batch-*"))
 
                     withdrawn_key = uuid4()

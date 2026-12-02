@@ -34,10 +34,10 @@
         }
       },
       "required": [
-        "case_id",
         "outcome",
         "cpu_time_us",
-        "memory_peak_bytes"
+        "memory_peak_bytes",
+        "case_id"
       ],
       "title": "BoundaryMeasurement",
       "type": "object"

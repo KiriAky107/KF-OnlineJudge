@@ -1,0 +1,359 @@
+{
+  "$defs": {
+    "ArtifactReference": {
+      "additionalProperties": false,
+      "properties": {
+        "bytes": {
+          "maximum": 67108864,
+          "minimum": 0,
+          "title": "Bytes",
+          "type": "integer"
+        },
+        "digest": {
+          "maxLength": 64,
+          "minLength": 64,
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Digest",
+          "type": "string"
+        }
+      },
+      "required": [
+        "digest",
+        "bytes"
+      ],
+      "title": "ArtifactReference",
+      "type": "object"
+    },
+    "BatchFile": {
+      "additionalProperties": false,
+      "properties": {
+        "artifact": {
+          "$ref": "#/$defs/ArtifactReference"
+        },
+        "name": {
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$",
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "artifact"
+      ],
+      "title": "BatchFile",
+      "type": "object"
+    },
+    "GeneratedCase": {
+      "additionalProperties": false,
+      "properties": {
+        "independent_expected": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BatchFile"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "input": {
+          "$ref": "#/$defs/BatchFile"
+        },
+        "pending_expected": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BatchFile"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "input"
+      ],
+      "title": "GeneratedCase",
+      "type": "object"
+    },
+    "GenerationRecord": {
+      "additionalProperties": false,
+      "properties": {
+        "recipe": {
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+          "title": "Recipe",
+          "type": "string"
+        },
+        "revision": {
+          "$ref": "#/$defs/BatchFile"
+        },
+        "seed": {
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "title": "Seed",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "recipe",
+        "revision",
+        "seed"
+      ],
+      "title": "GenerationRecord",
+      "type": "object"
+    },
+    "IndependentOracle": {
+      "additionalProperties": false,
+      "properties": {
+        "method": {
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+          "title": "Method",
+          "type": "string"
+        },
+        "revision": {
+          "$ref": "#/$defs/BatchFile"
+        }
+      },
+      "required": [
+        "method",
+        "revision"
+      ],
+      "title": "IndependentOracle",
+      "type": "object"
+    },
+    "InputChecker": {
+      "additionalProperties": false,
+      "properties": {
+        "constraints_revision": {
+          "$ref": "#/$defs/BatchFile"
+        },
+        "source": {
+          "$ref": "#/$defs/BatchFile"
+        }
+      },
+      "required": [
+        "constraints_revision",
+        "source"
+      ],
+      "title": "InputChecker",
+      "type": "object"
+    },
+    "Language": {
+      "enum": [
+        "c17",
+        "cpp20"
+      ],
+      "title": "Language",
+      "type": "string"
+    },
+    "ModelReferenceCandidate": {
+      "additionalProperties": false,
+      "properties": {
+        "origin": {
+          "const": "model_candidate",
+          "title": "Origin",
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/ArtifactReference"
+        }
+      },
+      "required": [
+        "origin",
+        "source"
+      ],
+      "title": "ModelReferenceCandidate",
+      "type": "object"
+    },
+    "ReductionProposal": {
+      "additionalProperties": false,
+      "properties": {
+        "original_input_sha256": {
+          "maxLength": 64,
+          "minLength": 64,
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Original Input Sha256",
+          "type": "string"
+        },
+        "smaller_input_sha256": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 64,
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Smaller Input Sha256"
+        }
+      },
+      "required": [
+        "original_input_sha256"
+      ],
+      "title": "ReductionProposal",
+      "type": "object"
+    },
+    "ReviewedReference": {
+      "additionalProperties": false,
+      "properties": {
+        "accepted_report_sha256": {
+          "maxLength": 64,
+          "minLength": 64,
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Accepted Report Sha256",
+          "type": "string"
+        },
+        "evaluation_id": {
+          "format": "uuid",
+          "title": "Evaluation Id",
+          "type": "string"
+        },
+        "origin": {
+          "enum": [
+            "operator_reviewed",
+            "model_reviewed"
+          ],
+          "title": "Origin",
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/ArtifactReference"
+        },
+        "submission_id": {
+          "format": "uuid",
+          "title": "Submission Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "origin",
+        "submission_id",
+        "evaluation_id",
+        "accepted_report_sha256",
+        "source"
+      ],
+      "title": "ReviewedReference",
+      "type": "object"
+    }
+  },
+  "$id": "urn:kf-oj:diagnostic-batch-inputs:v1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "cases": {
+      "items": {
+        "$ref": "#/$defs/GeneratedCase"
+      },
+      "maxItems": 4,
+      "minItems": 2,
+      "title": "Cases",
+      "type": "array"
+    },
+    "generation": {
+      "$ref": "#/$defs/GenerationRecord"
+    },
+    "input_checker": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/InputChecker"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "kind": {
+      "const": "diagnostic.batch-inputs",
+      "title": "Kind",
+      "type": "string"
+    },
+    "language": {
+      "$ref": "#/$defs/Language"
+    },
+    "oracle": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/IndependentOracle"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "problem_version_id": {
+      "format": "uuid",
+      "title": "Problem Version Id",
+      "type": "string"
+    },
+    "purpose": {
+      "enum": [
+        "differential",
+        "boundary"
+      ],
+      "title": "Purpose",
+      "type": "string"
+    },
+    "reduction": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ReductionProposal"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "reference": {
+      "anyOf": [
+        {
+          "discriminator": {
+            "mapping": {
+              "model_candidate": "#/$defs/ModelReferenceCandidate",
+              "model_reviewed": "#/$defs/ReviewedReference",
+              "operator_reviewed": "#/$defs/ReviewedReference"
+            },
+            "propertyName": "origin"
+          },
+          "oneOf": [
+            {
+              "$ref": "#/$defs/ReviewedReference"
+            },
+            {
+              "$ref": "#/$defs/ModelReferenceCandidate"
+            }
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Reference"
+    },
+    "schema_version": {
+      "const": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "schema_version",
+    "kind",
+    "problem_version_id",
+    "language",
+    "purpose",
+    "generation",
+    "cases"
+  ],
+  "title": "DiagnosticBatchManifest",
+  "type": "object"
+}
