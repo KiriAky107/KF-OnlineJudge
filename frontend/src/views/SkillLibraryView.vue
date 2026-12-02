@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import DisclosureHeading from '../components/DisclosureHeading.vue'
 import { onMounted, onUnmounted, ref, watch } from 'vue'
+import { Star, StarFilled } from '@element-plus/icons-vue'
 import { useRouter } from 'vue-router'
 import { api } from '../api/client'
 import type { components } from '../api/generated/schema'
@@ -204,12 +205,15 @@ onUnmounted(() => {
         复制为私有草稿
       </el-button>
       <el-button
+        :icon="item.favorited ? StarFilled : Star"
+        :type="item.favorited ? 'warning' : 'default'"
+        plain
         :disabled="!!favoritePending"
         :loading="favoritePending === item.skill_id"
         :aria-pressed="item.favorited"
         @click="toggleFavorite(item)"
       >
-        {{ item.favorited ? '取消收藏' : '收藏' }}
+        {{ item.favorited ? '已收藏' : '收藏' }}
       </el-button>
       <template v-if="expanded.has(item.version_id)">
         <SkillRating :version-id="item.version_id" />

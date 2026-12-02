@@ -95,6 +95,15 @@ const icon = computed(() => icons[props.name as keyof typeof icons] ?? Document)
       <circle cx="9" cy="10" r="1" fill="currentColor" />
       <circle cx="15" cy="10" r="1" fill="currentColor" />
     </svg>
+    <svg v-else-if="name === 'heart' || name === 'heart-filled'" viewBox="0 0 24 24">
+      <path
+        d="M12 20.5 3.9 12.7a5.3 5.3 0 0 1 7.5-7.5l.6.6.6-.6a5.3 5.3 0 0 1 7.5 7.5Z"
+        :fill="name === 'heart-filled' ? 'currentColor' : 'none'"
+        stroke="currentColor"
+        stroke-width="1.8"
+        stroke-linejoin="round"
+      />
+    </svg>
     <component :is="icon" v-else />
   </el-icon>
 </template>

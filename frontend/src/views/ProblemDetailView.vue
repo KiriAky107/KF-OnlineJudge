@@ -21,6 +21,15 @@ import {
 } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import {
+  Checked,
+  CopyDocument,
+  Download,
+  Position,
+  Refresh,
+  Setting,
+  VideoPlay,
+} from '@element-plus/icons-vue'
 import { api } from '../api/client'
 import { csrfHeaders, errorText, unwrap } from '../api/transport'
 import { submissionIntent, type SubmissionInput } from '../api/submissionIntent'
@@ -37,7 +46,6 @@ import {
 } from '../lib/editorCompletions'
 import EmptyState from '../components/EmptyState.vue'
 import DifficultyTag from '../components/DifficultyTag.vue'
-import UiIcon from '../components/UiIcon.vue'
 import ProblemSubmissionList from '../components/ProblemSubmissionList.vue'
 import SubmissionInspector from '../components/SubmissionInspector.vue'
 import SelfTestPanel from '../components/SelfTestPanel.vue'
@@ -414,14 +422,28 @@ onBeforeUnmount(() => {
             <div>
               <h2>
                 样例输入 {{ index + 1 }}
-                <el-button link @click="copySample(item.input)">复制</el-button>
+                <el-button
+                  text
+                  size="small"
+                  :icon="CopyDocument"
+                  :aria-label="`复制样例输入 ${index + 1}`"
+                  title="复制样例输入"
+                  @click="copySample(item.input)"
+                />
               </h2>
               <pre class="sample-block">{{ sample(item.input) }}</pre>
             </div>
             <div>
               <h2>
                 样例输出 {{ index + 1 }}
-                <el-button link @click="copySample(item.output)">复制</el-button>
+                <el-button
+                  text
+                  size="small"
+                  :icon="CopyDocument"
+                  :aria-label="`复制样例输出 ${index + 1}`"
+                  title="复制样例输出"
+                  @click="copySample(item.output)"
+                />
               </h2>
               <pre class="sample-block">{{ sample(item.output) }}</pre>
             </div>
@@ -466,15 +488,23 @@ onBeforeUnmount(() => {
               :key="value"
               :label="label"
               :value="value" /></el-select
-          ><el-button size="small" aria-label="重置代码模板" @click="resetCode"
-            ><UiIcon name="refresh" /></el-button
-          ><span class="draft-label" aria-live="polite">{{ draftText }}</span
-          ><el-button size="small" aria-label="下载代码" @click="downloadCode"
-            ><UiIcon name="document"
-          /></el-button>
+          ><el-button
+            size="small"
+            :icon="Refresh"
+            aria-label="重置代码模板"
+            title="重置代码模板"
+            @click="resetCode"
+          /><span class="draft-label" aria-live="polite">{{ draftText }}</span
+          ><el-button
+            size="small"
+            :icon="Download"
+            aria-label="下载代码"
+            title="下载代码"
+            @click="downloadCode"
+          />
           <el-popover v-model:visible="settingsOpen" trigger="click" width="264">
             <template #reference>
-              <el-button size="small" aria-label="编辑器设置"><UiIcon name="settings" /></el-button>
+              <el-button size="small" :icon="Setting" aria-label="编辑器设置" title="编辑器设置" />
             </template>
             <div class="editor-settings">
               <label>主题预设</label>
@@ -604,11 +634,14 @@ onBeforeUnmount(() => {
               submissionNotice
             }}</span>
           </div>
-          <el-button size="small" @click="save">保存草稿</el-button>
-          <el-button size="small" @click="dock?.open('selftest', true)">在线自测</el-button>
+          <el-button size="small" :icon="Checked" @click="save">保存草稿</el-button>
+          <el-button size="small" :icon="VideoPlay" @click="dock?.open('selftest', true)"
+            >在线自测</el-button
+          >
           <el-button
             size="small"
             type="primary"
+            :icon="Position"
             :loading="busy"
             :disabled="executionUnavailable || !supported || followingSubmission"
             @click="submit"

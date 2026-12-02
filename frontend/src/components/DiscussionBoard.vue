@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
+import { EditPen, Search } from '@element-plus/icons-vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   kindNames,
@@ -110,8 +111,8 @@ function backToList() {
           }}</RouterLink>
           <RouterLink class="text-link" to="/discussions">全部题目</RouterLink>
         </template>
-        <el-button v-if="user" size="small" type="primary" @click="composing = true"
-          ><UiIcon name="document" />发帖</el-button
+        <el-button v-if="user" size="small" type="primary" :icon="EditPen" @click="composing = true"
+          >发帖</el-button
         >
         <RouterLink
           v-else
@@ -121,15 +122,15 @@ function backToList() {
         >
       </template>
       <form class="filters" @submit.prevent="search = searchInput.trim()">
-        <el-radio-group v-model="kind" aria-label="帖子分类">
+        <el-radio-group v-model="kind" size="small" aria-label="帖子分类">
           <el-radio-button value="">全部</el-radio-button>
           <el-radio-button v-for="(label, value) in kindNames" :key="value" :value="value">{{
             label
           }}</el-radio-button>
         </el-radio-group>
-        <el-radio-group v-model="sort" aria-label="帖子排序">
-          <el-radio-button value="latest">最新</el-radio-button>
-          <el-radio-button value="likes">最多点赞</el-radio-button>
+        <el-radio-group v-model="sort" class="post-sort" size="small" aria-label="帖子排序">
+          <el-radio-button value="latest"><UiIcon name="clock" /> 最新</el-radio-button>
+          <el-radio-button value="likes"><UiIcon name="heart" /> 最多点赞</el-radio-button>
         </el-radio-group>
         <el-input
           v-model="searchInput"
@@ -138,8 +139,11 @@ function backToList() {
           aria-label="搜索帖子标题"
           clearable
           @clear="search = ''"
-        />
-        <el-button native-type="submit">搜索</el-button>
+        >
+          <template #append>
+            <el-button native-type="submit" :icon="Search" aria-label="搜索帖子" title="搜索帖子" />
+          </template>
+        </el-input>
       </form>
       <p v-if="error" role="alert">
         {{ error }} <el-button size="small" @click="retry++">重试</el-button>
@@ -167,9 +171,16 @@ function backToList() {
               }}</RouterLink>
               <RouterLink :to="'/users/' + post.author_name">{{ post.author_name }}</RouterLink>
               <time :datetime="post.created_at">{{ displayTime(post.created_at) }}</time>
-              <span>{{ post.comment_count }} 条评论</span>
-              <span title="主评与楼内回复的获赞总数">{{ post.like_count }} 赞</span>
             </p>
+          </div>
+          <div class="post-counts">
+            <span title="评论数"
+              ><UiIcon name="chat" />{{ post.comment_count
+              }}<span class="sr-only"> 条评论</span></span
+            >
+            <span title="主评与楼内回复的获赞总数"
+              ><UiIcon name="heart" />{{ post.like_count }}<span class="sr-only"> 个赞</span></span
+            >
           </div>
         </article>
         <el-empty
@@ -206,5 +217,46 @@ function backToList() {
 .post-info p,
 .filters {
   flex-wrap: wrap;
+}
+.filters .el-input {
+  flex: 1 1 160px;
+  max-width: 300px;
+}
+.post-sort :deep(.el-radio-button__inner) {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.post-sort :deep(.el-radio-button.is-active .el-radio-button__inner) {
+  background: var(--surface);
+  color: var(--accent-ink);
+  border-color: var(--accent-border);
+  box-shadow: -1px 0 0 var(--accent-border);
+}
+.post-counts,
+.post-counts > span {
+  display: inline-flex;
+  align-items: center;
+}
+.post-counts {
+  margin-inline-start: auto;
+  gap: 12px;
+  color: var(--secondary-ink);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.post-counts > span {
+  gap: 4px;
+}
+.post-counts .el-icon {
+  font-size: 15px;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 </style>

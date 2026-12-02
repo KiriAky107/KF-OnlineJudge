@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { ArrowLeft, EditPen, Hide } from '@element-plus/icons-vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   createComment,
@@ -133,7 +134,7 @@ async function hide() {
 </script>
 <template>
   <nav v-if="embedded" class="breadcrumbs" aria-label="返回">
-    <el-button link type="primary" @click="emit('back')">返回本题帖子</el-button>
+    <el-button link type="primary" :icon="ArrowLeft" @click="emit('back')">返回本题帖子</el-button>
   </nav>
   <nav v-else class="breadcrumbs" aria-label="返回">
     <RouterLink to="/discussions">讨论社区</RouterLink>
@@ -164,6 +165,8 @@ async function hide() {
           <el-button
             v-if="user?.id === post.author_id && !editingPost"
             size="small"
+            text
+            :icon="EditPen"
             @click="editingPost = post"
             >编辑帖子</el-button
           >
@@ -174,7 +177,9 @@ async function hide() {
             cancel-button-text="取消"
             @confirm="hide()"
             ><template #reference
-              ><el-button size="small" :disabled="moderating">隐藏帖子</el-button></template
+              ><el-button size="small" text :icon="Hide" :disabled="moderating"
+                >隐藏帖子</el-button
+              ></template
             ></el-popconfirm
           >
         </template>

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
+import { ArrowDown, ArrowUp } from '@element-plus/icons-vue'
 import {
   createComment,
   listComments,
@@ -76,12 +77,14 @@ function hiddenReply() {
     >
       <el-button
         v-if="floor.reply_count"
-        link
-        type="primary"
+        text
+        size="small"
+        :icon="expanded ? ArrowUp : ArrowDown"
         :aria-expanded="expanded"
+        :aria-label="`${expanded ? '收起' : '展开'} ${floor.reply_count} 条回复`"
         @click="toggle"
       >
-        {{ expanded ? '收起' : '展开' }} {{ floor.reply_count }} 条回复
+        {{ floor.reply_count }} 条回复
       </el-button>
     </DiscussionCommentEntry>
     <section v-if="expanded || target" class="floor-replies" aria-label="楼内回复">

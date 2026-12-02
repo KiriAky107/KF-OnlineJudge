@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
+import { ChatLineRound, EditPen, Hide } from '@element-plus/icons-vue'
 import { editComment, hideComment, setCommentLike, type DiscussionComment } from '../api/community'
 import { useDiscussionSubmit } from '../composables/useDiscussionSubmit'
 import { useSession } from '../composables/useSession'
@@ -66,19 +67,30 @@ async function save(_title: string, body: string, _key: string, signal: AbortSig
       />
       <p v-else class="comment-text">{{ item.body }}</p>
       <div class="comment-actions">
-        <el-button
-          link
-          :type="item.liked ? 'primary' : 'default'"
+        <button
+          type="button"
+          class="comment-like"
+          :aria-label="`给 ${item.author_name} 的${item.reply_to_name ? '回复' : '评论'}点赞，当前 ${item.like_count} 个赞`"
           :aria-pressed="item.liked"
+          :title="!user ? '登录后点赞' : item.liked ? '取消点赞' : '点赞'"
           :disabled="!user || busy"
           @click="like"
-          >{{ item.liked ? '已赞' : '点赞' }} {{ item.like_count }}</el-button
         >
-        <el-button v-if="user" link @click="emit('reply')"><UiIcon name="chat" />回复</el-button>
+          <UiIcon :name="item.liked ? 'heart-filled' : 'heart'" />{{ item.like_count }}
+        </button>
+        <el-button v-if="user" text size="small" :icon="ChatLineRound" @click="emit('reply')"
+          >回复</el-button
+        >
         <slot />
-        <el-button v-if="user?.id === item.author_id && !editing" link @click="editing = item"
-          >编辑评论</el-button
-        >
+        <el-button
+          v-if="user?.id === item.author_id && !editing"
+          text
+          size="small"
+          :icon="EditPen"
+          title="编辑评论"
+          aria-label="编辑评论"
+          @click="editing = item"
+        />
         <el-popconfirm
           v-if="user?.capabilities?.problem_maintenance"
           :title="item.reply_count ? '隐藏这条主评及其楼内回复？' : '隐藏这条评论？'"
@@ -86,7 +98,15 @@ async function save(_title: string, body: string, _key: string, signal: AbortSig
           cancel-button-text="取消"
           @confirm="hide"
         >
-          <template #reference><el-button link :disabled="busy">隐藏评论</el-button></template>
+          <template #reference
+            ><el-button
+              text
+              size="small"
+              :icon="Hide"
+              title="隐藏评论"
+              aria-label="隐藏评论"
+              :disabled="busy"
+          /></template>
         </el-popconfirm>
       </div>
       <p v-if="error" role="alert">{{ error }}</p>
@@ -136,8 +156,46 @@ async function save(_title: string, body: string, _key: string, signal: AbortSig
   overflow-wrap: anywhere;
   line-height: 1.65;
 }
+.comment-actions {
+  gap: 3px;
+}
 .comment-actions :deep(.el-button) {
   margin: 0;
-  font-size: 13px;
+  min-height: 28px;
+  padding-inline: 7px;
+}
+.comment-like {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 28px;
+  min-width: 44px;
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--secondary-ink);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.comment-like .el-icon {
+  font-size: 16px;
+}
+.comment-like[aria-pressed='true'],
+.comment-like:hover:enabled {
+  background: var(--danger-soft);
+  color: var(--danger-ink);
+}
+.comment-like:hover:enabled {
+  border-color: currentColor;
+}
+.comment-like:focus-visible {
+  outline: 2px solid var(--accent-ink);
+  outline-offset: 2px;
+}
+.comment-like:disabled {
+  opacity: 0.55;
 }
 </style>

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
+import { Check, Position } from '@element-plus/icons-vue'
 import { useDiscussionSubmit } from '../composables/useDiscussionSubmit'
 
 const props = defineProps<{
@@ -46,6 +47,7 @@ async function submit() {
     <el-button
       type="primary"
       native-type="submit"
+      :icon="creationScope ? Position : Check"
       :loading="busy"
       :disabled="disabled || !body.trim() || (initialTitle !== undefined && !title.trim())"
       >{{ submitLabel }}</el-button
