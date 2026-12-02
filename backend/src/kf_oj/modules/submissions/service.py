@@ -14,6 +14,7 @@ from kf_oj.modules.identity.public import Principal
 from kf_oj.modules.problems.public import ProblemPort, ProblemUnavailable
 from kf_oj.modules.submissions.models import Evaluation, SelfTest, Submission
 from kf_oj.modules.submissions.public import (
+    AdmissionUnavailable,
     IdempotencyConflict,
     SubmissionBusy,
     SubmissionUnavailable,
@@ -53,7 +54,7 @@ class SubmissionService:
             ).encode()
         ).hexdigest()
         if self.admission is None:
-            raise SubmissionUnavailable("judge admission unavailable")
+            raise AdmissionUnavailable("judge")
         async with self.sessions.begin() as session:
             # Bounded pending capacity and per-account idempotency serialize across API processes.
             # Two-key namespace is separate from artifact/slug advisory locks.
@@ -88,14 +89,16 @@ class SubmissionService:
                 .join(Evaluation, Evaluation.self_test_id == SelfTest.id)
                 .where(SelfTest.account_id == principal.account_id, Evaluation.state.in_(pending))
             )
-            if total >= 64 or owned + owned_self >= 8:
+            if owned + owned_self >= 8:
+                raise SubmissionBusy("account pending submission capacity exhausted")
+            if total >= 64:
                 raise SubmissionBusy("pending submission capacity exhausted")
             try:
                 version = await self.problems.for_submission(session, request.problem_version_id)
             except ProblemUnavailable:
-                raise SubmissionUnavailable("problem version unavailable") from None
+                raise AdmissionUnavailable("problem") from None
             if request.language not in version.languages:
-                raise SubmissionUnavailable("language unavailable")
+                raise AdmissionUnavailable("language")
             # Bytes fsync before metadata/ref transaction. Rollback may leave collectable bytes,
             # but cannot leave an evaluation that refers to non-durable bytes.
             reference = await self.artifacts.put(session, source)

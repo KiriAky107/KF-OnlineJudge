@@ -3,14 +3,14 @@ import { computed, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { type FormInstance, type FormRules } from 'element-plus'
 import { useSession } from '../composables/useSession'
-import { ApiError, errorText } from '../api/transport'
+import { errorText } from '../api/transport'
 const route = useRoute()
 const router = useRouter()
 const registering = computed(() => route.path === '/register')
 const form = ref<FormInstance>()
 const model = reactive({ username: '', password: '' })
 const busy = ref(false)
-const error = ref(route.query.unavailable ? '身份服务暂时无法连接，请稍后重试。' : '')
+const error = ref(route.query.unavailable ? '无法连接登录服务。' : '')
 const rules: FormRules<typeof model> = {
   username: [
     {
@@ -40,8 +40,7 @@ async function submit() {
         : '/problems'
     await router.replace(next)
   } catch (cause) {
-    error.value =
-      cause instanceof ApiError && cause.status === 401 ? '用户名或密码不正确。' : errorText(cause)
+    error.value = errorText(cause)
   } finally {
     busy.value = false
   }

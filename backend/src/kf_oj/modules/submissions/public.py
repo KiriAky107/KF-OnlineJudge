@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Protocol
+from typing import Literal, Protocol
 from uuid import UUID
 
 from kf_oj.contracts.judging import ArtifactReference, Verdict
@@ -20,6 +20,12 @@ class CancellationPort(Protocol):
 
 class SubmissionUnavailable(ValueError):
     pass
+
+
+class AdmissionUnavailable(SubmissionUnavailable):
+    def __init__(self, reason: Literal["judge", "problem", "language"]):
+        super().__init__(reason)
+        self.reason = reason
 
 
 @dataclass(frozen=True, slots=True)

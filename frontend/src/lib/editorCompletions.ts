@@ -1,6 +1,6 @@
 import * as monaco from 'monaco-editor/editor/editor.api'
 import { api } from '../api/client'
-import { ApiError, csrfHeaders, RequestTimeoutError } from '../api/transport'
+import { ApiError, csrfHeaders, RequestTimeoutError, ResponseReadError } from '../api/transport'
 
 const commonC = `auto break case char const continue default do double else enum extern float for goto if inline int long register return short signed sizeof static struct switch typedef union unsigned void volatile while`
 const keywords = new Map<string, string[]>(
@@ -36,6 +36,10 @@ const completionReasons = new Map([
   ['invalid_source', '草稿含无效字符。'],
   ['invalid_position', '补全位置无效。'],
   ['invalid request', '补全请求格式错误。'],
+  ['editor preamble is too large', '草稿的预处理段过长，无法预热。'],
+  ['request body outside byte policy', '补全请求体过大。'],
+  ['request body deadline exceeded', '读取补全请求超时。'],
+  ['platform mutations unavailable', '平台维护期间暂停补全请求。'],
   ['analysis_failed', '分析器运行失败。'],
   ['invalid_analysis_response', '分析器返回了无效数据。'],
   ['analysis_timeout', '代码分析超时。'],
@@ -58,7 +62,12 @@ export function completionHttpError(response: Response, error: unknown) {
 
 export function completionTransportError(error: unknown) {
   if (error instanceof ApiError && error.status === 401) return '缺少有效的补全请求令牌。'
-  if (error instanceof RequestTimeoutError) return '补全请求超时。'
+  if (error instanceof ResponseReadError) return '读取补全响应中断。'
+  if (
+    error instanceof RequestTimeoutError ||
+    (error instanceof Error && error.name === 'TimeoutError')
+  )
+    return '补全请求超时。'
   if (error instanceof SyntaxError) return '补全响应格式错误。'
   const cause = error instanceof Error ? error.cause : undefined
   if (cause instanceof TypeError) return '无法连接补全服务。'

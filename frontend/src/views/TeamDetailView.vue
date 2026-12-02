@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { api } from '../api/client'
 import type { components } from '../api/generated/schema'
-import { csrfHeaders, errorText, unwrap } from '../api/transport'
+import { assertResponse, csrfHeaders, errorText, unwrap } from '../api/transport'
 import PageHeading from '../components/PageHeading.vue'
 import PanelCard from '../components/PanelCard.vue'
 import { useSession } from '../composables/useSession'
@@ -115,12 +115,12 @@ function apply() {
 
 function leave() {
   return update(async (signal) => {
-    const { response } = await api.DELETE('/api/v1/teams/{team_id}/membership', {
+    const response = await api.DELETE('/api/v1/teams/{team_id}/membership', {
       params: { path: path.value },
       headers: csrfHeaders(),
       signal,
     })
-    if (!response.ok) throw new Error('无法更新团队成员状态，请刷新后重试。')
+    assertResponse(response)
   })
 }
 

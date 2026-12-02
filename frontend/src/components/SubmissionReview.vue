@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from 'vue'
 import { api } from '../api/client'
+import { judgingFailure } from '../lib/judgingFailures'
 import { errorText, unwrap } from '../api/transport'
 import { useSession } from '../composables/useSession'
 import type { components } from '../api/generated/schema'
@@ -141,7 +142,7 @@ onBeforeUnmount(() => {
               {{ item.verdict ?? item.state }}
             </p>
             <p>题目版本：{{ item.problem_version_id }}</p>
-            <p v-if="item.failure_code">系统原因：{{ item.failure_code }}（不作为解题错误）</p>
+            <p v-if="item.failure_code">{{ judgingFailure(item.failure_code) }}</p>
             <pre v-if="item.result?.diagnostics" class="sample-block">{{
               item.result.diagnostics
             }}</pre>

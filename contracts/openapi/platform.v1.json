@@ -757,6 +757,16 @@
       "BatchDiagnosticView": {
         "additionalProperties": false,
         "properties": {
+          "failure_code": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FailureCode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "queue_deadline": {
             "format": "date-time",
             "title": "Queue Deadline",
@@ -6108,6 +6118,16 @@
       "PublicDiagnosticView": {
         "additionalProperties": false,
         "properties": {
+          "failure_code": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FailureCode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "mode": {
             "enum": [
               "optimization",

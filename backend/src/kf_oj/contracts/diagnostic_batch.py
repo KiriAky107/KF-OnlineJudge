@@ -84,6 +84,9 @@ class BatchDiagnosticView(v1.WireModel):
         "failed",
     ]
     queue_deadline: AwareDatetime
+    failure_code: v1.FailureCode | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     summary: BatchDiagnosticSummary | None = Field(
         default=None, exclude_if=lambda value: value is None
     )

@@ -127,9 +127,8 @@ async function loadReview() {
 }
 
 function publicationError(cause: unknown) {
-  if (cause instanceof ApiError && teamId.value && cause.status === 403)
+  if (cause instanceof ApiError && teamId.value && cause.reason === 'team role required')
     return '这份题单仅向该团队的正式成员开放。'
-  if (cause instanceof ApiError && cause.status === 409) return '训练题目已变化，请刷新后重试。'
   return errorText(cause)
 }
 
@@ -163,7 +162,7 @@ async function start() {
   } catch (cause) {
     if (!signal.aborted) {
       message.value = publicationError(cause)
-      if (teamId.value && cause instanceof ApiError && cause.status === 403)
+      if (teamId.value && cause instanceof ApiError && cause.reason === 'team role required')
         training.value = undefined
     }
   } finally {

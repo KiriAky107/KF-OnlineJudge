@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { api } from '../api/client'
+import { judgingFailure } from '../lib/judgingFailures'
 import type { components } from '../api/generated/schema'
 import { boundedPoll } from '../api/polling'
-import { ApiError, csrfHeaders, errorText, unwrap } from '../api/transport'
+import { ApiError, assertResponse, csrfHeaders, errorText, unwrap } from '../api/transport'
 import { newRequestId } from '../lib/requestCrypto'
 import DisclosureHeading from './DisclosureHeading.vue'
 
@@ -20,6 +21,8 @@ const props = defineProps<{
 }>()
 const lifetime = new AbortController()
 const options = ref<Batch[]>([])
+const loadingOptions = ref(false)
+const optionsError = ref('')
 const version = ref('')
 const selected = ref('')
 const requestId = ref('')
@@ -154,24 +157,28 @@ async function start() {
 }
 
 async function cancel() {
-  if (!requestId.value || sending.value) return
+  const id = requestId.value
+  if (!id || sending.value || !active.value) return
+  const { signal } = lifetime
   sending.value = true
   try {
-    const { response } = await api.POST(`${path}/cancel`, {
-      params: { path: { request_id: requestId.value } },
+    const response = await api.POST(`${path}/cancel`, {
+      params: { path: { request_id: id } },
       headers: csrfHeaders(),
-      signal: lifetime.signal,
+      signal,
     })
-    if (!response.ok) throw new ApiError(response.status)
-    if (!lifetime.signal.aborted) refresh()
+    if (signal.aborted || requestId.value !== id || !active.value) return
+    assertResponse(response)
+    refresh()
   } catch (cause) {
-    if (!lifetime.signal.aborted) message.value = errorText(cause)
+    if (!signal.aborted && requestId.value === id && active.value) message.value = errorText(cause)
   } finally {
     sending.value = false
   }
 }
 
 function reset() {
+  if (sending.value) return
   poll.pause()
   remember('')
   receipt.value = undefined
@@ -179,11 +186,10 @@ function reset() {
   monitoring.value = false
 }
 
-const syncVisibility = () => poll.visible(!document.hidden)
-onMounted(async () => {
+async function loadOptions() {
   const { signal } = lifetime
-  document.addEventListener('visibilitychange', syncVisibility)
-  syncVisibility()
+  if (loadingOptions.value || signal.aborted) return
+  loadingOptions.value = true
   try {
     const submission = unwrap(
       await api.GET('/api/v1/submissions/{submission_id}', {
@@ -191,7 +197,11 @@ onMounted(async () => {
         signal,
       }),
     )
-    if (!['c17', 'cpp20'].includes(submission.language)) return
+    if (signal.aborted) return
+    if (!['c17', 'cpp20'].includes(submission.language)) {
+      optionsError.value = ''
+      return
+    }
     const result = unwrap(
       await api.GET('/api/v1/learning/agent/diagnostic-batches/options', {
         params: {
@@ -207,9 +217,12 @@ onMounted(async () => {
     version.value = submission.problem_version_id
     options.value = result.options
     selected.value = result.options[0]?.manifest_sha256 ?? ''
-  } catch {
-    // Only advertise options once the server confirms them for this submission.
+    optionsError.value = ''
+  } catch (cause) {
+    if (!signal.aborted) optionsError.value = errorText(cause)
     return
+  } finally {
+    loadingOptions.value = false
   }
   try {
     const stored = JSON.parse(sessionStorage.getItem(key) ?? 'null')
@@ -228,6 +241,13 @@ onMounted(async () => {
   } catch {
     // The current request remains usable with storage disabled.
   }
+}
+
+const syncVisibility = () => poll.visible(!document.hidden)
+onMounted(() => {
+  document.addEventListener('visibilitychange', syncVisibility)
+  syncVisibility()
+  void loadOptions()
 })
 onBeforeUnmount(() => {
   lifetime.abort()
@@ -238,13 +258,18 @@ onBeforeUnmount(() => {
 
 <template>
   <details
-    v-if="options.length || requestId || receipt"
+    v-if="options.length || requestId || receipt || optionsError || (loadingOptions && expanded)"
     class="public-diagnostic"
     :open="expanded || undefined"
   >
     <DisclosureHeading icon="monitor" tone="accent">批次诊断</DisclosureHeading>
     <div class="diagnostic-body">
-      <form v-if="!receipt && !monitoring" class="diagnostic-form" @submit.prevent="start">
+      <p v-if="loadingOptions" class="small muted" role="status">正在读取诊断批次…</p>
+      <div v-else-if="optionsError">
+        <p class="small" role="alert">{{ optionsError }}</p>
+        <el-button text @click="loadOptions">重新读取批次</el-button>
+      </div>
+      <form v-else-if="!receipt && !monitoring" class="diagnostic-form" @submit.prevent="start">
         <p>
           <RouterLink :to="'/submissions/' + submissionId" :title="submissionId">
             提交 {{ submissionId.slice(0, 8) }}
@@ -279,7 +304,9 @@ onBeforeUnmount(() => {
         </div>
       </form>
       <p v-if="monitoring && !receipt" class="small muted" role="status">正在读取诊断状态…</p>
-      <p v-if="receipt" class="small" role="status">{{ states[receipt.state] }}</p>
+      <p v-if="receipt" class="small" role="status">
+        {{ receipt.failure_code ? judgingFailure(receipt.failure_code) : states[receipt.state] }}
+      </p>
       <section v-if="receipt?.summary" class="diagnostic-card" aria-label="批次诊断结果">
         <h3>{{ receipt.summary.purpose === 'boundary' ? '边界测量' : '对拍' }}</h3>
         <p>{{ outcomes[receipt.summary.outcome] }}</p>
@@ -296,7 +323,12 @@ onBeforeUnmount(() => {
         <el-button v-if="active && !monitoring" text :disabled="sending" @click="refresh">
           刷新状态
         </el-button>
-        <el-button v-if="!active && options.length" text :disabled="disabled" @click="reset">
+        <el-button
+          v-if="!active && options.length"
+          text
+          :disabled="disabled || sending"
+          @click="reset"
+        >
           再次诊断
         </el-button>
       </div>

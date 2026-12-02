@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api/client'
+import { judgingFailure } from '../lib/judgingFailures'
 import { csrfHeaders, errorText, unwrap } from '../api/transport'
 import { activeJudgementPolling, boundedPoll } from '../api/polling'
 import { useSession } from '../composables/useSession'
@@ -347,7 +348,7 @@ onBeforeUnmount(() => {
       <p v-if="!result && !running && !error" class="muted">运行自测后可在此查看结果。</p>
       <p v-if="changed" class="muted">代码或用例已修改，以下为上次自测的结果。</p>
       <template v-if="result && terminal(result)">
-        <p v-if="result.failure_code" role="alert">系统原因：{{ result.failure_code }}</p>
+        <p v-if="result.failure_code" role="alert">{{ judgingFailure(result.failure_code) }}</p>
         <dl v-if="snapshot" class="test-output">
           <div>
             <dt>自测输入</dt>

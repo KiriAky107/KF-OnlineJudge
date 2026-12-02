@@ -57,8 +57,7 @@ let pageController: AbortController | undefined
 let actionController: AbortController | undefined
 
 function message(cause: unknown) {
-  if (cause instanceof ApiError && cause.status === 409) return '草稿已更新，请重新打开后再编辑。'
-  if (cause instanceof ApiError && cause.status === 422)
+  if (cause instanceof ApiError && cause.reason === 'invalid skill declaration')
     return '请检查声明、参考资料路径及摘要、参数和工具范围。'
   return errorText(cause)
 }

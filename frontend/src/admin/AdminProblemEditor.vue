@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
-import { adminProblems as api, maintenanceError } from '../api/adminProblems'
+import { adminProblems as api } from '../api/adminProblems'
 import type { components } from '../api/generated/schema'
-import { ApiError, unwrap } from '../api/transport'
+import { ApiError, errorText, unwrap } from '../api/transport'
 import { api as platform } from '../api/client'
 import { useSession } from '../composables/useSession'
 import ProblemAuthoringReview from './ProblemAuthoringReview.vue'
@@ -112,7 +112,7 @@ async function load() {
     }))
     conflict.value = false
   } catch (cause) {
-    if (!controller.signal.aborted) error.value = maintenanceError(cause)
+    if (!controller.signal.aborted) error.value = errorText(cause)
   } finally {
     loading.value = false
   }
@@ -168,11 +168,11 @@ async function publish() {
     await load()
   } catch (cause) {
     if (controller.signal.aborted) return
-    if (cause instanceof ApiError && cause.status === 409) {
+    if (cause instanceof ApiError && cause.reason === 'maintenance precondition conflict') {
       conflict.value = true
       error.value = '当前版本或学习元数据已变更。请先复制需要保留的修改，再载入最新版本。'
     } else {
-      error.value = cause instanceof ApiError ? maintenanceError(cause) : (cause as Error).message
+      error.value = errorText(cause)
     }
   } finally {
     busy.value = false

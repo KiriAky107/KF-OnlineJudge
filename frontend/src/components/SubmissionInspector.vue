@@ -2,6 +2,7 @@
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { api } from '../api/client'
+import { judgingFailure } from '../lib/judgingFailures'
 import { csrfHeaders, errorText, unwrap } from '../api/transport'
 import { useSession } from '../composables/useSession'
 import { activeJudgementPolling, boundedPoll } from '../api/polling'
@@ -286,7 +287,9 @@ onBeforeUnmount(() => {
             }}
           </span>
         </header>
-        <p v-if="submission.failure_code" role="alert">系统原因：{{ submission.failure_code }}</p>
+        <p v-if="submission.failure_code" role="alert">
+          {{ judgingFailure(submission.failure_code) }}
+        </p>
         <template v-if="submission.result">
           <pre
             v-if="submission.result.diagnostics"

@@ -35,10 +35,8 @@ async function perform(operation: () => Promise<void>) {
     await operation()
   } catch (cause) {
     if (signal.aborted) return
-    if (cause instanceof ApiError && cause.status === 409) {
+    if (cause instanceof ApiError && cause.reason === 'draft revision or request conflict') {
       error.value = '版本状态或草稿修订已变化，请重新打开草稿。'
-    } else if (cause instanceof ApiError && cause.status === 422) {
-      error.value = '公开版本须填写许可，默认参数不得包含私有题目范围。'
     } else {
       error.value = errorText(cause)
     }

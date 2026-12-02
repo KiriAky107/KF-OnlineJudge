@@ -12,6 +12,7 @@ import PageHeading from '../components/PageHeading.vue'
 import { useSession } from '../composables/useSession'
 import { useContestAgentAccess } from '../composables/useContestAgentAccess'
 import { useConversationHistory } from '../composables/useConversationHistory'
+import { learningFailure } from '../lib/learningFailures'
 import { sha256Fingerprint } from '../lib/requestCrypto'
 import {
   hasTrainingCandidateAccess,
@@ -223,8 +224,6 @@ const monitor = boundedPoll<Run>({
   terminal,
   result: (value) => {
     run.value = value
-    if (value.state === 'failed') notice.value = '这次草案生成失败。可以调整条件后重试。'
-    if (value.state === 'cancelled') notice.value = '这次草案已取消。'
   },
   error: (cause) => {
     if (cause instanceof ApiError && cause.status === 403) void recheck()
@@ -611,7 +610,7 @@ function save() {
       trainingId = current.training_id
       if (!trainingId) {
         confirmationConflict.value = id
-        notice.value = '当前草案无法确认，可以按原条件重新选题。'
+        error.value = errorText(cause)
         await readSkills(signal)
       }
     }
@@ -762,6 +761,10 @@ function save() {
       <p v-if="pending" role="status">
         {{ searchActive ? '正在查找题目…' : '正在生成草案…' }}
         <el-button size="small" :disabled="busy" @click="cancel">取消</el-button>
+      </p>
+      <p v-if="run?.state === 'failed'" role="alert">{{ learningFailure(run.failure_code) }}</p>
+      <p v-if="run?.state === 'cancelled'" role="status">
+        {{ searchActive ? '已取消找题。' : '已取消生成草案。' }}
       </p>
       <p v-if="notice" role="status">
         {{ notice }}

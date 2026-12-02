@@ -3,15 +3,14 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useSession } from '../composables/useSession'
 import {
   adminProblems as api,
-  maintenanceError,
   type ImportDetail,
   type ManagedProblem,
   type Version,
   type AuditEvent,
 } from '../api/adminProblems'
-import { ApiError } from '../api/transport'
+import { ApiError, errorText } from '../api/transport'
 import { boundedPoll } from '../api/polling'
-import { auditActionLabels, importStateLabels } from './presentation'
+import { auditActionLabels, importFailureLabels, importStateLabels } from './presentation'
 import StatementMarkdown from '../components/StatementMarkdown.vue'
 import ProblemAuthoringReview from './ProblemAuthoringReview.vue'
 import StatementAuthor from './StatementAuthor.vue'
@@ -138,7 +137,7 @@ async function run(action: () => Promise<void>) {
     await action()
   } catch (e) {
     if (current === generation) {
-      error.value = maintenanceError(e)
+      error.value = errorText(e)
       if (e instanceof ApiError && [401, 403].includes(e.status)) {
         fence()
         task.value = null
@@ -244,11 +243,11 @@ function startPoll(key: string) {
       task.value = value
       if (value.candidate)
         void targetFor(value, current).catch((e) => {
-          if (current === generation) error.value = maintenanceError(e)
+          if (current === generation) error.value = errorText(e)
         })
     },
     error: (e) => {
-      if (current === generation) error.value = maintenanceError(e)
+      if (current === generation) error.value = errorText(e)
     },
     exhausted: () => {
       if (current === generation)
@@ -636,7 +635,7 @@ function sampleText(encoded: string) {
       <p class="admin-muted">
         创建于 {{ displayTime(task.created_at) }} · 到期 {{ displayTime(task.expires_at) }}
       </p>
-      <p v-if="task.failure_code" role="alert">校验失败：{{ task.failure_code }}</p>
+      <p v-if="task.failure_code" role="alert">{{ importFailureLabels[task.failure_code] }}</p>
       <div class="admin-actions">
         <button :disabled="busy" @click="chooseTask(task.operation_id)">核对导入状态</button
         ><button

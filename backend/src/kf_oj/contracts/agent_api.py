@@ -26,7 +26,7 @@ from kf_oj.contracts.diagnostic import (
     UbsanFinding,
     UbsanObservation,
 )
-from kf_oj.contracts.judging import Counter, Identifier, Label, Measurement, WireModel
+from kf_oj.contracts.judging import Counter, FailureCode, Identifier, Label, Measurement, WireModel
 from kf_oj.contracts.learning import DailyTrainingMinutes, EstimatedExerciseMinutes, Tag
 from kf_oj.contracts.learning_model import (
     ChatReasoning,
@@ -123,6 +123,7 @@ class PublicDiagnosticView(WireModel):
     sample_ordinal: Annotated[StrictInt, Field(ge=0, le=65535)]
     observation: DiagnosticObservation | None = None
     ubsan: UbsanObservation | None = Field(default=None, exclude_if=lambda value: value is None)
+    failure_code: FailureCode | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class PublicDiagnosticAvailability(WireModel):

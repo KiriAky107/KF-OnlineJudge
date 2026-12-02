@@ -4,10 +4,12 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
 from kf_oj.api.dependencies import current_principal, unsafe_principal
+from kf_oj.api.submission_errors import admission_http_error
 from kf_oj.contracts.self_tests import CreateSelfTest, SelfTestDetail
 from kf_oj.infra.artifacts.store import ArtifactError
 from kf_oj.modules.identity.public import Principal
 from kf_oj.modules.submissions.public import (
+    AdmissionUnavailable,
     IdempotencyConflict,
     SubmissionBusy,
     SubmissionUnavailable,
@@ -27,13 +29,15 @@ async def create(
         raise HTTPException(415, "JSON request required")
     service = getattr(request.app.state, "self_tests", None)
     if service is None:
-        raise HTTPException(503, "submission service unavailable")
+        raise HTTPException(503, "self-test service unavailable")
     try:
         result = await service.create(principal, body)
     except IdempotencyConflict:
         raise HTTPException(409, "idempotency request conflict") from None
-    except SubmissionBusy:
-        raise HTTPException(429, "pending submission capacity exhausted") from None
+    except SubmissionBusy as error:
+        raise HTTPException(429, str(error)) from None
+    except AdmissionUnavailable as error:
+        raise admission_http_error(error) from None
     except SubmissionUnavailable:
         raise HTTPException(404, "submission capability unavailable") from None
     except ArtifactError:

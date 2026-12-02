@@ -2,7 +2,7 @@
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { api } from '../api/client'
 import type { components } from '../api/generated/schema'
-import { ApiError, csrfHeaders, errorText, unwrap } from '../api/transport'
+import { ApiError, assertResponse, csrfHeaders, errorText, unwrap } from '../api/transport'
 import { diagnosticCategories } from '../lib/diagnostic'
 
 type Mistake = components['schemas']['PersonalMistake']
@@ -85,8 +85,8 @@ async function mutate(requestId: string, remove: boolean) {
   const params = { path: { request_id: requestId } }
   try {
     if (remove) {
-      const { response } = await api.DELETE(path, { params, headers: csrfHeaders(), signal })
-      if (!response.ok) throw new ApiError(response.status)
+      const response = await api.DELETE(path, { params, headers: csrfHeaders(), signal })
+      assertResponse(response)
       if (signal.aborted) return
       items.value = items.value.filter((item) => item.request_id !== requestId)
       notice.value = '已撤回错因。'

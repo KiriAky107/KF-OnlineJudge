@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { api } from '../api/client'
 import type { components } from '../api/generated/schema'
 import { errorText, unwrap } from '../api/transport'
+import { learningFailure } from '../lib/learningFailures'
 import DisclosureHeading from './DisclosureHeading.vue'
 
 type Run = components['schemas']['AgentRunView']
@@ -29,24 +30,6 @@ const names: Record<string, string> = {
   'responses-guided-chat': '生成答复',
 }
 const states = { running: '执行中', succeeded: '成功', failed: '失败', cancelled: '已取消' }
-const stepErrors: Record<string, string> = {
-  model_unavailable: '模型服务暂不可用',
-  model_timeout: '模型服务响应超时',
-  model_rate_limited: '模型提供商暂时限制请求',
-  model_provider_rejected: '模型提供商未接受请求',
-  model_invalid_response: '模型返回内容无效',
-  model_output_limit: '模型服务达到自身的输出上限',
-  model_context_limit: '本次输入超出模型上下文预算',
-  model_budget_exhausted: '本次请求达到模型调用额度',
-  learning_execution_interrupted: '前一执行已中断',
-  learning_attempts_exhausted: '已用完接续次数',
-  tool_timeout: '工具响应超时',
-  tool_unavailable: '本次未获工具授权',
-  tool_arguments_invalid: '工具参数未通过校验',
-  tool_result_invalid: '工具结果未通过校验',
-  tool_execution_failed: '工具执行失败',
-  tool_budget_exhausted: '已用完工具额度',
-}
 
 const phases: Record<Run['state'], string> = {
   queued: '正在排队',
@@ -173,17 +156,15 @@ onBeforeUnmount(() => request?.abort())
       </span>
     </DisclosureHeading>
     <div class="activity-details">
-      <p v-if="error" class="small muted">
-        处理步骤暂时无法读取。
+      <p v-if="error" class="small muted" role="alert">
+        {{ error }}
         <button type="button" class="text-link" @click="load">重试</button>
       </p>
       <ol v-else-if="trace?.steps.length" class="activity-steps">
         <li v-for="step in trace.steps" :key="step.sequence" :data-state="step.state">
           <span>{{ stepTitle(step) }}</span>
           <small>{{
-            step.error_code
-              ? (stepErrors[step.error_code] ?? states[step.state])
-              : states[step.state]
+            step.error_code ? learningFailure(step.error_code) : states[step.state]
           }}</small>
         </li>
       </ol>
@@ -237,8 +218,8 @@ onBeforeUnmount(() => request?.abort())
       <ul v-if="trace.steps.length">
         <li v-for="step in trace.steps" :key="step.sequence">
           {{ step.sequence }}. {{ invocation(step.invocation_version) }} · {{ states[step.state] }}
-          <span v-if="step.error_code" class="small muted" :title="step.error_code">
-            · {{ stepErrors[step.error_code] ?? '未取得有效结果' }}
+          <span v-if="step.error_code" class="small muted">
+            · {{ learningFailure(step.error_code) }}
           </span>
         </li>
       </ul>

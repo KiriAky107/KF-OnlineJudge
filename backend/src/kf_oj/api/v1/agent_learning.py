@@ -98,6 +98,25 @@ Reader = Annotated[Principal, Depends(_reader)]
 Writer = Annotated[Principal, Depends(_writer)]
 
 
+_DIAGNOSTIC_UNAVAILABLE_DETAILS = {
+    "diagnostic input unavailable",
+    "diagnostic request unavailable",
+    "diagnostic review unavailable",
+    "diagnostic finding unavailable",
+    "registered diagnostic batch unavailable",
+    "diagnostic execution configuration changed",
+    "source execution confirmation required",
+    "UBSan diagnostics are unavailable",
+}
+_LEARNING_UNAVAILABLE_DETAILS = {
+    "submission evidence unavailable",
+    "source evidence unavailable",
+    "training set draft contains unavailable problems",
+    "learning run has no available training draft",
+    "problem search is not a training draft",
+}
+
+
 async def _action[Result](operation: Awaitable[Result]) -> Result:
     try:
         return await operation
@@ -111,12 +130,25 @@ async def _action[Result](operation: Awaitable[Result]) -> Result:
         SkillBindingUnavailable,
         SkillVersionUnavailable,
         AgentRecordUnavailable,
-        DiagnosticInputsUnavailable,
     ):
         raise HTTPException(404, "learning resource unavailable") from None
-    except (LearningUnavailable, AgentRecordConflict, DiagnosticRequestConflict):
+    except DiagnosticInputsUnavailable as error:
+        detail = str(error)
+        if detail not in _DIAGNOSTIC_UNAVAILABLE_DETAILS:
+            detail = "diagnostic resource unavailable"
+        raise HTTPException(404, detail) from None
+    except DiagnosticRequestConflict:
+        raise HTTPException(409, "diagnostic request conflict") from None
+    except LearningUnavailable as error:
+        detail = str(error)
+        if detail not in _LEARNING_UNAVAILABLE_DETAILS:
+            detail = "learning request conflicts with current state"
+        raise HTTPException(409, detail) from None
+    except AgentRecordConflict:
         raise HTTPException(409, "learning request conflicts with current state") from None
-    except (LearningQueueBusy, DiagnosticBusy):
+    except DiagnosticBusy:
+        raise HTTPException(429, "diagnostic request limit reached") from None
+    except LearningQueueBusy:
         raise HTTPException(429, "learning queue busy") from None
     except NoCandidates:
         raise HTTPException(422, "no available matching problems") from None
@@ -251,6 +283,7 @@ def _diagnostic_view(value: DiagnosticRequest) -> PublicDiagnosticView:
         mode=value.mode,
         sample_ordinal=value.sample_ordinal,
         ubsan=value.ubsan,
+        failure_code=value.failure_code,
     )
 
 
@@ -260,6 +293,7 @@ def _batch_view(value: BatchDiagnosticRequest) -> BatchDiagnosticView:
         state=value.state,
         queue_deadline=value.queue_deadline,
         summary=value.summary,
+        failure_code=value.failure_code,
     )
 
 

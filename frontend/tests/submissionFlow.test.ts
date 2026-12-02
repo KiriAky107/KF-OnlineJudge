@@ -5,7 +5,14 @@ import createClient from 'openapi-fetch'
 import type { paths } from '../src/api/generated/schema'
 import { submissionIntent } from '../src/api/submissionIntent.ts'
 import { boundedPoll } from '../src/api/polling.ts'
-import { ApiError, boundedFetch, rejectSession401, unwrap } from '../src/api/transport.ts'
+import {
+  ApiError,
+  RequestTimeoutError,
+  ResponseReadError,
+  boundedFetch,
+  rejectSession401,
+  unwrap,
+} from '../src/api/transport.ts'
 
 function memory() {
   const values = new Map<string, string>()
@@ -255,13 +262,21 @@ test('transport expires identity on401, preserves cancellation and never fills f
   assert.equal(expired, 1)
   assert.throws(() => unwrap({ response, data: {} }), ApiError)
   assert.throws(() => unwrap({ response: new Response('', { status: 200 }) }))
+  const conflict = new Response('{}', { status: 409 })
+  for (const [detail, expected] of [
+    ['idempotency request conflict', '本次请求凭据已用于另一份内容。'],
+    ['recommendation changed; regenerate', '推荐内容已变化，请重新生成。'],
+    ['unexpected internal detail', '请求与当前状态冲突。'],
+  ]) {
+    assert.throws(() => unwrap({ response: conflict, error: { detail } }), { message: expected })
+  }
   const offline = boundedFetch(
     async () => {
       throw new Error('synthetic private detail')
     },
     () => {},
   )
-  await assert.rejects(offline('http://localhost/api'), /网络中断/)
+  await assert.rejects(offline('http://localhost/api'), { message: '无法连接服务器。' })
 })
 
 test('older browser transports preserve login, caller cancellation and timeouts', async (t) => {
@@ -297,7 +312,55 @@ test('older browser transports preserve login, caller cancellation and timeouts'
   const reason = new Error('caller cancelled')
   caller.abort(reason)
   await assert.rejects(cancelled, (error) => error === reason)
-  await assert.rejects(pending(endpoint), /网络中断或请求超时/)
+  await assert.rejects(
+    pending(endpoint),
+    (error) => error instanceof RequestTimeoutError && error.message === '请求超时。',
+  )
+})
+
+test('transport distinguishes interrupted and timed-out response bodies after headers', async (t) => {
+  const deadline = new AbortController()
+  t.mock.method(AbortSignal, 'timeout', () => deadline.signal)
+  const fetcher = boundedFetch(
+    async () => {
+      const body = new ReadableStream({
+        start(controller) {
+          controller.error(new TypeError('synthetic body failure'))
+        },
+      })
+      return new Response(body)
+    },
+    () => {},
+  )
+  const client = createClient<paths>({ baseUrl: 'http://localhost', fetch: fetcher })
+  await assert.rejects(
+    client.GET('/api/v1/auth/me'),
+    (error) => error instanceof ResponseReadError && error.message === '读取服务器响应中断。',
+  )
+  const waiting = boundedFetch(
+    async (request) => {
+      const { signal } = request as Request
+      const body = new ReadableStream({
+        start(controller) {
+          signal.addEventListener(
+            'abort',
+            () => controller.error(new DOMException('body read aborted', 'AbortError')),
+            { once: true },
+          )
+        },
+      })
+      return new Response(body, { status: 503 })
+    },
+    () => {},
+  )
+  const waitingClient = createClient<paths>({ baseUrl: 'http://localhost', fetch: waiting })
+  const pending = waitingClient.GET('/api/v1/auth/me')
+  await flush()
+  deadline.abort(new DOMException('request deadline reached', 'TimeoutError'))
+  await assert.rejects(
+    pending,
+    (error) => error instanceof RequestTimeoutError && error.message === '读取响应超时。',
+  )
 })
 
 test('an old401 cannot expire a newly authenticated session', async () => {

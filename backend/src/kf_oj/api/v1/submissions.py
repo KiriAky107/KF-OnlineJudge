@@ -4,6 +4,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 
 from kf_oj.api.dependencies import current_principal, unsafe_principal
+from kf_oj.api.submission_errors import admission_http_error
 from kf_oj.contracts.judging import MAX_SOURCE_BYTES
 from kf_oj.contracts.judging_v2 import Language
 from kf_oj.contracts.submission_evidence import SubmissionSourceExcerpt
@@ -22,6 +23,7 @@ from kf_oj.contracts.submissions import (
 from kf_oj.infra.artifacts.store import ArtifactError
 from kf_oj.modules.identity.public import Principal
 from kf_oj.modules.submissions.public import (
+    AdmissionUnavailable,
     CancelUnavailable,
     IdempotencyConflict,
     SubmissionBusy,
@@ -47,8 +49,10 @@ async def create(
         result = await service.create(principal, body)
     except IdempotencyConflict:
         raise HTTPException(409, "idempotency request conflict") from None
-    except SubmissionBusy:
-        raise HTTPException(429, "pending submission capacity exhausted") from None
+    except SubmissionBusy as error:
+        raise HTTPException(429, str(error)) from None
+    except AdmissionUnavailable as error:
+        raise admission_http_error(error) from None
     except SubmissionUnavailable:
         raise HTTPException(404, "submission capability unavailable") from None
     except ArtifactError:

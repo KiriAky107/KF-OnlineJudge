@@ -2259,6 +2259,7 @@ export interface components {
         };
         /** BatchDiagnosticView */
         BatchDiagnosticView: {
+            failure_code?: components["schemas"]["FailureCode"] | null;
             /**
              * Queue Deadline
              * Format: date-time
@@ -4247,6 +4248,7 @@ export interface components {
         };
         /** PublicDiagnosticView */
         PublicDiagnosticView: {
+            failure_code?: components["schemas"]["FailureCode"] | null;
             /**
              * Mode
              * @enum {string}

@@ -100,6 +100,7 @@ class DiagnosticRequest:
     sample_ordinal: int
     observation: DiagnosticObservation | None = None
     ubsan: UbsanObservation | None = None
+    failure_code: FailureCode | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -124,6 +125,7 @@ class BatchDiagnosticRequest:
     state: str
     queue_deadline: datetime
     summary: BatchDiagnosticSummary | None = None
+    failure_code: FailureCode | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -248,6 +250,7 @@ def _request(row: DiagnosticRequestRow, state: str | None = None) -> DiagnosticR
         row.sample_ordinal,
         observation,
         UbsanObservation.model_validate(row.ubsan) if row.ubsan is not None else None,
+        FailureCode(row.failure_code) if row.state == "failed" and row.failure_code else None,
     )
 
 
@@ -261,7 +264,13 @@ def _batch_request(row: DiagnosticRequestRow, state: str | None = None) -> Batch
             purpose=row.batch_purpose,
             outcome=row.batch_outcome,
         )
-    return BatchDiagnosticRequest(row.id, state or row.state, row.queue_deadline, summary)
+    return BatchDiagnosticRequest(
+        row.id,
+        state or row.state,
+        row.queue_deadline,
+        summary,
+        FailureCode(row.failure_code) if row.state == "failed" and row.failure_code else None,
+    )
 
 
 async def _lock(db: AsyncSession) -> None:

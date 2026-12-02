@@ -3,7 +3,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { useSession } from '../composables/useSession'
 import { clearIntents, hasMaintenance } from './intents'
-import { maintenanceError } from '../api/adminProblems'
+import { errorText } from '../api/transport'
 import zhCn from 'element-plus/es/locale/lang/zh-cn'
 import ThemeToggle from '../components/ThemeToggle.vue'
 import UiIcon from '../components/UiIcon.vue'
@@ -24,7 +24,7 @@ async function revalidate() {
     await session.refresh()
     identityError.value = ''
   } catch (e) {
-    identityError.value = maintenanceError(e)
+    identityError.value = errorText(e)
     await router.replace('/unavailable')
   }
 }
@@ -34,7 +34,7 @@ async function logout() {
     clearIntents()
     await router.replace('/login')
   } catch (e) {
-    identityError.value = maintenanceError(e)
+    identityError.value = errorText(e)
   }
 }
 onMounted(() => {

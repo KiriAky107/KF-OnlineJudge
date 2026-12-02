@@ -2,7 +2,7 @@
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useSession } from '../composables/useSession'
-import { maintenanceError } from '../api/adminProblems'
+import { errorText } from '../api/transport'
 import { hasMaintenance } from './intents'
 const session = useSession(),
   router = useRouter()
@@ -18,7 +18,7 @@ async function login() {
     await session.login(username.value, password.value)
     await router.replace(hasMaintenance(session.user.value) ? '/problems' : '/forbidden')
   } catch (e) {
-    error.value = maintenanceError(e)
+    error.value = errorText(e)
   } finally {
     password.value = ''
     busy.value = false

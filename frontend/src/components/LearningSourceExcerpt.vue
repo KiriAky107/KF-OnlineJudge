@@ -56,7 +56,7 @@ async function preview() {
   } catch (cause) {
     if (signal.aborted) return
     error.value =
-      cause instanceof ApiError && cause.status === 422
+      cause instanceof ApiError && cause.reason === 'source excerpt outside selection limits'
         ? '请选择源码中的有效行号。一次最多预览 24 行，且不超过 2 KiB。'
         : errorText(cause)
   } finally {

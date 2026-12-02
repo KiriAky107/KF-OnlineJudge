@@ -514,8 +514,6 @@ let actionController: AbortController | undefined
 
 function feedback(cause: unknown) {
   if (cause instanceof ApiError && cause.status === 403) void recheck()
-  if (cause instanceof ApiError && cause.status === 422) return '请检查技能参数、标识及授权设置。'
-  if (cause instanceof ApiError && cause.status === 409) return '当前运行或题目状态已变化，请刷新。'
   return errorText(cause)
 }
 
@@ -1024,11 +1022,7 @@ async function showPractice(question: string, requestId?: string, minutes?: numb
     practiceSource.value = result.evidence
     return true
   } catch (cause) {
-    if (!signal.aborted)
-      practiceNotice.value =
-        cause instanceof ApiError && cause.status === 404
-          ? '没有可用于这次请求的已确认错因。可以在「错因」里核对记录后重试。'
-          : feedback(cause)
+    if (!signal.aborted) practiceNotice.value = feedback(cause)
     return false
   } finally {
     if (!signal.aborted) {

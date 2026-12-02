@@ -96,7 +96,7 @@ async function decide(item: Review, action: Decision) {
   } catch (cause) {
     if (signal.aborted) return
     error.value =
-      cause instanceof ApiError && cause.status === 409
+      cause instanceof ApiError && cause.reason === 'skill version conflicts with current state'
         ? '此版本状态已变化，请刷新队列。'
         : errorText(cause)
   } finally {

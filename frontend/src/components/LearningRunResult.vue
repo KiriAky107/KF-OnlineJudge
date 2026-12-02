@@ -2,6 +2,7 @@
 import DisclosureHeading from './DisclosureHeading.vue'
 import type { components } from '../api/generated/schema'
 import { trainingRankingLabels } from '../api/trainingRanking'
+import { learningFailure } from '../lib/learningFailures'
 import { displayTime } from '../lib/presentation'
 import { comparisonCaseLabels } from '../lib/submissionReview'
 import JudgementStatus from './JudgementStatus.vue'
@@ -30,18 +31,17 @@ const labels: Record<Run['state'], string> = {
   succeeded: '已完成',
   failed: '执行失败',
 }
-const failures: Record<string, string> = {
-  evidence_unavailable: '当前账号在可查询范围内找不到这次提交。',
-  authorization_unavailable: '原登录会话或技能授权已失效。',
-  contest_in_progress: '比赛开始时，这条学习请求已停止。',
-  hint_level_unavailable: '当前提示等级超出允许范围，请刷新后选择允许的等级。',
-  tool_unavailable: '当前技能配置未授权所需工具。',
-  tool_arguments_invalid: '学习工具无法处理本次请求的参数。',
-  tool_result_invalid: '学习工具返回的结果未通过校验。',
-  tool_execution_failed: '学习工具执行失败，可稍后重新发起。',
-  tool_budget_exhausted: '本次运行已达到时间或调用额度。',
-  tool_timeout: '学习工具在限定时间内未返回。',
-  learning_attempts_exhausted: '运行已用完接续次数。',
+const modelIssues: Record<
+  Exclude<NonNullable<components['schemas']['GuidedHelpResult']['model_status']>, 'generated'>,
+  string
+> = {
+  unavailable: '模型服务未返回可用内容。',
+  uncertain: '未能确认模型上次是否返回。',
+  budget_exhausted: '模型调用额度已满。',
+  context_limit: '当前问题和必要证据超出模型上下文预算。',
+  output_limit: '模型输出达到上限。',
+  insufficient_evidence: '缺少生成模型回复所需的记录。',
+  source_model_unavailable: '源码分析需要可用的本机模型。',
 }
 const focusLabels = {
   wrong_answer: '答案错误',
@@ -70,24 +70,15 @@ const focusLabels = {
           :links="false"
           highlight-code
         />
-        <p v-else role="status">
-          {{
-            run.result.model_status === 'budget_exhausted'
-              ? '模型调用额度已满，请稍后再试。'
-              : run.result.model_status === 'output_limit'
-                ? '模型服务达到自身的输出上限，未返回完整答复。'
-                : run.result.model_status === 'source_model_unavailable'
-                  ? '源码分析需要可用的本机模型。'
-                  : run.result.model_status === 'context_limit'
-                    ? '当前问题和必要证据超出模型上下文预算。'
-                    : run.result.model_status === 'insufficient_evidence'
-                      ? '当前没有足够的记录生成模型回复。'
-                      : '模型暂未返回答复，请稍后重试。'
-          }}
+        <p
+          v-else-if="run.result.model_status && run.result.model_status !== 'generated'"
+          role="status"
+        >
+          {{ modelIssues[run.result.model_status] }}
         </p>
       </template>
-      <p v-else-if="run.failure_code" role="alert">
-        {{ failures[run.failure_code] ?? '未取得有效回复。' }}
+      <p v-else-if="run.state === 'failed'" role="alert">
+        {{ learningFailure(run.failure_code) }}
       </p>
       <p v-else-if="run.state === 'cancelled'" role="status">本次提问已取消。</p>
       <StatementMarkdown
@@ -142,8 +133,8 @@ const focusLabels = {
       <p v-if="!run.review_question" role="status">
         {{ labels[run.state] }} · {{ displayTime(run.created_at) }}
       </p>
-      <p v-if="run.failure_code" role="alert">
-        {{ failures[run.failure_code] ?? '运行未能取得有效结果。' }}
+      <p v-if="run.state === 'failed'" role="alert">
+        {{ learningFailure(run.failure_code) }}
       </p>
       <div v-if="['queued', 'running', 'retry_wait'].includes(run.state)">
         <el-button :disabled="busy" @click="$emit('cancel')">取消运行</el-button>

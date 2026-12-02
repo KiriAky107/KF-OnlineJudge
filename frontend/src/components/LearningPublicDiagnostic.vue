@@ -2,9 +2,10 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { api } from '../api/client'
+import { judgingFailure } from '../lib/judgingFailures'
 import type { components } from '../api/generated/schema'
 import { boundedPoll } from '../api/polling'
-import { ApiError, csrfHeaders, errorText, unwrap } from '../api/transport'
+import { ApiError, assertResponse, csrfHeaders, errorText, unwrap } from '../api/transport'
 import { diagnosticCategories } from '../lib/diagnostic'
 import { newRequestId } from '../lib/requestCrypto'
 import DisclosureHeading from './DisclosureHeading.vue'
@@ -149,6 +150,7 @@ const poll = boundedPoll({
 })
 
 function refresh() {
+  if (!requestId.value) return
   message.value = ''
   monitoring.value = true
   poll.start()
@@ -225,24 +227,28 @@ async function start() {
 }
 
 async function cancel() {
-  if (!requestId.value || sending.value) return
+  const id = requestId.value
+  if (!id || sending.value || !active.value) return
+  const { signal } = lifetime
   sending.value = true
   try {
-    const { response } = await api.POST('/api/v1/learning/agent/diagnostics/{request_id}/cancel', {
-      params: { path: { request_id: requestId.value } },
+    const response = await api.POST('/api/v1/learning/agent/diagnostics/{request_id}/cancel', {
+      params: { path: { request_id: id } },
       headers: csrfHeaders(),
-      signal: lifetime.signal,
+      signal,
     })
-    if (!response.ok) throw new ApiError(response.status)
-    if (!lifetime.signal.aborted) refresh()
+    if (signal.aborted || requestId.value !== id || !active.value) return
+    assertResponse(response)
+    refresh()
   } catch (cause) {
-    if (!lifetime.signal.aborted) message.value = errorText(cause)
+    if (!signal.aborted && requestId.value === id && active.value) message.value = errorText(cause)
   } finally {
     sending.value = false
   }
 }
 
 function reset() {
+  if (sending.value) return
   poll.pause()
   remember('')
   diagnostic.value = undefined
@@ -329,7 +335,13 @@ onBeforeUnmount(() => {
           </el-button>
         </div>
       </form>
-      <p v-if="diagnostic" class="small" role="status">{{ states[diagnostic.state] }}</p>
+      <p v-if="diagnostic" class="small" role="status">
+        {{
+          diagnostic.failure_code
+            ? judgingFailure(diagnostic.failure_code)
+            : states[diagnostic.state]
+        }}
+      </p>
       <section v-if="diagnostic?.state === 'observed'" class="diagnostic-card" aria-label="诊断卡">
         <h3>诊断卡 · 公开样例 {{ diagnostic.sample_ordinal + 1 }}</h3>
         <div>
@@ -411,7 +423,12 @@ onBeforeUnmount(() => {
         <el-button v-if="active && !monitoring" text :disabled="sending" @click="refresh">
           刷新状态
         </el-button>
-        <el-button v-if="!active && sampleCount" text :disabled="disabled" @click="reset">
+        <el-button
+          v-if="!active && sampleCount"
+          text
+          :disabled="disabled || sending"
+          @click="reset"
+        >
           再次诊断
         </el-button>
       </div>

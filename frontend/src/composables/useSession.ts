@@ -1,6 +1,6 @@
 import { readonly, ref } from 'vue'
 import { advanceAuthorization, api, onUnauthorized } from '../api/client'
-import { ApiError, csrfHeaders, unwrap } from '../api/transport'
+import { ApiError, assertResponse, csrfHeaders, unwrap } from '../api/transport'
 import type { components } from '../api/generated/schema'
 
 const user = ref<components['schemas']['CurrentUser'] | null>(null)
@@ -41,8 +41,7 @@ async function login(username: string, password: string) {
 async function logout() {
   advanceAuthorization()
   const response = await api.POST('/api/v1/auth/logout', { headers: csrfHeaders() })
-  if (!response.response.ok && response.response.status !== 401)
-    throw new ApiError(response.response.status)
+  if (response.response.status !== 401) assertResponse(response)
   generation++
   user.value = null
 }

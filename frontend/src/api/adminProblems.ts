@@ -1,5 +1,5 @@
 import { api, uploadApi } from './client'
-import { csrfHeaders, unwrap, ApiError } from './transport'
+import { csrfHeaders, unwrap } from './transport'
 import type { components } from './generated/schema'
 export type ImportDetail = components['schemas']['ProblemImportDetail']
 export type ManagedProblem = components['schemas']['MaintainedProblem']
@@ -144,19 +144,4 @@ export const adminProblems = {
         params: { query: { before, limit: 20 } },
       }),
     ),
-}
-
-export function maintenanceError(error: unknown): string {
-  if (error instanceof ApiError) {
-    const text: Record<number, string> = {
-      403: '维护权限已失效或请求未通过 CSRF 验证，请重新核对身份。',
-      408: '上传超过 30 秒期限，请重新选择文件并核对导入状态。',
-      409: '候选或活动版本已变化。请刷新并核对服务器状态后重新操作。',
-      413: '题包超出 64 MiB 限制。',
-      415: '请上传单层 ZIP 题包。',
-      503: '维护服务暂时不可用；操作凭据已保留，可核对后重试。',
-    }
-    return text[error.status] ?? error.message
-  }
-  return error instanceof Error ? error.message : '维护请求失败。'
 }
