@@ -28,6 +28,8 @@ export const apiErrorMessages = new Map([
   ['source storage unavailable', '源码暂时无法保存。'],
   ['invalid history request', '提交历史的筛选或分页参数无效。'],
   ['submission unavailable', '无法访问这条提交。'],
+  ['current evaluation is not terminal', '当前评测尚未结束。'],
+  ['rejudge operation belongs to another administrator', '此重评请求已由另一位管理员发起。'],
   ['submission comparison unavailable', '这两条提交无法比较。'],
   ['submission source unavailable', '无法访问这份提交源码。'],
   ['stored result unavailable', '已保存的评测结果暂时无法读取。'],

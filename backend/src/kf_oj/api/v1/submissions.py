@@ -3,6 +3,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 
+from kf_oj.api.admin_dependencies import maintenance_writer
 from kf_oj.api.dependencies import current_principal, unsafe_principal
 from kf_oj.api.submission_errors import admission_http_error
 from kf_oj.contracts.judging import MAX_SOURCE_BYTES
@@ -13,24 +14,58 @@ from kf_oj.contracts.submissions import (
     CancellationAccepted,
     CreateSubmission,
     ProblemSubmissionStatus,
+    QueueSubmissionRejudge,
     SubmissionActivity,
     SubmissionComparison,
     SubmissionCreated,
     SubmissionDetail,
+    SubmissionEvaluationPage,
     SubmissionPage,
     SubmissionSource,
 )
 from kf_oj.infra.artifacts.store import ArtifactError
-from kf_oj.modules.identity.public import Principal
+from kf_oj.modules.identity.public import AdministrationDenied, Principal
 from kf_oj.modules.submissions.public import (
     AdmissionUnavailable,
     CancelUnavailable,
     IdempotencyConflict,
+    RejudgeConflict,
     SubmissionBusy,
     SubmissionUnavailable,
 )
 
 router = APIRouter(prefix="/submissions", tags=["submissions"])
+admin_router = APIRouter(prefix="/admin/submissions", tags=["submission-maintenance"])
+
+
+@admin_router.post("/{submission_id}/rejudge", status_code=202, response_model=SubmissionCreated)
+async def rejudge(
+    submission_id: UUID,
+    body: QueueSubmissionRejudge,
+    request: Request,
+    principal: Annotated[Principal, Depends(maintenance_writer)],
+):
+    if request.headers.get("content-type", "").split(";", 1)[0] != "application/json":
+        raise HTTPException(415, "JSON request required")
+    service = getattr(request.app.state, "submissions", None)
+    if service is None:
+        raise HTTPException(503, "submission service unavailable")
+    try:
+        return await service.rejudge(principal, submission_id, body.operation_id)
+    except AdministrationDenied:
+        raise HTTPException(403, "administrator required") from None
+    except RejudgeConflict as error:
+        raise HTTPException(409, str(error)) from None
+    except SubmissionBusy as error:
+        raise HTTPException(429, str(error)) from None
+    except AdmissionUnavailable as error:
+        raise admission_http_error(error) from None
+    except SubmissionUnavailable:
+        raise HTTPException(404, "submission unavailable") from None
+    except ArtifactError:
+        raise HTTPException(503, "stored source unavailable") from None
+    except ValueError:
+        raise HTTPException(422, "submission outside admission policy") from None
 
 
 @router.post("", status_code=201, response_model=SubmissionCreated)
@@ -115,13 +150,28 @@ async def detail(
     submission_id: UUID,
     request: Request,
     principal: Annotated[Principal, Depends(current_principal)],
+    evaluation_id: UUID | None = None,
 ):
     try:
-        return await queries(request).detail(principal, submission_id)
+        return await queries(request).detail(principal, submission_id, evaluation_id)
     except SubmissionUnavailable:
         raise HTTPException(404, "submission unavailable") from None
     except ValueError:
         raise HTTPException(503, "stored result unavailable") from None
+
+
+@router.get("/{submission_id}/evaluations", response_model=SubmissionEvaluationPage)
+async def evaluation_history(
+    submission_id: UUID,
+    request: Request,
+    principal: Annotated[Principal, Depends(current_principal)],
+    after: UUID | None = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+):
+    try:
+        return await queries(request).evaluation_history(principal, submission_id, after, limit)
+    except SubmissionUnavailable:
+        raise HTTPException(404, "submission unavailable") from None
 
 
 @router.get("/{submission_id}/compare/{other_id}", response_model=SubmissionComparison)

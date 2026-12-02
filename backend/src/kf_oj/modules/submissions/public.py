@@ -22,6 +22,10 @@ class SubmissionUnavailable(ValueError):
     pass
 
 
+class RejudgeConflict(ValueError):
+    pass
+
+
 class AdmissionUnavailable(SubmissionUnavailable):
     def __init__(self, reason: Literal["judge", "problem", "language"]):
         super().__init__(reason)

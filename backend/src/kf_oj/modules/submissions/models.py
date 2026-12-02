@@ -158,11 +158,37 @@ class Evaluation(CreatedAt, Base):
             name="active_attempt",
         ),
         Index("ix_evaluations_recovery", "state", "not_before", "id"),
+        CheckConstraint(
+            "(rejudge_operation_id IS NULL) = (rejudge_actor_id IS NULL) "
+            "AND (rejudge_operation_id IS NULL OR submission_id IS NOT NULL) "
+            "AND (submission_id IS NOT NULL OR is_current)",
+            name="rejudge_binding",
+        ),
+        Index(
+            "uq_evaluations_current_submission",
+            "submission_id",
+            unique=True,
+            postgresql_where=text("submission_id IS NOT NULL AND is_current"),
+        ),
+        Index(
+            "uq_evaluations_original_submission",
+            "submission_id",
+            unique=True,
+            postgresql_where=text("submission_id IS NOT NULL AND rejudge_operation_id IS NULL"),
+        ),
+        UniqueConstraint(
+            "submission_id", "rejudge_operation_id", name="uq_evaluations_rejudge_operation"
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True)
-    submission_id: Mapped[UUID | None] = mapped_column(unique=True)
+    submission_id: Mapped[UUID | None]
     self_test_id: Mapped[UUID | None] = mapped_column(unique=True)
+    is_current: Mapped[bool] = mapped_column(server_default=text("true"))
+    rejudge_operation_id: Mapped[UUID | None]
+    rejudge_actor_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("accounts.id", name="fk_evaluations_rejudge_actor")
+    )
     problem_version_id: Mapped[UUID]
     state: Mapped[str] = mapped_column(String(16), server_default="queued")
     fencing_version: Mapped[int] = mapped_column(BigInteger, server_default="0")

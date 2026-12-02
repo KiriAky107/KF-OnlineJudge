@@ -18,7 +18,12 @@ import { useSiteTheme } from '../composables/useSiteTheme'
 import { editorThemePresets, savedEditorTheme, type EditorTheme } from '../lib/editorHighlighting'
 import { languageLabels } from '../composables/useCodeDraft'
 const CodeEditor = defineAsyncComponent(() => import('./CodeEditor.vue'))
-const props = defineProps<{ submissionId: string; embedded?: boolean; theme?: EditorTheme }>()
+const props = defineProps<{
+  submissionId: string
+  evaluationId?: string
+  embedded?: boolean
+  theme?: EditorTheme
+}>()
 const choices = savedEditorTheme()
 const { theme: siteTheme } = useSiteTheme()
 const sourceTheme = computed(
@@ -83,12 +88,13 @@ function reset() {
     return
   }
   const submissionId = props.submissionId
+  const evaluationId = props.evaluationId
   poll = boundedPoll({
     ...activeJudgementPolling,
     load: async (signal) =>
       unwrap(
         await api.GET('/api/v1/submissions/{submission_id}', {
-          params: { path: { submission_id: submissionId } },
+          params: { path: { submission_id: submissionId }, query: { evaluation_id: evaluationId } },
           signal,
         }),
       ),
@@ -126,7 +132,7 @@ function refresh() {
   poll.start()
 }
 async function cancel() {
-  if (cancelling.value || !submission.value) return
+  if (props.evaluationId || cancelling.value || !submission.value) return
   const current = generation
   cancelling.value = true
   try {
@@ -177,7 +183,7 @@ async function copySource() {
     if (current === generation) copyStatus.value = '请在源码区域选中并复制。'
   }
 }
-watch([() => props.submissionId, () => session.user.value?.id], reset, {
+watch([() => props.submissionId, () => props.evaluationId, () => session.user.value?.id], reset, {
   immediate: true,
   flush: 'sync',
 })
@@ -220,7 +226,11 @@ onBeforeUnmount(() => {
           </div>
           <div class="submission-actions">
             <el-button size="small" @click="refresh">刷新状态</el-button>
-            <el-button v-if="!terminal" size="small" :loading="cancelling" @click="cancel"
+            <el-button
+              v-if="!evaluationId && !terminal"
+              size="small"
+              :loading="cancelling"
+              @click="cancel"
               >取消评测</el-button
             >
             <RouterLink
@@ -258,13 +268,13 @@ onBeforeUnmount(() => {
           <RouterLink :to="'/problems/' + submission.problem_version_id">返回题目版本</RouterLink>
           <RouterLink v-if="!embedded" to="/submissions">个人提交</RouterLink>
           <RouterLink
-            v-if="!embedded"
+            v-if="!embedded && !evaluationId"
             :to="{ path: '/trainings/assistant', query: { submission: id } }"
           >
             针对这次提交答疑
           </RouterLink>
           <RouterLink
-            v-if="!embedded"
+            v-if="!embedded && !evaluationId"
             :to="{
               path: '/trainings/assistant',
               query: { submission: id, purpose: 'submission_review' },
@@ -307,7 +317,7 @@ onBeforeUnmount(() => {
       <p v-else-if="terminal" class="submission-feedback">本次提交没有执行报告。</p>
 
       <SubmissionPerformance
-        v-if="terminal && submission.verdict === 'accepted'"
+        v-if="!evaluationId && terminal && submission.verdict === 'accepted'"
         :submission-id="id"
       />
 
@@ -354,7 +364,7 @@ onBeforeUnmount(() => {
         <p v-if="sourceError" role="alert">
           {{ sourceError }} <el-button size="small" @click="readSource">重试</el-button>
         </p>
-        <SubmissionReview class="source-review" :submission="submission" />
+        <SubmissionReview v-if="!evaluationId" class="source-review" :submission="submission" />
         <div
           v-if="source !== null"
           class="submission-source-code"

@@ -47,6 +47,10 @@ class SubmissionCreated(WireModel):
     created_at: datetime
 
 
+class QueueSubmissionRejudge(WireModel):
+    operation_id: Identifier
+
+
 class SubmissionSummary(SubmissionCreated):
     updated_at: datetime
     attempts: int
@@ -73,6 +77,19 @@ class PublicJudgement(WireModel):
 
 class SubmissionDetail(SubmissionSummary):
     result: PublicJudgement | None
+
+
+class SubmissionEvaluationRevision(WireModel):
+    evaluation_id: Identifier
+    created_at: datetime
+    state: EvaluationState
+    verdict: Verdict | None
+    is_current: bool
+
+
+class SubmissionEvaluationPage(WireModel):
+    items: tuple[SubmissionEvaluationRevision, ...]
+    next_after: Identifier | None
 
 
 class SubmissionComparison(WireModel):

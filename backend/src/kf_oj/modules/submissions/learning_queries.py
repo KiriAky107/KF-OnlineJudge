@@ -77,8 +77,8 @@ async def recent_versions(session, principal, *, since, as_of=None):
     )
 
 
-def owned(principal):
-    return (
+def owned(principal, *, initial=True):
+    query = (
         select(
             Submission.id.label("submission_id"),
             Evaluation.id.label("evaluation_id"),
@@ -93,6 +93,10 @@ def owned(principal):
         .join(Evaluation, Evaluation.submission_id == Submission.id)
         .where(Submission.account_id == principal.account_id)
     )
+    # Learning histories count the original practice attempt once.
+    if initial:
+        query = query.where(Evaluation.rejudge_operation_id.is_(None))
+    return query
 
 
 def _record(row, *, as_of=None) -> LearningRecord:
@@ -176,7 +180,12 @@ async def accepted(session, principal, version_ids, *, as_of=None):
         return set()
     q = (
         select(Submission.problem_version_id)
-        .join(Evaluation, Evaluation.submission_id == Submission.id)
+        .join(
+            Evaluation,
+            and_(
+                Evaluation.submission_id == Submission.id, Evaluation.rejudge_operation_id.is_(None)
+            ),
+        )
         .where(
             Submission.account_id == principal.account_id,
             Submission.problem_version_id.in_(version_ids),
@@ -195,7 +204,7 @@ async def review_evaluation_category(
     session, principal, *, submission_id, evaluation_id, problem_version_id, as_of
 ) -> ReviewEvaluationCategory | None:
     verdict = await session.scalar(
-        owned(principal)
+        owned(principal, initial=False)
         .with_only_columns(Evaluation.verdict, maintain_column_froms=True)
         .where(
             Submission.id == submission_id,
@@ -255,7 +264,12 @@ async def practice(session, principal, version_ids, *, as_of):
             func.max(Submission.created_at).filter(Evaluation.verdict == "accepted"),
             func.min(Submission.created_at).filter(Evaluation.verdict == "accepted"),
         )
-        .join(Evaluation, Evaluation.submission_id == Submission.id)
+        .join(
+            Evaluation,
+            and_(
+                Evaluation.submission_id == Submission.id, Evaluation.rejudge_operation_id.is_(None)
+            ),
+        )
         .where(
             Submission.account_id == principal.account_id,
             Submission.problem_version_id.in_(version_ids),
@@ -292,7 +306,12 @@ async def progress(session, principal, version_ids, *, since, as_of=None):
     )
     ranked = (
         select(Submission.id.label("sid"), rank)
-        .join(Evaluation, Evaluation.submission_id == Submission.id)
+        .join(
+            Evaluation,
+            and_(
+                Evaluation.submission_id == Submission.id, Evaluation.rejudge_operation_id.is_(None)
+            ),
+        )
         .where(
             Submission.account_id == principal.account_id,
             Submission.problem_version_id.in_(version_ids),
@@ -348,7 +367,12 @@ async def training_item_activity(session, principal, items, *, as_of):
                 Submission.created_at <= as_of,
             ),
         )
-        .join(Evaluation, Evaluation.submission_id == Submission.id)
+        .join(
+            Evaluation,
+            and_(
+                Evaluation.submission_id == Submission.id, Evaluation.rejudge_operation_id.is_(None)
+            ),
+        )
         .where(_TRAINING_GRADES, Evaluation.updated_at <= as_of)
         .group_by(scope.c.item_id)
     )
@@ -362,7 +386,12 @@ async def team_verdict_totals(session, cohort, version_ids, *, as_of):
         select(Submission.problem_version_id.label("version_id"), Evaluation.verdict)
         .select_from(Submission)
         .join(cohort, cohort.c.account_id == Submission.account_id)
-        .join(Evaluation, Evaluation.submission_id == Submission.id)
+        .join(
+            Evaluation,
+            and_(
+                Evaluation.submission_id == Submission.id, Evaluation.rejudge_operation_id.is_(None)
+            ),
+        )
         .where(
             Submission.problem_version_id.in_(version_ids),
             Submission.created_at.between(cohort.c.since, as_of),
@@ -394,7 +423,12 @@ async def acceptance_totals(session, cohort) -> dict[str, TrainingAcceptanceTota
     grade = (
         select(1)
         .select_from(Submission)
-        .join(Evaluation, Evaluation.submission_id == Submission.id)
+        .join(
+            Evaluation,
+            and_(
+                Evaluation.submission_id == Submission.id, Evaluation.rejudge_operation_id.is_(None)
+            ),
+        )
         .where(
             Submission.account_id == cohort.c.account_id,
             Submission.problem_version_id == cohort.c.version_id,

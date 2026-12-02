@@ -24,6 +24,7 @@ from kf_oj.api.v1.router import router
 from kf_oj.api.v1.self_tests import router as self_test_router
 from kf_oj.api.v1.skill_drafts import router as skill_draft_router
 from kf_oj.api.v1.skill_publications import router as skill_publication_router
+from kf_oj.api.v1.submissions import admin_router as admin_submission_router
 from kf_oj.api.v1.submissions import router as submission_router
 from kf_oj.api.v1.teams import router as team_router
 from kf_oj.api.v1.worker_artifacts import router as worker_router
@@ -137,7 +138,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 )
                 if artifacts is not None:
                     app.state.submissions = SubmissionService(
-                        app.state.sessions, app.state.problems, artifacts, settings.judge_admission
+                        app.state.sessions,
+                        app.state.problems,
+                        artifacts,
+                        settings.judge_admission,
+                        app.state.identity,
                     )
                     app.state.self_tests = SelfTestService(
                         app.state.sessions, app.state.problems, artifacts, settings.judge_admission
@@ -264,6 +269,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(problems_router, prefix="/api/v1")
     app.include_router(worker_router, prefix="/api/v1")
     app.include_router(submission_router, prefix="/api/v1")
+    app.include_router(admin_submission_router, prefix="/api/v1")
     app.include_router(self_test_router, prefix="/api/v1")
     app.include_router(import_router, prefix="/api/v1")
     app.include_router(maintenance_router, prefix="/api/v1")

@@ -112,6 +112,7 @@ class SubmissionPerformanceQueries:
                             .where(
                                 Submission.id == submission_id,
                                 Submission.account_id == principal.account_id,
+                                Evaluation.is_current,
                             )
                         )
                     ).one_or_none()
@@ -172,7 +173,11 @@ class SubmissionPerformanceQueries:
                                 EvaluationPerformance.finished_at,
                                 EvaluationPerformance.evaluation_id,
                             )
-                            .where(EvaluationPerformance.comparison_group == group)
+                            .join(Evaluation, Evaluation.id == EvaluationPerformance.evaluation_id)
+                            .where(
+                                EvaluationPerformance.comparison_group == group,
+                                Evaluation.is_current,
+                            )
                             .order_by(
                                 EvaluationPerformance.finished_at.desc(),
                                 EvaluationPerformance.evaluation_id.desc(),
@@ -194,9 +199,13 @@ class SubmissionPerformanceQueries:
                         rows = (
                             await session.execute(
                                 select(column, EvaluationPerformance.finished_at)
+                                .join(
+                                    Evaluation, Evaluation.id == EvaluationPerformance.evaluation_id
+                                )
                                 .where(
                                     EvaluationPerformance.comparison_group == group,
-                                    EvaluationPerformance.evaluation_id != evaluation.id,
+                                    EvaluationPerformance.submission_id != submission.id,
+                                    Evaluation.is_current,
                                     column.is_not(None),
                                 )
                                 .order_by(

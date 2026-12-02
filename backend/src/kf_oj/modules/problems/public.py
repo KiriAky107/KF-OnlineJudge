@@ -88,7 +88,7 @@ class ProblemPort(Protocol):
     async def for_submission(self, session, version_id: UUID) -> JudgingVersion: ...
 
     async def for_accepted_execution(self, session, version_id: UUID) -> JudgingVersion:
-        """Require an already-validated live execution lease; allow a disabled published version."""
+        """For a validated execution lease or a rejudge authorized inside the write transaction."""
         ...
 
 

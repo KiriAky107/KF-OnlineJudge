@@ -6,6 +6,7 @@ export const adminSections = [
   { id: 'skill-reports', title: '技能举报', icon: 'trainings' },
   { id: 'learning-observations', title: '学习观察', icon: 'rankings' },
   { id: 'contests', title: '比赛管理', icon: 'contests' },
+  { id: 'submissions', title: '提交重评', icon: 'submissions' },
   { id: 'users', title: '用户管理', icon: 'teams' },
   { id: 'judges', title: '判题节点', icon: 'connection' },
   { id: 'settings', title: '站点设置', icon: 'settings' },

@@ -231,8 +231,8 @@ class ProblemService:
         return await self._judging_version(session, row)
 
     async def for_accepted_execution(self, session, version_id: UUID) -> JudgingVersion:
-        # Only WorkerAccess calls this after validating the current lease and its
-        # immutable submission/attempt binding; this is never a public UUID lookup.
+        # WorkerAccess validates the lease and binding. Rejudge verifies administrator
+        # authority and uses the original submission's immutable version.
         row = await repository.published_version(session, version_id)
         return await self._judging_version(session, row)
 

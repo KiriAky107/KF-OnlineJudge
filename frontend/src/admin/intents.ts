@@ -62,7 +62,7 @@ export function mutationIntent(
   return { owner, operation_id: makeId(), fingerprint, created: now }
 }
 const prefix = 'kf-admin-receipt-v1-'
-type IntentKind = 'import' | 'mutation' | 'revision'
+type IntentKind = 'import' | 'mutation' | 'revision' | 'rejudge'
 export function loadIntent<T>(kind: IntentKind): T | null {
   try {
     const value = localStorage.getItem(prefix + kind)
@@ -83,6 +83,7 @@ export function clearIntents() {
   saveIntent('import', null)
   saveIntent('mutation', null)
   saveIntent('revision', null)
+  saveIntent('rejudge', null)
 }
 export function hasMaintenance(
   user: { capabilities?: { problem_maintenance: boolean } } | null,

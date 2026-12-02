@@ -483,6 +483,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/submissions/{submission_id}/rejudge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Rejudge */
+        post: operations["rejudge_api_v1_admin_submissions__submission_id__rejudge_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/login": {
         parameters: {
             query?: never;
@@ -1631,6 +1648,23 @@ export interface paths {
         };
         /** Compare */
         get: operations["compare_api_v1_submissions__submission_id__compare__other_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/submissions/{submission_id}/evaluations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Evaluation History */
+        get: operations["evaluation_history_api_v1_submissions__submission_id__evaluations_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4380,6 +4414,14 @@ export interface components {
             /** Truncated */
             truncated: boolean;
         };
+        /** QueueSubmissionRejudge */
+        QueueSubmissionRejudge: {
+            /**
+             * Operation Id
+             * Format: uuid
+             */
+            operation_id: string;
+        };
         /** RatingChange */
         RatingChange: {
             /** Contest Key */
@@ -5177,6 +5219,34 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+            verdict: components["schemas"]["Verdict"] | null;
+        };
+        /** SubmissionEvaluationPage */
+        SubmissionEvaluationPage: {
+            /** Items */
+            items: components["schemas"]["SubmissionEvaluationRevision"][];
+            /** Next After */
+            next_after: string | null;
+        };
+        /** SubmissionEvaluationRevision */
+        SubmissionEvaluationRevision: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Evaluation Id
+             * Format: uuid
+             */
+            evaluation_id: string;
+            /** Is Current */
+            is_current: boolean;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "queued" | "claimed" | "compiling" | "running" | "cancelling" | "finished" | "cancelled" | "failed";
             verdict: components["schemas"]["Verdict"] | null;
         };
         /** SubmissionPage */
@@ -6916,6 +6986,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SkillVersionReview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rejudge_api_v1_admin_submissions__submission_id__rejudge_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                submission_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QueueSubmissionRejudge"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubmissionCreated"];
                 };
             };
             /** @description Validation Error */
@@ -9358,7 +9463,9 @@ export interface operations {
     };
     detail_api_v1_submissions__submission_id__get: {
         parameters: {
-            query?: never;
+            query?: {
+                evaluation_id?: string | null;
+            };
             header?: never;
             path: {
                 submission_id: string;
@@ -9437,6 +9544,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SubmissionComparison"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    evaluation_history_api_v1_submissions__submission_id__evaluations_get: {
+        parameters: {
+            query?: {
+                after?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                submission_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubmissionEvaluationPage"];
                 };
             };
             /** @description Validation Error */

@@ -27,6 +27,8 @@ from kf_oj.contracts.submissions import (
     SubmissionActivityDay,
     SubmissionComparison,
     SubmissionDetail,
+    SubmissionEvaluationPage,
+    SubmissionEvaluationRevision,
     SubmissionPage,
     SubmissionProblemVersion,
     SubmissionSummary,
@@ -63,7 +65,7 @@ async def _oi_score(session, account_id: UUID, as_of: datetime) -> int | None:
     submissions = (
         select(Submission.problem_id, func.coalesce(func.sum(points), 0).label("points"))
         .select_from(Submission)
-        .join(Evaluation, Evaluation.submission_id == Submission.id)
+        .join(Evaluation, and_(Evaluation.submission_id == Submission.id, Evaluation.is_current))
         .join(scoring, scoring.c.id == Submission.problem_version_id)
         .join(
             JudgeAttempt,
@@ -114,7 +116,9 @@ async def catalog_counts(session, problem_ids: tuple[UUID, ...]) -> dict[UUID, C
             *(func.count().filter(trusted, Evaluation.verdict == verdict) for verdict in verdicts),
         )
         .select_from(Submission)
-        .outerjoin(Evaluation, Evaluation.submission_id == Submission.id)
+        .outerjoin(
+            Evaluation, and_(Evaluation.submission_id == Submission.id, Evaluation.is_current)
+        )
         .where(Submission.problem_id.in_(problem_ids))
         .group_by(Submission.problem_id)
     )
@@ -177,11 +181,15 @@ class SubmissionQueries:
         self.sessions, self.artifacts = sessions, artifacts
         self.cancellation = cancellation
 
-    def owned(self, principal: Principal, submission_id: UUID):
+    def owned(self, principal: Principal, submission_id: UUID, evaluation_id: UUID | None = None):
         return (
             select(Submission, Evaluation)
             .join(Evaluation, Evaluation.submission_id == Submission.id)
-            .where(Submission.id == submission_id, Submission.account_id == principal.account_id)
+            .where(
+                Submission.id == submission_id,
+                Submission.account_id == principal.account_id,
+                Evaluation.is_current if evaluation_id is None else Evaluation.id == evaluation_id,
+            )
         )
 
     async def page(
@@ -199,7 +207,7 @@ class SubmissionQueries:
         query = (
             select(Submission, Evaluation)
             .join(Evaluation, Evaluation.submission_id == Submission.id)
-            .where(Submission.account_id == principal.account_id)
+            .where(Submission.account_id == principal.account_id, Evaluation.is_current)
             .order_by(Submission.created_at.desc(), Submission.id.desc())
             .limit(limit + 1)
         )
@@ -256,7 +264,7 @@ class SubmissionQueries:
         solved = (
             select(entries.c.problem_id, entries.c.problem_version_id)
             .join(Evaluation, Evaluation.submission_id == entries.c.id)
-            .where(_VERIFIED_ACCEPTANCE, Evaluation.updated_at <= now)
+            .where(_VERIFIED_ACCEPTANCE, Evaluation.updated_at <= now, Evaluation.is_current)
             .ext(distinct_on(entries.c.problem_id))
             .order_by(entries.c.problem_id, entries.c.created_at.desc(), entries.c.id.desc())
             .subquery()
@@ -292,12 +300,57 @@ class SubmissionQueries:
             oi_score=oi_score,
         )
 
-    async def detail(self, principal: Principal, submission_id: UUID) -> SubmissionDetail:
+    async def detail(
+        self, principal: Principal, submission_id: UUID, evaluation_id: UUID | None = None
+    ) -> SubmissionDetail:
         async with self.sessions() as session:
-            row = (await session.execute(self.owned(principal, submission_id))).one_or_none()
+            row = (
+                await session.execute(self.owned(principal, submission_id, evaluation_id))
+            ).one_or_none()
         if row is None:
             raise SubmissionUnavailable("submission unavailable")
         return self._project_detail(*row)
+
+    async def evaluation_history(
+        self, principal: Principal, submission_id: UUID, after: UUID | None, limit: int
+    ) -> SubmissionEvaluationPage:
+        if not 1 <= limit <= 100:
+            raise ValueError("invalid evaluation history limit")
+        history = (
+            select(Evaluation)
+            .join(Submission, Evaluation.submission_id == Submission.id)
+            .where(Submission.id == submission_id, Submission.account_id == principal.account_id)
+        )
+        async with self.sessions() as session:
+            if after is not None:
+                cursor = await session.scalar(history.where(Evaluation.id == after))
+                if cursor is None:
+                    raise SubmissionUnavailable("submission evaluation unavailable")
+                history = history.where(
+                    tuple_(Evaluation.created_at, Evaluation.id) < (cursor.created_at, cursor.id)
+                )
+            evaluations = list(
+                await session.scalars(
+                    history.order_by(Evaluation.created_at.desc(), Evaluation.id.desc()).limit(
+                        limit + 1
+                    )
+                )
+            )
+        if not evaluations and after is None:
+            raise SubmissionUnavailable("submission evaluation unavailable")
+        return SubmissionEvaluationPage(
+            items=tuple(
+                SubmissionEvaluationRevision(
+                    evaluation_id=e.id,
+                    created_at=e.created_at,
+                    state=e.state,
+                    verdict=e.verdict if e.state in {"finished", "failed", "cancelled"} else None,
+                    is_current=e.is_current,
+                )
+                for e in evaluations[:limit]
+            ),
+            next_after=evaluations[limit - 1].id if len(evaluations) > limit else None,
+        )
 
     async def problem_status(
         self, principal: Principal, version_id: UUID
@@ -308,6 +361,7 @@ class SubmissionQueries:
             .where(
                 Submission.account_id == principal.account_id,
                 Submission.problem_version_id == version_id,
+                Evaluation.is_current,
             )
         )
         solved = (
@@ -403,6 +457,7 @@ class SubmissionQueries:
             .where(
                 Submission.account_id == principal.account_id,
                 Submission.created_at.between(since, as_of),
+                Evaluation.rejudge_operation_id.is_(None),
             )
             .order_by(Submission.created_at.desc(), Submission.id.desc())
         )
