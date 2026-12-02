@@ -3465,6 +3465,8 @@ export interface components {
              * @description Total likes on visible comments and replies
              */
             like_count: number;
+            /** Problem Code */
+            problem_code: string;
             /** Problem Title */
             problem_title: string;
             /**
@@ -3520,6 +3522,8 @@ export interface components {
              * @description Total likes on visible comments and replies
              */
             like_count: number;
+            /** Problem Code */
+            problem_code: string;
             /** Problem Title */
             problem_title: string;
             /**
@@ -8299,6 +8303,13 @@ export interface operations {
                     "application/json": components["schemas"]["DiscussionPage"];
                 };
             };
+            /** @description Forbidden. Confirmed participants receive 'discussions unavailable during contest' until the contest ends. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -8332,6 +8343,13 @@ export interface operations {
                     "application/json": components["schemas"]["DiscussionDetail"];
                 };
             };
+            /** @description Forbidden. Confirmed participants receive 'discussions unavailable during contest' until the contest ends. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -8362,6 +8380,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["DiscussionDetail"];
                 };
+            };
+            /** @description Forbidden. Confirmed participants receive 'discussions unavailable during contest' until the contest ends. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -8398,6 +8423,13 @@ export interface operations {
                     "application/json": components["schemas"]["DiscussionDetail"];
                 };
             };
+            /** @description Forbidden. Confirmed participants receive 'discussions unavailable during contest' until the contest ends. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -8422,6 +8454,13 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden. Confirmed participants receive 'discussions unavailable during contest' until the contest ends. */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -8461,6 +8500,13 @@ export interface operations {
                     "application/json": components["schemas"]["DiscussionCommentsPage"];
                 };
             };
+            /** @description Forbidden. Confirmed participants receive 'discussions unavailable during contest' until the contest ends. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -8495,6 +8541,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["DiscussionComment"];
                 };
+            };
+            /** @description Forbidden. Confirmed participants receive 'discussions unavailable during contest' until the contest ends. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -8532,6 +8585,13 @@ export interface operations {
                     "application/json": components["schemas"]["DiscussionComment"];
                 };
             };
+            /** @description Forbidden. Confirmed participants receive 'discussions unavailable during contest' until the contest ends. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -8557,6 +8617,13 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden. Confirmed participants receive 'discussions unavailable during contest' until the contest ends. */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -8597,6 +8664,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["DiscussionComment"];
                 };
+            };
+            /** @description Forbidden. Confirmed participants receive 'discussions unavailable during contest' until the contest ends. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

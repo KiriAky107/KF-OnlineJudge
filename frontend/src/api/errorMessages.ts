@@ -1,3 +1,5 @@
+export const discussionContestMessage = '比赛进行中，讨论与题解将在比赛结束后恢复。'
+
 export const apiErrorMessages = new Map([
   ['authentication required', '请登录。'],
   ['invalid credentials', '用户名或密码不正确。'],
@@ -121,6 +123,7 @@ export const apiErrorMessages = new Map([
   ['encoded upload unavailable', '上传请求不支持额外的内容编码。'],
   ['invalid archive length', '题包大小须为 1 字节至 64 MiB。'],
   ['canonical operation UUID required', '导入操作编号格式无效。'],
+  ['discussions unavailable during contest', discussionContestMessage],
   ['discussion_unavailable', '讨论已隐藏或不存在。'],
   ['comment_unavailable', '评论已隐藏或不存在。'],
   ['problem_version_unavailable', '该题目版本未公开。'],

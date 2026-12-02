@@ -39,6 +39,7 @@ def _posts(*, detail=False):
     query = select(
         Post.id,
         Post.problem_version_id,
+        public.c.slug.label("problem_code"),
         public.c.title.label("problem_title"),
         Post.kind,
         Post.title,

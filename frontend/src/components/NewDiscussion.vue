@@ -8,7 +8,7 @@ import DiscussionEditor from './DiscussionEditor.vue'
 
 const props = defineProps<{
   problem?: string
-  problemTitle?: string
+  problemLabel?: string
   owner: string
   defaultKind?: DiscussionKind
 }>()
@@ -61,7 +61,7 @@ onBeforeUnmount(() => request?.abort())
   >
     <el-form-item label="相关题目">
       <RouterLink v-if="problem" :to="'/problems/' + problem" class="text-link">{{
-        problemTitle || '查看当前题目'
+        problemLabel || '查看当前题目'
       }}</RouterLink>
       <el-select
         v-else

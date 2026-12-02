@@ -132,7 +132,7 @@ async function confirm() {
         <dd>{{ displayTime(contest.ends_at) }}</dd>
       </div>
     </dl>
-    <p>确认参赛后，上述时段内暂时停用此账号在全站的学习助手。比赛结束后自动恢复。</p>
+    <p>确认参赛后，上述时段内暂时停用此账号在全站的学习助手、讨论与题解。比赛结束后自动恢复。</p>
     <p v-if="contest.semantic_completion_enabled === false">比赛期间，比赛题目仅提供基础补全。</p>
     <p v-if="confirmed" role="status"><el-tag type="success">已确认参赛</el-tag></p>
     <p v-else-if="ended">比赛已结束。</p>

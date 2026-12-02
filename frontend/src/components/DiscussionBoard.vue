@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { EditPen, Search } from '@element-plus/icons-vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
@@ -9,7 +9,8 @@ import {
   type DiscussionSort,
 } from '../api/community'
 import type { components } from '../api/generated/schema'
-import { errorText } from '../api/transport'
+import { api } from '../api/client'
+import { errorText, unwrap } from '../api/transport'
 import DiscussionPager from './DiscussionPager.vue'
 import DiscussionThread from './DiscussionThread.vue'
 import NewDiscussion from './NewDiscussion.vue'
@@ -22,7 +23,41 @@ import { displayTime } from '../lib/presentation'
 const { user } = useSession()
 const route = useRoute()
 const router = useRouter()
-const props = defineProps<{ problem?: string; problemTitle?: string; embedded?: boolean }>()
+const props = defineProps<{
+  problem?: string
+  problemCode?: string
+  problemTitle?: string
+  embedded?: boolean
+}>()
+const legacyProblemLabel = ref('')
+const problemLabel = computed(() =>
+  props.problemCode
+    ? [props.problemCode, props.problemTitle].filter(Boolean).join(' · ')
+    : legacyProblemLabel.value || props.problemTitle,
+)
+// Older bookmarked lists identify the version without its public code.
+watch(
+  [() => props.problem, () => props.problemCode],
+  async ([id, code], _, cleanup) => {
+    legacyProblemLabel.value = ''
+    if (!id || code) return
+    const controller = new AbortController()
+    cleanup(() => controller.abort())
+    try {
+      const problem = unwrap(
+        await api.GET('/api/v1/problems/versions/{version_id}', {
+          params: { path: { version_id: id } },
+          signal: controller.signal,
+        }),
+      )
+      if (!controller.signal.aborted)
+        legacyProblemLabel.value = problem.slug + ' · ' + problem.title
+    } catch (cause) {
+      if (!controller.signal.aborted) error.value = errorText(cause)
+    }
+  },
+  { immediate: true },
+)
 const kind = ref<DiscussionKind | ''>('')
 const sort = ref<DiscussionSort>('latest')
 const selectedPost = ref<string>()
@@ -97,18 +132,16 @@ function backToList() {
         :key="user.id"
         :owner="user.id"
         :problem="problem"
-        :problem-title="problemTitle"
+        :problem-label="problemLabel"
         :default-kind="kind || undefined"
         @cancel="composing = false"
         @created="openPost"
       />
     </PanelCard>
-    <PanelCard v-else :title="problem ? '本题帖子' : '全部帖子'" icon="discussions">
+    <PanelCard v-else :title="problem ? problemLabel || '本题帖子' : '全部帖子'" icon="discussions">
       <template #actions>
         <template v-if="problem && !embedded">
-          <RouterLink class="text-link" :to="'/problems/' + problem">{{
-            problemTitle || '返回题目'
-          }}</RouterLink>
+          <RouterLink class="text-link" :to="'/problems/' + problem">返回题目</RouterLink>
           <RouterLink class="text-link" to="/discussions">全部题目</RouterLink>
         </template>
         <el-button v-if="user" size="small" type="primary" :icon="EditPen" @click="composing = true"
@@ -167,7 +200,7 @@ function backToList() {
             </h2>
             <p>
               <RouterLink v-if="!embedded" :to="'/problems/' + post.problem_version_id">{{
-                post.problem_title
+                post.problem_code + ' · ' + post.problem_title
               }}</RouterLink>
               <RouterLink :to="'/users/' + post.author_name">{{ post.author_name }}</RouterLink>
               <time :datetime="post.created_at">{{ displayTime(post.created_at) }}</time>

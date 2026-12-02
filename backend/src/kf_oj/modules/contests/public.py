@@ -22,13 +22,17 @@ def _registered_contests(account_id: UUID):
     )
 
 
-async def require_agent_access(db: AsyncSession, account_id: UUID) -> None:
+async def has_active_participation(db: AsyncSession, account_id: UUID) -> bool:
     now = datetime.now(UTC)
     active = _registered_contests(account_id).where(
         ScheduledContest.starts_at <= now,
         ScheduledContest.ends_at > now,
     )
-    if await db.scalar(select(active.exists())):
+    return bool(await db.scalar(select(active.exists())))
+
+
+async def require_agent_access(db: AsyncSession, account_id: UUID) -> None:
+    if await has_active_participation(db, account_id):
         raise AgentUnavailableDuringContest
 
 

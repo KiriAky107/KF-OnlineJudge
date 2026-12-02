@@ -31,6 +31,7 @@ import {
   VideoPlay,
 } from '@element-plus/icons-vue'
 import { api } from '../api/client'
+import { problemDiscussions } from '../api/community'
 import { csrfHeaders, errorText, unwrap } from '../api/transport'
 import { submissionIntent, type SubmissionInput } from '../api/submissionIntent'
 import { activeJudgementPolling, boundedPoll } from '../api/polling'
@@ -57,7 +58,7 @@ import { useSiteTheme } from '../composables/useSiteTheme'
 
 const props = defineProps<{ versionId?: string; trainingId?: string }>()
 const LearningAgent = defineAsyncComponent(() => import('./LearningAgentView.vue'))
-const DiscussionBoard = defineAsyncComponent(() => import('../components/DiscussionBoard.vue'))
+const DiscussionView = defineAsyncComponent(() => import('./DiscussionView.vue'))
 const route = useRoute()
 const router = useRouter()
 const id = props.versionId ?? String(route.params.id)
@@ -457,10 +458,7 @@ onBeforeUnmount(() => {
           <div class="problem-related-links">
             <RouterLink to="/submissions" class="text-link">查看个人提交记录</RouterLink>
             <RouterLink
-              :to="{
-                path: '/discussions',
-                query: { problem: problem.version_id, title: problem.title },
-              }"
+              :to="problemDiscussions(problem.version_id, problem.slug, problem.title)"
               class="text-link"
               >题目讨论与题解</RouterLink
             >
@@ -470,7 +468,12 @@ onBeforeUnmount(() => {
     </template>
     <template #discussions>
       <div class="workbench-detail">
-        <DiscussionBoard embedded :problem="problem.version_id" :problem-title="problem.title" />
+        <DiscussionView
+          embedded
+          :problem="problem.version_id"
+          :problem-code="problem.slug"
+          :problem-title="problem.title"
+        />
       </div>
     </template>
     <template #submissions>

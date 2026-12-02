@@ -16,6 +16,7 @@ export function notifyContestRegistration() {
 export function useContestAgentAccess() {
   const { user } = useSession()
   const blocked = ref(false)
+  const checking = ref(false)
   let timer: ReturnType<typeof setTimeout> | undefined
   let request: AbortController | undefined
 
@@ -40,7 +41,9 @@ export function useContestAgentAccess() {
         )
       }
     } catch {
-      // Authentication and access are still checked on every assistant request.
+      // Feature endpoints also enforce contest access.
+    } finally {
+      if (!signal.aborted) checking.value = false
     }
   }
 
@@ -54,6 +57,7 @@ export function useContestAgentAccess() {
       request?.abort()
       clearTimeout(timer)
       blocked.value = false
+      checking.value = Boolean(user.value)
       void recheck()
     },
     { immediate: true },
@@ -68,5 +72,5 @@ export function useContestAgentAccess() {
     window.removeEventListener('focus', recheck)
     window.removeEventListener('storage', syncRegistration)
   })
-  return { blocked, recheck }
+  return { blocked, checking, recheck }
 }

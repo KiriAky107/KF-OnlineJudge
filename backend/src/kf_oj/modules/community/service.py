@@ -1,5 +1,6 @@
 """Publishing, editing and moderating contributions on publicly available problem versions."""
 
+from contextlib import asynccontextmanager
 from datetime import timedelta
 from uuid import UUID, uuid5
 
@@ -20,6 +21,7 @@ from kf_oj.contracts.community import (
     EditDiscussionComment,
 )
 from kf_oj.contracts.site import SaveNotice, SiteNotice
+from kf_oj.modules.contests.public import has_active_participation
 from kf_oj.modules.identity.public import AdministrationPort, Principal
 from kf_oj.modules.problems.public import public_version_titles
 
@@ -129,6 +131,13 @@ class CommunityService:
                 .on_conflict_do_update(index_elements=[Notice.id], set_=values)
             )
 
+    @asynccontextmanager
+    async def _discussion_session(self, account_id: UUID | None):
+        async with self.sessions.begin() as db:
+            if account_id is not None and await has_active_participation(db, account_id):
+                raise CommunityPermissionDenied("discussions unavailable during contest")
+            yield db
+
     async def page(
         self,
         search: str,
@@ -136,24 +145,25 @@ class CommunityService:
         problem_version_id: UUID | None,
         offset: int,
         sort: DiscussionSort,
+        viewer_id: UUID | None,
     ) -> DiscussionPage:
-        async with self.sessions() as db:
+        async with self._discussion_session(viewer_id) as db:
             return await posts_page(db, search, kind, problem_version_id, offset, sort)
 
-    async def detail(self, post_id: UUID) -> DiscussionDetail:
-        async with self.sessions() as db:
+    async def detail(self, post_id: UUID, viewer_id: UUID | None) -> DiscussionDetail:
+        async with self._discussion_session(viewer_id) as db:
             return await post_detail(db, post_id)
 
     async def comments(
         self, post_id: UUID, offset: int, root_id: UUID | None, viewer_id: UUID | None
     ) -> DiscussionCommentsPage:
-        async with self.sessions() as db:
+        async with self._discussion_session(viewer_id) as db:
             return await comments_page(db, post_id, offset, root_id, viewer_id)
 
     async def create_post(self, principal: Principal, body: CreateDiscussion) -> DiscussionDetail:
         author = principal.account_id
         post_id = uuid5(author, f"community-post:{body.idempotency_key}")
-        async with self.sessions.begin() as db:
+        async with self._discussion_session(principal.account_id) as db:
             await self.identity.require_active_session(db, principal)
             await _lock_author(db, author)
             post = await db.scalar(
@@ -192,7 +202,7 @@ class CommunityService:
     async def edit_post(
         self, principal: Principal, post_id: UUID, body: EditDiscussion
     ) -> DiscussionDetail:
-        async with self.sessions.begin() as db:
+        async with self._discussion_session(principal.account_id) as db:
             await self.identity.require_active_session(db, principal)
             post = await _post(db, post_id, write=True)
             if post.author_id != principal.account_id:
@@ -220,7 +230,7 @@ class CommunityService:
     ) -> DiscussionComment:
         author = principal.account_id
         comment_id = uuid5(author, f"community-comment:{body.idempotency_key}")
-        async with self.sessions.begin() as db:
+        async with self._discussion_session(principal.account_id) as db:
             await self.identity.require_active_session(db, principal)
             await _lock_author(db, author)
             await _post(db, post_id)
@@ -257,7 +267,7 @@ class CommunityService:
     async def edit_comment(
         self, principal: Principal, post_id: UUID, comment_id: UUID, body: EditDiscussionComment
     ) -> DiscussionComment:
-        async with self.sessions.begin() as db:
+        async with self._discussion_session(principal.account_id) as db:
             await self.identity.require_active_session(db, principal)
             await _post(db, post_id)
             reply = await _reply(db, post_id, comment_id)
@@ -284,7 +294,7 @@ class CommunityService:
     async def set_like(
         self, principal: Principal, post_id: UUID, comment_id: UUID, liked: bool
     ) -> DiscussionComment:
-        async with self.sessions.begin() as db:
+        async with self._discussion_session(principal.account_id) as db:
             await self.identity.require_active_session(db, principal)
             await _post(db, post_id)
             await _reply(db, post_id, comment_id)
@@ -304,7 +314,7 @@ class CommunityService:
             return await comment_detail(db, comment_id, principal.account_id)
 
     async def hide_post(self, principal: Principal, post_id: UUID) -> None:
-        async with self.sessions.begin() as db:
+        async with self._discussion_session(principal.account_id) as db:
             if not await self.identity.require_active_session(db, principal):
                 raise CommunityPermissionDenied("community_moderation_forbidden")
             post = await _post(db, post_id, write=True, allow_hidden=True)
@@ -313,7 +323,7 @@ class CommunityService:
                 post.hidden_by = principal.account_id
 
     async def hide_comment(self, principal: Principal, post_id: UUID, comment_id: UUID) -> None:
-        async with self.sessions.begin() as db:
+        async with self._discussion_session(principal.account_id) as db:
             if not await self.identity.require_active_session(db, principal):
                 raise CommunityPermissionDenied("community_moderation_forbidden")
             await _post(db, post_id, write=True)

@@ -3062,6 +3062,10 @@
             "title": "Like Count",
             "type": "integer"
           },
+          "problem_code": {
+            "title": "Problem Code",
+            "type": "string"
+          },
           "problem_title": {
             "title": "Problem Title",
             "type": "string"
@@ -3089,6 +3093,7 @@
         "required": [
           "id",
           "problem_version_id",
+          "problem_code",
           "problem_title",
           "author_id",
           "author_name",
@@ -3174,6 +3179,10 @@
             "title": "Like Count",
             "type": "integer"
           },
+          "problem_code": {
+            "title": "Problem Code",
+            "type": "string"
+          },
           "problem_title": {
             "title": "Problem Title",
             "type": "string"
@@ -3201,6 +3210,7 @@
         "required": [
           "id",
           "problem_version_id",
+          "problem_code",
           "problem_title",
           "author_id",
           "author_name",
@@ -14251,6 +14261,9 @@
             },
             "description": "Successful Response"
           },
+          "403": {
+            "description": "Forbidden. Confirmed participants receive 'discussions unavailable during contest' until the contest ends."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -14290,6 +14303,9 @@
             },
             "description": "Successful Response"
           },
+          "403": {
+            "description": "Forbidden. Confirmed participants receive 'discussions unavailable during contest' until the contest ends."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -14325,6 +14341,9 @@
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "403": {
+            "description": "Forbidden. Confirmed participants receive 'discussions unavailable during contest' until the contest ends."
           },
           "422": {
             "content": {
@@ -14366,6 +14385,9 @@
               }
             },
             "description": "Successful Response"
+          },
+          "403": {
+            "description": "Forbidden. Confirmed participants receive 'discussions unavailable during contest' until the contest ends."
           },
           "422": {
             "content": {
@@ -14417,6 +14439,9 @@
               }
             },
             "description": "Successful Response"
+          },
+          "403": {
+            "description": "Forbidden. Confirmed participants receive 'discussions unavailable during contest' until the contest ends."
           },
           "422": {
             "content": {
@@ -14490,6 +14515,9 @@
             },
             "description": "Successful Response"
           },
+          "403": {
+            "description": "Forbidden. Confirmed participants receive 'discussions unavailable during contest' until the contest ends."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -14541,6 +14569,9 @@
             },
             "description": "Successful Response"
           },
+          "403": {
+            "description": "Forbidden. Confirmed participants receive 'discussions unavailable during contest' until the contest ends."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -14586,6 +14617,9 @@
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "403": {
+            "description": "Forbidden. Confirmed participants receive 'discussions unavailable during contest' until the contest ends."
           },
           "422": {
             "content": {
@@ -14647,6 +14681,9 @@
               }
             },
             "description": "Successful Response"
+          },
+          "403": {
+            "description": "Forbidden. Confirmed participants receive 'discussions unavailable during contest' until the contest ends."
           },
           "422": {
             "content": {
@@ -14710,6 +14747,9 @@
               }
             },
             "description": "Successful Response"
+          },
+          "403": {
+            "description": "Forbidden. Confirmed participants receive 'discussions unavailable during contest' until the contest ends."
           },
           "422": {
             "content": {

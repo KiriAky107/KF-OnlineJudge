@@ -6,6 +6,7 @@ import {
   createComment,
   editDiscussion,
   fetchDiscussion,
+  problemDiscussions,
   hideDiscussion,
   kindNames,
   listComments,
@@ -119,11 +120,14 @@ async function hide() {
     await hideDiscussion(id, scope.signal)
     if (!scope.signal.aborted && owner === user.value?.id) {
       if (embedded) emit('back')
-      else
-        await router.replace({
-          path: '/discussions',
-          query: { problem: post.value?.problem_version_id, title: post.value?.problem_title },
-        })
+      else if (post.value)
+        await router.replace(
+          problemDiscussions(
+            post.value.problem_version_id,
+            post.value.problem_code,
+            post.value.problem_title,
+          ),
+        )
     }
   } catch (cause) {
     if (!scope.signal.aborted && owner === user.value?.id) moderationError.value = errorText(cause)
@@ -141,10 +145,7 @@ async function hide() {
     <template v-if="post"
       ><span>/</span
       ><RouterLink
-        :to="{
-          path: '/discussions',
-          query: { problem: post.problem_version_id, title: post.problem_title },
-        }"
+        :to="problemDiscussions(post.problem_version_id, post.problem_code, post.problem_title)"
         >本题帖子</RouterLink
       ></template
     >
@@ -187,11 +188,8 @@ async function hide() {
           <RouterLink :to="'/users/' + post.author_name">{{ post.author_name }}</RouterLink>
           <time :datetime="post.created_at">{{ displayTime(post.created_at) }}</time>
           <span v-if="post.revision > 1">编辑于 {{ displayTime(post.updated_at) }}</span>
-          <RouterLink
-            v-if="!embedded"
-            class="text-link"
-            :to="'/problems/' + post.problem_version_id"
-            >{{ post.problem_title }}</RouterLink
+          <RouterLink class="text-link" :to="'/problems/' + post.problem_version_id"
+            >{{ post.problem_code }} · {{ post.problem_title }}</RouterLink
           >
         </div>
         <DiscussionEditor

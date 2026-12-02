@@ -9,6 +9,10 @@ export type CommentsPage = Schema['DiscussionCommentsPage']
 export type DiscussionKind = Discussion['kind']
 export const kindNames: Record<DiscussionKind, string> = { discussion: '讨论', solution: '题解' }
 
+export function problemDiscussions(problem: string, code: string, title: string) {
+  return { path: '/discussions', query: { problem, code, title } }
+}
+
 const discussions = '/api/v1/discussions'
 type DiscussionQuery = NonNullable<paths[typeof discussions]['get']['parameters']['query']>
 export type DiscussionSort = NonNullable<DiscussionQuery['sort']>

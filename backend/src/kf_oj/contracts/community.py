@@ -53,6 +53,7 @@ class EditDiscussionComment(WireModel):
 class DiscussionSummary(WireModel):
     id: UUID
     problem_version_id: UUID
+    problem_code: str
     problem_title: str
     author_id: UUID
     author_name: str

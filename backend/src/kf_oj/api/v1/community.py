@@ -27,7 +27,16 @@ from kf_oj.modules.community.service import (
 )
 from kf_oj.modules.identity.public import AuthenticationFailed, Principal
 
-router = APIRouter(prefix="/discussions", tags=["community"])
+router = APIRouter(
+    prefix="/discussions",
+    tags=["community"],
+    responses={
+        403: {
+            "description": "Forbidden. Confirmed participants receive "
+            "'discussions unavailable during contest' until the contest ends."
+        }
+    },
+)
 Writer = Annotated[Principal, Depends(unsafe_principal)]
 Offset = Annotated[int, Query(ge=0, le=2147483647)]
 
@@ -57,16 +66,31 @@ async def _action[Result](operation: Awaitable[Result]) -> Result:
         raise HTTPException(409, str(exc)) from None
 
 
+async def viewer_id(request: Request) -> UUID | None:
+    if token := request.cookies.get(SESSION_COOKIE):
+        try:
+            return (await identity_service(request).authenticate(token)).account_id
+        except AuthenticationFailed:
+            pass  # Expired sessions retain public read access.
+    return None
+
+
+Viewer = Annotated[UUID | None, Depends(viewer_id)]
+
+
 @router.get("", response_model=DiscussionPage)
 async def list_discussions(
     community: Community,
+    viewer: Viewer,
     search: Annotated[str, Query(max_length=120, pattern=r"^[^\x00]*$")] = "",
     kind: DiscussionKind | None = None,
     problem_version_id: UUID | None = None,
     offset: Offset = 0,
     sort: DiscussionSort = "latest",
 ):
-    return await _action(community.page(search.strip(), kind, problem_version_id, offset, sort))
+    return await _action(
+        community.page(search.strip(), kind, problem_version_id, offset, sort, viewer)
+    )
 
 
 @router.post("", response_model=DiscussionDetail, status_code=201)
@@ -75,8 +99,8 @@ async def create_discussion(body: CreateDiscussion, principal: Writer, community
 
 
 @router.get("/{discussion_id}", response_model=DiscussionDetail)
-async def get_discussion(discussion_id: UUID, community: Community):
-    return await _action(community.detail(discussion_id))
+async def get_discussion(discussion_id: UUID, community: Community, viewer: Viewer):
+    return await _action(community.detail(discussion_id, viewer))
 
 
 @router.put("/{discussion_id}", response_model=DiscussionDetail)
@@ -94,18 +118,12 @@ async def hide_discussion(discussion_id: UUID, principal: Writer, community: Com
 @router.get("/{discussion_id}/comments", response_model=DiscussionCommentsPage)
 async def list_discussion_comments(
     discussion_id: UUID,
-    request: Request,
+    viewer: Viewer,
     community: Community,
     offset: Offset = 0,
     root_id: UUID | None = None,
 ):
-    viewer_id = None
-    if token := request.cookies.get(SESSION_COOKIE):
-        try:
-            viewer_id = (await identity_service(request).authenticate(token)).account_id
-        except AuthenticationFailed:
-            pass  # Public comments remain readable after the visitor's session expires.
-    return await _action(community.comments(discussion_id, offset, root_id, viewer_id))
+    return await _action(community.comments(discussion_id, offset, root_id, viewer))
 
 
 @router.post("/{discussion_id}/comments", response_model=DiscussionComment, status_code=201)

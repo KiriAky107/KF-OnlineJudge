@@ -257,13 +257,13 @@ async def public_diagnostic_sample(
 
 
 def public_version_titles(*, version_id: UUID | None = None, lock: bool = False):
-    """Select only the version ID and title visible on the public problem page."""
+    """Select the version ID, title and problem code visible on the public problem page."""
     from sqlalchemy import select
 
     from .models import Problem, ProblemVersion
 
     query = (
-        select(ProblemVersion.id, ProblemVersion.title)
+        select(ProblemVersion.id, ProblemVersion.title, Problem.slug)
         .join(Problem, Problem.id == ProblemVersion.problem_id)
         .where(ProblemVersion.published_at.is_not(None), Problem.enabled.is_(True))
     )
