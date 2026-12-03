@@ -1,0 +1,205 @@
+<script setup lang="ts">
+import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { api } from '../api/client'
+import type { components } from '../api/generated/schema'
+import { assertResponse, csrfHeaders, errorText, unwrap } from '../api/transport'
+
+type Settings = components['schemas']['AdminSmtp']
+const draft = ref<Settings>()
+const password = ref('')
+const clearPassword = ref(false)
+const recipient = ref('')
+const savedEnabled = ref(false)
+const busy = ref(false)
+const status = ref('')
+const error = ref('')
+const controller = new AbortController()
+const { signal } = controller
+
+function accept(settings: Settings) {
+  draft.value = settings
+  savedEnabled.value = settings.enabled
+  password.value = ''
+  clearPassword.value = false
+}
+async function perform(action: () => Promise<void>) {
+  busy.value = true
+  status.value = error.value = ''
+  try {
+    await action()
+  } catch (cause) {
+    if (!signal.aborted) error.value = errorText(cause)
+  } finally {
+    busy.value = false
+  }
+}
+function save(settings: Settings) {
+  return perform(async () => {
+    const {
+      enabled,
+      verification_required,
+      host,
+      port,
+      encryption,
+      sender_name,
+      sender_email,
+      username,
+      html_template,
+    } = settings
+    accept(
+      unwrap(
+        await api.PUT('/api/v1/admin/smtp', {
+          headers: csrfHeaders(),
+          signal,
+          body: {
+            enabled,
+            verification_required: enabled && verification_required,
+            host,
+            port,
+            encryption,
+            sender_name,
+            sender_email: sender_email || null,
+            username,
+            html_template,
+            password: password.value || null,
+            clear_password: clearPassword.value,
+          },
+        }),
+      ),
+    )
+    status.value = '邮件设置已保存。'
+  })
+}
+function sendTest() {
+  return perform(async () => {
+    assertResponse(
+      await api.POST('/api/v1/admin/smtp/test', {
+        body: { email: recipient.value },
+        headers: csrfHeaders(),
+        signal,
+      }),
+    )
+    status.value = '测试邮件已由 SMTP 服务器接收，请检查收件箱。'
+  })
+}
+onMounted(() =>
+  perform(async () => accept(unwrap(await api.GET('/api/v1/admin/smtp', { signal })))),
+)
+onBeforeUnmount(() => controller.abort())
+</script>
+<template>
+  <div class="admin-management">
+    <header class="admin-page-heading">
+      <h1>注册邮件设置</h1>
+      <p>配置发件服务和验证码邮件，确认投递后即可开启注册邮箱验证。</p>
+    </header>
+    <form v-if="draft" class="admin-real-panel mail-form" @submit.prevent="save(draft)">
+      <h2>发件服务</h2>
+      <div class="admin-actions">
+        <label><input v-model="draft.enabled" type="checkbox" />启用 SMTP</label>
+        <label
+          ><input
+            v-model="draft.verification_required"
+            type="checkbox"
+            :disabled="!draft.enabled"
+          />注册时验证邮箱</label
+        >
+      </div>
+      <div class="mail-fields">
+        <label
+          >SMTP 主机<input
+            v-model.trim="draft.host"
+            maxlength="253"
+            :required="draft.enabled"
+            placeholder="smtp.example.org"
+        /></label>
+        <label
+          >端口<input v-model.number="draft.port" type="number" min="1" max="65535" required
+        /></label>
+        <label
+          >加密方式<select v-model="draft.encryption">
+            <option value="starttls">STARTTLS</option>
+            <option value="tls">隐式 TLS</option>
+            <option value="none">无加密（仅无认证中继）</option>
+          </select></label
+        >
+        <label>发件人名称<input v-model.trim="draft.sender_name" maxlength="100" /></label>
+        <label
+          >发件人邮箱<input
+            v-model.trim="draft.sender_email"
+            type="email"
+            maxlength="254"
+            :required="draft.enabled"
+        /></label>
+        <label
+          >SMTP 用户名<input v-model.trim="draft.username" autocomplete="off" maxlength="254"
+        /></label>
+        <label
+          >SMTP 密码<input
+            v-model="password"
+            type="password"
+            autocomplete="new-password"
+            maxlength="1024"
+            :disabled="clearPassword"
+            :placeholder="draft.password_configured ? '已设置，留空保留' : '使用 SMTP 认证时填写'"
+        /></label>
+        <label v-if="draft.password_configured" class="clear-password"
+          ><input v-model="clearPassword" type="checkbox" />清除已保存的密码</label
+        >
+      </div>
+      <h2>验证码邮件模板</h2>
+      <p v-pre class="admin-muted">
+        保留 {{ code }} 以插入验证码。{{ expires_minutes }} 会替换为有效分钟数。
+      </p>
+      <textarea
+        v-model="draft.html_template"
+        aria-label="HTML 邮件模板"
+        rows="4"
+        maxlength="16384"
+        required
+        spellcheck="false"
+      />
+      <button class="admin-primary" :disabled="busy">保存邮件设置</button>
+    </form>
+    <form v-if="draft" class="admin-real-panel" @submit.prevent="sendTest">
+      <h2>发送测试邮件</h2>
+      <p class="admin-muted">使用已保存的发件服务与模板。测试邮件中的验证码不能用于注册。</p>
+      <div class="admin-actions">
+        <label
+          >收件邮箱<input v-model.trim="recipient" type="email" maxlength="254" required
+        /></label>
+        <button :disabled="busy || !savedEnabled">发送测试邮件</button>
+      </div>
+    </form>
+    <p v-if="status" role="status" class="notice-strip">{{ status }}</p>
+    <p v-if="error" role="alert" class="notice-strip">{{ error }}</p>
+  </div>
+</template>
+<style scoped>
+.mail-fields {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 14px;
+}
+.mail-fields label:not(.clear-password) {
+  display: grid;
+  gap: 4px;
+}
+.mail-form input[type='checkbox'] {
+  min-height: auto;
+}
+.mail-form textarea {
+  width: 100%;
+  padding: 12px;
+  resize: vertical;
+  background: var(--surface-soft);
+  color: var(--body-ink);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  font: inherit;
+}
+.mail-form textarea:focus-visible {
+  outline: 2px solid var(--accent-border);
+}
+</style>

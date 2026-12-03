@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { type FormInstance, type FormRules } from 'element-plus'
 import { useSession } from '../composables/useSession'
@@ -9,9 +9,24 @@ const route = useRoute()
 const router = useRouter()
 const registering = computed(() => route.path === '/register')
 const form = ref<FormInstance>()
-const model = reactive({ username: '', password: '', nickname: '' })
+const model = reactive({ username: '', password: '', nickname: '', email: '', code: '' })
 const busy = ref(false)
 const registrationEnabled = ref<boolean>()
+const verificationRequired = ref(false)
+const sending = ref(false)
+const remaining = ref(0)
+const sentTo = ref('')
+let timer: number | undefined
+function countdown(seconds: number) {
+  window.clearInterval(timer)
+  const until = Date.now() + seconds * 1000
+  remaining.value = seconds
+  timer = window.setInterval(() => {
+    remaining.value = Math.max(0, Math.ceil((until - Date.now()) / 1000))
+    if (!remaining.value) window.clearInterval(timer)
+  }, 1000)
+}
+onBeforeUnmount(() => window.clearInterval(timer))
 const createdUsername = ref('')
 const error = ref(route.query.unavailable ? '无法连接登录服务。' : '')
 const rules: FormRules<typeof model> = {
@@ -23,6 +38,10 @@ const rules: FormRules<typeof model> = {
       trigger: 'blur',
     },
   ],
+  email: [{ required: true, type: 'email', message: '请输入有效的邮箱地址', trigger: 'blur' }],
+  code: [
+    { required: true, pattern: /^[0-9]{6}$/, message: '请输入邮件中的六位验证码', trigger: 'blur' },
+  ],
   password: [
     { required: true, min: 8, max: 128, message: '请输入 8 至 128 位密码', trigger: 'blur' },
   ],
@@ -30,11 +49,32 @@ const rules: FormRules<typeof model> = {
 onMounted(async () => {
   if (!registering.value) return
   try {
-    registrationEnabled.value = unwrap(await api.GET('/api/v1/auth/register')).enabled
+    const policy = unwrap(await api.GET('/api/v1/auth/register'))
+    registrationEnabled.value = policy.enabled
+    verificationRequired.value = policy.email_verification_required
   } catch (cause) {
     error.value = errorText(cause)
   }
 })
+
+async function sendCode() {
+  if (sending.value || remaining.value) return
+  if (!(await form.value?.validateField('email').catch(() => false))) return
+  sending.value = true
+  sentTo.value = error.value = ''
+  const email = model.email
+  try {
+    const result = await api.POST('/api/v1/auth/register/code', { body: { email } })
+    if (result.response.status === 429)
+      countdown(Number(result.response.headers.get('Retry-After')) || 60)
+    countdown(unwrap(result).retry_after_seconds)
+    sentTo.value = email
+  } catch (cause) {
+    error.value = errorText(cause)
+  } finally {
+    sending.value = false
+  }
+}
 
 async function submit() {
   if (busy.value) return
@@ -45,10 +85,17 @@ async function submit() {
     if (registering.value) {
       const account = unwrap(
         await api.POST('/api/v1/auth/register', {
-          body: { ...model, nickname: model.nickname.trim() || null },
+          body: {
+            username: model.username,
+            password: model.password,
+            nickname: model.nickname.trim() || null,
+            ...(verificationRequired.value ? { email: model.email, code: model.code } : {}),
+          },
         }),
       )
       model.password = ''
+      model.code = ''
+      sentTo.value = ''
       createdUsername.value = account.username
       return
     }
@@ -108,6 +155,39 @@ async function submit() {
             autocomplete="nickname"
             placeholder="留空时展示登录账号"
         /></el-form-item>
+        <template v-if="registering && verificationRequired">
+          <el-form-item label="注册邮箱" prop="email"
+            ><el-input
+              v-model.trim="model.email"
+              type="email"
+              maxlength="254"
+              autocomplete="email"
+              aria-label="注册邮箱"
+          /></el-form-item>
+          <el-form-item label="邮箱验证码" prop="code">
+            <div class="code-fields">
+              <el-input
+                v-model="model.code"
+                inputmode="numeric"
+                maxlength="6"
+                autocomplete="one-time-code"
+                aria-label="邮箱验证码"
+                placeholder="六位数字"
+              />
+              <el-button
+                native-type="button"
+                :disabled="sending || remaining > 0"
+                @click="sendCode"
+                >{{
+                  remaining ? remaining + ' 秒后重试' : sending ? '发送中…' : '获取验证码'
+                }}</el-button
+              >
+            </div>
+          </el-form-item>
+          <p v-if="sentTo" role="status" class="code-sent">
+            验证码已发送至 {{ sentTo }}，请检查收件箱。
+          </p>
+        </template>
         <el-form-item label="密码" prop="password"
           ><el-input
             v-model="model.password"
@@ -131,3 +211,17 @@ async function submit() {
     </section>
   </div>
 </template>
+
+<style scoped>
+.code-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  width: 100%;
+  gap: 8px;
+}
+.code-sent {
+  margin-bottom: 14px;
+  color: var(--secondary-ink);
+  font-size: 13px;
+}
+</style>
