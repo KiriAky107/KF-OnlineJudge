@@ -11,7 +11,12 @@ export default defineConfig(({ mode }) => {
         output: {
           onlyExplicitManualChunks: true,
           manualChunks(id) {
-            if (id.includes('/node_modules/monaco-editor/')) return 'monaco-editor'
+            // Keep Monaco's per-language tokenizer imports lazy even though the editor core is shared.
+            if (
+              id.includes('/node_modules/monaco-editor/') &&
+              !id.includes('/languages/definitions/')
+            )
+              return 'monaco-editor'
             // Group the shared table implementation without collecting the package's barrel exports.
             if (id.includes('/node_modules/element-plus/es/components/table/'))
               return 'element-plus-table'
