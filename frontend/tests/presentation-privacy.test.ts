@@ -57,6 +57,7 @@ test('maintenance views keep readable records without rendering raw internal ide
     archive_bytes: 1024,
   }
   const html = await renderTemplate('../src/admin/AdminProblems.vue', {
+    session: { user: { value: { role: 'admin' } } },
     displayTime,
     displayRuntimeVersion,
     importStateLabels,

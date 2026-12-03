@@ -7,6 +7,7 @@ export const adminSections = [
   { id: 'learning-observations', title: '学习观察', icon: 'rankings' },
   { id: 'contests', title: '比赛管理', icon: 'contests' },
   { id: 'submissions', title: '提交重评', icon: 'submissions' },
+  { id: 'accounts', title: '账号与权限管理', icon: 'teams' },
   { id: 'users', title: '批量账号管理', icon: 'teams' },
   { id: 'judges', title: '判题节点', icon: 'connection' },
   { id: 'notices', title: '站点公告', icon: 'bell' },

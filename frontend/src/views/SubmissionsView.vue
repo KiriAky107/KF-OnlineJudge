@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import LoginPrompt from '../components/LoginPrompt.vue'
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { api } from '../api/client'
 import { ApiError, errorText, unwrap } from '../api/transport'
 import { useSession } from '../composables/useSession'
@@ -17,6 +17,10 @@ const error = ref('')
 const notice = ref('')
 const loadingPage = ref(false)
 const session = useSession()
+const allAccounts = ref(false)
+const administrator = computed(() =>
+  ['admin', 'super_admin'].includes(session.user.value?.role ?? ''),
+)
 let poll: ReturnType<typeof boundedPoll<components['schemas']['SubmissionPage']>> | undefined
 function load(after?: string) {
   poll?.dispose()
@@ -28,7 +32,12 @@ function load(after?: string) {
   poll = boundedPoll({
     load: async (signal) =>
       unwrap(
-        await api.GET('/api/v1/submissions', { params: { query: { after, limit: 20 } }, signal }),
+        await api.GET('/api/v1/submissions', {
+          params: {
+            query: { after, limit: 20, all_accounts: administrator.value && allAccounts.value },
+          },
+          signal,
+        }),
       ),
     terminal: (value) =>
       value.items.every((s) => ['finished', 'failed', 'cancelled'].includes(s.state)),
@@ -48,6 +57,10 @@ function load(after?: string) {
   })
   visibility()
   poll.start()
+}
+function changeScope() {
+  previous.value = []
+  load()
 }
 function visibility() {
   poll?.visible(document.visibilityState === 'visible')
@@ -83,7 +96,10 @@ onBeforeUnmount(() => {
 })
 </script>
 <template>
-  <PageHeading title="个人提交" />
+  <PageHeading :title="administrator && allAccounts ? '全站提交' : '个人提交'" />
+  <label v-if="administrator" class="scope-switch"
+    ><el-switch v-model="allAccounts" @change="changeScope" /> 查看全站提交</label
+  >
   <PanelCard title="提交记录" icon="submissions"
     ><LoginPrompt v-if="!session.user.value">登录后查看个人提交</LoginPrompt>
     <p v-else-if="error" role="alert">{{ error }}</p>
@@ -92,6 +108,12 @@ onBeforeUnmount(() => {
       :data="page?.items ?? []"
       :empty-text="loadingPage ? '正在加载提交…' : '当前页没有提交'"
     >
+      <el-table-column
+        v-if="administrator && allAccounts"
+        prop="submitter"
+        label="提交账号"
+        min-width="130"
+      />
       <el-table-column label="提交" width="110"
         ><template #default="{ row }"
           ><RouterLink :to="'/submissions/' + row.submission_id" class="text-link"

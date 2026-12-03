@@ -182,6 +182,7 @@ async function loadImports(append = false) {
   }
 }
 async function loadAudit(append = false) {
+  if (session.user.value?.role === 'problem_admin') return
   const current = generation
   const page = await request((s) =>
     api.audit(s, append ? (auditBefore.value ?? undefined) : undefined),
@@ -696,7 +697,11 @@ function sampleText(encoded: string) {
         </p>
       </article>
     </section>
-    <section class="admin-real-panel" aria-labelledby="maintenance-audit-title">
+    <section
+      v-if="session.user.value?.role !== 'problem_admin'"
+      class="admin-real-panel"
+      aria-labelledby="maintenance-audit-title"
+    >
       <h2 id="maintenance-audit-title">维护审计</h2>
       <button :disabled="busy" @click="run(() => loadAudit())">刷新审计</button>
       <div class="admin-table-scroll" role="region" aria-label="维护审计列表" tabindex="0">

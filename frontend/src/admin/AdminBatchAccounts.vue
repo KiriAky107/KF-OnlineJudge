@@ -8,6 +8,8 @@ import type { components } from '../api/generated/schema'
 import { csrfHeaders, unwrap } from '../api/transport'
 import AccountBatchResult from './AccountBatchResult.vue'
 
+import { useSession } from '../composables/useSession'
+const { user } = useSession()
 type Schemas = components['schemas']
 type Section = 'password' | 'import' | 'range'
 const configured = ref<boolean>()
@@ -42,12 +44,14 @@ async function perform(section: Section, action: () => Promise<void>) {
     busy.value = undefined
   }
 }
-onMounted(() =>
-  perform('password', async () => {
-    const settings = unwrap(await api.GET('/api/v1/admin/accounts/default-password', { signal }))
-    configured.value = settings.configured
-    password.value = settings.password ?? ''
-  }),
+onMounted(
+  () =>
+    user.value?.role === 'super_admin' &&
+    perform('password', async () => {
+      const settings = unwrap(await api.GET('/api/v1/admin/accounts/default-password', { signal }))
+      configured.value = settings.configured
+      password.value = settings.password ?? ''
+    }),
 )
 onBeforeUnmount(() => controller.abort())
 
@@ -135,7 +139,7 @@ function download() {
       title="批量账号管理"
       description="导入已有名单，或按连续编号创建普通账号。每批最多 100 个，已有账号保持原样。"
     />
-    <form class="admin-real-panel" @submit.prevent="save">
+    <form v-if="user?.role === 'super_admin'" class="admin-real-panel" @submit.prevent="save">
       <h2>默认密码设置</h2>
       <p class="admin-muted">
         仅用于之后创建的账号。当前状态：<strong>{{

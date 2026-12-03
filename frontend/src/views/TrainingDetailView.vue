@@ -22,7 +22,9 @@ type FollowUpPace = Omit<components['schemas']['CreateTrainingFollowUp'], 'idemp
 const route = useRoute()
 const router = useRouter()
 const { user, refresh } = useSession()
-const canPublishOfficial = computed(() => user.value?.capabilities?.problem_maintenance === true)
+const canPublishOfficial = computed(
+  () => user.value?.role === 'admin' || user.value?.role === 'super_admin',
+)
 const training = ref<components['schemas']['TrainingDetail'] | null>(null)
 const confirmingPublication = ref(false)
 const publicationError = ref('')

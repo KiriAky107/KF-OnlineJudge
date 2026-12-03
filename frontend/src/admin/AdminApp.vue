@@ -6,7 +6,8 @@ import RouteOutlet from '../components/RouteOutlet.vue'
 import { useRoute, useRouter } from 'vue-router'
 import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { useSession } from '../composables/useSession'
-import { clearIntents, hasMaintenance } from './intents'
+import { clearIntents } from './intents'
+import { canOpenSection } from './roles'
 import { errorText } from '../api/transport'
 import zhCn from 'element-plus/es/locale/lang/zh-cn'
 import ThemeToggle from '../components/ThemeToggle.vue'
@@ -20,7 +21,11 @@ watch(session.user, (user) => {
   if (!user) {
     clearIntents()
     if (!route.meta.public) void router.replace({ path: '/login', query: { next: route.fullPath } })
-  } else if (!hasMaintenance(user) && !route.meta.public) void router.replace('/forbidden')
+  } else if (
+    !canOpenSection(user.role, route.path.split('/')[1] || 'overview') &&
+    !route.meta.public
+  )
+    void router.replace('/forbidden')
 })
 async function revalidate() {
   if (document.hidden || route.meta.public) return
@@ -72,7 +77,9 @@ onUnmounted(() => {
       </header>
       <nav class="admin-app-nav" aria-label="管理导航">
         <RouterLink
-          v-for="section in adminSections"
+          v-for="section in adminSections.filter((item) =>
+            canOpenSection(session.user.value?.role, item.id),
+          )"
           :key="section.id"
           :to="section.id === 'overview' ? '/' : '/' + section.id"
           :aria-label="section.title"

@@ -15,6 +15,7 @@ import {
   ElResult,
   ElSelect,
   ElSlider,
+  ElSwitch,
   ElTabPane,
   ElTable,
   ElTableColumn,
@@ -40,6 +41,7 @@ import 'element-plus/es/components/radio-group/style/css'
 import 'element-plus/es/components/result/style/css'
 import 'element-plus/es/components/select/style/css'
 import 'element-plus/es/components/slider/style/css'
+import 'element-plus/es/components/switch/style/css'
 import 'element-plus/es/components/table/style/css'
 import 'element-plus/es/components/tabs/style/css'
 import 'element-plus/es/components/tag/style/css'
@@ -61,6 +63,7 @@ export function registerUi(app: App) {
     ElResult,
     ElSelect,
     ElSlider,
+    ElSwitch,
     ElTabPane,
     ElTable,
     ElTableColumn,

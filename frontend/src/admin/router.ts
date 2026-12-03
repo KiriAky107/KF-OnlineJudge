@@ -2,7 +2,7 @@ import { trackNavigation } from '../router/progress'
 import { createRouter, createWebHashHistory } from 'vue-router'
 import { adminSections } from './navigation'
 import { useSession } from '../composables/useSession'
-import { hasMaintenance } from './intents'
+import { canOpenSection } from './roles'
 export const adminRouter = createRouter({
   history: createWebHashHistory('/admin/index.html'),
   scrollBehavior: () => ({ top: 0 }),
@@ -23,6 +23,7 @@ export const adminRouter = createRouter({
     { path: '/learning-observations', component: () => import('./AdminLearningObservations.vue') },
     { path: '/notices', component: () => import('./AdminNotices.vue') },
     { path: '/carousel', component: () => import('./AdminCarousel.vue') },
+    { path: '/accounts', component: () => import('./AdminAccounts.vue') },
     { path: '/users', component: () => import('./AdminBatchAccounts.vue') },
     { path: '/settings', component: () => import('./AdminSmtp.vue') },
     { path: '/contests', component: () => import('./AdminContestSettlement.vue') },
@@ -44,7 +45,9 @@ adminRouter.beforeEach(async (to) => {
   const session = useSession()
   try {
     if (!(await session.refresh())) return { path: '/login', query: { next: to.fullPath } }
-    return hasMaintenance(session.user.value) ? true : '/forbidden'
+    return canOpenSection(session.user.value?.role, to.path.split('/')[1] || 'overview')
+      ? true
+      : '/forbidden'
   } catch {
     return '/unavailable'
   }

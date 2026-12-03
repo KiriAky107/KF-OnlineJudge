@@ -222,7 +222,7 @@ onBeforeUnmount(() => {
           <div class="submission-actions">
             <el-button size="small" @click="refresh">刷新状态</el-button>
             <el-button
-              v-if="!evaluationId && !terminal"
+              v-if="submission.owned && !evaluationId && !terminal"
               size="small"
               :loading="cancelling"
               @click="cancel"
@@ -238,6 +238,10 @@ onBeforeUnmount(() => {
           </div>
         </div>
         <dl class="submission-facts">
+          <div v-if="!submission.owned">
+            <dt>提交账号</dt>
+            <dd>{{ submission.submitter }}</dd>
+          </div>
           <div>
             <dt>语言</dt>
             <dd>{{ languageLabels[editorLanguages[submission.language]] }}</dd>
@@ -263,13 +267,13 @@ onBeforeUnmount(() => {
           <RouterLink :to="'/problems/' + submission.problem_version_id">返回题目版本</RouterLink>
           <RouterLink v-if="!embedded" to="/submissions">个人提交</RouterLink>
           <RouterLink
-            v-if="!embedded && !evaluationId"
+            v-if="submission.owned && !embedded && !evaluationId"
             :to="{ path: '/trainings/assistant', query: { submission: id } }"
           >
             针对这次提交答疑
           </RouterLink>
           <RouterLink
-            v-if="!embedded && !evaluationId"
+            v-if="submission.owned && !embedded && !evaluationId"
             :to="{
               path: '/trainings/assistant',
               query: { submission: id, purpose: 'submission_review' },
@@ -359,7 +363,11 @@ onBeforeUnmount(() => {
         <p v-if="sourceError" role="alert">
           {{ sourceError }} <el-button size="small" @click="readSource">重试</el-button>
         </p>
-        <SubmissionReview v-if="!evaluationId" class="source-review" :submission="submission" />
+        <SubmissionReview
+          v-if="submission.owned && !evaluationId"
+          class="source-review"
+          :submission="submission"
+        />
         <div
           v-if="source !== null"
           class="submission-source-code"
