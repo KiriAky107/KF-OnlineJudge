@@ -52,6 +52,7 @@ class QueueSubmissionRejudge(WireModel):
 
 
 class SubmissionSummary(SubmissionCreated):
+    submitter: str | None = Field(default=None, exclude_if=lambda value: value is None)
     updated_at: datetime
     attempts: int
     verdict: Verdict | None
@@ -76,6 +77,7 @@ class PublicJudgement(WireModel):
 
 
 class SubmissionDetail(SubmissionSummary):
+    owned: bool = True
     result: PublicJudgement | None
 
 

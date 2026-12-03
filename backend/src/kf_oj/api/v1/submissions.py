@@ -3,7 +3,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 
-from kf_oj.api.admin_dependencies import maintenance_writer
+from kf_oj.api.admin_dependencies import administrator_writer
 from kf_oj.api.dependencies import current_principal, unsafe_principal
 from kf_oj.api.submission_errors import admission_http_error
 from kf_oj.contracts.judging import MAX_SOURCE_BYTES
@@ -43,7 +43,7 @@ async def rejudge(
     submission_id: UUID,
     body: QueueSubmissionRejudge,
     request: Request,
-    principal: Annotated[Principal, Depends(maintenance_writer)],
+    principal: Annotated[Principal, Depends(administrator_writer)],
 ):
     if request.headers.get("content-type", "").split(";", 1)[0] != "application/json":
         raise HTTPException(415, "JSON request required")
@@ -114,8 +114,11 @@ async def history(
     problem_version_id: UUID | None = None,
     language: Language | None = None,
     include_problem_versions: bool = False,
+    all_accounts: bool = False,
 ):
     try:
+        if all_accounts and not principal.is_administrator:
+            raise HTTPException(403, "administrator required")
         return await queries(request).page(
             principal,
             after,
@@ -123,6 +126,7 @@ async def history(
             problem_version_id,
             language,
             include_problem_versions=include_problem_versions,
+            all_accounts=all_accounts,
         )
     except ValueError:
         raise HTTPException(422, "invalid history request") from None
@@ -222,11 +226,7 @@ async def source(
 ):
     service = queries(request)
     try:
-        result = await service.detail(principal, submission_id)
-        data = await service.owned_source(principal, submission_id)
-        return SubmissionSource(
-            submission_id=submission_id, language=result.language, source=data.decode("utf-8")
-        )
+        return await service.visible_source(principal, submission_id)
     except SubmissionUnavailable:
         raise HTTPException(404, "submission unavailable") from None
     except ValueError:

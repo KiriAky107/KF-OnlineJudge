@@ -111,7 +111,8 @@ class SubmissionPerformanceQueries:
                             )
                             .where(
                                 Submission.id == submission_id,
-                                Submission.account_id == principal.account_id,
+                                principal.is_administrator
+                                or Submission.account_id == principal.account_id,
                                 Evaluation.is_current,
                             )
                         )

@@ -100,7 +100,7 @@ class RegistrationMail:
 
     async def settings(self, principal: Principal, body: SaveSmtp | None = None) -> AdminSmtp:
         async with self.sessions.begin() as db:
-            await self.authority.require_administrator(db, principal)
+            await self.authority.require_super_admin(db, principal)
             row = await db.get(MailSettings, 1, with_for_update=body is not None)
             if body is not None:
                 config = body.model_dump(exclude={"password", "clear_password"})
@@ -141,7 +141,7 @@ class RegistrationMail:
 
     async def test(self, principal: Principal, recipient: str) -> None:
         async with self.sessions.begin() as db:
-            await self.authority.require_administrator(db, principal)
+            await self.authority.require_super_admin(db, principal)
             row = await db.get(MailSettings, 1)
             config = self._view(row)
             if not config.enabled:

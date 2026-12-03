@@ -13,6 +13,7 @@ class RankingEntry(WireModel):
     rank: int
     username: str
     nickname: str | None
+    avatar_id: UUID | None = None
     solved: int
     submissions: int
     rating: int | None

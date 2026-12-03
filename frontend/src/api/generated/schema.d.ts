@@ -4,6 +4,23 @@
  */
 
 export interface paths {
+    "/api/v1/admin/accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Accounts */
+        get: operations["accounts_api_v1_admin_accounts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/accounts/default-password": {
         parameters: {
             query?: never;
@@ -60,6 +77,23 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/accounts/{account_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Edit Account */
+        patch: operations["edit_account_api_v1_admin_accounts__account_id__patch"];
         trace?: never;
     };
     "/api/v1/admin/carousel": {
@@ -716,6 +750,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/avatars/{avatar_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Avatar */
+        get: operations["avatar_api_v1_auth_avatars__avatar_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/login": {
         parameters: {
             query?: never;
@@ -767,6 +818,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/me/avatar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Upload Avatar */
+        put: operations["upload_avatar_api_v1_auth_me_avatar_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/me/nickname": {
         parameters: {
             query?: never;
@@ -777,6 +845,40 @@ export interface paths {
         get?: never;
         /** Set Nickname */
         put: operations["set_nickname_api_v1_auth_me_nickname_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/me/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change Password */
+        put: operations["change_password_api_v1_auth_me_password_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/me/privacy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Privacy */
+        put: operations["set_privacy_api_v1_auth_me_privacy_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -3043,6 +3145,28 @@ export interface components {
              */
             version_id: string;
         };
+        /** ChangeAuthority */
+        ChangeAuthority: {
+            /** Disabled */
+            disabled?: boolean | null;
+            /** Muted */
+            muted?: boolean | null;
+            /** Role */
+            role?: ("user" | "problem_admin" | "admin" | "super_admin") | null;
+        };
+        /** ChangePassword */
+        ChangePassword: {
+            /**
+             * New Password
+             * Format: password
+             */
+            new_password: string;
+            /**
+             * Old Password
+             * Format: password
+             */
+            old_password: string;
+        };
         /** ChangeProblemAvailability */
         ChangeProblemAvailability: {
             /**
@@ -3557,14 +3681,32 @@ export interface components {
         };
         /** CurrentUser */
         CurrentUser: {
+            /** Avatar Id */
+            avatar_id?: string | null;
             capabilities?: components["schemas"]["AccountCapabilities"];
             /**
              * Id
              * Format: uuid
              */
             id: string;
+            /**
+             * Muted
+             * @default false
+             */
+            muted: boolean;
             /** Nickname */
             nickname: string | null;
+            /**
+             * Profile Private
+             * @default false
+             */
+            profile_private: boolean;
+            /**
+             * Role
+             * @default user
+             * @enum {string}
+             */
+            role: "user" | "problem_admin" | "admin" | "super_admin";
             /** Username */
             username: string;
         };
@@ -3774,6 +3916,8 @@ export interface components {
             author_name: string;
             /** Author Nickname */
             author_nickname: string | null;
+            /** Avatar Id */
+            avatar_id?: string | null;
             /** Body */
             body: string;
             /**
@@ -3822,8 +3966,15 @@ export interface components {
             author_name: string;
             /** Author Nickname */
             author_nickname: string | null;
+            /** Avatar Id */
+            avatar_id?: string | null;
             /** Body */
             body: string;
+            /**
+             * Can Moderate
+             * @default false
+             */
+            can_moderate: boolean;
             /** Comment Count */
             comment_count: number;
             /**
@@ -3883,6 +4034,8 @@ export interface components {
             author_name: string;
             /** Author Nickname */
             author_nickname: string | null;
+            /** Avatar Id */
+            avatar_id?: string | null;
             /** Comment Count */
             comment_count: number;
             /**
@@ -4663,6 +4816,36 @@ export interface components {
              */
             schema_version: 1;
         };
+        /** ManagedAccount */
+        ManagedAccount: {
+            /** Avatar Id */
+            avatar_id?: string | null;
+            /** Disabled */
+            disabled: boolean;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Muted */
+            muted: boolean;
+            /** Nickname */
+            nickname: string | null;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "user" | "problem_admin" | "admin" | "super_admin";
+            /** Username */
+            username: string;
+        };
+        /** ManagedAccounts */
+        ManagedAccounts: {
+            /** Items */
+            items: components["schemas"]["ManagedAccount"][];
+            /** Next Offset */
+            next_offset: number | null;
+        };
         /** MistakePractice */
         MistakePractice: {
             /** Available Minutes */
@@ -5349,6 +5532,11 @@ export interface components {
             /** Solved */
             solved: boolean;
         };
+        /** ProfilePrivacy */
+        ProfilePrivacy: {
+            /** Profile Private */
+            profile_private: boolean;
+        };
         /** ProposedExercise */
         ProposedExercise: {
             /** Difficulty */
@@ -5470,6 +5658,8 @@ export interface components {
         };
         /** PublicProfile */
         PublicProfile: {
+            /** Avatar Id */
+            avatar_id?: string | null;
             /** Nickname */
             nickname: string | null;
             /** Username */
@@ -5560,6 +5750,8 @@ export interface components {
         };
         /** RankingEntry */
         RankingEntry: {
+            /** Avatar Id */
+            avatar_id?: string | null;
             /** Nickname */
             nickname: string | null;
             /** Rank */
@@ -6499,6 +6691,11 @@ export interface components {
             failure_code: components["schemas"]["FailureCode"] | null;
             language: components["schemas"]["kf_oj__contracts__judging_v2__Language"];
             /**
+             * Owned
+             * @default true
+             */
+            owned: boolean;
+            /**
              * Problem Version Id
              * Format: uuid
              */
@@ -6514,6 +6711,8 @@ export interface components {
              * Format: uuid
              */
             submission_id: string;
+            /** Submitter */
+            submitter?: string | null;
             /**
              * Updated At
              * Format: date-time
@@ -6698,6 +6897,8 @@ export interface components {
              * Format: uuid
              */
             submission_id: string;
+            /** Submitter */
+            submitter?: string | null;
             /**
              * Updated At
              * Format: date-time
@@ -6747,6 +6948,8 @@ export interface components {
              * Format: uuid
              */
             account_id: string;
+            /** Avatar Id */
+            avatar_id?: string | null;
             /** Nickname */
             nickname: string | null;
             /**
@@ -7307,6 +7510,54 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    accounts_api_v1_admin_accounts_get: {
+        parameters: {
+            query?: {
+                search?: string;
+                role?: ("user" | "problem_admin" | "admin" | "super_admin") | null;
+                offset?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManagedAccounts"];
+                };
+            };
+            /** @description Session required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Administrator required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     batch_password_status_api_v1_admin_accounts_default_password_get: {
         parameters: {
             query?: never;
@@ -7332,7 +7583,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Administrator required */
+            /** @description Super administrator required */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -7370,7 +7621,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Administrator required */
+            /** @description Super administrator required */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -7482,6 +7733,69 @@ export interface operations {
             };
         };
     };
+    edit_account_api_v1_admin_accounts__account_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangeAuthority"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManagedAccount"];
+                };
+            };
+            /** @description Session required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Super administrator required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Account unavailable */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Cannot disable or demote the acting super administrator */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     admin_carousel_api_v1_admin_carousel_get: {
         parameters: {
             query?: never;
@@ -7507,7 +7821,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Administrator required */
+            /** @description Super administrator required */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -7920,7 +8234,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Administrator required */
+            /** @description Super administrator required */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -8789,7 +9103,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Administrator required */
+            /** @description Super administrator required */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -8827,7 +9141,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Administrator required */
+            /** @description Super administrator required */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -8872,7 +9186,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Administrator required */
+            /** @description Super administrator required */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -8912,6 +9226,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SubmissionCreated"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    avatar_api_v1_auth_avatars__avatar_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                avatar_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/webp": string;
                 };
             };
             /** @description Validation Error */
@@ -8996,6 +9341,53 @@ export interface operations {
             };
         };
     };
+    upload_avatar_api_v1_auth_me_avatar_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "image/jpeg": string;
+                "image/png": string;
+                "image/webp": string;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CurrentUser"];
+                };
+            };
+            /** @description Image exceeds 2 MiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unsupported image media type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid or oversized image dimensions, animation or corrupt data */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     set_nickname_api_v1_auth_me_nickname_put: {
         parameters: {
             query?: never;
@@ -9031,6 +9423,72 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change_password_api_v1_auth_me_password_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangePassword"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_privacy_api_v1_auth_me_privacy_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProfilePrivacy"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CurrentUser"];
+                };
             };
             /** @description Validation Error */
             422: {
@@ -9190,6 +9648,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["PublicProfile"];
                 };
+            };
+            /** @description Private profile */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Public profile unavailable */
             404: {
@@ -11963,6 +12428,7 @@ export interface operations {
                 problem_version_id?: string | null;
                 language?: components["schemas"]["Language-Input"] | null;
                 include_problem_versions?: boolean;
+                all_accounts?: boolean;
             };
             header?: never;
             path?: never;

@@ -88,7 +88,7 @@ class BatchAccounts:
 
     async def settings(self, principal: Principal, body: SetBatchPassword | None = None):
         async with self.identity.sessions.begin() as db:
-            await self.identity.require_administrator(db, principal)
+            await self.identity.require_super_admin(db, principal)
             settings = await db.get(BatchSettings, 1, with_for_update=body is not None)
             if body:
                 settings.password_ciphertext = self._cipher().encrypt(

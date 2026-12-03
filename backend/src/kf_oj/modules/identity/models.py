@@ -41,6 +41,12 @@ class Account(CreatedAt, Base):
         CheckConstraint("username ~ '^[a-z0-9_]{3,24}$'", name="canonical_username"),
         CheckConstraint("char_length(password_hash) BETWEEN 40 AND 256", name="password_hash_size"),
         CheckConstraint("authorization_version >= 1", name="authorization_version"),
+        CheckConstraint(
+            "role IN ('user','problem_admin','admin','super_admin') "
+            "AND is_administrator = (role IN ('admin','super_admin'))",
+            name="role",
+        ),
+        CheckConstraint("(avatar_id IS NULL) = (avatar_data IS NULL)", name="avatar"),
         Index(
             "ix_accounts_active_administrators",
             "id",
@@ -51,11 +57,26 @@ class Account(CreatedAt, Base):
     id: Mapped[UUID] = mapped_column(primary_key=True)
     username: Mapped[str] = mapped_column(String(24), unique=True)
     nickname: Mapped[str | None] = mapped_column(String(40))
+    profile_private: Mapped[bool] = mapped_column(Boolean, server_default="false")
+    avatar_id: Mapped[UUID | None] = mapped_column(unique=True)
+    avatar_data: Mapped[bytes | None] = mapped_column(deferred=True)
+    role: Mapped[str] = mapped_column(String(16), server_default="user")
+    muted: Mapped[bool] = mapped_column(Boolean, server_default="false")
     email: Mapped[str | None] = mapped_column(String(254), unique=True)
     password_hash: Mapped[str] = mapped_column(Text)
     enabled: Mapped[bool] = mapped_column(Boolean, server_default="true")
     is_administrator: Mapped[bool] = mapped_column(Boolean, server_default="false")
     authorization_version: Mapped[int] = mapped_column(BigInteger, server_default="1")
+
+
+class AccountChange(CreatedAt, Base):
+    __tablename__ = "identity_account_changes"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, server_default=text("gen_random_uuid()"))
+    actor_id: Mapped[UUID] = mapped_column(ForeignKey("accounts.id"))
+    account_id: Mapped[UUID] = mapped_column(ForeignKey("accounts.id"))
+    previous: Mapped[dict] = mapped_column(JSONB)
+    current: Mapped[dict] = mapped_column(JSONB)
 
 
 class Session(CreatedAt, Base):

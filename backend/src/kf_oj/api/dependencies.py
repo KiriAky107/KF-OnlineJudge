@@ -48,3 +48,12 @@ async def unsafe_principal(
         return await identity.authenticate(request.cookies.get(SESSION_COOKIE), csrf_token=csrf)
     except AuthenticationFailed:
         raise HTTPException(403, "request authentication rejected") from None
+
+
+async def optional_principal(request: Request) -> Principal | None:
+    if token := request.cookies.get(SESSION_COOKIE):
+        try:
+            return await identity_service(request).authenticate(token)
+        except AuthenticationFailed:
+            pass
+    return None

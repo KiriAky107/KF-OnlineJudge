@@ -5,6 +5,8 @@ import re
 
 from starlette.responses import JSONResponse
 
+from kf_oj.contracts.identity import AVATAR_BYTE_LIMIT
+
 
 class BodyLimitMiddleware:
     def __init__(self, app):
@@ -30,6 +32,8 @@ class BodyLimitMiddleware:
         )
         if scope["path"].startswith("/api/v1/learning/agent/"):
             limit = 32 * 1024
+        if scope["path"] == "/api/v1/auth/me/avatar":
+            limit = AVATAR_BYTE_LIMIT
         if scope["path"] == "/api/v1/submissions":
             # Max256KiB UTF-8 source, worst-case JSON escaping plus bounded metadata.
             limit = 6 * 256 * 1024 + 8192

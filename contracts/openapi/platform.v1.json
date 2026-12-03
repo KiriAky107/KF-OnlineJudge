@@ -1395,6 +1395,79 @@
         "title": "CatalogProblem",
         "type": "object"
       },
+      "ChangeAuthority": {
+        "additionalProperties": false,
+        "properties": {
+          "disabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disabled"
+          },
+          "muted": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Muted"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "enum": [
+                  "user",
+                  "problem_admin",
+                  "admin",
+                  "super_admin"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          }
+        },
+        "title": "ChangeAuthority",
+        "type": "object"
+      },
+      "ChangePassword": {
+        "additionalProperties": false,
+        "properties": {
+          "new_password": {
+            "format": "password",
+            "maxLength": 128,
+            "minLength": 8,
+            "title": "New Password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "old_password": {
+            "format": "password",
+            "maxLength": 128,
+            "minLength": 8,
+            "title": "Old Password",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "old_password",
+          "new_password"
+        ],
+        "title": "ChangePassword",
+        "type": "object"
+      },
       "ChangeProblemAvailability": {
         "additionalProperties": false,
         "properties": {
@@ -2714,6 +2787,18 @@
       "CurrentUser": {
         "additionalProperties": false,
         "properties": {
+          "avatar_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avatar Id"
+          },
           "capabilities": {
             "$ref": "#/components/schemas/AccountCapabilities"
           },
@@ -2721,6 +2806,11 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "muted": {
+            "default": false,
+            "title": "Muted",
+            "type": "boolean"
           },
           "nickname": {
             "anyOf": [
@@ -2732,6 +2822,22 @@
               }
             ],
             "title": "Nickname"
+          },
+          "profile_private": {
+            "default": false,
+            "title": "Profile Private",
+            "type": "boolean"
+          },
+          "role": {
+            "default": "user",
+            "enum": [
+              "user",
+              "problem_admin",
+              "admin",
+              "super_admin"
+            ],
+            "title": "Role",
+            "type": "string"
           },
           "username": {
             "title": "Username",
@@ -3290,6 +3396,18 @@
             ],
             "title": "Author Nickname"
           },
+          "avatar_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avatar Id"
+          },
           "body": {
             "title": "Body",
             "type": "string"
@@ -3421,9 +3539,26 @@
             ],
             "title": "Author Nickname"
           },
+          "avatar_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avatar Id"
+          },
           "body": {
             "title": "Body",
             "type": "string"
+          },
+          "can_moderate": {
+            "default": false,
+            "title": "Can Moderate",
+            "type": "boolean"
           },
           "comment_count": {
             "minimum": 0.0,
@@ -3553,6 +3688,18 @@
               }
             ],
             "title": "Author Nickname"
+          },
+          "avatar_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avatar Id"
           },
           "comment_count": {
             "minimum": 0.0,
@@ -5725,6 +5872,100 @@
         "title": "MaintenanceReceipt",
         "type": "object"
       },
+      "ManagedAccount": {
+        "additionalProperties": false,
+        "properties": {
+          "avatar_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avatar Id"
+          },
+          "disabled": {
+            "title": "Disabled",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "muted": {
+            "title": "Muted",
+            "type": "boolean"
+          },
+          "nickname": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nickname"
+          },
+          "role": {
+            "enum": [
+              "user",
+              "problem_admin",
+              "admin",
+              "super_admin"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "username",
+          "nickname",
+          "id",
+          "role",
+          "disabled",
+          "muted"
+        ],
+        "title": "ManagedAccount",
+        "type": "object"
+      },
+      "ManagedAccounts": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ManagedAccount"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_offset": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Offset"
+          }
+        },
+        "required": [
+          "items",
+          "next_offset"
+        ],
+        "title": "ManagedAccounts",
+        "type": "object"
+      },
       "MistakePractice": {
         "additionalProperties": false,
         "properties": {
@@ -7523,6 +7764,20 @@
         "title": "ProblemSubmissionStatus",
         "type": "object"
       },
+      "ProfilePrivacy": {
+        "additionalProperties": false,
+        "properties": {
+          "profile_private": {
+            "title": "Profile Private",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "profile_private"
+        ],
+        "title": "ProfilePrivacy",
+        "type": "object"
+      },
       "ProposedExercise": {
         "additionalProperties": false,
         "properties": {
@@ -7914,6 +8169,18 @@
       "PublicProfile": {
         "additionalProperties": false,
         "properties": {
+          "avatar_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avatar Id"
+          },
           "nickname": {
             "anyOf": [
               {
@@ -8120,6 +8387,18 @@
       "RankingEntry": {
         "additionalProperties": false,
         "properties": {
+          "avatar_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avatar Id"
+          },
           "nickname": {
             "anyOf": [
               {
@@ -10605,6 +10884,11 @@
           "language": {
             "$ref": "#/components/schemas/kf_oj__contracts__judging_v2__Language"
           },
+          "owned": {
+            "default": true,
+            "title": "Owned",
+            "type": "boolean"
+          },
           "problem_version_id": {
             "format": "uuid",
             "title": "Problem Version Id",
@@ -10638,6 +10922,17 @@
             "format": "uuid",
             "title": "Submission Id",
             "type": "string"
+          },
+          "submitter": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submitter"
           },
           "updated_at": {
             "format": "date-time",
@@ -11144,6 +11439,17 @@
             "title": "Submission Id",
             "type": "string"
           },
+          "submitter": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submitter"
+          },
           "updated_at": {
             "format": "date-time",
             "title": "Updated At",
@@ -11273,6 +11579,18 @@
             "format": "uuid",
             "title": "Account Id",
             "type": "string"
+          },
+          "avatar_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avatar Id"
           },
           "nickname": {
             "anyOf": [
@@ -12873,6 +13191,101 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/admin/accounts": {
+      "get": {
+        "operationId": "accounts_api_v1_admin_accounts_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 40,
+              "title": "Search",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "role",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "user",
+                    "problem_admin",
+                    "admin",
+                    "super_admin"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Role"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManagedAccounts"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Session required"
+          },
+          "403": {
+            "description": "Administrator required"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Accounts",
+        "tags": [
+          "batch-accounts"
+        ]
+      }
+    },
     "/api/v1/admin/accounts/default-password": {
       "get": {
         "operationId": "batch_password_status_api_v1_admin_accounts_default_password_get",
@@ -12891,7 +13304,7 @@
             "description": "Session required"
           },
           "403": {
-            "description": "Administrator required"
+            "description": "Super administrator required"
           }
         },
         "summary": "Batch Password Status",
@@ -12926,7 +13339,7 @@
             "description": "Session required"
           },
           "403": {
-            "description": "Administrator required"
+            "description": "Super administrator required"
           },
           "422": {
             "content": {
@@ -13049,6 +13462,71 @@
         ]
       }
     },
+    "/api/v1/admin/accounts/{account_id}": {
+      "patch": {
+        "operationId": "edit_account_api_v1_admin_accounts__account_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeAuthority"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManagedAccount"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Session required"
+          },
+          "403": {
+            "description": "Super administrator required"
+          },
+          "404": {
+            "description": "Account unavailable"
+          },
+          "409": {
+            "description": "Cannot disable or demote the acting super administrator"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Edit Account",
+        "tags": [
+          "batch-accounts"
+        ]
+      }
+    },
     "/api/v1/admin/carousel": {
       "get": {
         "operationId": "admin_carousel_api_v1_admin_carousel_get",
@@ -13071,7 +13549,7 @@
             "description": "Session required"
           },
           "403": {
-            "description": "Administrator required"
+            "description": "Super administrator required"
           }
         },
         "summary": "Admin Carousel",
@@ -13650,7 +14128,7 @@
             "description": "Session required"
           },
           "403": {
-            "description": "Administrator required"
+            "description": "Super administrator required"
           },
           "422": {
             "content": {
@@ -14928,7 +15406,7 @@
             "description": "Session required"
           },
           "403": {
-            "description": "Administrator required"
+            "description": "Super administrator required"
           }
         },
         "summary": "Read Smtp",
@@ -14963,7 +15441,7 @@
             "description": "Session required"
           },
           "403": {
-            "description": "Administrator required"
+            "description": "Super administrator required"
           },
           "422": {
             "content": {
@@ -15003,7 +15481,7 @@
             "description": "Session required"
           },
           "403": {
-            "description": "Administrator required"
+            "description": "Super administrator required"
           },
           "422": {
             "content": {
@@ -15072,6 +15550,50 @@
         "summary": "Rejudge",
         "tags": [
           "submission-maintenance"
+        ]
+      }
+    },
+    "/api/v1/auth/avatars/{avatar_id}": {
+      "get": {
+        "operationId": "avatar_api_v1_auth_avatars__avatar_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "avatar_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Avatar Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/webp": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Avatar",
+        "tags": [
+          "identity"
         ]
       }
     },
@@ -15151,6 +15673,59 @@
         ]
       }
     },
+    "/api/v1/auth/me/avatar": {
+      "put": {
+        "operationId": "upload_avatar_api_v1_auth_me_avatar_put",
+        "requestBody": {
+          "content": {
+            "image/jpeg": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            },
+            "image/png": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            },
+            "image/webp": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CurrentUser"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "413": {
+            "description": "Image exceeds 2 MiB"
+          },
+          "415": {
+            "description": "Unsupported image media type"
+          },
+          "422": {
+            "description": "Invalid or oversized image dimensions, animation or corrupt data"
+          }
+        },
+        "summary": "Upload Avatar",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
     "/api/v1/auth/me/nickname": {
       "put": {
         "operationId": "set_nickname_api_v1_auth_me_nickname_put",
@@ -15193,6 +15768,88 @@
           }
         },
         "summary": "Set Nickname",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
+    "/api/v1/auth/me/password": {
+      "put": {
+        "operationId": "change_password_api_v1_auth_me_password_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangePassword"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change Password",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
+    "/api/v1/auth/me/privacy": {
+      "put": {
+        "operationId": "set_privacy_api_v1_auth_me_privacy_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfilePrivacy"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CurrentUser"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Privacy",
         "tags": [
           "identity"
         ]
@@ -15342,6 +15999,9 @@
               }
             },
             "description": "Successful Response"
+          },
+          "403": {
+            "description": "Private profile"
           },
           "404": {
             "description": "Public profile unavailable"
@@ -19575,6 +20235,16 @@
             "schema": {
               "default": false,
               "title": "Include Problem Versions",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "all_accounts",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "All Accounts",
               "type": "boolean"
             }
           }

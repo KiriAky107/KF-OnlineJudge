@@ -58,6 +58,7 @@ class DiscussionSummary(WireModel):
     author_id: UUID
     author_name: str
     author_nickname: str | None
+    avatar_id: UUID | None = None
     kind: DiscussionKind
     title: str
     created_at: AwareDatetime
@@ -70,6 +71,7 @@ class DiscussionSummary(WireModel):
 
 
 class DiscussionDetail(DiscussionSummary):
+    can_moderate: bool = False
     body: str
 
 
@@ -78,6 +80,7 @@ class DiscussionComment(WireModel):
     author_id: UUID
     author_name: str
     author_nickname: str | None
+    avatar_id: UUID | None = None
     body: str
     created_at: AwareDatetime
     updated_at: AwareDatetime

@@ -52,6 +52,7 @@ class PracticeStatistics:
                 rank.label("rank"),
                 accounts.c.username,
                 accounts.c.nickname,
+                accounts.c.avatar_id,
                 solved.label("solved"),
                 func.coalesce(practice.c.submissions, 0).label("submissions"),
                 ratings.c.rating,

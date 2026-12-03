@@ -13,7 +13,7 @@ router = APIRouter(
     tags=["registration-mail"],
     responses={
         401: {"description": "Session required"},
-        403: {"description": "Administrator required"},
+        403: {"description": "Super administrator required"},
     },
 )
 Identity = Annotated[IdentityService, Depends(identity_service)]

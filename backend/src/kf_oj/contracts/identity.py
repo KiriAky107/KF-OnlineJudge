@@ -6,6 +6,7 @@ from pydantic import AfterValidator, Field, SecretStr, StringConstraints
 from kf_oj.contracts.judging import Digest, Identifier, WireModel
 from kf_oj.contracts.mail import Mailbox
 
+AVATAR_BYTE_LIMIT = 2 * 1024 * 1024
 MIN_PASSWORD_LENGTH = 8
 MAX_PASSWORD_LENGTH = 128
 
@@ -43,7 +44,17 @@ class UpdateNickname(WireModel):
     nickname: Nickname
 
 
+class ChangePassword(WireModel):
+    old_password: AccountPassword
+    new_password: AccountPassword
+
+
+class ProfilePrivacy(WireModel):
+    profile_private: bool
+
+
 class PublicProfile(WireModel):
+    avatar_id: Identifier | None = None
     username: str
     nickname: str | None
 
@@ -59,7 +70,31 @@ class AccountCapabilities(WireModel):
     authorization_version: Annotated[str, Field(pattern=r"^[1-9][0-9]{0,18}$")] = "1"
 
 
+AccountRole = Literal["user", "problem_admin", "admin", "super_admin"]
+
+
+class ManagedAccount(PublicProfile):
+    id: Identifier
+    role: AccountRole
+    disabled: bool
+    muted: bool
+
+
+class ManagedAccounts(WireModel):
+    items: tuple[ManagedAccount, ...]
+    next_offset: int | None
+
+
+class ChangeAuthority(WireModel):
+    role: AccountRole | None = None
+    disabled: bool | None = None
+    muted: bool | None = None
+
+
 class CurrentUser(PublicProfile):
+    profile_private: bool = False
+    role: AccountRole = "user"
+    muted: bool = False
     id: Identifier
     capabilities: AccountCapabilities = Field(default_factory=AccountCapabilities)
 

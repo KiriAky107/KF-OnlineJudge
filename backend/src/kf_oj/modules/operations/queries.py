@@ -6,12 +6,12 @@ from uuid import UUID
 from sqlalchemy import select, text, tuple_
 
 from kf_oj.contracts.problem_maintenance import MaintenanceAuditEvent, MaintenanceAuditPage
-from kf_oj.modules.identity.public import ProblemMaintenancePort
+from kf_oj.modules.identity.public import AdministrationPort
 from kf_oj.modules.operations.models import MaintenanceEvent
 
 
 class MaintenanceAuditQueries:
-    def __init__(self, sessions, identity: ProblemMaintenancePort):
+    def __init__(self, sessions, identity: AdministrationPort):
         self.sessions, self.identity = sessions, identity
 
     async def page(self, principal, *, before=None, limit=20, action=None):
@@ -27,7 +27,7 @@ class MaintenanceAuditQueries:
         async with self.sessions.begin() as session:
             await session.execute(text("SET LOCAL statement_timeout='5s'"))
             await session.execute(text("SET LOCAL lock_timeout='2s'"))
-            await self.identity.require_problem_maintenance(session, principal)
+            await self.identity.require_administrator(session, principal)
             q = select(MaintenanceEvent)
             if cursor:
                 q = q.where(tuple_(MaintenanceEvent.created_at, MaintenanceEvent.id) < cursor)

@@ -4,7 +4,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
-from kf_oj.api.dependencies import SESSION_COOKIE, identity_service, unsafe_principal
+from kf_oj.api.dependencies import optional_principal, unsafe_principal
 from kf_oj.contracts.community import (
     CreateDiscussion,
     CreateDiscussionComment,
@@ -66,13 +66,10 @@ async def _action[Result](operation: Awaitable[Result]) -> Result:
         raise HTTPException(409, str(exc)) from None
 
 
-async def viewer_id(request: Request) -> UUID | None:
-    if token := request.cookies.get(SESSION_COOKIE):
-        try:
-            return (await identity_service(request).authenticate(token)).account_id
-        except AuthenticationFailed:
-            pass  # Expired sessions retain public read access.
-    return None
+async def viewer_id(
+    principal: Annotated[Principal | None, Depends(optional_principal)],
+) -> UUID | None:
+    return principal.account_id if principal else None
 
 
 Viewer = Annotated[UUID | None, Depends(viewer_id)]
@@ -99,7 +96,11 @@ async def create_discussion(body: CreateDiscussion, principal: Writer, community
 
 
 @router.get("/{discussion_id}", response_model=DiscussionDetail)
-async def get_discussion(discussion_id: UUID, community: Community, viewer: Viewer):
+async def get_discussion(
+    discussion_id: UUID,
+    community: Community,
+    viewer: Annotated[Principal | None, Depends(optional_principal)],
+):
     return await _action(community.detail(discussion_id, viewer))
 
 

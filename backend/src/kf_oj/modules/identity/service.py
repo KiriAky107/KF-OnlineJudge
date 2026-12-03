@@ -13,8 +13,17 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
-from kf_oj.contracts.identity import PublicProfile, RegisterRequest
+from kf_oj.contracts.identity import (
+    AccountRole,
+    ChangeAuthority,
+    ManagedAccount,
+    ManagedAccounts,
+    PublicProfile,
+    RegisterRequest,
+)
 from kf_oj.modules.identity import repository
+from kf_oj.modules.identity.authority import change_authority
+from kf_oj.modules.identity.avatars import normalize_avatar
 from kf_oj.modules.identity.batch import BatchAccounts
 from kf_oj.modules.identity.mail import InvalidCode, RegistrationMail
 from kf_oj.modules.identity.models import Account, Session
@@ -32,8 +41,8 @@ from kf_oj.modules.identity.public import (
     LoginThrottled,
     MaintenanceDenied,
     Principal,
+    PrivateProfile,
     UsernameTaken,
-    public_accounts,
 )
 
 TOKEN = re.compile(r"[0-9a-f]{64}\Z")
@@ -115,21 +124,130 @@ class IdentityService:
             raise UsernameTaken("username already taken")
         return Principal(account_id, username, nickname=nickname)
 
-    async def public_profile(self, username: str) -> PublicProfile | None:
-        profiles = public_accounts()
+    async def public_profile(
+        self, username: str, viewer: Principal | None = None
+    ) -> PublicProfile | None:
         async with self.sessions() as db:
             row = (
-                (
-                    await db.execute(
-                        select(profiles.c.username, profiles.c.nickname).where(
-                            profiles.c.username == username
-                        )
-                    )
+                await db.execute(
+                    select(
+                        Account.username,
+                        Account.nickname,
+                        Account.avatar_id,
+                        Account.profile_private,
+                    ).where(Account.username == username, Account.enabled)
                 )
-                .mappings()
-                .one_or_none()
+            ).one_or_none()
+            if row is None:
+                return None
+            if row.profile_private and not (
+                viewer and (viewer.username == username or viewer.is_administrator)
+            ):
+                raise PrivateProfile
+            return PublicProfile(
+                username=row.username, nickname=row.nickname, avatar_id=row.avatar_id
             )
-            return PublicProfile.model_validate(row) if row is not None else None
+
+    async def avatar(self, avatar_id: UUID) -> bytes | None:
+        async with self.sessions() as db:
+            return await db.scalar(
+                select(Account.avatar_data).where(Account.enabled, Account.avatar_id == avatar_id)
+            )
+
+    async def set_avatar(self, principal: Principal, content: bytes, media_type: str) -> Principal:
+        data = await asyncio.to_thread(normalize_avatar, content, media_type)
+        avatar_id = uuid4()
+        async with self.sessions.begin() as db:
+            await db.execute(
+                update(Account)
+                .where(Account.id == principal.account_id)
+                .values(avatar_id=avatar_id, avatar_data=data)
+            )
+            await self.require_active_session(db, principal)
+        return replace(principal, avatar_id=avatar_id)
+
+    async def set_privacy(self, principal: Principal, private: bool) -> Principal:
+        async with self.sessions.begin() as db:
+            await db.execute(
+                update(Account)
+                .where(Account.id == principal.account_id)
+                .values(profile_private=private)
+            )
+            await self.require_active_session(db, principal)
+        return replace(principal, profile_private=private)
+
+    async def change_password(self, principal: Principal, old: str, new: str) -> IssuedSession:
+        async with self._available_hash_slot():
+            async with self.sessions() as db:
+                previous = await db.scalar(
+                    select(Account.password_hash).where(Account.id == principal.account_id)
+                )
+            if not await asyncio.to_thread(verify_password, previous, old):
+                raise ValueError("incorrect current password")
+            hashed = await asyncio.to_thread(hash_password, principal.username, new)
+        async with self.sessions.begin() as db:
+            account = await db.scalar(
+                update(Account)
+                .where(Account.id == principal.account_id, Account.password_hash == previous)
+                .values(password_hash=hashed)
+                .returning(Account)
+            )
+            if account is None:
+                raise AuthenticationFailed("account changed")
+            await self.require_active_session(db, principal)
+            await db.execute(
+                update(Session)
+                .where(Session.account_id == account.id, Session.revoked_at.is_(None))
+                .values(revoked_at=func.now())
+            )
+            return await self._issue_session(db, account)
+
+    @staticmethod
+    def _account_rows():
+        return select(
+            Account.id,
+            Account.username,
+            Account.nickname,
+            Account.avatar_id,
+            Account.role,
+            (~Account.enabled).label("disabled"),
+            Account.muted,
+        )
+
+    async def accounts(
+        self, principal: Principal, search: str, role: AccountRole | None, offset: int, limit: int
+    ) -> ManagedAccounts:
+        query = self._account_rows()
+        if search:
+            query = query.where(
+                Account.username.icontains(search, autoescape=True)
+                | Account.nickname.icontains(search, autoescape=True)
+            )
+        if role:
+            query = query.where(Account.role == role)
+        async with self.sessions.begin() as db:
+            await self.require_administrator(db, principal)
+            rows = (
+                (await db.execute(query.order_by(Account.username).offset(offset).limit(limit + 1)))
+                .mappings()
+                .all()
+            )
+            return ManagedAccounts(
+                items=tuple(ManagedAccount.model_validate(row) for row in rows[:limit]),
+                next_offset=offset + limit if len(rows) > limit else None,
+            )
+
+    async def edit_account(
+        self, principal: Principal, target: UUID, change: ChangeAuthority
+    ) -> ManagedAccount:
+        async with self.sessions.begin() as db:
+            await change_authority(db, principal, target, change)
+            row = (
+                (await db.execute(self._account_rows().where(Account.id == target)))
+                .mappings()
+                .one()
+            )
+            return ManagedAccount.model_validate(row)
 
     async def set_nickname(self, principal: Principal, nickname: str | None) -> Principal:
         async with self.sessions.begin() as db:
@@ -140,19 +258,6 @@ class IdentityService:
             )
             await self.require_active_session(db, principal)
             return replace(principal, nickname=nickname)
-
-    async def disable_account(self, username: str) -> bool:
-        async with self.sessions.begin() as session:
-            account = await repository.account_by_username(session, username)
-            if account is None:
-                return False
-            account.enabled = False
-            await session.execute(
-                update(Session)
-                .where(Session.account_id == account.id)
-                .values(revoked_at=func.now())
-            )
-            return True
 
     async def login(self, username: str, password: str, *, peer: str) -> IssuedSession:
         validate_account(username, password)
@@ -175,27 +280,30 @@ class IdentityService:
             correct = await asyncio.to_thread(verify_password, hashed, password)
             if not correct or account is None or not account.enabled:
                 raise AuthenticationFailed("invalid credentials")
-            token, csrf = secrets.token_hex(32), secrets.token_hex(32)
             async with self.sessions.begin() as session:
                 # Serialize with disabling the account and concurrent logins before issuing.
                 account = await session.scalar(
                     select(Account).where(Account.id == account.id).with_for_update()
                 )
-                if account is None or not account.enabled:
+                if account is None or not account.enabled or account.password_hash != hashed:
                     raise AuthenticationFailed("invalid credentials")
-                now = await session.scalar(select(func.now()))
-                expires = now + timedelta(seconds=self.lifetime_seconds)
-                await repository.prune_sessions(session, account.id)
-                session.add(
-                    Session(
-                        token_hash=token_digest(token),
-                        account_id=account.id,
-                        csrf_hash=token_digest(csrf),
-                        expires_at=expires,
-                    )
-                )
-                principal = self._principal(account, token_digest(token))
-            return IssuedSession(principal, expires, token, csrf)
+                return await self._issue_session(session, account)
+
+    async def _issue_session(self, session, account: Account) -> IssuedSession:
+        token, csrf = secrets.token_hex(32), secrets.token_hex(32)
+        now = await session.scalar(select(func.now()))
+        expires = now + timedelta(seconds=self.lifetime_seconds)
+        await repository.prune_sessions(session, account.id)
+        digest = token_digest(token)
+        session.add(
+            Session(
+                token_hash=digest,
+                account_id=account.id,
+                csrf_hash=token_digest(csrf),
+                expires_at=expires,
+            )
+        )
+        return IssuedSession(self._principal(account, digest), expires, token, csrf)
 
     async def authenticate(self, token: str | None, *, csrf_token: str | None = None) -> Principal:
         if token is None or not TOKEN.fullmatch(token):
@@ -217,45 +325,36 @@ class IdentityService:
         return Principal(
             account.id,
             account.username,
-            account.is_administrator,
+            account.role != "user",
             account.authorization_version,
             session_token_hash,
             nickname=account.nickname,
+            role=account.role,
+            muted=account.muted,
+            avatar_id=account.avatar_id,
+            profile_private=account.profile_private,
         )
 
     async def require_problem_maintenance(self, session, principal: Principal) -> None:
-        if not session.in_transaction():
-            raise ValueError("maintenance authorization requires an active write transaction")
         try:
-            await self.require_administrator(session, principal)
-        except AdministrationDenied:
+            await self.require_active_session(session, principal)
+        except AuthenticationFailed:
             raise MaintenanceDenied("problem maintenance required") from None
+        if principal.role == "user":
+            raise MaintenanceDenied("problem maintenance required")
 
     async def require_administrator(self, session, principal: Principal) -> None:
-        if not session.in_transaction():
-            raise ValueError("administrator authorization requires an active transaction")
-        if (
-            not principal.can_maintain_problems
-            or principal.session_token_hash is None
-            or not TOKEN.fullmatch(principal.session_token_hash)
-        ):
+        try:
+            administrator = await self.require_active_session(session, principal)
+        except AuthenticationFailed:
+            raise AdministrationDenied("administrator required") from None
+        if not administrator:
             raise AdministrationDenied("administrator required")
-        # Account first, then session: authority changes use that same lock order.
-        # SHARE locks last until the caller commits/rolls back; a stale principal,
-        # explicit logout, revocation or expired session cannot authorize a write.
-        account = await repository.lock_authority(session, principal.account_id)
-        if (
-            account is None
-            or not account.enabled
-            or not account.is_administrator
-            or account.authorization_version != principal.authorization_version
-        ):
-            raise AdministrationDenied("administrator required")
-        row = await repository.current_session(
-            session, principal.session_token_hash, lock_session=True
-        )
-        if row is None or row[1].id != account.id:
-            raise AdministrationDenied("administrator required")
+
+    async def require_super_admin(self, session, principal: Principal) -> None:
+        await self.require_administrator(session, principal)
+        if principal.role != "super_admin":
+            raise AdministrationDenied("super administrator required")
 
     async def contest_account_ids(self, session, usernames: tuple[str, ...]) -> dict[str, UUID]:
         rows = await session.execute(
@@ -264,6 +363,12 @@ class IdentityService:
         return dict(rows.all())
 
     async def require_active_session(self, session, principal: Principal) -> bool:
+        return (await self._active_account(session, principal)).is_administrator
+
+    async def posting_muted(self, session, principal: Principal) -> bool:
+        return (await self._active_account(session, principal)).muted
+
+    async def _active_account(self, session, principal: Principal) -> Account:
         if not session.in_transaction():
             raise ValueError("session authorization requires an active transaction")
         token_hash = principal.session_token_hash
@@ -273,13 +378,14 @@ class IdentityService:
         if (
             account is None
             or not account.enabled
+            or account.role != principal.role
             or account.authorization_version != principal.authorization_version
         ):
             raise AuthenticationFailed("invalid session")
         row = await repository.current_session(session, token_hash, lock_session=True)
         if row is None or row[1].id != account.id:
             raise AuthenticationFailed("invalid session")
-        return account.is_administrator
+        return account
 
     async def logout(self, token: str, csrf_token: str) -> None:
         await self.authenticate(token, csrf_token=csrf_token)

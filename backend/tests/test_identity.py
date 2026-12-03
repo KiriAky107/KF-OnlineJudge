@@ -9,8 +9,10 @@ import time
 from datetime import timedelta
 from uuid import uuid4
 
+import asyncpg
 import httpx
 import pytest
+from conftest import connect
 from sqlalchemy import event, func, select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
@@ -22,6 +24,17 @@ from kf_oj.modules.identity.models import Account, Session
 from kf_oj.modules.identity.passwords import hash_password, verify_password
 from kf_oj.modules.identity.public import AuthenticationFailed, LoginThrottled
 from kf_oj.modules.identity.service import IdentityService, token_digest
+
+
+async def disable_as_operator(url, username):
+    connection = await connect(url)
+    try:
+        await connection.execute("SET ROLE kf_oj_identity_operator")
+        return await connection.fetchval(
+            "SELECT changed FROM kf_manage_account_authority($1, 'disable')", username
+        )
+    finally:
+        await connection.close()
 
 
 def restrict_platform_role(engine):
@@ -131,12 +144,13 @@ def test_real_login_session_revocation_expiry_and_throttle(postgres_url):
             with pytest.raises(AuthenticationFailed):
                 await identity.authenticate(issued.token)
             issued = await identity.login("fixture_user", password, peer="disable-peer")
-            assert await identity.disable_account("fixture_user")
+            assert await disable_as_operator(postgres_url, "fixture_user")
             with pytest.raises(AuthenticationFailed):
                 await identity.authenticate(issued.token)
             with pytest.raises(AuthenticationFailed):
                 await identity.login("fixture_user", password, peer="disable-peer")
-            assert not await identity.disable_account("unknown_user")
+            with pytest.raises(asyncpg.NoDataFoundError):
+                await disable_as_operator(postgres_url, "unknown_user")
             # Exactly ten real failed attempts consume the same persistent peer budget.
             for _ in range(10):
                 with pytest.raises(AuthenticationFailed):
@@ -315,7 +329,7 @@ def test_account_cli_hidden_password_and_session_disable(postgres_url):
         try:
             service = IdentityService(sessions)
             issued = await service.login("cli_user", password, peer="cli-fixture")
-            assert await service.disable_account("cli_user")
+            assert await disable_as_operator(postgres_url, "cli_user")
             with pytest.raises(AuthenticationFailed):
                 await service.authenticate(issued.token)
         finally:

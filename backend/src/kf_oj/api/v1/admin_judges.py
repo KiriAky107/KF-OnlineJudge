@@ -14,7 +14,7 @@ router = APIRouter(prefix="/admin", tags=["admin-judges"])
 async def admin_judge_status(
     request: Request, principal: Annotated[Principal, Depends(current_principal)]
 ):
-    if not principal.can_maintain_problems:
+    if not principal.is_administrator:
         raise HTTPException(403, "administrator required")
     coordinator = getattr(request.app.state, "coordinator", None)
     if coordinator is None:

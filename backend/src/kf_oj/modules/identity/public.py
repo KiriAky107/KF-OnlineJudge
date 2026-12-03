@@ -5,7 +5,7 @@ from hashlib import sha256
 from typing import Protocol
 from uuid import UUID
 
-from kf_oj.contracts.identity import PublicProfile
+from kf_oj.contracts.identity import AccountRole, PublicProfile
 
 
 @dataclass(frozen=True)
@@ -16,6 +16,14 @@ class Principal:
     authorization_version: int = 1
     session_token_hash: str | None = field(default=None, repr=False, compare=False)
     nickname: str | None = None
+    role: AccountRole = "user"
+    muted: bool = False
+    avatar_id: UUID | None = None
+    profile_private: bool = False
+
+    @property
+    def is_administrator(self) -> bool:
+        return self.role in ("admin", "super_admin")
 
 
 class MaintenanceDenied(ValueError):
@@ -33,6 +41,10 @@ class AuthenticationFailed(ValueError):
 
 
 class EmailTaken(Exception):
+    pass
+
+
+class PrivateProfile(ValueError):
     pass
 
 
@@ -82,6 +94,12 @@ class AdministrationDenied(ValueError):
 
 
 class AdministrationPort(ActiveSessionPort, Protocol):
+    async def posting_muted(self, session, principal: Principal) -> bool:
+        """Read the live posting restriction while holding the account and session locks."""
+        ...
+
+    async def require_super_admin(self, session, principal: Principal) -> None: ...
+
     async def require_administrator(self, session, principal: Principal) -> None:
         """Recheck and lock the administrator account and login session."""
         ...
@@ -104,7 +122,10 @@ async def enabled_account_profiles(session, accounts: set[UUID]) -> dict[UUID, P
 
     profiles = public_accounts()
     rows = await session.execute(select(profiles).where(profiles.c.id.in_(accounts)))
-    return {row.id: PublicProfile(username=row.username, nickname=row.nickname) for row in rows}
+    return {
+        row.id: PublicProfile(username=row.username, nickname=row.nickname, avatar_id=row.avatar_id)
+        for row in rows
+    }
 
 
 def public_accounts():
@@ -113,4 +134,20 @@ def public_accounts():
 
     from .models import Account
 
-    return select(Account.id, Account.username, Account.nickname).where(Account.enabled).subquery()
+    return (
+        select(Account.id, Account.username, Account.nickname, Account.avatar_id)
+        .where(Account.enabled)
+        .subquery()
+    )
+
+
+async def submission_account_names(session, account_ids: set[UUID]) -> dict[UUID, str]:
+    """Identify submitters, including disabled accounts, in authorized submission reads."""
+    from sqlalchemy import select
+
+    from .models import Account
+
+    rows = await session.execute(
+        select(Account.id, Account.username).where(Account.id.in_(account_ids))
+    )
+    return dict(rows.all())

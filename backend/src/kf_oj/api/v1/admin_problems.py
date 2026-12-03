@@ -6,7 +6,11 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.exc import DBAPIError
 
-from kf_oj.api.admin_dependencies import maintenance_reader, maintenance_writer
+from kf_oj.api.admin_dependencies import (
+    administrator_writer,
+    maintenance_reader,
+    maintenance_writer,
+)
 from kf_oj.contracts.difficulty import DifficultyKey, DifficultyLevel, DifficultySettings
 from kf_oj.contracts.problem_learning import LearningMetadataUpdate, LearningMetadataView
 from kf_oj.contracts.problem_maintenance import (
@@ -22,7 +26,7 @@ from kf_oj.contracts.problem_maintenance import (
     ReviseProblem,
 )
 from kf_oj.infra.artifacts.store import ArtifactError
-from kf_oj.modules.identity.public import MaintenanceDenied, Principal
+from kf_oj.modules.identity.public import AdministrationDenied, MaintenanceDenied, Principal
 from kf_oj.modules.problems.imports import ImportConflict, ImportMissing, ImportUnavailable
 from kf_oj.modules.problems.public import ProblemUnavailable
 
@@ -39,7 +43,7 @@ def service(request, name="problem_maintenance"):
 async def operation(awaitable):
     try:
         return await awaitable
-    except MaintenanceDenied:
+    except (MaintenanceDenied, AdministrationDenied):
         raise HTTPException(403, "problem maintenance required") from None
     except ImportConflict:
         raise HTTPException(409, "maintenance precondition conflict") from None
@@ -56,7 +60,7 @@ async def update_difficulty_level(
     key: DifficultyKey,
     body: DifficultySettings,
     request: Request,
-    principal: Annotated[Principal, Depends(maintenance_writer)],
+    principal: Annotated[Principal, Depends(administrator_writer)],
 ):
     return await operation(service(request).put_difficulty_level(principal, key, body))
 
@@ -174,6 +178,8 @@ async def audit(
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     action: AuditAction | None = None,
 ):
+    if not principal.is_administrator:
+        raise HTTPException(403, "administrator required")
     return await operation(
         service(request, "maintenance_audit").page(
             principal, before=before, limit=limit, action=action

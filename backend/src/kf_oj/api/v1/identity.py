@@ -1,4 +1,5 @@
 from typing import Annotated
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
@@ -6,14 +7,17 @@ from kf_oj.api.dependencies import (
     SESSION_COOKIE,
     current_principal,
     identity_service,
+    optional_principal,
     trusted_origin,
     unsafe_principal,
 )
 from kf_oj.contracts.identity import (
     AccountCapabilities,
+    ChangePassword,
     CurrentUser,
     LoginRequest,
     LoginResponse,
+    ProfilePrivacy,
     PublicProfile,
     RegisterRequest,
     RegistrationPolicy,
@@ -21,6 +25,7 @@ from kf_oj.contracts.identity import (
     Username,
 )
 from kf_oj.contracts.mail import CodeSent, MailRecipient
+from kf_oj.modules.identity.avatars import MEDIA_TYPES
 from kf_oj.modules.identity.mail import (
     RESEND_SECONDS,
     InvalidCode,
@@ -32,9 +37,10 @@ from kf_oj.modules.identity.public import (
     AuthenticationFailed,
     LoginThrottled,
     Principal,
+    PrivateProfile,
     UsernameTaken,
 )
-from kf_oj.modules.identity.service import EmailTaken, IdentityService
+from kf_oj.modules.identity.service import EmailTaken, IdentityService, IssuedSession
 
 router = APIRouter(prefix="/auth", tags=["identity"])
 
@@ -44,6 +50,10 @@ def current_user(principal: Principal) -> CurrentUser:
         id=principal.account_id,
         username=principal.username,
         nickname=principal.nickname,
+        avatar_id=principal.avatar_id,
+        profile_private=principal.profile_private,
+        role=principal.role,
+        muted=principal.muted,
         capabilities=AccountCapabilities(
             problem_maintenance=principal.can_maintain_problems,
             authorization_version=str(principal.authorization_version),
@@ -158,6 +168,10 @@ async def login(
         ) from None
     except (AuthenticationFailed, ValueError):
         raise HTTPException(401, "invalid credentials") from None
+    return _session_response(issued, request, response)
+
+
+def _session_response(issued: IssuedSession, request: Request, response: Response) -> LoginResponse:
     settings = request.app.state.settings
     response.set_cookie(
         SESSION_COOKIE,
@@ -191,11 +205,26 @@ async def me(response: Response, principal: Annotated[Principal, Depends(current
     return current_user(principal)
 
 
-@router.get("/users/{username}", responses={404: {"description": "Public profile unavailable"}})
+@router.get(
+    "/users/{username}",
+    responses={
+        403: {"description": "Private profile"},
+        404: {"description": "Public profile unavailable"},
+    },
+)
 async def public_profile(
-    username: Username, identity: Annotated[IdentityService, Depends(identity_service)]
+    username: Username,
+    viewer: Annotated[Principal | None, Depends(optional_principal)],
+    response: Response,
+    identity: Annotated[IdentityService, Depends(identity_service)],
 ) -> PublicProfile:
-    profile = await identity.public_profile(username)
+    response.headers["Cache-Control"] = "private, no-store"
+    try:
+        profile = await identity.public_profile(username, viewer)
+    except PrivateProfile:
+        raise HTTPException(
+            403, "profile is private", headers={"Cache-Control": "no-store"}
+        ) from None
     if profile is None:
         raise HTTPException(404, "profile unavailable")
     return profile
@@ -242,3 +271,79 @@ async def logout(
         samesite="strict",
     )
     return response
+
+
+Writer = Annotated[Principal, Depends(unsafe_principal)]
+Identity = Annotated[IdentityService, Depends(identity_service)]
+
+
+@router.put("/me/privacy")
+async def set_privacy(body: ProfilePrivacy, principal: Writer, identity: Identity) -> CurrentUser:
+    try:
+        return current_user(await identity.set_privacy(principal, body.profile_private))
+    except AuthenticationFailed:
+        raise HTTPException(401, "authentication required") from None
+
+
+@router.put("/me/password")
+async def change_password(
+    body: ChangePassword,
+    request: Request,
+    response: Response,
+    principal: Writer,
+    identity: Identity,
+) -> LoginResponse:
+    try:
+        issued = await identity.change_password(
+            principal, body.old_password.get_secret_value(), body.new_password.get_secret_value()
+        )
+    except LoginThrottled:
+        raise HTTPException(429, "password verification busy") from None
+    except AuthenticationFailed:
+        raise HTTPException(401, "authentication required") from None
+    except ValueError:
+        raise HTTPException(422, "incorrect current password") from None
+    return _session_response(issued, request, response)
+
+
+@router.put(
+    "/me/avatar",
+    responses={
+        413: {"description": "Image exceeds 2 MiB"},
+        415: {"description": "Unsupported image media type"},
+        422: {"description": "Invalid or oversized image dimensions, animation or corrupt data"},
+    },
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {
+                media: {"schema": {"type": "string", "format": "binary"}} for media in MEDIA_TYPES
+            },
+        }
+    },
+)
+async def upload_avatar(request: Request, principal: Writer, identity: Identity) -> CurrentUser:
+    media = request.headers.get("content-type", "").partition(";")[0]
+    if media not in MEDIA_TYPES:
+        raise HTTPException(415, "invalid avatar")
+    try:
+        updated = await identity.set_avatar(principal, await request.body(), media)
+    except AuthenticationFailed:
+        raise HTTPException(401, "authentication required") from None
+    except ValueError:
+        raise HTTPException(422, "invalid avatar") from None
+    return current_user(updated)
+
+
+@router.get(
+    "/avatars/{avatar_id}",
+    response_class=Response,
+    responses={
+        200: {"content": {"image/webp": {"schema": {"type": "string", "format": "binary"}}}}
+    },
+)
+async def avatar(avatar_id: UUID, identity: Identity) -> Response:
+    data = await identity.avatar(avatar_id)
+    if data is None:
+        raise HTTPException(404, "avatar unavailable")
+    return Response(data, media_type="image/webp", headers={"X-Content-Type-Options": "nosniff"})

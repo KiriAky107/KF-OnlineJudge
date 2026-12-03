@@ -309,3 +309,16 @@ async def learning_review_problem(session, version_id: UUID) -> dict | None:
     from sqlalchemy import func, select
 
     return await session.scalar(select(func.kf_learning_review_problem(version_id)))
+
+
+async def published_by(session, version_id: UUID, actor_id: UUID) -> bool:
+    from sqlalchemy import select
+
+    from .maintenance_models import ProblemMaintenanceOperation as Operation
+
+    receipt = select(Operation.id).where(
+        Operation.action == "publish",
+        Operation.owner_id == actor_id,
+        Operation.receipt["published_version_id"].astext == str(version_id),
+    )
+    return bool(await session.scalar(select(receipt.exists())))

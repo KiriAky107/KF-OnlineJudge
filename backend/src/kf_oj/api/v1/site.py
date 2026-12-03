@@ -67,7 +67,7 @@ async def notices(
     "/admin/notices",
     responses={
         401: {"description": "Session required"},
-        403: {"description": "Administrator required"},
+        403: {"description": "Super administrator required"},
     },
 )
 async def admin_notices(
@@ -111,7 +111,7 @@ async def carousel(community: Community) -> tuple[CarouselSlide, ...]:
     "/admin/carousel",
     responses={
         401: {"description": "Session required"},
-        403: {"description": "Administrator required"},
+        403: {"description": "Super administrator required"},
     },
 )
 async def admin_carousel(

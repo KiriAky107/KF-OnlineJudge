@@ -20,7 +20,7 @@ from kf_oj.contracts.problem_maintenance import (
     MaintenanceReceipt,
     ProblemEditor,
 )
-from kf_oj.modules.identity.public import ProblemMaintenancePort
+from kf_oj.modules.identity.public import MaintenanceDenied, ProblemMaintenancePort
 from kf_oj.modules.operations.public import MaintenanceAuditPort
 from kf_oj.modules.problems import repository
 from kf_oj.modules.problems.candidate_validation import validate_candidate
@@ -435,6 +435,8 @@ class ProblemMaintenance:
 
     async def put_difficulty_level(self, principal, key, body):
         async with self.transaction(principal) as session:
+            if not principal.is_administrator:
+                raise MaintenanceDenied("administrator required")
             return await save_difficulty(session, key, body)
 
     async def learning_metadata(self, principal, version_id, body=None):

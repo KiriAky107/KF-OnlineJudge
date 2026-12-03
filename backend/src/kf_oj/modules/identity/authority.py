@@ -1,4 +1,4 @@
-"""Local-only composition for fixed database authority operations."""
+"""Database authority operations for the local operator and authenticated site owner."""
 
 from dataclasses import dataclass
 from typing import Literal
@@ -9,6 +9,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from kf_oj.modules.identity.passwords import USERNAME
+from kf_oj.modules.identity.public import AdministrationDenied
 
 AuthorityOperation = Literal["bootstrap", "grant", "revoke", "enable", "disable"]
 
@@ -81,3 +82,29 @@ async def manage_authority(
         }
         # Never print a connection URL, SQL bind values or driver diagnostics.
         raise ValueError(messages.get(code, "authority database operation unavailable")) from None
+
+
+class AccountMissing(ValueError):
+    pass
+
+
+class SelfLockDenied(ValueError):
+    pass
+
+
+async def change_authority(db, principal, target: UUID, change) -> None:
+    """The database serializes the change, rechecks the actor and writes the audit row."""
+    try:
+        await db.execute(
+            text("SELECT public.kf_edit_account(:proof,:target,:role,:disabled,:muted)"),
+            {"proof": principal.session_token_hash, "target": target, **change.model_dump()},
+        )
+    except DBAPIError as exc:
+        code = getattr(exc.orig, "sqlstate", None)
+        if code == "42501":
+            raise AdministrationDenied("super administrator required") from None
+        if code == "P0002":
+            raise AccountMissing from None
+        if code == "23514":
+            raise SelfLockDenied from None
+        raise

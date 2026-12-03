@@ -31,7 +31,7 @@ from kf_oj.contracts.site import (
 )
 from kf_oj.modules.contests.public import has_active_participation
 from kf_oj.modules.identity.public import AdministrationPort, Principal
-from kf_oj.modules.problems.public import public_version_titles
+from kf_oj.modules.problems.public import public_version_titles, published_by
 
 from .models import CommentLike, Notice, PreviousPost, PreviousReply, Slide
 from .models import DiscussionPost as Post
@@ -126,14 +126,14 @@ class CommunityService:
 
     async def admin_carousel(self, principal: Principal) -> tuple[AdminSlide, ...]:
         async with self.sessions.begin() as db:
-            await self.identity.require_administrator(db, principal)
+            await self.identity.require_super_admin(db, principal)
             rows = await db.scalars(select(Slide).order_by(Slide.position, Slide.id))
             return tuple(AdminSlide.model_validate(row, from_attributes=True) for row in rows)
 
     async def save_slide(self, principal: Principal, slide_id: UUID, content: SaveSlide) -> None:
         values = content.model_dump()
         async with self.sessions.begin() as db:
-            await self.identity.require_administrator(db, principal)
+            await self.identity.require_super_admin(db, principal)
             await db.execute(
                 insert(Slide)
                 .values(id=slide_id, **values)
@@ -155,7 +155,7 @@ class CommunityService:
 
     async def admin_notices(self, principal: Principal, offset: int, limit: int) -> AdminNoticePage:
         async with self.sessions.begin() as db:
-            await self.identity.require_administrator(db, principal)
+            await self.identity.require_super_admin(db, principal)
             rows = (
                 await db.scalars(
                     select(Notice)
@@ -174,7 +174,7 @@ class CommunityService:
     async def save_notice(self, principal: Principal, notice_id: UUID, content: SaveNotice) -> None:
         values = content.model_dump()
         async with self.sessions.begin() as db:
-            await self.identity.require_administrator(db, principal)
+            await self.identity.require_super_admin(db, principal)
             await db.execute(
                 insert(Notice)
                 .values(id=notice_id, **values)
@@ -200,9 +200,18 @@ class CommunityService:
         async with self._discussion_session(viewer_id) as db:
             return await posts_page(db, search, kind, problem_version_id, offset, sort)
 
-    async def detail(self, post_id: UUID, viewer_id: UUID | None) -> DiscussionDetail:
-        async with self._discussion_session(viewer_id) as db:
-            return await post_detail(db, post_id)
+    async def detail(self, post_id: UUID, viewer: Principal | None) -> DiscussionDetail:
+        async with self._discussion_session(viewer.account_id if viewer else None) as db:
+            post = await post_detail(db, post_id)
+            if viewer:
+                post = post.model_copy(
+                    update={
+                        "can_moderate": await self._can_moderate(
+                            db, viewer, post.problem_version_id
+                        )
+                    }
+                )
+            return post
 
     async def comments(
         self, post_id: UUID, offset: int, root_id: UUID | None, viewer_id: UUID | None
@@ -210,11 +219,26 @@ class CommunityService:
         async with self._discussion_session(viewer_id) as db:
             return await comments_page(db, post_id, offset, root_id, viewer_id)
 
+    async def _require_posting(self, db, principal):
+        if await self.identity.posting_muted(db, principal):
+            raise CommunityPermissionDenied("account muted")
+
+    async def _can_moderate(self, db, principal, version_id):
+        return principal.is_administrator or (
+            principal.role == "problem_admin"
+            and await published_by(db, version_id, principal.account_id)
+        )
+
+    async def _require_moderator(self, db, principal, version_id):
+        await self.identity.require_active_session(db, principal)
+        if not await self._can_moderate(db, principal, version_id):
+            raise CommunityPermissionDenied("community_moderation_forbidden")
+
     async def create_post(self, principal: Principal, body: CreateDiscussion) -> DiscussionDetail:
         author = principal.account_id
         post_id = uuid5(author, f"community-post:{body.idempotency_key}")
         async with self._discussion_session(principal.account_id) as db:
-            await self.identity.require_active_session(db, principal)
+            await self._require_posting(db, principal)
             await _lock_author(db, author)
             post = await db.scalar(
                 select(Post).where(Post.id == post_id).with_for_update(read=True)
@@ -253,7 +277,7 @@ class CommunityService:
         self, principal: Principal, post_id: UUID, body: EditDiscussion
     ) -> DiscussionDetail:
         async with self._discussion_session(principal.account_id) as db:
-            await self.identity.require_active_session(db, principal)
+            await self._require_posting(db, principal)
             post = await _post(db, post_id, write=True)
             if post.author_id != principal.account_id:
                 raise CommunityPermissionDenied("discussion_edit_forbidden")
@@ -281,7 +305,7 @@ class CommunityService:
         author = principal.account_id
         comment_id = uuid5(author, f"community-comment:{body.idempotency_key}")
         async with self._discussion_session(principal.account_id) as db:
-            await self.identity.require_active_session(db, principal)
+            await self._require_posting(db, principal)
             await _lock_author(db, author)
             await _post(db, post_id)
             reply = await db.scalar(
@@ -318,7 +342,7 @@ class CommunityService:
         self, principal: Principal, post_id: UUID, comment_id: UUID, body: EditDiscussionComment
     ) -> DiscussionComment:
         async with self._discussion_session(principal.account_id) as db:
-            await self.identity.require_active_session(db, principal)
+            await self._require_posting(db, principal)
             await _post(db, post_id)
             reply = await _reply(db, post_id, comment_id)
             if reply.author_id != principal.account_id:
@@ -345,7 +369,7 @@ class CommunityService:
         self, principal: Principal, post_id: UUID, comment_id: UUID, liked: bool
     ) -> DiscussionComment:
         async with self._discussion_session(principal.account_id) as db:
-            await self.identity.require_active_session(db, principal)
+            await self._require_posting(db, principal)
             await _post(db, post_id)
             await _reply(db, post_id, comment_id)
             if liked:
@@ -365,18 +389,16 @@ class CommunityService:
 
     async def hide_post(self, principal: Principal, post_id: UUID) -> None:
         async with self._discussion_session(principal.account_id) as db:
-            if not await self.identity.require_active_session(db, principal):
-                raise CommunityPermissionDenied("community_moderation_forbidden")
             post = await _post(db, post_id, write=True, allow_hidden=True)
+            await self._require_moderator(db, principal, post.problem_version_id)
             if post.hidden_at is None:
                 post.hidden_at = await db.scalar(select(func.clock_timestamp()))
                 post.hidden_by = principal.account_id
 
     async def hide_comment(self, principal: Principal, post_id: UUID, comment_id: UUID) -> None:
         async with self._discussion_session(principal.account_id) as db:
-            if not await self.identity.require_active_session(db, principal):
-                raise CommunityPermissionDenied("community_moderation_forbidden")
-            await _post(db, post_id, write=True)
+            post = await _post(db, post_id, write=True)
+            await self._require_moderator(db, principal, post.problem_version_id)
             reply = await _reply(db, post_id, comment_id, allow_hidden=True)
             if reply.hidden_at is None:
                 reply.hidden_at = await db.scalar(select(func.clock_timestamp()))

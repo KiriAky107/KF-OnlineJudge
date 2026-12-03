@@ -31,12 +31,13 @@ from kf_oj.contracts.submissions import (
     SubmissionEvaluationRevision,
     SubmissionPage,
     SubmissionProblemVersion,
+    SubmissionSource,
     SubmissionSummary,
 )
 from kf_oj.infra.artifacts.models import Artifact
 from kf_oj.infra.artifacts.repository import ArtifactRepository
 from kf_oj.infra.artifacts.store import ArtifactError
-from kf_oj.modules.identity.public import Principal
+from kf_oj.modules.identity.public import Principal, submission_account_names
 from kf_oj.modules.problems.public import learning_version_labels, oi_scoring_versions
 from kf_oj.modules.submissions.models import CaseResult, Evaluation, JudgeAttempt, Submission
 from kf_oj.modules.submissions.public import (
@@ -155,9 +156,12 @@ def cursor_decode(value: str) -> tuple[datetime, UUID]:
         raise ValueError("invalid history cursor") from None
 
 
-def summary(submission: Submission, evaluation: Evaluation) -> SubmissionSummary:
+def summary(
+    submission: Submission, evaluation: Evaluation, submitter: str | None = None
+) -> SubmissionSummary:
     terminal = evaluation.state in {"finished", "failed", "cancelled"}
     return SubmissionSummary(
+        submitter=submitter,
         submission_id=submission.id,
         evaluation_id=evaluation.id,
         problem_version_id=submission.problem_version_id,
@@ -181,16 +185,18 @@ class SubmissionQueries:
         self.sessions, self.artifacts = sessions, artifacts
         self.cancellation = cancellation
 
-    def owned(self, principal: Principal, submission_id: UUID, evaluation_id: UUID | None = None):
+    def _evaluation(self, submission_id: UUID, evaluation_id: UUID | None = None):
         return (
             select(Submission, Evaluation)
             .join(Evaluation, Evaluation.submission_id == Submission.id)
             .where(
                 Submission.id == submission_id,
-                Submission.account_id == principal.account_id,
                 Evaluation.is_current if evaluation_id is None else Evaluation.id == evaluation_id,
             )
         )
+
+    def owned(self, principal: Principal, submission_id: UUID):
+        return self._evaluation(submission_id).where(Submission.account_id == principal.account_id)
 
     async def page(
         self,
@@ -201,16 +207,20 @@ class SubmissionQueries:
         language: str | None = None,
         *,
         include_problem_versions: bool = False,
+        all_accounts: bool = False,
     ) -> SubmissionPage:
         if not 1 <= limit <= 100:
             raise ValueError("invalid history limit")
         query = (
             select(Submission, Evaluation)
             .join(Evaluation, Evaluation.submission_id == Submission.id)
-            .where(Submission.account_id == principal.account_id, Evaluation.is_current)
+            .where(Evaluation.is_current)
             .order_by(Submission.created_at.desc(), Submission.id.desc())
             .limit(limit + 1)
         )
+        site_wide = all_accounts and principal.is_administrator
+        if not site_wide:
+            query = query.where(Submission.account_id == principal.account_id)
         if problem_version_id is not None:
             query = query.where(Submission.problem_version_id == problem_version_id)
         if language is not None:
@@ -219,6 +229,11 @@ class SubmissionQueries:
             query = query.where(tuple_(Submission.created_at, Submission.id) < cursor_decode(after))
         async with self.sessions() as session:
             rows = (await session.execute(query)).all()
+            names = (
+                await submission_account_names(session, {s.account_id for s, _ in rows[:limit]})
+                if site_wide and rows
+                else {}
+            )
             problem_versions = {}
             if include_problem_versions and rows:
                 versions = learning_version_labels()
@@ -233,7 +248,7 @@ class SubmissionQueries:
                     for identifier, title, available in labels
                 }
         return SubmissionPage(
-            items=tuple(summary(s, e) for s, e in rows[:limit]),
+            items=tuple(summary(s, e, names.get(s.account_id)) for s, e in rows[:limit]),
             next_after=cursor_encode(rows[limit - 1][0]) if len(rows) > limit else None,
             problem_versions=problem_versions,
         )
@@ -303,13 +318,23 @@ class SubmissionQueries:
     async def detail(
         self, principal: Principal, submission_id: UUID, evaluation_id: UUID | None = None
     ) -> SubmissionDetail:
+        query = self._evaluation(submission_id, evaluation_id)
+        if not principal.is_administrator:
+            query = query.where(Submission.account_id == principal.account_id)
         async with self.sessions() as session:
-            row = (
-                await session.execute(self.owned(principal, submission_id, evaluation_id))
-            ).one_or_none()
-        if row is None:
-            raise SubmissionUnavailable("submission unavailable")
-        return self._project_detail(*row)
+            row = (await session.execute(query)).one_or_none()
+            if row is None:
+                raise SubmissionUnavailable("submission unavailable")
+            owner = row[0].account_id
+            owned = owner == principal.account_id
+            submitter = (
+                principal.username
+                if owned
+                else (await submission_account_names(session, {owner}))[owner]
+            )
+            return self._project_detail(*row).model_copy(
+                update={"owned": owned, "submitter": submitter}
+            )
 
     async def evaluation_history(
         self, principal: Principal, submission_id: UUID, after: UUID | None, limit: int
@@ -319,8 +344,10 @@ class SubmissionQueries:
         history = (
             select(Evaluation)
             .join(Submission, Evaluation.submission_id == Submission.id)
-            .where(Submission.id == submission_id, Submission.account_id == principal.account_id)
+            .where(Submission.id == submission_id)
         )
+        if not principal.is_administrator:
+            history = history.where(Submission.account_id == principal.account_id)
         async with self.sessions() as session:
             if after is not None:
                 cursor = await session.scalar(history.where(Evaluation.id == after))
@@ -544,6 +571,20 @@ class SubmissionQueries:
             problem_version_id=submission.problem_version_id,
             language=submission.language,
         )
+
+    async def visible_source(self, principal: Principal, submission_id: UUID):
+        query = select(Submission).where(Submission.id == submission_id)
+        if not principal.is_administrator:
+            query = query.where(Submission.account_id == principal.account_id)
+        async with self.sessions() as session:
+            submission = await session.scalar(query)
+            if submission is None:
+                raise SubmissionUnavailable("submission unavailable")
+            return SubmissionSource(
+                submission_id=submission_id,
+                language=submission.language,
+                source=(await self._read_source(session, submission)).decode("utf-8"),
+            )
 
     async def owned_source(self, principal: Principal, submission_id: UUID) -> bytes:
         async with self.sessions() as session:

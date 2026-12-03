@@ -24,3 +24,11 @@ async def maintenance_writer(
     if not principal.can_maintain_problems:
         raise HTTPException(403, "problem maintenance required")
     return principal
+
+
+async def administrator_writer(
+    principal: Annotated[Principal, Depends(unsafe_principal)],
+) -> Principal:
+    if not principal.is_administrator:
+        raise HTTPException(403, "administrator required")
+    return principal
