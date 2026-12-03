@@ -5,6 +5,7 @@ import re
 
 from starlette.responses import JSONResponse
 
+from kf_oj.contracts.community import DISCUSSION_IMAGE_BYTE_LIMIT
 from kf_oj.contracts.identity import AVATAR_BYTE_LIMIT
 from kf_oj.contracts.site import CAROUSEL_IMAGE_BYTE_LIMIT
 
@@ -37,6 +38,8 @@ class BodyLimitMiddleware:
             limit = AVATAR_BYTE_LIMIT
         if scope["method"] == "POST" and scope["path"] == "/api/v1/admin/carousel/images":
             limit = CAROUSEL_IMAGE_BYTE_LIMIT
+        if scope["method"] == "POST" and scope["path"] == "/api/v1/discussions/images":
+            limit = DISCUSSION_IMAGE_BYTE_LIMIT
         if scope["path"] == "/api/v1/submissions":
             # Max256KiB UTF-8 source, worst-case JSON escaping plus bounded metadata.
             limit = 6 * 256 * 1024 + 8192

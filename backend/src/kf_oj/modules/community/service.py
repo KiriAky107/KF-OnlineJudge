@@ -1,4 +1,4 @@
-"""Publishing, editing and moderating contributions on publicly available problem versions."""
+"""Publishing, editing and moderating site-wide community contributions."""
 
 import asyncio
 from contextlib import asynccontextmanager
@@ -19,6 +19,7 @@ from kf_oj.contracts.community import (
     DiscussionKind,
     DiscussionPage,
     DiscussionSort,
+    DiscussionTagOptions,
     EditDiscussion,
     EditDiscussionComment,
 )
@@ -36,10 +37,25 @@ from kf_oj.modules.contests.public import has_active_participation
 from kf_oj.modules.identity.public import AdministrationPort, Principal
 from kf_oj.modules.problems.public import public_version_titles, published_by
 
-from .models import CarouselImage, CommentLike, Notice, PreviousPost, PreviousReply, Slide
+from .models import (
+    CarouselImage,
+    CommentLike,
+    DiscussionImage,
+    Notice,
+    PreviousPost,
+    PreviousReply,
+    Slide,
+)
 from .models import DiscussionPost as Post
 from .models import DiscussionReply as Reply
-from .queries import ResourceUnavailable, comment_detail, comments_page, post_detail, posts_page
+from .queries import (
+    ResourceUnavailable,
+    comment_detail,
+    comments_page,
+    post_detail,
+    posts_page,
+    tag_options,
+)
 
 
 class CommunityConflict(ValueError):
@@ -51,6 +67,10 @@ class CommunityPermissionDenied(ValueError):
 
 
 class CommunityRateLimited(ValueError):
+    pass
+
+
+class InvalidDiscussionImage(ValueError):
     pass
 
 
@@ -75,8 +95,11 @@ async def _check_rate(db, entity, author_id: UUID, limit: int, error: str):
         raise CommunityRateLimited(error)
 
 
-async def _visible_version(db, version_id: UUID, error: str) -> None:
-    if await db.scalar(public_version_titles(version_id=version_id, lock=True)) is None:
+async def _visible_version(db, version_id: UUID | None, error: str) -> None:
+    if (
+        version_id is not None
+        and await db.scalar(public_version_titles(version_id=version_id, lock=True)) is None
+    ):
         raise ResourceUnavailable(error)
 
 
@@ -217,9 +240,44 @@ class CommunityService:
         offset: int,
         sort: DiscussionSort,
         viewer_id: UUID | None,
+        tag: str | None = None,
     ) -> DiscussionPage:
         async with self._discussion_session(viewer_id) as db:
-            return await posts_page(db, search, kind, problem_version_id, offset, sort)
+            return await posts_page(db, search, kind, problem_version_id, offset, sort, tag)
+
+    async def tags(self, search: str | None, viewer_id: UUID | None) -> DiscussionTagOptions:
+        async with self._discussion_session(viewer_id) as db:
+            return await tag_options(db, search)
+
+    async def upload_discussion_image(
+        self, principal: Principal, content: bytes, media_type: str
+    ) -> str:
+        async with self._discussion_session(principal.account_id) as db:
+            await self._require_posting(db, principal)
+            await _lock_author(db, principal.account_id)
+            await _check_rate(
+                db, DiscussionImage, principal.account_id, 5, "discussion_image_rate_limited"
+            )
+            try:
+                data = await asyncio.to_thread(normalize_raster, content, media_type, (1920, 1920))
+            except ValueError as exc:
+                raise InvalidDiscussionImage("invalid_discussion_image") from exc
+            digest = sha256(data).hexdigest()
+            await db.execute(
+                insert(DiscussionImage)
+                .values(digest=digest, author_id=principal.account_id, data=data)
+                .on_conflict_do_nothing()
+            )
+            return digest
+
+    async def discussion_image(self, digest: str, viewer_id: UUID | None) -> bytes:
+        async with self._discussion_session(viewer_id) as db:
+            data = await db.scalar(
+                select(DiscussionImage.data).where(DiscussionImage.digest == digest)
+            )
+            if data is None:
+                raise ResourceUnavailable("discussion_image_unavailable")
+            return data
 
     async def detail(self, post_id: UUID, viewer: Principal | None) -> DiscussionDetail:
         async with self._discussion_session(viewer.account_id if viewer else None) as db:
@@ -235,10 +293,15 @@ class CommunityService:
             return post
 
     async def comments(
-        self, post_id: UUID, offset: int, root_id: UUID | None, viewer_id: UUID | None
+        self,
+        post_id: UUID,
+        offset: int,
+        root_id: UUID | None,
+        viewer_id: UUID | None,
+        sort: DiscussionSort = "latest",
     ) -> DiscussionCommentsPage:
         async with self._discussion_session(viewer_id) as db:
-            return await comments_page(db, post_id, offset, root_id, viewer_id)
+            return await comments_page(db, post_id, offset, root_id, viewer_id, sort)
 
     async def _require_posting(self, db, principal):
         if await self.identity.posting_muted(db, principal):
@@ -246,7 +309,8 @@ class CommunityService:
 
     async def _can_moderate(self, db, principal, version_id):
         return principal.is_administrator or (
-            principal.role == "problem_admin"
+            version_id is not None
+            and principal.role == "problem_admin"
             and await published_by(db, version_id, principal.account_id)
         )
 
@@ -258,6 +322,7 @@ class CommunityService:
     async def create_post(self, principal: Principal, body: CreateDiscussion) -> DiscussionDetail:
         author = principal.account_id
         post_id = uuid5(author, f"community-post:{body.idempotency_key}")
+        tags = list(body.tags or ("solution" if body.kind == "solution" else "chat",))
         async with self._discussion_session(principal.account_id) as db:
             await self._require_posting(db, principal)
             await _lock_author(db, author)
@@ -276,6 +341,7 @@ class CommunityService:
                         kind=body.kind,
                         title=body.title,
                         body=body.body,
+                        tags=tags,
                     )
                 )
                 await db.flush()
@@ -290,7 +356,8 @@ class CommunityService:
                     post.kind,
                     original.title,
                     original.body,
-                ) != (author, body.problem_version_id, body.kind, body.title, body.body):
+                    original.tags,
+                ) != (author, body.problem_version_id, body.kind, body.title, body.body, tags):
                     raise CommunityConflict("discussion_key_reused")
             return await post_detail(db, post_id)
 
@@ -302,7 +369,8 @@ class CommunityService:
             post = await _post(db, post_id, write=True)
             if post.author_id != principal.account_id:
                 raise CommunityPermissionDenied("discussion_edit_forbidden")
-            unchanged = (post.title, post.body) == (body.title, body.body)
+            tags = post.tags if body.tags is None else list(body.tags)
+            unchanged = (post.title, post.body, post.tags) == (body.title, body.body, tags)
             if _needs_edit(post.revision, body.revision, unchanged, "discussion_revision_conflict"):
                 edited_at = await db.scalar(select(func.clock_timestamp()))
                 db.add(
@@ -311,11 +379,13 @@ class CommunityService:
                         revision=post.revision,
                         title=post.title,
                         body=post.body,
+                        tags=post.tags,
                         updated_at=post.updated_at,
                     )
                 )
                 post.revision += 1
                 post.title, post.body = body.title, body.body
+                post.tags = tags
                 post.updated_at = edited_at
                 await db.flush()
             return await post_detail(db, post_id)

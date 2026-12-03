@@ -1171,6 +1171,60 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/discussions/images": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Upload Discussion Image
+         * @description Store a normalized WebP up to 5 MiB of input and return its read-only path.
+         */
+        post: operations["upload_discussion_image_api_v1_discussions_images_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/discussions/images/{digest}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Discussion Image */
+        get: operations["get_discussion_image_api_v1_discussions_images__digest__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/discussions/tags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Discussion Tags */
+        get: operations["discussion_tags_api_v1_discussions_tags_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/discussions/{discussion_id}": {
         parameters: {
             query?: never;
@@ -3681,9 +3735,14 @@ export interface components {
             kind: "discussion" | "solution";
             /**
              * Problem Version Id
-             * Format: uuid
+             * @description Required for solutions; optional for discussions
              */
-            problem_version_id: string;
+            problem_version_id?: string | null;
+            /**
+             * Tags
+             * @default []
+             */
+            tags: string[];
             /** Title */
             title: string;
         };
@@ -4180,16 +4239,15 @@ export interface components {
              */
             like_count: number;
             /** Problem Code */
-            problem_code: string;
+            problem_code: string | null;
             /** Problem Title */
-            problem_title: string;
-            /**
-             * Problem Version Id
-             * Format: uuid
-             */
-            problem_version_id: string;
+            problem_title: string | null;
+            /** Problem Version Id */
+            problem_version_id: string | null;
             /** Revision */
             revision: number;
+            /** Tags */
+            tags: string[];
             /** Title */
             title: string;
             /**
@@ -4241,16 +4299,15 @@ export interface components {
              */
             like_count: number;
             /** Problem Code */
-            problem_code: string;
+            problem_code: string | null;
             /** Problem Title */
-            problem_title: string;
-            /**
-             * Problem Version Id
-             * Format: uuid
-             */
-            problem_version_id: string;
+            problem_title: string | null;
+            /** Problem Version Id */
+            problem_version_id: string | null;
             /** Revision */
             revision: number;
+            /** Tags */
+            tags: string[];
             /** Title */
             title: string;
             /**
@@ -4259,12 +4316,33 @@ export interface components {
              */
             updated_at: string;
         };
+        /** DiscussionTagOptions */
+        DiscussionTagOptions: {
+            /**
+             * Defaults
+             * @default [
+             *       "chat",
+             *       "help",
+             *       "suggestion",
+             *       "log",
+             *       "solution"
+             *     ]
+             */
+            defaults: string[];
+            /** Matches */
+            matches: string[];
+        };
         /** EditDiscussion */
         EditDiscussion: {
             /** Body */
             body: string;
             /** Revision */
             revision: number;
+            /**
+             * Tags
+             * @description Omit to keep current tags
+             */
+            tags?: string[] | null;
             /** Title */
             title: string;
         };
@@ -7721,6 +7799,11 @@ export interface components {
             /** Image Url */
             image_url: string;
         };
+        /** UploadedDiscussionImage */
+        UploadedDiscussionImage: {
+            /** Image Url */
+            image_url: string;
+        };
         /** ValidationError */
         ValidationError: {
             /** Context */
@@ -10417,6 +10500,7 @@ export interface operations {
                 problem_version_id?: string | null;
                 offset?: number;
                 sort?: "latest" | "likes";
+                tag?: string | null;
             };
             header?: never;
             path?: never;
@@ -10471,6 +10555,157 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DiscussionDetail"];
+                };
+            };
+            /** @description Forbidden. Confirmed participants receive 'discussions unavailable during contest' until the contest ends. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    upload_discussion_image_api_v1_discussions_images_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "image/jpeg": string;
+                "image/png": string;
+                "image/webp": string;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UploadedDiscussionImage"];
+                };
+            };
+            /** @description Session required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden. Confirmed participants receive 'discussions unavailable during contest' until the contest ends. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Image exceeds 5 MiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description PNG, JPEG or WebP required */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid raster image */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Image upload rate exceeded */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_discussion_image_api_v1_discussions_images__digest__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                digest: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/webp": string;
+                };
+            };
+            /** @description Forbidden. Confirmed participants receive 'discussions unavailable during contest' until the contest ends. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Discussion image unavailable */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    discussion_tags_api_v1_discussions_tags_get: {
+        parameters: {
+            query?: {
+                search?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiscussionTagOptions"];
                 };
             };
             /** @description Forbidden. Confirmed participants receive 'discussions unavailable during contest' until the contest ends. */
@@ -10612,6 +10847,7 @@ export interface operations {
             query?: {
                 offset?: number;
                 root_id?: string | null;
+                sort?: "latest" | "likes";
             };
             header?: never;
             path: {

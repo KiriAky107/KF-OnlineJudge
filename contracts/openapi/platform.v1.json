@@ -2488,9 +2488,29 @@
             "type": "string"
           },
           "problem_version_id": {
-            "format": "uuid",
-            "title": "Problem Version Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Required for solutions; optional for discussions",
+            "title": "Problem Version Id"
+          },
+          "tags": {
+            "default": [],
+            "items": {
+              "description": "Whitespace, Unicode and case are normalized to a global tag key",
+              "maxLength": 80,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 8,
+            "title": "Tags",
+            "type": "array"
           },
           "title": {
             "maxLength": 120,
@@ -2502,7 +2522,6 @@
         },
         "required": [
           "idempotency_key",
-          "problem_version_id",
           "kind",
           "title",
           "body"
@@ -3786,22 +3805,50 @@
             "type": "integer"
           },
           "problem_code": {
-            "title": "Problem Code",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem Code"
           },
           "problem_title": {
-            "title": "Problem Title",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem Title"
           },
           "problem_version_id": {
-            "format": "uuid",
-            "title": "Problem Version Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem Version Id"
           },
           "revision": {
             "minimum": 1.0,
             "title": "Revision",
             "type": "integer"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
           },
           "title": {
             "title": "Title",
@@ -3823,6 +3870,7 @@
           "author_nickname",
           "kind",
           "title",
+          "tags",
           "created_at",
           "updated_at",
           "revision",
@@ -3927,22 +3975,50 @@
             "type": "integer"
           },
           "problem_code": {
-            "title": "Problem Code",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem Code"
           },
           "problem_title": {
-            "title": "Problem Title",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem Title"
           },
           "problem_version_id": {
-            "format": "uuid",
-            "title": "Problem Version Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem Version Id"
           },
           "revision": {
             "minimum": 1.0,
             "title": "Revision",
             "type": "integer"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
           },
           "title": {
             "title": "Title",
@@ -3964,6 +4040,7 @@
           "author_nickname",
           "kind",
           "title",
+          "tags",
           "created_at",
           "updated_at",
           "revision",
@@ -3971,6 +4048,37 @@
           "like_count"
         ],
         "title": "DiscussionSummary",
+        "type": "object"
+      },
+      "DiscussionTagOptions": {
+        "additionalProperties": false,
+        "properties": {
+          "defaults": {
+            "default": [
+              "chat",
+              "help",
+              "suggestion",
+              "log",
+              "solution"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "title": "Defaults",
+            "type": "array"
+          },
+          "matches": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Matches",
+            "type": "array"
+          }
+        },
+        "required": [
+          "matches"
+        ],
+        "title": "DiscussionTagOptions",
         "type": "object"
       },
       "EditDiscussion": {
@@ -3987,6 +4095,25 @@
             "minimum": 1.0,
             "title": "Revision",
             "type": "integer"
+          },
+          "tags": {
+            "anyOf": [
+              {
+                "items": {
+                  "description": "Whitespace, Unicode and case are normalized to a global tag key",
+                  "maxLength": 80,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 8,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Omit to keep current tags",
+            "title": "Tags"
           },
           "title": {
             "maxLength": 120,
@@ -13437,6 +13564,20 @@
         "title": "UploadedCarouselImage",
         "type": "object"
       },
+      "UploadedDiscussionImage": {
+        "additionalProperties": false,
+        "properties": {
+          "image_url": {
+            "title": "Image Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "image_url"
+        ],
+        "title": "UploadedDiscussionImage",
+        "type": "object"
+      },
       "ValidationError": {
         "properties": {
           "ctx": {
@@ -17086,6 +17227,25 @@
               "title": "Sort",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "tag",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "description": "Whitespace, Unicode and case are normalized to a global tag key",
+                  "maxLength": 80,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tag"
+            }
           }
         ],
         "responses": {
@@ -17156,6 +17316,174 @@
           }
         },
         "summary": "Create Discussion",
+        "tags": [
+          "community"
+        ]
+      }
+    },
+    "/api/v1/discussions/images": {
+      "post": {
+        "description": "Store a normalized WebP up to 5 MiB of input and return its read-only path.",
+        "operationId": "upload_discussion_image_api_v1_discussions_images_post",
+        "requestBody": {
+          "content": {
+            "image/jpeg": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            },
+            "image/png": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            },
+            "image/webp": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadedDiscussionImage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Session required"
+          },
+          "403": {
+            "description": "Forbidden. Confirmed participants receive 'discussions unavailable during contest' until the contest ends."
+          },
+          "413": {
+            "description": "Image exceeds 5 MiB"
+          },
+          "415": {
+            "description": "PNG, JPEG or WebP required"
+          },
+          "422": {
+            "description": "Invalid raster image"
+          },
+          "429": {
+            "description": "Image upload rate exceeded"
+          }
+        },
+        "summary": "Upload Discussion Image",
+        "tags": [
+          "community"
+        ]
+      }
+    },
+    "/api/v1/discussions/images/{digest}": {
+      "get": {
+        "operationId": "get_discussion_image_api_v1_discussions_images__digest__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "digest",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{64}$",
+              "title": "Digest",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/webp": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "Forbidden. Confirmed participants receive 'discussions unavailable during contest' until the contest ends."
+          },
+          "404": {
+            "description": "Discussion image unavailable"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Discussion Image",
+        "tags": [
+          "community"
+        ]
+      }
+    },
+    "/api/v1/discussions/tags": {
+      "get": {
+        "operationId": "discussion_tags_api_v1_discussions_tags_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "description": "Whitespace, Unicode and case are normalized to a global tag key",
+                  "maxLength": 80,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Search"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiscussionTagOptions"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "Forbidden. Confirmed participants receive 'discussions unavailable during contest' until the contest ends."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Discussion Tags",
         "tags": [
           "community"
         ]
@@ -17339,6 +17667,20 @@
                 }
               ],
               "title": "Root Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "default": "latest",
+              "enum": [
+                "latest",
+                "likes"
+              ],
+              "title": "Sort",
+              "type": "string"
             }
           }
         ],

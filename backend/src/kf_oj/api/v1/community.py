@@ -2,7 +2,7 @@ from collections.abc import Awaitable
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response
 
 from kf_oj.api.dependencies import optional_principal, unsafe_principal
 from kf_oj.contracts.community import (
@@ -14,15 +14,20 @@ from kf_oj.contracts.community import (
     DiscussionKind,
     DiscussionPage,
     DiscussionSort,
+    DiscussionTag,
+    DiscussionTagOptions,
     EditDiscussion,
     EditDiscussionComment,
     SetCommentLike,
+    UploadedDiscussionImage,
 )
+from kf_oj.infra.raster import MEDIA_TYPES
 from kf_oj.modules.community.service import (
     CommunityConflict,
     CommunityPermissionDenied,
     CommunityRateLimited,
     CommunityService,
+    InvalidDiscussionImage,
     ResourceUnavailable,
 )
 from kf_oj.modules.identity.public import AuthenticationFailed, Principal
@@ -39,6 +44,7 @@ router = APIRouter(
 )
 Writer = Annotated[Principal, Depends(unsafe_principal)]
 Offset = Annotated[int, Query(ge=0, le=2147483647)]
+IMAGE_PATH = "/images/{digest}"
 
 
 def service(request: Request) -> CommunityService:
@@ -64,6 +70,8 @@ async def _action[Result](operation: Awaitable[Result]) -> Result:
         raise HTTPException(429, str(exc)) from None
     except CommunityConflict as exc:
         raise HTTPException(409, str(exc)) from None
+    except InvalidDiscussionImage as exc:
+        raise HTTPException(422, str(exc)) from None
 
 
 async def viewer_id(
@@ -84,15 +92,76 @@ async def list_discussions(
     problem_version_id: UUID | None = None,
     offset: Offset = 0,
     sort: DiscussionSort = "latest",
+    tag: Annotated[DiscussionTag | None, Query()] = None,
 ):
     return await _action(
-        community.page(search.strip(), kind, problem_version_id, offset, sort, viewer)
+        community.page(search.strip(), kind, problem_version_id, offset, sort, viewer, tag)
     )
 
 
 @router.post("", response_model=DiscussionDetail, status_code=201)
 async def create_discussion(body: CreateDiscussion, principal: Writer, community: Community):
     return await _action(community.create_post(principal, body))
+
+
+@router.get("/tags", response_model=DiscussionTagOptions)
+async def discussion_tags(
+    viewer: Viewer, community: Community, search: Annotated[DiscussionTag | None, Query()] = None
+):
+    return await _action(community.tags(search, viewer))
+
+
+@router.post(
+    "/images",
+    status_code=201,
+    responses={
+        401: {"description": "Session required"},
+        413: {"description": "Image exceeds 5 MiB"},
+        415: {"description": "PNG, JPEG or WebP required"},
+        422: {"description": "Invalid raster image"},
+        429: {"description": "Image upload rate exceeded"},
+    },
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {
+                media: {"schema": {"type": "string", "format": "binary"}} for media in MEDIA_TYPES
+            },
+        }
+    },
+)
+async def upload_discussion_image(
+    request: Request, principal: Writer, community: Community
+) -> UploadedDiscussionImage:
+    """Store a normalized WebP up to 5 MiB of input and return its read-only path."""
+    media_type = request.headers.get("content-type", "").partition(";")[0]
+    if media_type not in MEDIA_TYPES:
+        raise HTTPException(415, "invalid_discussion_image_type")
+    digest = await _action(
+        community.upload_discussion_image(principal, await request.body(), media_type)
+    )
+    return UploadedDiscussionImage(
+        image_url=f"/api/v1/discussions{IMAGE_PATH.format(digest=digest)}"
+    )
+
+
+@router.get(
+    IMAGE_PATH,
+    response_class=Response,
+    responses={
+        200: {"content": {"image/webp": {"schema": {"type": "string", "format": "binary"}}}},
+        404: {"description": "Discussion image unavailable"},
+    },
+)
+async def get_discussion_image(
+    digest: Annotated[str, Path(pattern=r"^[0-9a-f]{64}$")], viewer: Viewer, community: Community
+) -> Response:
+    data = await _action(community.discussion_image(digest, viewer))
+    return Response(
+        data,
+        media_type="image/webp",
+        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
+    )
 
 
 @router.get("/{discussion_id}", response_model=DiscussionDetail)
@@ -123,8 +192,9 @@ async def list_discussion_comments(
     community: Community,
     offset: Offset = 0,
     root_id: UUID | None = None,
+    sort: DiscussionSort = "latest",
 ):
-    return await _action(community.comments(discussion_id, offset, root_id, viewer))
+    return await _action(community.comments(discussion_id, offset, root_id, viewer, sort))
 
 
 @router.post("/{discussion_id}/comments", response_model=DiscussionComment, status_code=201)

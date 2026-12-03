@@ -151,6 +151,11 @@ http {
             limit_except POST { deny all; }
             PROXY
         }
+        location = /api/v1/discussions/images {
+            client_max_body_size 5m;
+            limit_except POST { deny all; }
+            PROXY
+        }
         location ~ "^/api/v1/carousel(/images/[0-9a-f]{64})?$" {
             limit_except GET { deny all; }
             PROXY
@@ -169,6 +174,9 @@ http {
             PROXY
         }
         location ~ "LEARNING" {
+            PROXY
+        }
+        location ~ ^/api/v1/discussions(/|$) {
             PROXY
         }
         location ~ ^/api/v1/((auth|problems|submissions|admin)(/|$)|(contests|rankings|notices)$) {
