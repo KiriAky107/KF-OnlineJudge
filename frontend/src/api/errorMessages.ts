@@ -8,6 +8,13 @@ export const apiErrorMessages = new Map([
   ['email verification disabled', '本站未开启邮箱验证，请刷新注册页。'],
   ['email send limited', '验证码发送过于频繁，请在倒计时结束后重试。'],
   ['registration email unavailable', '注册邮件暂时无法发送，请稍后再试或联系管理员。'],
+  ['batch password key unavailable', '批量建号密钥不可用，请联系运维并重新保存默认密码。'],
+  [
+    'invalid account CSV header',
+    '表头须含 username，可选 nickname、email、password；请检查拼写和重复列。',
+  ],
+  ['expected 1 to 100 account records', '请填写表头及 1 至 100 行账号记录。'],
+  ['batch default password required', '请先设置默认密码，或选择随机密码。'],
   ['SMTP disabled', '请先启用并保存 SMTP 设置。'],
   ['SMTP delivery failed', '投递失败，请检查 SMTP 地址、认证与加密方式。'],
   ['SMTP encryption key unavailable', '部署的邮件加密密钥不可用，请联系运维。'],
