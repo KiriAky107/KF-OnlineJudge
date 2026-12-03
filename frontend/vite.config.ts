@@ -8,6 +8,15 @@ export default defineConfig(({ mode }) => {
     plugins: [vue()],
     build: {
       rollupOptions: {
+        output: {
+          onlyExplicitManualChunks: true,
+          manualChunks(id) {
+            if (id.includes('/node_modules/monaco-editor/')) return 'monaco-editor'
+            // Group the shared table implementation without collecting the package's barrel exports.
+            if (id.includes('/node_modules/element-plus/es/components/table/'))
+              return 'element-plus-table'
+          },
+        },
         input: {
           main: fileURLToPath(new URL('./index.html', import.meta.url)),
           admin: fileURLToPath(new URL('./admin/index.html', import.meta.url)),
