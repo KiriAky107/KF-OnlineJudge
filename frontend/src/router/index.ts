@@ -1,3 +1,5 @@
+import { watchEffect } from 'vue'
+import { t } from '../i18n/index.ts'
 import { trackNavigation } from '../router/progress'
 import { createRouter, createWebHistory } from 'vue-router'
 import { useSession } from '../composables/useSession'
@@ -198,6 +200,6 @@ router.beforeEach(async (to) => {
     return { path: '/login', query: { next: to.fullPath } }
   }
 })
-router.afterEach((to) => {
-  document.title = `${String(to.meta.title ?? '首页')} · KF OnlineJudge`
+watchEffect(() => {
+  document.title = `${t(router.currentRoute.value.meta.title ?? '首页')} · KF OnlineJudge`
 })

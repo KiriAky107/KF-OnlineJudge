@@ -7,8 +7,10 @@ import '../styles/base.css'
 import '../styles/blueprint.css'
 import './admin.css'
 
+import { initLocale } from '../i18n'
 import { initSiteTheme } from '../composables/useSiteTheme'
 
+initLocale()
 initSiteTheme()
 const app = createApp(AdminApp)
 registerUi(app)

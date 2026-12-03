@@ -7,8 +7,10 @@ import 'element-plus/theme-chalk/dark/css-vars.css'
 import './styles/base.css'
 import './styles/blueprint.css'
 
+import { initLocale } from './i18n'
 import { initSiteTheme } from './composables/useSiteTheme'
 
+initLocale()
 initSiteTheme()
 const app = createApp(App)
 registerUi(app)

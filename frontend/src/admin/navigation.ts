@@ -1,42 +1,44 @@
-export const adminGroups = [
-  { title: '概览', sections: [{ id: 'overview', title: '概览', icon: 'monitor' }] },
+import { t } from '../i18n/index.ts'
+import { computed } from 'vue'
+export const adminGroups = computed(() => [
+  { title: t('概览'), sections: [{ id: 'overview', title: t('概览'), icon: 'monitor' }] },
   {
-    title: '用户与权限',
+    title: t('用户与权限'),
     sections: [
-      { id: 'accounts', title: '账号与权限管理', icon: 'teams' },
-      { id: 'users', title: '批量账号管理', icon: 'teams' },
+      { id: 'accounts', title: t('账号与权限管理'), icon: 'teams' },
+      { id: 'users', title: t('批量账号管理'), icon: 'teams' },
     ],
   },
   {
-    title: '题库与评测',
+    title: t('题库与评测'),
     sections: [
-      { id: 'problems', title: '题目管理', icon: 'problems' },
-      { id: 'problem-difficulties', title: '难度档位', icon: 'rankings' },
-      { id: 'submissions', title: '提交重评', icon: 'submissions' },
-      { id: 'judges', title: '判题节点', icon: 'connection' },
+      { id: 'problems', title: t('题目管理'), icon: 'problems' },
+      { id: 'problem-difficulties', title: t('难度档位'), icon: 'rankings' },
+      { id: 'submissions', title: t('提交重评'), icon: 'submissions' },
+      { id: 'judges', title: t('判题节点'), icon: 'connection' },
     ],
   },
   {
-    title: '比赛与训练',
+    title: t('比赛与训练'),
     sections: [
-      { id: 'contests', title: '比赛管理', icon: 'contests' },
-      { id: 'learning-observations', title: '学习观察', icon: 'rankings' },
+      { id: 'contests', title: t('比赛管理'), icon: 'contests' },
+      { id: 'learning-observations', title: t('学习观察'), icon: 'rankings' },
     ],
   },
   {
-    title: '社区与公告',
+    title: t('社区与公告'),
     sections: [
-      { id: 'skill-reviews', title: '技能审核', icon: 'trainings' },
-      { id: 'skill-reports', title: '技能举报', icon: 'trainings' },
-      { id: 'notices', title: '站点公告', icon: 'bell' },
+      { id: 'skill-reviews', title: t('技能审核'), icon: 'trainings' },
+      { id: 'skill-reports', title: t('技能举报'), icon: 'trainings' },
+      { id: 'notices', title: t('站点公告'), icon: 'bell' },
     ],
   },
   {
-    title: '系统设置',
+    title: t('系统设置'),
     sections: [
-      { id: 'carousel', title: '首页轮播图', icon: 'picture' },
-      { id: 'settings', title: '注册邮件设置', icon: 'settings' },
+      { id: 'carousel', title: t('首页轮播图'), icon: 'picture' },
+      { id: 'settings', title: t('注册邮件设置'), icon: 'settings' },
     ],
   },
-]
-export const adminSections = adminGroups.flatMap((group) => group.sections)
+])
+export const adminSections = computed(() => adminGroups.value.flatMap((group) => group.sections))

@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import AccountAvatar from '../components/AccountAvatar.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import LocaleToggle from '../components/LocaleToggle.vue'
 import ThemeToggle from '../components/ThemeToggle.vue'
 import UiIcon from '../components/UiIcon.vue'
 import FloatingAssistant from '../components/FloatingAssistant.vue'
@@ -29,17 +31,17 @@ watch(
     mobileOpen.value = false
   },
 )
-const links = [
-  { to: '/', label: '首页', icon: 'home' },
-  { to: '/problems', label: '题库', icon: 'problems' },
-  { to: '/trainings', label: '训练', icon: 'trainings' },
-  { to: '/trainings/assistant', label: '学习助手', icon: 'assistant' },
-  { to: '/contests', label: '比赛', icon: 'contests' },
-  { to: '/submissions', label: '评测', icon: 'submissions' },
-  { to: '/rankings', label: '排名', icon: 'rankings' },
-  { to: '/discussions', label: '讨论', icon: 'discussions' },
-  { to: '/teams', label: '团队', icon: 'teams' },
-]
+const links = computed(() => [
+  { to: '/', label: t('首页'), icon: 'home' },
+  { to: '/problems', label: t('题库'), icon: 'problems' },
+  { to: '/trainings', label: t('训练'), icon: 'trainings' },
+  { to: '/trainings/assistant', label: t('学习助手'), icon: 'assistant' },
+  { to: '/contests', label: t('比赛'), icon: 'contests' },
+  { to: '/submissions', label: t('评测'), icon: 'submissions' },
+  { to: '/rankings', label: t('排名'), icon: 'rankings' },
+  { to: '/discussions', label: t('讨论'), icon: 'discussions' },
+  { to: '/teams', label: t('团队'), icon: 'teams' },
+])
 const activePath = computed(() =>
   route.name === assistantRouteName ? route.path : '/' + route.path.split('/')[1],
 )
@@ -55,7 +57,7 @@ const showFloatingAssistant = computed(
   <div class="app-shell">
     <header class="app-header">
       <div class="header-inner">
-        <RouterLink to="/" class="brand" aria-label="KF OnlineJudge 首页"
+        <RouterLink to="/" class="brand" :aria-label="t('KF OnlineJudge 首页')"
           ><span class="brand-mark">KF<span class="brand-dot">.</span></span
           ><span class="brand-name">OnlineJudge</span></RouterLink
         >
@@ -65,13 +67,13 @@ const showFloatingAssistant = computed(
           aria-controls="main-navigation"
           @click="mobileOpen = !mobileOpen"
         >
-          <UiIcon name="problems" /> 导航
+          <UiIcon name="problems" /> {{ t('导航') }}
         </button>
         <nav
           id="main-navigation"
           class="main-nav"
           :class="{ 'mobile-open': mobileOpen }"
-          aria-label="主导航"
+          :aria-label="t('主导航')"
         >
           <RouterLink
             v-for="link in links"
@@ -83,25 +85,26 @@ const showFloatingAssistant = computed(
           >
           <details ref="aboutMenu" class="about-menu" @keydown.esc.prevent="closeAbout">
             <summary :class="{ active: activePath === '/about' }">
-              <UiIcon name="about" /> 关于 <span aria-hidden="true">⌄</span>
+              <UiIcon name="about" /> {{ t('关于') }} <span aria-hidden="true">⌄</span>
             </summary>
             <div class="about-menu-links">
               <RouterLink
                 to="/about"
                 :aria-current="route.path === '/about' ? 'page' : undefined"
                 @click="closeAbout"
-                >简介</RouterLink
+                >{{ t('简介') }}</RouterLink
               >
               <RouterLink
                 to="/about/developers"
                 :aria-current="route.path === '/about/developers' ? 'page' : undefined"
                 @click="closeAbout"
-                >开发者</RouterLink
+                >{{ t('开发者') }}</RouterLink
               >
             </div>
           </details>
         </nav>
         <div class="header-account">
+          <LocaleToggle />
           <ThemeToggle />
           <details
             v-if="user"
@@ -109,7 +112,7 @@ const showFloatingAssistant = computed(
             class="about-menu"
             @keydown.esc.prevent="closeAccount"
           >
-            <summary aria-label="账号菜单">
+            <summary :aria-label="t('账号菜单')">
               <AccountAvatar
                 :username="user.username"
                 :nickname="user.nickname"
@@ -125,17 +128,19 @@ const showFloatingAssistant = computed(
               <RouterLink
                 :to="{ name: 'profile', params: { username: user.username } }"
                 @click="closeAccount"
-                >个人主页</RouterLink
+                >{{ t('个人主页') }}</RouterLink
               >
-              <RouterLink to="/account/settings" @click="closeAccount">账户设置</RouterLink>
-              <a v-if="user.capabilities?.problem_maintenance" href="/admin/index.html"
-                >管理控制台</a
-              >
-              <RouterLink to="/logout" @click="closeAccount">退出登录</RouterLink>
+              <RouterLink to="/account/settings" @click="closeAccount">{{
+                t('账户设置')
+              }}</RouterLink>
+              <a v-if="user.capabilities?.problem_maintenance" href="/admin/index.html">{{
+                t('管理控制台')
+              }}</a>
+              <RouterLink to="/logout" @click="closeAccount">{{ t('退出登录') }}</RouterLink>
             </div>
           </details>
           <RouterLink v-else to="/login"
-            ><el-button type="primary" size="small" round>登录</el-button></RouterLink
+            ><el-button type="primary" size="small" round>{{ t('登录') }}</el-button></RouterLink
           >
         </div>
       </div>
@@ -153,35 +158,36 @@ const showFloatingAssistant = computed(
         <div class="footer-brand">
           <span class="brand-mark">KF.</span>
           <template v-if="activePath === '/about'">
-            <strong>每一次提交，都有新的收获。</strong>
-            <p>一个面向练习、竞赛与交流的在线评测平台。</p>
+            <strong>{{ t('每一次提交，都有新的收获。') }}</strong>
+            <p>{{ t('一个面向练习、竞赛与交流的在线评测平台。') }}</p>
           </template>
           <strong v-else>OnlineJudge</strong>
         </div>
         <div>
-          <h3>开始练习</h3>
-          <RouterLink to="/problems">浏览题库</RouterLink
-          ><RouterLink to="/trainings">专题训练</RouterLink
-          ><RouterLink to="/contests">参加比赛</RouterLink>
+          <h3>{{ t('开始练习') }}</h3>
+          <RouterLink to="/problems">{{ t('浏览题库') }}</RouterLink
+          ><RouterLink to="/trainings">{{ t('专题训练') }}</RouterLink
+          ><RouterLink to="/contests">{{ t('参加比赛') }}</RouterLink>
         </div>
         <div>
-          <h3>交流与成长</h3>
-          <RouterLink to="/discussions">讨论社区</RouterLink
-          ><RouterLink to="/rankings">过题排行榜</RouterLink
-          ><RouterLink to="/teams/create">创建团队</RouterLink>
+          <h3>{{ t('交流与成长') }}</h3>
+          <RouterLink to="/discussions">{{ t('讨论社区') }}</RouterLink
+          ><RouterLink to="/rankings">{{ t('过题排行榜') }}</RouterLink
+          ><RouterLink to="/teams/create">{{ t('创建团队') }}</RouterLink>
         </div>
         <div>
-          <h3>平台</h3>
-          <RouterLink to="/about">关于 KF OnlineJudge</RouterLink
-          ><RouterLink to="/about/developers">开发者</RouterLink
-          ><RouterLink to="/about/developers#system">系统状态</RouterLink
-          ><a href="/admin/index.html">管理入口</a>
+          <h3>{{ t('平台') }}</h3>
+          <RouterLink to="/about">{{ t('关于 KF OnlineJudge') }}</RouterLink
+          ><RouterLink to="/about/developers">{{ t('开发者') }}</RouterLink
+          ><RouterLink to="/about/developers#system">{{ t('系统状态') }}</RouterLink
+          ><a href="/admin/index.html">{{ t('管理入口') }}</a>
         </div>
       </div>
       <div class="footer-bottom">
         <span>© 2026 KF OnlineJudge</span>
         <template v-if="activePath === '/about'">
-          <span>示例数据 · 备案信息待填写</span><span>编程 · 练习 · 成长</span>
+          <span>{{ t('示例数据 · 备案信息待填写') }}</span
+          ><span>{{ t('编程 · 练习 · 成长') }}</span>
         </template>
       </div>
     </footer>

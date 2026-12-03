@@ -2,11 +2,11 @@
 import RouteProgress from './components/RouteProgress.vue'
 import RouteOutlet from './components/RouteOutlet.vue'
 import AppLayout from './layouts/AppLayout.vue'
-import zhCn from 'element-plus/es/locale/lang/zh-cn'
+import { elementLocale } from './i18n/element'
 </script>
 
 <template>
-  <el-config-provider :locale="zhCn">
+  <el-config-provider :locale="elementLocale">
     <RouteProgress />
     <AppLayout>
       <RouteOutlet />

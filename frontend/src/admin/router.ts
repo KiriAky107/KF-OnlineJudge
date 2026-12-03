@@ -1,3 +1,5 @@
+import { watchEffect } from 'vue'
+import { t } from '../i18n/index.ts'
 import { trackNavigation } from '../router/progress'
 import { createRouter, createWebHashHistory } from 'vue-router'
 import { adminSections } from './navigation'
@@ -68,8 +70,9 @@ adminRouter.beforeEach(async (to) => {
     return '/unavailable'
   }
 })
-adminRouter.afterEach((to) => {
-  const section = adminSections.find((item) => item.id === (to.path.slice(1) || 'overview'))
-  const title = to.meta.title ?? section?.title ?? '管理员身份'
-  document.title = `${title} · KF 管理控制台`
+watchEffect(() => {
+  const to = adminRouter.currentRoute.value
+  const section = adminSections.value.find((item) => item.id === (to.path.slice(1) || 'overview'))
+  const title = to.meta.title ? t(to.meta.title) : (section?.title ?? t('管理员身份'))
+  document.title = t('{0} · KF 管理控制台', title)
 })
