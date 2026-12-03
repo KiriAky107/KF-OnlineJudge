@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { showActionError } from '../lib/actionError'
 import { computed, reactive, ref, watch } from 'vue'
 import DisclosureHeading from '../components/DisclosureHeading.vue'
 import {
@@ -19,7 +20,6 @@ const fields = reactive<BoundaryFields>({
   maximumValue: '',
 })
 const range = ref<ReturnType<typeof boundaryRange>>()
-const error = ref('')
 const drafts = computed(() => (range.value ? boundaryDrafts(range.value) : []))
 const sampleChecks = computed(() => {
   const confirmed = range.value
@@ -29,16 +29,14 @@ const previewCount = 12
 
 watch(fields, () => {
   range.value = undefined
-  error.value = ''
 })
 
 function generate() {
   range.value = undefined
-  error.value = ''
   try {
     range.value = boundaryRange(fields)
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '请核对输入范围。'
+    showActionError(cause instanceof Error ? cause.message : '请核对输入范围。')
   }
 }
 
@@ -65,7 +63,6 @@ function download(draft: BoundaryDraft) {
         <label>每项上界<input v-model="fields.maximumValue" inputmode="text" /></label>
       </div>
       <button type="button" @click="generate">核对范围并生成</button>
-      <p v-if="error" role="alert">{{ error }}</p>
       <template v-if="drafts.length">
         <div v-if="sampleChecks.length" aria-live="polite">
           <h3>公开输入与范围</h3>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { showActionError } from '../lib/actionError'
+import LoginPrompt from '../components/LoginPrompt.vue'
+import { ref, watch } from 'vue'
 import { api } from '../api/client'
 import { csrfHeaders, errorText, unwrap } from '../api/transport'
 import { useSession } from '../composables/useSession'
@@ -9,8 +10,6 @@ import TrainingNoteEditor from './TrainingNoteEditor.vue'
 const props = defineProps<{ versionId: string; title: string }>()
 const emit = defineEmits<{ saved: [note: string] }>()
 const { user } = useSession()
-const route = useRoute()
-const login = computed(() => ({ path: '/login', query: { next: route.fullPath } }))
 const note = ref('')
 const saved = ref('')
 const loading = ref(false)
@@ -61,7 +60,7 @@ async function save() {
       emit('saved', result.note)
     }
   } catch (cause) {
-    if (!signal.aborted) error.value = errorText(cause)
+    if (!signal.aborted) showActionError(cause)
   } finally {
     if (!signal.aborted) saving.value = false
   }
@@ -83,9 +82,7 @@ watch(
 
 <template>
   <div class="problem-note">
-    <p v-if="!user" class="note-status">
-      <RouterLink :to="login" class="text-link">登录</RouterLink>后可保存本人笔记。
-    </p>
+    <LoginPrompt v-if="!user">登录后可保存本人笔记</LoginPrompt>
     <p v-else-if="loading" class="note-status" role="status">正在读取笔记…</p>
     <p v-if="error" class="note-status" role="alert">
       {{ error }}

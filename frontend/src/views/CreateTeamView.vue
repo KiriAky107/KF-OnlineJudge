@@ -1,9 +1,11 @@
 <script setup lang="ts">
+import { showActionError } from '../lib/actionError'
+import LoginPrompt from '../components/LoginPrompt.vue'
 import { onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { type FormInstance, type FormRules } from 'element-plus'
 import { api } from '../api/client'
-import { csrfHeaders, errorText, unwrap } from '../api/transport'
+import { csrfHeaders, unwrap } from '../api/transport'
 import PageHeading from '../components/PageHeading.vue'
 import PanelCard from '../components/PanelCard.vue'
 import { useSession } from '../composables/useSession'
@@ -15,7 +17,6 @@ const form = ref<FormInstance>()
 const model = reactive({ name: '', description: '' })
 const key = ref('')
 const saving = ref(false)
-const error = ref('')
 const scope = new AbortController()
 const rules: FormRules<typeof model> = {
   name: [
@@ -31,7 +32,6 @@ async function create() {
   if (!user.value || saving.value) return
   const owner = user.value.id
   saving.value = true
-  error.value = ''
   try {
     if (!(await form.value?.validate().catch(() => false))) return
     if (!key.value) key.value = newRequestId()
@@ -45,14 +45,14 @@ async function create() {
     if (!scope.signal.aborted && user.value?.id === owner)
       await router.push({ name: 'team-detail', params: { id: team.id } })
   } catch (cause) {
-    if (!scope.signal.aborted) error.value = errorText(cause)
+    if (!scope.signal.aborted) showActionError(cause)
   } finally {
     if (!scope.signal.aborted) saving.value = false
   }
 }
 watch([() => model.name, () => model.description, () => user.value?.id], () => (key.value = ''))
 onMounted(() => {
-  if (!user.value) void refresh().catch((cause) => (error.value = errorText(cause)))
+  if (!user.value) void refresh().catch((cause) => showActionError(cause))
 })
 onBeforeUnmount(() => scope.abort())
 </script>
@@ -60,8 +60,7 @@ onBeforeUnmount(() => scope.abort())
   <PageHeading title="创建团队"
     ><RouterLink to="/teams"><el-button>返回团队列表</el-button></RouterLink></PageHeading
   >
-  <p v-if="error" role="alert">{{ error }}</p>
-  <p v-if="!user"><RouterLink to="/login?next=/teams/create">登录</RouterLink>后创建团队。</p>
+  <LoginPrompt v-if="!user">登录后创建团队</LoginPrompt>
   <PanelCard v-else title="团队资料" icon="teams" class="form-panel"
     ><el-form
       ref="form"

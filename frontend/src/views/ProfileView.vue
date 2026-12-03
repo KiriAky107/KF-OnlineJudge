@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { showActionError } from '../lib/actionError'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api/client'
@@ -36,7 +37,6 @@ const activityError = ref('')
 const rating = ref<components['schemas']['ContestRating']>()
 const ratingError = ref('')
 const resumingTraining = ref(false)
-const resumeError = ref('')
 let resumeRequest: AbortController | undefined
 const limit = 100
 const languages = { c17: 'C17', cpp20: 'C++20', python313: 'Python 3.13', java21: 'Java 21' }
@@ -96,7 +96,6 @@ async function resumeTraining() {
   resumeRequest = request
   const { signal } = request
   resumingTraining.value = true
-  resumeError.value = ''
   try {
     const plans = unwrap(await api.GET('/api/v1/trainings', { signal }))
     if (signal.aborted) return
@@ -111,7 +110,7 @@ async function resumeTraining() {
         : { path: '/trainings', query: { progress: 'active' } },
     )
   } catch (cause) {
-    if (!signal.aborted) resumeError.value = errorText(cause)
+    if (!signal.aborted) showActionError(cause)
   } finally {
     if (!signal.aborted) resumingTraining.value = false
   }
@@ -130,7 +129,6 @@ watch(
     rating.value = undefined
     ratingError.value = ''
     resumingTraining.value = false
-    resumeError.value = ''
     if (!user) return
 
     const request = new AbortController()
@@ -218,7 +216,6 @@ watch(
             <RouterLink class="el-button" to="/trainings">我的训练</RouterLink>
           </div>
         </div>
-        <p v-if="resumeError" role="alert">{{ resumeError }}</p>
         <dl class="profile-summary">
           <div class="profile-stat profile-stat--submissions">
             <dt><UiIcon name="submissions" />近 365 天提交</dt>

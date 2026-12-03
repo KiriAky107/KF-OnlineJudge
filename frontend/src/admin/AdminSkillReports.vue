@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { showActionError } from '../lib/actionError'
 import DisclosureHeading from '../components/DisclosureHeading.vue'
 import { onUnmounted, ref, watch } from 'vue'
 import { api } from '../api/client'
@@ -68,7 +69,7 @@ async function decide(item: Review, action: Action) {
     status.value = result.state === 'confirmed' ? '已确认举报。' : '已记录未采纳。'
     await load()
   } catch (cause) {
-    if (!signal.aborted) error.value = errorText(cause)
+    if (!signal.aborted) showActionError(cause)
   } finally {
     if (!signal.aborted) saving.value = false
   }

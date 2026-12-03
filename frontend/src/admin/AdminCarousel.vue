@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import { showActionError } from '../lib/actionError'
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { api } from '../api/client'
 import type { components } from '../api/generated/schema'
-import { assertResponse, csrfHeaders, errorText, unwrap } from '../api/transport'
+import { assertResponse, csrfHeaders, unwrap } from '../api/transport'
 import { newRequestId } from '../lib/requestCrypto'
 type Slide = components['schemas']['AdminSlide']
 const rows = ref<Slide[]>([])
@@ -21,7 +22,7 @@ async function perform(action: () => Promise<void>) {
   try {
     await action()
   } catch (cause) {
-    if (!signal.aborted) error.value = errorText(cause)
+    if (!signal.aborted) showActionError(cause)
   } finally {
     busy.value = false
   }

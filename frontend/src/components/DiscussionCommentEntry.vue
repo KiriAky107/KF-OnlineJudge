@@ -12,7 +12,7 @@ import UiIcon from './UiIcon.vue'
 const props = defineProps<{ postId: string; item: DiscussionComment }>()
 const emit = defineEmits<{ updated: [item: DiscussionComment]; reply: []; hidden: [] }>()
 const { user } = useSession()
-const { send, busy, error } = useDiscussionSubmit()
+const { send, busy } = useDiscussionSubmit()
 const editing = ref<DiscussionComment>()
 
 function like() {
@@ -112,7 +112,6 @@ async function save(_title: string, body: string, _key: string, signal: AbortSig
           /></template>
         </el-popconfirm>
       </div>
-      <p v-if="error" role="alert">{{ error }}</p>
     </div>
   </div>
 </template>

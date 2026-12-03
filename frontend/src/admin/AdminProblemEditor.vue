@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { showActionError } from '../lib/actionError'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { adminProblems as api } from '../api/adminProblems'
@@ -170,9 +171,9 @@ async function publish() {
     if (controller.signal.aborted) return
     if (cause instanceof ApiError && cause.reason === 'maintenance precondition conflict') {
       conflict.value = true
-      error.value = '当前版本或学习元数据已变更。请先复制需要保留的修改，再载入最新版本。'
+      showActionError('当前版本或学习元数据已变更。请先复制需要保留的修改，再载入最新版本。')
     } else {
-      error.value = errorText(cause)
+      showActionError(cause)
     }
   } finally {
     busy.value = false

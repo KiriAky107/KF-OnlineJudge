@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { showActionError } from '../lib/actionError'
+import LoginPrompt from '../components/LoginPrompt.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api/client'
@@ -161,7 +163,7 @@ async function start() {
       })
   } catch (cause) {
     if (!signal.aborted) {
-      message.value = publicationError(cause)
+      showActionError(publicationError(cause))
       if (teamId.value && cause instanceof ApiError && cause.reason === 'team role required')
         training.value = undefined
     }
@@ -197,10 +199,7 @@ onBeforeUnmount(() => {
     <RouterLink v-else to="/trainings">训练集</RouterLink>
     <span>/</span><span>{{ scopeLabel }}</span>
   </div>
-  <p v-if="teamId && !user">
-    <RouterLink :to="{ path: '/login', query: { next: route.fullPath } }">登录</RouterLink>
-    后查看你所在团队的训练。
-  </p>
+  <LoginPrompt v-if="teamId && !user">登录后查看你所在团队的训练</LoginPrompt>
   <p v-if="loading" role="status">正在读取{{ scopeLabel }}…</p>
   <p v-if="message" role="alert">{{ message }}</p>
   <template v-if="training">
@@ -214,13 +213,7 @@ onBeforeUnmount(() => {
       >
         开始训练
       </el-button>
-      <RouterLink
-        v-else-if="allAvailable"
-        class="el-button el-button--primary"
-        :to="{ path: '/login', query: { next: route.fullPath } }"
-      >
-        登录后开始
-      </RouterLink>
+      <LoginPrompt v-else-if="allAvailable">登录后开始</LoginPrompt>
     </PageHeading>
     <p v-if="teamId" class="muted">队长可查看本队成员按题汇总的做题卡点及讲评提纲。</p>
     <section class="panel publication-exercises" :aria-label="teamId ? '团队题单' : '官方题单'">

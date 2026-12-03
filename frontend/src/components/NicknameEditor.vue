@@ -1,25 +1,22 @@
 <script setup lang="ts">
+import { showActionError } from '../lib/actionError'
 import { ref } from 'vue'
 import { useSession } from '../composables/useSession'
-import { errorText } from '../api/transport'
 const session = useSession()
 const editing = ref(false)
 const draft = ref('')
 const busy = ref(false)
-const error = ref('')
 function edit() {
   draft.value = session.user.value?.nickname ?? ''
-  error.value = ''
   editing.value = true
 }
 async function save() {
   busy.value = true
-  error.value = ''
   try {
     await session.setNickname(draft.value.trim() || null)
     editing.value = false
   } catch (cause) {
-    error.value = errorText(cause)
+    showActionError(cause)
   } finally {
     busy.value = false
   }
@@ -37,7 +34,6 @@ async function save() {
     /></label>
     <el-button native-type="submit" size="small" type="primary" :loading="busy">保存昵称</el-button>
     <el-button size="small" :disabled="busy" @click="editing = false">取消</el-button>
-    <p v-if="error" role="alert">{{ error }}</p>
   </form>
 </template>
 <style scoped>

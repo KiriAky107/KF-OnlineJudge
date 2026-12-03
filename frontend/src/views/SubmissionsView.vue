@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import LoginPrompt from '../components/LoginPrompt.vue'
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { api } from '../api/client'
 import { ApiError, errorText, unwrap } from '../api/transport'
@@ -70,7 +71,6 @@ watch(
     loadingPage.value = false
     notice.value = ''
     if (owner) load()
-    else error.value = '请登录后查看个人提交。'
   },
   { immediate: true, flush: 'sync' },
 )
@@ -85,7 +85,8 @@ onBeforeUnmount(() => {
 <template>
   <PageHeading title="个人提交" />
   <PanelCard title="提交记录" icon="submissions"
-    ><p v-if="error" role="alert">{{ error }} <RouterLink to="/login">重新登录</RouterLink></p>
+    ><LoginPrompt v-if="!session.user.value">登录后查看个人提交</LoginPrompt>
+    <p v-else-if="error" role="alert">{{ error }}</p>
     <p v-if="notice" role="status">{{ notice }}</p>
     <el-table
       :data="page?.items ?? []"

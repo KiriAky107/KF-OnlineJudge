@@ -16,7 +16,7 @@ const props = defineProps<{
 defineEmits<{ cancel: [] }>()
 const title = ref(props.initialTitle ?? '')
 const body = ref(props.initialBody ?? '')
-const { busy, error, send } = useDiscussionSubmit()
+const { busy, send } = useDiscussionSubmit()
 
 async function submit() {
   const heading = title.value.trim()
@@ -43,7 +43,6 @@ async function submit() {
         show-word-limit
       />
     </el-form-item>
-    <p v-if="error" role="alert">{{ error }}</p>
     <el-button
       type="primary"
       native-type="submit"

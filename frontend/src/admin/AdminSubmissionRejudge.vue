@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import { showActionError } from '../lib/actionError'
 import { onBeforeUnmount, ref, watch } from 'vue'
 import { api } from '../api/client'
 import type { components } from '../api/generated/schema'
-import { csrfHeaders, errorText, unwrap } from '../api/transport'
+import { csrfHeaders, unwrap } from '../api/transport'
 import PanelCard from '../components/PanelCard.vue'
 import { useSession } from '../composables/useSession'
 import { loadIntent, mutationIntent, saveIntent, type MutationIntent } from './intents'
@@ -58,7 +59,7 @@ async function rejudge() {
     queued.value = result
     submissionId.value = ''
   } catch (cause) {
-    if (!signal.aborted) error.value = errorText(cause)
+    if (!signal.aborted) showActionError(cause)
   } finally {
     if (!signal.aborted) busy.value = false
   }
@@ -78,7 +79,7 @@ async function rejudge() {
       />
       <el-button type="primary" native-type="submit" :loading="busy">发起重评</el-button>
     </form>
-    <p v-if="error" role="alert">{{ error }}</p>
+    <p v-if="error" class="field-error" role="alert">{{ error }}</p>
     <div v-if="queued" role="status">
       <p>重评请求已受理。</p>
       <p>

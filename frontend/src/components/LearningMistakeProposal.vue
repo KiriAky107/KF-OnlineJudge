@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { showActionError } from '../lib/actionError'
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { api } from '../api/client'
 import { ApiError, csrfHeaders, errorText, unwrap } from '../api/transport'
@@ -47,7 +48,7 @@ async function confirm() {
     error.value = ''
     emit('saved')
   } catch (cause) {
-    if (!signal.aborted) error.value = errorText(cause)
+    if (!signal.aborted) showActionError(cause)
   } finally {
     saving.value = false
   }

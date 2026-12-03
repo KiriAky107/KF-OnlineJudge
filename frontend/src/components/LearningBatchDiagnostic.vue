@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { showActionError } from '../lib/actionError'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { api } from '../api/client'
 import { judgingFailure } from '../lib/judgingFailures'
@@ -150,7 +151,7 @@ async function start() {
   } catch (cause) {
     if (signal.aborted) return
     if (cause instanceof ApiError && cause.status !== 409 && cause.status < 500) remember('')
-    message.value = errorText(cause)
+    showActionError(cause)
   } finally {
     sending.value = false
   }
@@ -171,7 +172,7 @@ async function cancel() {
     assertResponse(response)
     refresh()
   } catch (cause) {
-    if (!signal.aborted && requestId.value === id && active.value) message.value = errorText(cause)
+    if (!signal.aborted && requestId.value === id && active.value) showActionError(cause)
   } finally {
     sending.value = false
   }

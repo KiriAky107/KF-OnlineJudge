@@ -1,11 +1,12 @@
 <script setup lang="ts">
+import { showActionError } from '../lib/actionError'
 import DisclosureHeading from './DisclosureHeading.vue'
 import { computed, onUnmounted, ref } from 'vue'
 import { api } from '../api/client'
 import type { components } from '../api/generated/schema'
 import { skillReportReasons, skillReportStates, type SkillReport } from '../api/skillReports'
 import { trainingIntent } from '../api/trainingIntent'
-import { csrfHeaders, errorText, unwrap } from '../api/transport'
+import { csrfHeaders, unwrap } from '../api/transport'
 import { useSession } from '../composables/useSession'
 import { displayTime } from '../lib/presentation'
 import { sha256Fingerprint } from '../lib/requestCrypto'
@@ -68,7 +69,7 @@ async function perform(action: 'load' | 'submit') {
     }
   } catch (cause) {
     if (signal.aborted) return
-    error.value = errorText(cause)
+    showActionError(cause)
   } finally {
     if (!signal.aborted) busy.value = false
   }

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { showActionError } from '../lib/actionError'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useSession } from '../composables/useSession'
 import {
@@ -137,7 +138,7 @@ async function run(action: () => Promise<void>) {
     await action()
   } catch (e) {
     if (current === generation) {
-      error.value = errorText(e)
+      showActionError(e)
       if (e instanceof ApiError && [401, 403].includes(e.status)) {
         fence()
         task.value = null

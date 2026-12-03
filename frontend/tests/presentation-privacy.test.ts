@@ -129,6 +129,7 @@ test('maintenance views keep readable records without rendering raw internal ide
 
 test('personal submission rows hide the UUID while retaining the exact selection target', async () => {
   const html = await renderTemplate('../src/components/ProblemSubmissionList.vue', {
+    session: { user: { value: { id: actor } } },
     displayTime,
     language: '',
     busy: false,

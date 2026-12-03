@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import LoginPrompt from '../components/LoginPrompt.vue'
 import { onBeforeUnmount, ref, watch } from 'vue'
 import { api } from '../api/client'
 import { errorText, unwrap } from '../api/transport'
@@ -26,7 +27,6 @@ async function load() {
   error.value = ''
   busy.value = true
   if (!session.user.value) {
-    error.value = '登录后可读取本题我的提交。'
     busy.value = false
     return
   }
@@ -92,7 +92,8 @@ onBeforeUnmount(() => {
       >
       <el-button :loading="busy" @click="load">刷新列表</el-button>
     </div>
-    <p v-if="error" role="alert">{{ error }}</p>
+    <LoginPrompt v-if="!session.user.value">登录后查看本题提交</LoginPrompt>
+    <p v-else-if="error" role="alert">{{ error }}</p>
     <p v-else-if="page && !page.items.length">还没有符合筛选的提交。</p>
     <ol v-if="page" class="my-submission-list">
       <li v-for="item in page.items" :key="item.submission_id">

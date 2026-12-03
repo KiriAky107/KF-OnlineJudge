@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { showActionError } from '../lib/actionError'
+import RouteProgress from '../components/RouteProgress.vue'
 import AccountName from '../components/AccountName.vue'
 import RouteOutlet from '../components/RouteOutlet.vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -17,7 +19,7 @@ const identityError = ref('')
 watch(session.user, (user) => {
   if (!user) {
     clearIntents()
-    if (!route.meta.public) void router.replace('/login')
+    if (!route.meta.public) void router.replace({ path: '/login', query: { next: route.fullPath } })
   } else if (!hasMaintenance(user) && !route.meta.public) void router.replace('/forbidden')
 })
 async function revalidate() {
@@ -36,7 +38,7 @@ async function logout() {
     clearIntents()
     await router.replace('/login')
   } catch (e) {
-    identityError.value = errorText(e)
+    showActionError(e)
   }
 }
 onMounted(() => {
@@ -50,6 +52,7 @@ onUnmounted(() => {
 </script>
 <template>
   <el-config-provider :locale="zhCn">
+    <RouteProgress />
     <div class="admin-application">
       <header class="admin-app-header">
         <a href="/admin/index.html" class="brand"

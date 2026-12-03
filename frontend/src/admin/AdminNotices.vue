@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { showActionError } from '../lib/actionError'
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { api } from '../api/client'
 import type { components } from '../api/generated/schema'
@@ -62,7 +63,7 @@ async function save(id: string, body: Content, message: string, start: number) {
     status.value = message
     await load(start)
   } catch (cause) {
-    if (!signal.aborted) error.value = errorText(cause)
+    if (!signal.aborted) showActionError(cause)
   } finally {
     busy.value = false
   }

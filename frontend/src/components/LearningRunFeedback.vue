@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import { showActionError } from '../lib/actionError'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { api } from '../api/client'
 import type { components } from '../api/generated/schema'
-import { csrfHeaders, errorText, unwrap } from '../api/transport'
+import { csrfHeaders, unwrap } from '../api/transport'
 import { displayTime } from '../lib/presentation'
 
 type Run = components['schemas']['AgentRunView']
@@ -30,7 +31,6 @@ const reasonLabels = computed<Record<NonNullable<Input['reason']>, string>>(() =
 const rating = ref<Input['rating']>(null)
 const reason = ref<NonNullable<Input['reason']> | ''>('')
 const saving = ref(false)
-const error = ref('')
 const notice = ref('')
 const controller = new AbortController()
 
@@ -46,7 +46,6 @@ watch(
 async function save(remove = false) {
   if (saving.value || (!remove && !rating.value)) return
   saving.value = true
-  error.value = ''
   notice.value = ''
   const { signal } = controller
   try {
@@ -65,7 +64,7 @@ async function save(remove = false) {
     emit('saved', run)
     notice.value = remove ? '已撤回反馈。' : '已保存反馈。'
   } catch (cause) {
-    if (!signal.aborted) error.value = errorText(cause)
+    if (!signal.aborted) showActionError(cause)
   } finally {
     if (!signal.aborted) saving.value = false
   }
@@ -111,7 +110,6 @@ onBeforeUnmount(() => controller.abort())
     </form>
     <p class="small muted">仅本人查看此反馈。</p>
     <p v-if="notice" role="status">{{ notice }}</p>
-    <p v-if="error" role="alert">{{ error }}</p>
   </section>
 </template>
 

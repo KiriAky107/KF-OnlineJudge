@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { showActionError } from '../lib/actionError'
 import DisclosureHeading from '../components/DisclosureHeading.vue'
 import { computed, nextTick, ref } from 'vue'
 import StatementMarkdown from '../components/StatementMarkdown.vue'
@@ -51,7 +52,7 @@ async function insertUrl() {
   try {
     await insertImage(url.href.replaceAll('<', '%3C').replaceAll('>', '%3E'), imageAlt.value)
   } catch (cause) {
-    error.value = (cause as Error).message
+    showActionError((cause as Error).message)
   }
 }
 
@@ -90,7 +91,7 @@ async function insertFile(event: Event) {
     }
     await insertImage(url, imageAlt.value || file.name)
   } catch (cause) {
-    error.value = (cause as Error).message
+    showActionError((cause as Error).message)
   } finally {
     reading.value = false
   }
@@ -136,7 +137,7 @@ function download() {
           />
         </label>
       </div>
-      <p v-if="error" role="alert">{{ error }}</p>
+      <p v-if="error" class="field-error" role="alert">{{ error }}</p>
       <div class="author-actions">
         <span class="admin-muted">{{ (size / 1024).toFixed(1) }} / 256 KiB</span>
         <button

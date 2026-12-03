@@ -1,16 +1,16 @@
 <script setup lang="ts">
+import { showActionError } from '../lib/actionError'
 import { computed, onUnmounted, ref } from 'vue'
 import { api } from '../api/client'
 import type { components } from '../api/generated/schema'
 import { skillPurposes } from '../api/skillPurposes'
-import { errorText, unwrap } from '../api/transport'
+import { unwrap } from '../api/transport'
 
 type Version = Pick<components['schemas']['SkillVersionView'], 'version_id' | 'release'>
 type Declaration = components['schemas']['SkillDraftDocument']
 const props = defineProps<{ saved: Version; selected: Version }>()
 const declarations = ref<[Declaration, Declaration] | null>(null)
 const loading = ref(false)
-const error = ref('')
 let controller: AbortController | undefined
 
 const fields: ReadonlyArray<[string, (input: Declaration) => string]> = [
@@ -39,7 +39,6 @@ async function compare() {
   controller = new AbortController()
   const { signal } = controller
   loading.value = true
-  error.value = ''
   try {
     const documents = await Promise.all(
       [props.saved, props.selected].map((version) =>
@@ -53,7 +52,7 @@ async function compare() {
     )
     if (!signal.aborted) declarations.value = [documents[0].document, documents[1].document]
   } catch (cause) {
-    if (!signal.aborted) error.value = errorText(cause)
+    if (!signal.aborted) showActionError(cause)
   } finally {
     if (!signal.aborted) loading.value = false
   }
@@ -65,7 +64,6 @@ onUnmounted(() => controller?.abort())
   <section class="comparison">
     <p>已保存 v{{ saved.release }} · 当前选择 v{{ selected.release }}</p>
     <el-button v-if="!declarations" :loading="loading" @click="compare">查看版本差异</el-button>
-    <p v-if="error" role="alert">{{ error }}</p>
     <p v-if="declarations && !changes.length">两版的声明内容相同。</p>
     <dl v-if="changes.length">
       <template v-for="change in changes" :key="change.name">

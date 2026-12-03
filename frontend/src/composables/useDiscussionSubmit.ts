@@ -1,10 +1,9 @@
+import { showActionError } from '../lib/actionError'
 import { onBeforeUnmount, ref } from 'vue'
-import { errorText } from '../api/transport'
 import { newRequestId, sha256Fingerprint } from '../lib/requestCrypto'
 
 export function useDiscussionSubmit() {
   const busy = ref(false)
-  const error = ref('')
   const controller = new AbortController()
   let pending = { fingerprint: '', key: '' }
   onBeforeUnmount(() => controller.abort())
@@ -16,7 +15,6 @@ export function useDiscussionSubmit() {
   ) {
     if (busy.value) return false
     busy.value = true
-    error.value = ''
     try {
       const location = scope && 'kf-oj:discussion-intent:' + scope
       if (location) {
@@ -52,11 +50,11 @@ export function useDiscussionSubmit() {
       pending = { fingerprint: '', key: '' }
       return true
     } catch (cause) {
-      if (!controller.signal.aborted) error.value = errorText(cause)
+      if (!controller.signal.aborted) showActionError(cause)
       return false
     } finally {
       busy.value = false
     }
   }
-  return { send, error, busy }
+  return { send, busy }
 }

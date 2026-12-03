@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { showActionError } from '../lib/actionError'
 import DisclosureHeading from './DisclosureHeading.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { api } from '../api/client'
@@ -11,14 +12,12 @@ const first = ref<number | ''>(1)
 const last = ref<number | ''>(1)
 const excerpt = ref<components['schemas']['SubmissionSourceExcerpt']>()
 const loading = ref(false)
-const error = ref('')
 const lines = computed(() => excerpt.value?.text.split(/\r\n|[\r\n]/) ?? [])
 let request: AbortController | undefined
 
 function clear() {
   request?.abort()
   excerpt.value = undefined
-  error.value = ''
   loading.value = false
   selection.value = null
 }
@@ -55,10 +54,11 @@ async function preview() {
     if (!signal.aborted) excerpt.value = result
   } catch (cause) {
     if (signal.aborted) return
-    error.value =
+    showActionError(
       cause instanceof ApiError && cause.reason === 'source excerpt outside selection limits'
         ? '请选择源码中的有效行号。一次最多预览 24 行，且不超过 2 KiB。'
-        : errorText(cause)
+        : errorText(cause),
+    )
   } finally {
     if (!signal.aborted) loading.value = false
   }
@@ -84,7 +84,6 @@ async function preview() {
           读取片段
         </el-button>
       </div>
-      <p v-if="error" role="alert" class="small">{{ error }}</p>
       <div v-if="excerpt" class="stack">
         <p class="small muted" aria-live="polite">
           {{ excerpt.source.language }} · 第 {{ excerpt.start_line }}–{{ excerpt.end_line }} 行

@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import { showActionError } from '../lib/actionError'
+import LoginPrompt from '../components/LoginPrompt.vue'
 import AccountName from '../components/AccountName.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { ArrowLeft, EditPen, Hide } from '@element-plus/icons-vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRouter } from 'vue-router'
 import {
   createComment,
   editDiscussion,
@@ -24,7 +26,6 @@ import StatementMarkdown from './StatementMarkdown.vue'
 import { useSession } from '../composables/useSession'
 import { displayTime } from '../lib/presentation'
 
-const route = useRoute()
 const router = useRouter()
 const { id, embedded } = defineProps<{ id: string; embedded?: boolean }>()
 const emit = defineEmits<{ back: [] }>()
@@ -37,7 +38,6 @@ const reloadPost = ref(0)
 const reloadComments = ref(0)
 const postError = ref('')
 const commentsError = ref('')
-const moderationError = ref('')
 const editingPost = ref<Discussion>()
 const moderating = ref(false)
 const scope = new AbortController()
@@ -84,7 +84,6 @@ watch(
   () => user.value?.id,
   () => {
     editingPost.value = undefined
-    moderationError.value = ''
   },
 )
 
@@ -116,7 +115,6 @@ async function hide() {
   if (!moderator.value || moderating.value) return
   const owner = user.value?.id
   moderating.value = true
-  moderationError.value = ''
   try {
     await hideDiscussion(id, scope.signal)
     if (!scope.signal.aborted && owner === user.value?.id) {
@@ -131,7 +129,7 @@ async function hide() {
         )
     }
   } catch (cause) {
-    if (!scope.signal.aborted && owner === user.value?.id) moderationError.value = errorText(cause)
+    if (!scope.signal.aborted && owner === user.value?.id) showActionError(cause)
   } finally {
     moderating.value = false
   }
@@ -159,7 +157,6 @@ async function hide() {
     <PageHeading v-if="!embedded" :title="post.title"
       ><el-tag effect="plain">{{ kindNames[post.kind] }}</el-tag></PageHeading
     >
-    <p v-if="moderationError" role="alert">{{ moderationError }}</p>
     <div class="stack">
       <PanelCard class="thread-post" :title="embedded ? post.title : '正文'" icon="reading">
         <template #actions>
@@ -214,12 +211,7 @@ async function hide() {
           :save="reply"
           submit-label="发表评论"
         />
-        <RouterLink
-          v-else
-          class="text-link"
-          :to="{ path: '/login', query: { next: route.fullPath } }"
-          >登录后发表评论</RouterLink
-        >
+        <LoginPrompt v-else>登录后发表评论</LoginPrompt>
         <h3 class="comments-heading">
           全部评论 <span>{{ post.comment_count }}</span>
         </h3>

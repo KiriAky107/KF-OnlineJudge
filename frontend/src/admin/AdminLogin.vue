@@ -1,24 +1,26 @@
 <script setup lang="ts">
+import { showActionError } from '../lib/actionError'
 import { ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useSession } from '../composables/useSession'
-import { errorText } from '../api/transport'
 import { hasMaintenance } from './intents'
+import { loginReturn } from '../router/loginReturn'
+const route = useRoute()
 const session = useSession(),
   router = useRouter()
 const username = ref(''),
   password = ref(''),
-  busy = ref(false),
-  error = ref('')
+  busy = ref(false)
 async function login() {
   if (busy.value) return
   busy.value = true
-  error.value = ''
   try {
     await session.login(username.value, password.value)
-    await router.replace(hasMaintenance(session.user.value) ? '/problems' : '/forbidden')
+    await router.replace(
+      hasMaintenance(session.user.value) ? loginReturn(route.query.next) : '/forbidden',
+    )
   } catch (e) {
-    error.value = errorText(e)
+    showActionError(e)
   } finally {
     password.value = ''
     busy.value = false
@@ -42,6 +44,5 @@ async function login() {
       /></label>
       <button class="admin-primary" :disabled="busy">{{ busy ? '正在登录…' : '登录' }}</button>
     </form>
-    <p v-if="error" role="alert">{{ error }}</p>
   </section>
 </template>

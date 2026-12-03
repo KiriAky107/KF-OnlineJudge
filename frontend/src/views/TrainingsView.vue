@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { showActionError } from '../lib/actionError'
+import LoginPrompt from '../components/LoginPrompt.vue'
 import DisclosureHeading from '../components/DisclosureHeading.vue'
 import { ElInputNumber, vLoading } from 'element-plus'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -122,7 +124,7 @@ async function recommend() {
     )
     if (!signal.aborted) recommendations.value = result
   } catch (cause) {
-    if (!signal.aborted) error.value = errorText(cause)
+    if (!signal.aborted) showActionError(cause)
   } finally {
     if (!signal.aborted) busy.value = false
   }
@@ -149,7 +151,7 @@ async function create() {
       await router.push('/trainings/' + result.id)
     }
   } catch (cause) {
-    if (!signal.aborted) error.value = errorText(cause)
+    if (!signal.aborted) showActionError(cause)
   } finally {
     if (!signal.aborted) busy.value = false
   }
@@ -179,13 +181,13 @@ onMounted(async () => {
       if (!officialRequest.signal.aborted) official.value = result
     })
     .catch((cause) => {
-      if (!officialRequest.signal.aborted) officialError.value = errorText(cause)
+      if (!officialRequest.signal.aborted) showActionError(cause)
     })
   if (!user.value) {
     try {
       await refresh()
     } catch (cause) {
-      error.value = errorText(cause)
+      showActionError(cause)
     }
   }
 })
@@ -244,9 +246,7 @@ onBeforeUnmount(() => {
       显示最近 50 个官方训练。
     </p>
   </section>
-  <p v-if="!user">
-    <RouterLink to="/login?next=/trainings">登录</RouterLink>后查看本人的学习记录与训练计划。
-  </p>
+  <LoginPrompt v-if="!user">登录后查看本人的学习记录与训练计划</LoginPrompt>
   <div v-else v-loading="loading" class="stack">
     <section class="panel training-filters" aria-label="筛选我的训练集">
       <label class="filter-row">

@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import { showActionError } from '../lib/actionError'
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { type FormInstance, type FormRules } from 'element-plus'
 import { useSession } from '../composables/useSession'
 import { api } from '../api/client'
 import { errorText, unwrap } from '../api/transport'
+import { loginReturn } from '../router/loginReturn'
 const route = useRoute()
 const router = useRouter()
 const registering = computed(() => route.path === '/register')
@@ -70,7 +72,7 @@ async function sendCode() {
     countdown(unwrap(result).retry_after_seconds)
     sentTo.value = email
   } catch (cause) {
-    error.value = errorText(cause)
+    showActionError(cause)
   } finally {
     sending.value = false
   }
@@ -101,15 +103,9 @@ async function submit() {
     }
     await useSession().login(model.username, model.password)
     model.password = ''
-    const next =
-      typeof route.query.next === 'string' &&
-      route.query.next.startsWith('/') &&
-      !route.query.next.startsWith('//')
-        ? route.query.next
-        : '/problems'
-    await router.replace(next)
+    await router.replace(loginReturn(route.query.next))
   } catch (cause) {
-    error.value = errorText(cause)
+    showActionError(cause)
   } finally {
     busy.value = false
   }

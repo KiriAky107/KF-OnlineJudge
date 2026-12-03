@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import { showActionError } from '../lib/actionError'
 import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from 'vue'
 import { api } from '../api/client'
 import { judgingFailure } from '../lib/judgingFailures'
-import { errorText, unwrap } from '../api/transport'
+import { unwrap } from '../api/transport'
 import { useSession } from '../composables/useSession'
 import type { components } from '../api/generated/schema'
 import { defaultReviewCandidate, reviewCandidates, reviewNotice } from '../lib/submissionReview'
@@ -15,7 +16,6 @@ const candidates = ref<components['schemas']['SubmissionSummary'][]>([])
 const otherId = ref('')
 const result = ref<components['schemas']['SubmissionComparison'] | null>(null)
 const busy = ref(false)
-const error = ref('')
 let request = new AbortController()
 let generation = 0
 const notice = computed(() =>
@@ -35,7 +35,6 @@ function reset() {
   otherId.value = ''
   result.value = null
   busy.value = false
-  error.value = ''
 }
 async function open() {
   opened.value = true
@@ -52,7 +51,7 @@ async function open() {
     candidates.value = reviewCandidates(page.items, props.submission)
     otherId.value = defaultReviewCandidate(candidates.value, props.submission)
   } catch (cause) {
-    if (current === generation) error.value = errorText(cause)
+    if (current === generation) showActionError(cause)
   } finally {
     if (current === generation) busy.value = false
   }
@@ -61,7 +60,6 @@ async function compare() {
   if (busy.value || !otherId.value.trim()) return
   const current = generation
   busy.value = true
-  error.value = ''
   result.value = null
   try {
     const value = unwrap(
@@ -74,7 +72,7 @@ async function compare() {
     )
     if (current === generation) result.value = value
   } catch (cause) {
-    if (current === generation) error.value = errorText(cause)
+    if (current === generation) showActionError(cause)
   } finally {
     if (current === generation) busy.value = false
   }
@@ -84,7 +82,6 @@ watch([() => props.submission.submission_id, () => session.user.value?.id], rese
 })
 watch(otherId, () => {
   result.value = null
-  error.value = ''
 })
 onBeforeUnmount(() => {
   generation++
@@ -119,7 +116,6 @@ onBeforeUnmount(() => {
         <el-button :loading="busy" :disabled="!otherId.trim()" @click="compare">比较</el-button>
       </div>
       <p v-if="!busy && !candidates.length">近期没有其他同版本提交。</p>
-      <p v-if="error" role="alert">{{ error }}</p>
       <template v-if="result">
         <p role="note">{{ notice }}</p>
         <p v-if="!result.same_version">题目版本不同，无法逐测试点比较。</p>

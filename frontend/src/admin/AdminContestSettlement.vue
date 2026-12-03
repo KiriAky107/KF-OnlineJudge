@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { showActionError } from '../lib/actionError'
 import { onBeforeUnmount, ref } from 'vue'
 import { api } from '../api/client'
 import type { components } from '../api/generated/schema'
@@ -7,7 +8,6 @@ import { csrfHeaders, errorText, unwrap } from '../api/transport'
 const event = ref({ key: '', title: '', starts: '', ends: '' })
 const scheduled = ref<components['schemas']['ContestSchedule']>()
 const scheduleBusy = ref(false)
-const scheduleError = ref('')
 const policyKey = ref('')
 const loadedPolicyKey = ref('')
 const policyEnabled = ref(true)
@@ -20,7 +20,6 @@ const title = ref('')
 const ended = ref('')
 const standings = ref('')
 const result = ref<components['schemas']['ContestSettlement']>()
-const error = ref('')
 const busy = ref(false)
 const controller = new AbortController()
 onBeforeUnmount(() => controller.abort())
@@ -28,7 +27,6 @@ onBeforeUnmount(() => controller.abort())
 async function schedule() {
   if (scheduleBusy.value) return
   scheduleBusy.value = true
-  scheduleError.value = ''
   scheduled.value = undefined
   try {
     scheduled.value = unwrap(
@@ -47,7 +45,7 @@ async function schedule() {
     policyKey.value = scheduled.value.key
     await loadEditorPolicy()
   } catch (cause) {
-    if (!controller.signal.aborted) scheduleError.value = errorText(cause)
+    if (!controller.signal.aborted) showActionError(cause)
   } finally {
     scheduleBusy.value = false
   }
@@ -97,7 +95,7 @@ async function saveEditorPolicy() {
     )
     policySaved.value = true
   } catch (cause) {
-    if (!controller.signal.aborted) policyError.value = errorText(cause)
+    if (!controller.signal.aborted) showActionError(cause)
   } finally {
     policyBusy.value = false
   }
@@ -105,7 +103,6 @@ async function saveEditorPolicy() {
 
 async function settle() {
   if (busy.value) return
-  error.value = ''
   result.value = undefined
   busy.value = true
   try {
@@ -131,7 +128,7 @@ async function settle() {
       }),
     )
   } catch (cause) {
-    if (!controller.signal.aborted) error.value = errorText(cause)
+    if (!controller.signal.aborted) showActionError(cause)
   } finally {
     busy.value = false
   }
@@ -157,7 +154,6 @@ async function settle() {
       <div>
         <el-button type="primary" native-type="submit" :loading="scheduleBusy">发布赛程</el-button>
       </div>
-      <p v-if="scheduleError" role="alert">{{ scheduleError }}</p>
       <p v-if="scheduled" role="status">「{{ scheduled.title }}」已发布，可确认参赛。</p>
     </form>
     <form class="admin-real-panel native-form stack" @submit.prevent="saveEditorPolicy">
@@ -201,7 +197,6 @@ async function settle() {
       <div>
         <el-button type="primary" native-type="submit" :loading="busy">结算比赛评分</el-button>
       </div>
-      <p v-if="error" role="alert">{{ error }}</p>
       <p v-if="result" role="status">
         「{{ result.title }}」已结算 {{ result.participants }} 位选手。
       </p>

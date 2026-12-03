@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { showActionError } from '../lib/actionError'
 import DisclosureHeading from '../components/DisclosureHeading.vue'
 import { onUnmounted, ref, watch } from 'vue'
 import { api } from '../api/client'
@@ -95,10 +96,11 @@ async function decide(item: Review, action: Decision) {
     await load()
   } catch (cause) {
     if (signal.aborted) return
-    error.value =
+    showActionError(
       cause instanceof ApiError && cause.reason === 'skill version conflicts with current state'
         ? '此版本状态已变化，请刷新队列。'
-        : errorText(cause)
+        : errorText(cause),
+    )
   } finally {
     if (!signal.aborted) saving.value = false
   }

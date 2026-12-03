@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { showActionError } from '../lib/actionError'
+import LoginPrompt from '../components/LoginPrompt.vue'
 import DisclosureHeading from '../components/DisclosureHeading.vue'
 import { ElDialog, vLoading } from 'element-plus'
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -198,7 +200,7 @@ async function publishToTeam() {
       notice.value = '已发布团队训练。'
     }
   } catch (cause) {
-    if (!signal.aborted) publicationError.value = errorText(cause)
+    if (!signal.aborted) showActionError(cause)
   } finally {
     if (!signal.aborted) saving.value = null
   }
@@ -238,7 +240,7 @@ async function publishOfficial() {
       notice.value = '已发布官方训练。'
     }
   } catch (cause) {
-    if (!signal.aborted) publicationError.value = errorText(cause)
+    if (!signal.aborted) showActionError(cause)
   } finally {
     if (!signal.aborted) saving.value = null
   }
@@ -306,7 +308,7 @@ async function saveNote(itemId: string) {
       notice.value = '笔记已保存。'
     }
   } catch (cause) {
-    if (!signal.aborted) error.value = errorText(cause)
+    if (!signal.aborted) showActionError(cause)
   } finally {
     if (!signal.aborted) saving.value = null
   }
@@ -334,7 +336,7 @@ async function saveHintCeiling() {
       notice.value = '题单提示上限已保存。'
     }
   } catch (cause) {
-    if (!signal.aborted) error.value = errorText(cause)
+    if (!signal.aborted) showActionError(cause)
   } finally {
     if (!signal.aborted) saving.value = null
   }
@@ -364,7 +366,7 @@ async function followUp(pace: FollowUpPace = {}) {
       await router.push('/trainings/' + result.id)
     }
   } catch (cause) {
-    if (!signal.aborted) error.value = errorText(cause)
+    if (!signal.aborted) showActionError(cause)
   } finally {
     if (!signal.aborted) saving.value = null
   }
@@ -394,7 +396,7 @@ onMounted(async () => {
     try {
       await refresh()
     } catch (cause) {
-      error.value = errorText(cause)
+      showActionError(cause)
     }
   }
 })
@@ -406,10 +408,7 @@ onBeforeUnmount(clear)
   </div>
   <p v-if="error" role="alert">{{ error }}</p>
   <p v-if="notice" role="status">{{ notice }}</p>
-  <p v-if="!user">
-    <RouterLink :to="{ path: '/login', query: { next: route.fullPath } }">登录</RouterLink
-    >后查看本人计划。
-  </p>
+  <LoginPrompt v-if="!user">登录后查看本人计划</LoginPrompt>
   <template v-else>
     <div
       v-if="training"

@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import { showActionError } from '../lib/actionError'
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { api } from '../api/client'
 import type { components } from '../api/generated/schema'
-import { assertResponse, csrfHeaders, errorText, unwrap } from '../api/transport'
+import { assertResponse, csrfHeaders, unwrap } from '../api/transport'
 
 type Settings = components['schemas']['AdminSmtp']
 const draft = ref<Settings>()
@@ -12,7 +13,6 @@ const recipient = ref('')
 const savedEnabled = ref(false)
 const busy = ref(false)
 const status = ref('')
-const error = ref('')
 const controller = new AbortController()
 const { signal } = controller
 
@@ -24,11 +24,11 @@ function accept(settings: Settings) {
 }
 async function perform(action: () => Promise<void>) {
   busy.value = true
-  status.value = error.value = ''
+  status.value = ''
   try {
     await action()
   } catch (cause) {
-    if (!signal.aborted) error.value = errorText(cause)
+    if (!signal.aborted) showActionError(cause)
   } finally {
     busy.value = false
   }
@@ -172,7 +172,6 @@ onBeforeUnmount(() => controller.abort())
       </div>
     </form>
     <p v-if="status" role="status" class="notice-strip">{{ status }}</p>
-    <p v-if="error" role="alert" class="notice-strip">{{ error }}</p>
   </div>
 </template>
 <style scoped>

@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import LoginPrompt from '../components/LoginPrompt.vue'
 import AccountName from '../components/AccountName.vue'
 import { computed, ref, watch } from 'vue'
 import { EditPen, Search } from '@element-plus/icons-vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRouter } from 'vue-router'
 import {
   kindNames,
   listDiscussions,
@@ -22,7 +23,6 @@ import { useSession } from '../composables/useSession'
 import { displayTime } from '../lib/presentation'
 
 const { user } = useSession()
-const route = useRoute()
 const router = useRouter()
 const props = defineProps<{
   problem?: string
@@ -148,12 +148,7 @@ function backToList() {
         <el-button v-if="user" size="small" type="primary" :icon="EditPen" @click="composing = true"
           >发帖</el-button
         >
-        <RouterLink
-          v-else
-          class="text-link"
-          :to="{ path: '/login', query: { next: route.fullPath } }"
-          >登录后发帖</RouterLink
-        >
+        <LoginPrompt v-else>登录后发帖</LoginPrompt>
       </template>
       <form class="filters" @submit.prevent="search = searchInput.trim()">
         <el-radio-group v-model="kind" size="small" aria-label="帖子分类">

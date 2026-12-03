@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import { showActionError } from '../lib/actionError'
+import LoginPrompt from '../components/LoginPrompt.vue'
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
 import { api } from '../api/client'
 import { judgingFailure } from '../lib/judgingFailures'
 import { csrfHeaders, errorText, unwrap } from '../api/transport'
@@ -40,7 +41,6 @@ const compilationLabels: Record<components['schemas']['CompilationStatus'], stri
   cancelled: '已取消',
   system_error: '系统错误',
 }
-const route = useRoute()
 const id = computed(() => props.submissionId)
 const session = useSession()
 const submission = ref<components['schemas']['SubmissionDetail'] | null>(null)
@@ -148,7 +148,7 @@ async function cancel() {
       poll?.start()
     }
   } catch (cause) {
-    if (current === generation) error.value = errorText(cause)
+    if (current === generation) showActionError(cause)
   } finally {
     if (current === generation) cancelling.value = false
   }
@@ -168,7 +168,7 @@ async function readSource() {
     )
     if (current === generation && !signal.aborted) source.value = value.source
   } catch (cause) {
-    if (current === generation && !signal.aborted) sourceError.value = errorText(cause)
+    if (current === generation && !signal.aborted) showActionError(cause)
   } finally {
     if (current === generation) sourceBusy.value = false
   }
@@ -197,15 +197,10 @@ onBeforeUnmount(() => {
 </script>
 <template>
   <article class="submission-layout" aria-label="提交详情">
-    <p v-if="error" class="submission-feedback" role="alert">
+    <LoginPrompt v-if="!session.user.value">登录后查看提交详情</LoginPrompt>
+    <p v-else-if="error" class="submission-feedback" role="alert">
       {{ error }}
-      <RouterLink
-        v-if="!session.user.value"
-        :to="{ path: '/login', query: { next: route.fullPath } }"
-      >
-        重新登录
-      </RouterLink>
-      <el-button v-else size="small" @click="refresh">重试</el-button>
+      <el-button size="small" @click="refresh">重试</el-button>
     </p>
     <p v-if="notice" class="submission-feedback" role="status">{{ notice }}</p>
 

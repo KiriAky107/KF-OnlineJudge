@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { showActionError } from '../lib/actionError'
+import LoginPrompt from '../components/LoginPrompt.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { agentRunIntent } from '../api/agentRunIntent'
@@ -498,7 +500,6 @@ const currentPurpose = computed(
     run.value?.result?.purpose ??
     history.value?.items.find((item) => item.run_id === runId.value)?.purpose,
 )
-const loginPath = computed(() => ({ path: '/login', query: { next: route.fullPath } }))
 const terminal = (value: Run) => ['cancelled', 'failed', 'succeeded'].includes(value.state)
 const chatPending = computed(
   () =>
@@ -675,7 +676,7 @@ async function act(operation: (signal: AbortSignal) => Promise<void>) {
   try {
     await operation(signal)
   } catch (cause) {
-    if (!signal.aborted) error.value = feedback(cause)
+    if (!signal.aborted) showActionError(feedback(cause))
   } finally {
     if (!signal.aborted) {
       busy.value = false
@@ -1022,7 +1023,7 @@ async function showPractice(question: string, requestId?: string, minutes?: numb
     practiceSource.value = result.evidence
     return true
   } catch (cause) {
-    if (!signal.aborted) practiceNotice.value = feedback(cause)
+    if (!signal.aborted) showActionError(feedback(cause))
     return false
   } finally {
     if (!signal.aborted) {
@@ -1291,7 +1292,7 @@ onMounted(async () => {
     try {
       await refresh()
     } catch (cause) {
-      error.value = feedback(cause)
+      showActionError(feedback(cause))
     }
   }
 })
@@ -1358,9 +1359,7 @@ onBeforeUnmount(() => {
     </header>
     <div class="agent-conversation">
       <p v-if="error" role="alert" class="agent-error">{{ error }}</p>
-      <p v-if="!user" class="agent-error">
-        <RouterLink class="text-link" :to="loginPath">登录</RouterLink>后使用学习助手。
-      </p>
+      <LoginPrompt v-if="!user">登录后使用学习助手</LoginPrompt>
       <template v-else>
         <aside v-if="mistakesOpen" class="agent-mistakes" aria-label="个人错因">
           <RouterLink v-if="requestedMistake" class="small text-link" :to="allMistakesLocation">

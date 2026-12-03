@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { showActionError } from '../lib/actionError'
+import LoginPrompt from '../components/LoginPrompt.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api/client'
@@ -133,7 +135,7 @@ async function act(operation: (signal: AbortSignal, owner: string) => Promise<vo
   try {
     await operation(signal, owner)
   } catch (cause) {
-    if (!signal.aborted) error.value = message(cause)
+    if (!signal.aborted) showActionError(message(cause))
   } finally {
     if (!signal.aborted) busy.value = false
   }
@@ -277,7 +279,7 @@ onMounted(async () => {
     try {
       await refresh()
     } catch (cause) {
-      error.value = message(cause)
+      showActionError(message(cause))
     }
   }
 })
@@ -294,11 +296,7 @@ onBeforeUnmount(() => {
   </PageHeading>
   <p v-if="error" role="alert">{{ error }}</p>
   <p v-if="notice" role="status">{{ notice }}</p>
-  <p v-if="!user">
-    <RouterLink :to="{ path: '/login', query: { next: '/trainings/skill-drafts' } }"
-      >登录</RouterLink
-    >后编辑自己的草稿。
-  </p>
+  <LoginPrompt v-if="!user">登录后编辑自己的草稿</LoginPrompt>
   <div v-else class="draft-layout native-form">
     <PanelCard title="我的草稿" icon="trainings">
       <template #actions>

@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import { showActionError } from '../lib/actionError'
 import { onMounted, onUnmounted, ref } from 'vue'
 import { api } from '../api/client'
 import type { components } from '../api/generated/schema'
-import { csrfHeaders, errorText, unwrap } from '../api/transport'
+import { csrfHeaders, unwrap } from '../api/transport'
 
 type Summary = components['schemas']['SkillVersionRating']
 const props = defineProps<{ versionId: string }>()
@@ -10,7 +11,6 @@ const path = '/api/v1/learning/agent/skill-library/{version_id}/rating'
 const score = ref<number | ''>('')
 const summary = ref<Summary | null>(null)
 const busy = ref(false)
-const error = ref('')
 const notice = ref('')
 const controller = new AbortController()
 const { signal } = controller
@@ -19,7 +19,6 @@ async function request(action: 'load' | 'save' | 'remove') {
   if (busy.value || (action === 'save' && score.value === '')) return
   const params = { path: { version_id: props.versionId } }
   busy.value = true
-  error.value = ''
   notice.value = ''
   try {
     let data: Summary
@@ -43,7 +42,7 @@ async function request(action: 'load' | 'save' | 'remove') {
     if (action === 'save') notice.value = '评分已保存。'
     if (action === 'remove') notice.value = '评分已撤回。'
   } catch (cause) {
-    if (!signal.aborted) error.value = errorText(cause)
+    if (!signal.aborted) showActionError(cause)
   } finally {
     if (!signal.aborted) busy.value = false
   }
@@ -54,7 +53,6 @@ onUnmounted(() => controller.abort())
 
 <template>
   <section class="rating" aria-label="版本评价">
-    <p v-if="error" role="alert">{{ error }}</p>
     <p v-if="notice" role="status">{{ notice }}</p>
     <template v-if="summary">
       <p v-if="summary.count">

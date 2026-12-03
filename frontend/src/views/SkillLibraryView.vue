@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { showActionError } from '../lib/actionError'
+import LoginPrompt from '../components/LoginPrompt.vue'
 import DisclosureHeading from '../components/DisclosureHeading.vue'
 import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { Star, StarFilled } from '@element-plus/icons-vue'
@@ -29,7 +31,6 @@ const error = ref('')
 const loading = ref(false)
 const copying = ref('')
 const favoritePending = ref('')
-const actionError = ref('')
 let controller: AbortController | undefined
 let copyController: AbortController | undefined
 let favoriteController: AbortController | undefined
@@ -39,7 +40,6 @@ async function load() {
   page.value = null
   expanded.value.clear()
   error.value = ''
-  actionError.value = ''
   loading.value = false
   if (!user.value) return
   controller = new AbortController()
@@ -71,14 +71,13 @@ async function copy(versionId: string) {
   copyController = new AbortController()
   const { signal } = copyController
   copying.value = versionId
-  actionError.value = ''
   try {
     const draft = await createSkillDraft({ source_version_id: versionId }, owner, signal)
     if (!signal.aborted) {
       await router.push({ path: '/trainings/skill-drafts', query: { draft: draft.draft_id } })
     }
   } catch (cause) {
-    if (!signal.aborted) actionError.value = errorText(cause)
+    if (!signal.aborted) showActionError(cause)
   } finally {
     if (!signal.aborted) copying.value = ''
   }
@@ -92,7 +91,6 @@ async function toggleFavorite(item: Published) {
   if (!user.value || !catalogRequest || favoritePending.value) return
   const { signal } = (favoriteController = new AbortController())
   favoritePending.value = item.skill_id
-  actionError.value = ''
   try {
     const result = unwrap(
       await api.PUT('/api/v1/learning/agent/skill-library/{skill_id}/favorite', {
@@ -111,7 +109,7 @@ async function toggleFavorite(item: Published) {
       )
     }
   } catch (cause) {
-    if (!signal.aborted) actionError.value = errorText(cause)
+    if (!signal.aborted) showActionError(cause)
   } finally {
     if (!signal.aborted) {
       favoritePending.value = ''
@@ -126,7 +124,6 @@ watch(
     favoriteController?.abort()
     copying.value = ''
     favoritePending.value = ''
-    actionError.value = ''
     void load()
   },
   { immediate: true, flush: 'sync' },
@@ -136,7 +133,7 @@ onMounted(async () => {
   try {
     await refresh()
   } catch (cause) {
-    error.value = errorText(cause)
+    showActionError(cause)
   }
 })
 onUnmounted(() => {
@@ -152,12 +149,7 @@ onUnmounted(() => {
     <RouterLink class="el-button" to="/trainings/skill-drafts">我的草稿</RouterLink>
   </PageHeading>
   <p v-if="error" role="alert">{{ error }}</p>
-  <p v-if="actionError" role="alert">{{ actionError }}</p>
-  <p v-if="!user">
-    <RouterLink :to="{ path: '/login', query: { next: '/trainings/skill-library' } }"
-      >登录</RouterLink
-    >后查看已发布版本。
-  </p>
+  <LoginPrompt v-if="!user">登录后查看已发布版本</LoginPrompt>
   <PanelCard v-else title="已发布技能" icon="trainings">
     <form class="filters native-form" @submit.prevent="load">
       <label>名称 <input v-model="search" type="search" maxlength="80" /></label>

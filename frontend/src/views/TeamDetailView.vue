@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { showActionError } from '../lib/actionError'
+import LoginPrompt from '../components/LoginPrompt.vue'
 import AccountName from '../components/AccountName.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
@@ -96,7 +98,7 @@ async function update(write: (signal: AbortSignal) => Promise<void>) {
     await write(signal)
     if (!signal.aborted) await read(signal)
   } catch (cause) {
-    if (!signal.aborted) error.value = errorText(cause)
+    if (!signal.aborted) showActionError(cause)
   } finally {
     if (!signal.aborted) changing.value = false
   }
@@ -156,13 +158,7 @@ onBeforeUnmount(() => request.abort())
   <p v-if="error" role="alert">{{ error }}</p>
   <template v-if="team">
     <PageHeading :title="team.name" :description="team.member_count + ' 名成员'">
-      <RouterLink
-        v-if="!user"
-        class="el-button el-button--primary"
-        :to="{ path: '/login', query: { next: route.fullPath } }"
-      >
-        登录后申请加入
-      </RouterLink>
+      <LoginPrompt v-if="!user">登录后申请加入</LoginPrompt>
       <el-button v-else-if="role === null" type="primary" :loading="changing" @click="apply">
         申请加入
       </el-button>

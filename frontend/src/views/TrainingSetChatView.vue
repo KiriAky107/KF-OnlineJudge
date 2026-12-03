@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { showActionError } from '../lib/actionError'
+import LoginPrompt from '../components/LoginPrompt.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { agentRunIntent } from '../api/agentRunIntent'
@@ -244,7 +246,7 @@ async function action(work: (signal: AbortSignal) => Promise<void>) {
   } catch (cause) {
     if (!signal.aborted) {
       if (cause instanceof ApiError && cause.status === 403) void recheck()
-      error.value = errorText(cause)
+      showActionError(cause)
     }
   } finally {
     if (!signal.aborted) busy.value = false
@@ -610,7 +612,7 @@ function save() {
       trainingId = current.training_id
       if (!trainingId) {
         confirmationConflict.value = id
-        error.value = errorText(cause)
+        showActionError(cause)
         await readSkills(signal)
       }
     }
@@ -636,10 +638,7 @@ function save() {
     {{ error }}
     <el-button v-if="active && pending" size="small" @click="monitor.start()">重试读取</el-button>
   </p>
-  <p v-if="!user">
-    <RouterLink :to="{ path: '/login', query: { next: route.fullPath } }">登录</RouterLink
-    >后可创建训练集。
-  </p>
+  <LoginPrompt v-if="!user">登录后可创建训练集</LoginPrompt>
   <div
     v-else-if="!contestBlocked"
     class="training-chat"

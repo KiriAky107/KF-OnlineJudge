@@ -1565,3 +1565,32 @@ p {
     display: inline-flex;
   }
 }
+
+/* Reserve space in the form flow so wrapped validation messages stay with the field. */
+.el-form-item.is-error .el-form-item__error,
+.field-error {
+  position: static;
+  width: fit-content;
+  max-width: 100%;
+  margin-top: 4px;
+  padding: 3px 8px;
+  border: 1px solid var(--el-color-danger-light-7);
+  border-radius: 5px;
+  background: var(--el-color-danger-light-9);
+  color: var(--danger-ink);
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
+.el-form-item.is-error .el-form-item__error::before,
+.field-error::before {
+  content: '!';
+  display: inline-grid;
+  place-items: center;
+  width: 1.15em;
+  height: 1.15em;
+  margin-inline-end: 0.4em;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  font-weight: 700;
+  font-size: 0.9em;
+}

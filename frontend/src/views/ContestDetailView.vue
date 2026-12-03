@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { showActionError } from '../lib/actionError'
+import LoginPrompt from '../components/LoginPrompt.vue'
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { api } from '../api/client'
@@ -108,7 +110,7 @@ async function confirm() {
     acknowledging.value = false
     if (registration.confirmed) notifyContestRegistration()
   } catch (cause) {
-    if (!signal.aborted) error.value = errorText(cause)
+    if (!signal.aborted) showActionError(cause)
   } finally {
     if (!signal.aborted) busy.value = false
   }
@@ -136,9 +138,7 @@ async function confirm() {
     <p v-if="contest.semantic_completion_enabled === false">比赛期间，比赛题目仅提供基础补全。</p>
     <p v-if="confirmed" role="status"><el-tag type="success">已确认参赛</el-tag></p>
     <p v-else-if="ended">比赛已结束。</p>
-    <RouterLink v-else-if="!user" :to="{ path: '/login', query: { next: route.fullPath } }">
-      登录后参赛
-    </RouterLink>
+    <LoginPrompt v-else-if="!user">登录后参赛</LoginPrompt>
     <form v-else class="stack native-form" @submit.prevent="confirm">
       <label><input v-model="acknowledging" type="checkbox" /> 我确认参加这场比赛</label>
       <div>

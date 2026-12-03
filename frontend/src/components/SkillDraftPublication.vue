@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import { showActionError } from '../lib/actionError'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { api } from '../api/client'
 import type { components } from '../api/generated/schema'
-import { ApiError, csrfHeaders, errorText, unwrap } from '../api/transport'
+import { ApiError, csrfHeaders, unwrap } from '../api/transport'
 import { displayTime } from '../lib/presentation'
 
 type Review = components['schemas']['SkillVersionReview']
@@ -11,7 +12,6 @@ const props = defineProps<{ draftId: string; revision: number; license?: string 
 const versions = ref<Page | null>(null)
 const confirmed = ref(false)
 const archiveVersion = ref('')
-const error = ref('')
 const busy = ref(false)
 const labels: Record<Review['state'], string> = {
   pending: '待审核',
@@ -30,15 +30,14 @@ const { signal } = controller
 async function perform(operation: () => Promise<void>) {
   if (busy.value) return
   busy.value = true
-  error.value = ''
   try {
     await operation()
   } catch (cause) {
     if (signal.aborted) return
     if (cause instanceof ApiError && cause.reason === 'draft revision or request conflict') {
-      error.value = '版本状态或草稿修订已变化，请重新打开草稿。'
+      showActionError('版本状态或草稿修订已变化，请重新打开草稿。')
     } else {
-      error.value = errorText(cause)
+      showActionError(cause)
     }
   } finally {
     if (!signal.aborted) busy.value = false
@@ -105,7 +104,6 @@ onUnmounted(() => controller.abort())
 <template>
   <section class="publication stack" aria-label="版本送审">
     <h3>版本送审</h3>
-    <p v-if="error" role="alert">{{ error }}</p>
     <p v-if="!versions && busy" role="status">正在读取版本…</p>
     <el-button v-else-if="!versions" @click="perform(load)">重新读取</el-button>
     <template v-else>

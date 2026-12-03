@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { showActionError } from '../lib/actionError'
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { api } from '../api/client'
 import type { components } from '../api/generated/schema'
@@ -109,7 +110,7 @@ async function mutate(requestId: string, remove: boolean) {
     withdrawing.value = ''
   } catch (cause) {
     if (!signal.aborted) {
-      error.value = errorText(cause)
+      showActionError(cause)
       if (cause instanceof ApiError && [401, 403].includes(cause.status)) items.value = []
     }
   } finally {

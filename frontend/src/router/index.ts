@@ -1,3 +1,4 @@
+import { trackNavigation } from '../router/progress'
 import { createRouter, createWebHistory } from 'vue-router'
 import { useSession } from '../composables/useSession'
 import { assistantRouteName } from '../lib/assistantNavigation'
@@ -174,6 +175,7 @@ export const router = createRouter({
     },
   ],
 })
+trackNavigation(router)
 router.beforeEach(async (to) => {
   if (to.path === '/about' && to.hash === '#system') return '/about/developers#system'
   if (

@@ -1,3 +1,4 @@
+import { trackNavigation } from '../router/progress'
 import { createRouter, createWebHashHistory } from 'vue-router'
 import { adminSections } from './navigation'
 import { useSession } from '../composables/useSession'
@@ -37,11 +38,12 @@ export const adminRouter = createRouter({
     { path: '/:section?', component: () => import('./AdminView.vue') },
   ],
 })
+trackNavigation(adminRouter)
 adminRouter.beforeEach(async (to) => {
   if (to.meta.public) return true
   const session = useSession()
   try {
-    if (!(await session.refresh())) return '/login'
+    if (!(await session.refresh())) return { path: '/login', query: { next: to.fullPath } }
     return hasMaintenance(session.user.value) ? true : '/forbidden'
   } catch {
     return '/unavailable'
