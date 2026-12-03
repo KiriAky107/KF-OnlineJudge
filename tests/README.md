@@ -1,7 +1,8 @@
-# 跨工程测试材料
+# Tests（跨工程测试夹具）
 
-`fixtures/contracts/` 保存 Python/Rust 共用的合法与非法协议样例。
-各工程自身的测试仍放在 `backend/tests/` 与 Rust crate 的 `tests/` 中。
+本目录存放需要由多个子工程共同验证的共享测试材料：
 
-后续在这里增加构造题目、正常/异常程序及端到端夹具，不提交真实私有代码或隐藏题库。
-沙箱破坏性测试在明确的专用执行环境中进行，不由普通构建检查自动运行。
+- `fixtures/contracts/`：Python 与 Rust 共用的协议合法/非法样例。
+- `fixtures/diagnostics-v1/`：诊断批次与边界量测协议样例。
+
+各子工程的单元与集成测试保留在各自目录下（`backend/tests/`、`frontend/tests/`、`judge/crates/*/tests/`）。破坏性沙箱隔离测试仅在独立测试 VM 中手动执行。
