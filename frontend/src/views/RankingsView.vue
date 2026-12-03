@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AccountName from '../components/AccountName.vue'
 import { ref, watch } from 'vue'
 import type { components } from '../api/generated/schema'
 import { getRankings } from '../api/rankings'
@@ -76,8 +77,8 @@ watch(
         <el-table-column label="用户" min-width="160">
           <template #default="{ row }">
             <RouterLink :to="'/users/' + row.username" class="user-inline table-link">
-              <span class="avatar" aria-hidden="true">{{ row.username[0] }}</span
-              >{{ row.username }}
+              <span class="avatar" aria-hidden="true">{{ (row.nickname ?? row.username)[0] }}</span
+              ><AccountName :username="row.username" :nickname="row.nickname" />
             </RouterLink>
           </template>
         </el-table-column>

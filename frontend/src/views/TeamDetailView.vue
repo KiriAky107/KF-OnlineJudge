@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AccountName from '../components/AccountName.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { api } from '../api/client'
@@ -198,7 +199,9 @@ onBeforeUnmount(() => request.abort())
         <p v-if="!pending.items.length" class="muted">暂无待审核申请</p>
         <ul v-else class="roster">
           <li v-for="applicant in pending.items" :key="applicant.account_id">
-            <span>{{ applicant.username }}</span>
+            <span
+              ><AccountName :username="applicant.username" :nickname="applicant.nickname"
+            /></span>
             <div class="roster-actions">
               <el-button
                 size="small"
@@ -240,7 +243,7 @@ onBeforeUnmount(() => request.abort())
         <p v-if="!members.items.length" class="muted">暂无其他成员</p>
         <ul v-else class="roster">
           <li v-for="member in members.items" :key="member.account_id">
-            <span>{{ member.username }}</span>
+            <span><AccountName :username="member.username" :nickname="member.nickname" /></span>
             <el-button
               size="small"
               :disabled="changing"

@@ -109,10 +109,13 @@ const showFloatingAssistant = computed(
             @keydown.esc.prevent="closeAccount"
           >
             <summary aria-label="账号菜单">
-              <span class="account-name">{{ user.username }}</span
+              <span class="account-name" :title="'@' + user.username">{{
+                user.nickname ?? user.username
+              }}</span
               ><span aria-hidden="true">⌄</span>
             </summary>
             <div class="about-menu-links account-links">
+              <small v-if="user.nickname" class="muted">@{{ user.username }}</small>
               <RouterLink
                 :to="{ name: 'profile', params: { username: user.username } }"
                 @click="closeAccount"

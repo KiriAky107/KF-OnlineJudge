@@ -2528,14 +2528,26 @@
             "title": "Id",
             "type": "string"
           },
+          "nickname": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nickname"
+          },
           "username": {
             "title": "Username",
             "type": "string"
           }
         },
         "required": [
-          "id",
-          "username"
+          "username",
+          "nickname",
+          "id"
         ],
         "title": "CurrentUser",
         "type": "object"
@@ -3073,6 +3085,17 @@
             "title": "Author Name",
             "type": "string"
           },
+          "author_nickname": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author Nickname"
+          },
           "body": {
             "title": "Body",
             "type": "string"
@@ -3112,6 +3135,17 @@
             ],
             "title": "Reply To Name"
           },
+          "reply_to_nickname": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reply To Nickname"
+          },
           "revision": {
             "minimum": 1.0,
             "title": "Revision",
@@ -3127,11 +3161,13 @@
           "id",
           "author_id",
           "author_name",
+          "author_nickname",
           "body",
           "created_at",
           "updated_at",
           "revision",
           "reply_to_name",
+          "reply_to_nickname",
           "reply_count",
           "like_count",
           "liked"
@@ -3179,6 +3215,17 @@
           "author_name": {
             "title": "Author Name",
             "type": "string"
+          },
+          "author_nickname": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author Nickname"
           },
           "body": {
             "title": "Body",
@@ -3248,6 +3295,7 @@
           "problem_title",
           "author_id",
           "author_name",
+          "author_nickname",
           "kind",
           "title",
           "created_at",
@@ -3301,6 +3349,17 @@
             "title": "Author Name",
             "type": "string"
           },
+          "author_nickname": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author Nickname"
+          },
           "comment_count": {
             "minimum": 0.0,
             "title": "Comment Count",
@@ -3365,6 +3424,7 @@
           "problem_title",
           "author_id",
           "author_name",
+          "author_nickname",
           "kind",
           "title",
           "created_at",
@@ -7499,6 +7559,32 @@
         "title": "PublicLanguageConfiguration",
         "type": "object"
       },
+      "PublicProfile": {
+        "additionalProperties": false,
+        "properties": {
+          "nickname": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nickname"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "username",
+          "nickname"
+        ],
+        "title": "PublicProfile",
+        "type": "object"
+      },
       "PublicSample": {
         "additionalProperties": false,
         "properties": {
@@ -7682,6 +7768,17 @@
       "RankingEntry": {
         "additionalProperties": false,
         "properties": {
+          "nickname": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nickname"
+          },
           "rank": {
             "title": "Rank",
             "type": "integer"
@@ -7713,6 +7810,7 @@
         "required": [
           "rank",
           "username",
+          "nickname",
           "solved",
           "submissions",
           "rating"
@@ -7918,6 +8016,43 @@
           "evidence"
         ],
         "title": "RecommendedProblem",
+        "type": "object"
+      },
+      "RegisterRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "nickname": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "pattern": "^[^\\x00-\\x1f\\x7f]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nickname"
+          },
+          "password": {
+            "format": "password",
+            "maxLength": 128,
+            "minLength": 8,
+            "title": "Password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "username": {
+            "pattern": "^[a-z0-9_]{3,24}$",
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "username",
+          "password"
+        ],
+        "title": "RegisterRequest",
         "type": "object"
       },
       "RegistrationPolicy": {
@@ -10645,6 +10780,17 @@
             "title": "Account Id",
             "type": "string"
           },
+          "nickname": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nickname"
+          },
           "role": {
             "enum": [
               "captain",
@@ -10660,8 +10806,9 @@
           }
         },
         "required": [
-          "account_id",
           "username",
+          "nickname",
+          "account_id",
           "role"
         ],
         "title": "TeamMemberView",
@@ -11982,6 +12129,29 @@
           "finding"
         ],
         "title": "UbsanObservation",
+        "type": "object"
+      },
+      "UpdateNickname": {
+        "additionalProperties": false,
+        "properties": {
+          "nickname": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "pattern": "^[^\\x00-\\x1f\\x7f]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nickname"
+          }
+        },
+        "required": [
+          "nickname"
+        ],
+        "title": "UpdateNickname",
         "type": "object"
       },
       "UpdatePersonalMistake": {
@@ -14199,6 +14369,53 @@
         ]
       }
     },
+    "/api/v1/auth/me/nickname": {
+      "put": {
+        "operationId": "set_nickname_api_v1_auth_me_nickname_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateNickname"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CurrentUser"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Session required"
+          },
+          "403": {
+            "description": "Trusted origin and CSRF token required"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Nickname",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
     "/api/v1/auth/register": {
       "get": {
         "operationId": "registration_policy_api_v1_auth_register_get",
@@ -14225,7 +14442,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/LoginRequest"
+                "$ref": "#/components/schemas/RegisterRequest"
               }
             }
           },
@@ -14263,6 +14480,52 @@
           }
         },
         "summary": "Register",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
+    "/api/v1/auth/users/{username}": {
+      "get": {
+        "operationId": "public_profile_api_v1_auth_users__username__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "username",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9_]{3,24}$",
+              "title": "Username",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicProfile"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Public profile unavailable"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Public Profile",
         "tags": [
           "identity"
         ]

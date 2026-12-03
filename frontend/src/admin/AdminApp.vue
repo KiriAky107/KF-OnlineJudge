@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AccountName from '../components/AccountName.vue'
 import RouteOutlet from '../components/RouteOutlet.vue'
 import { useRoute, useRouter } from 'vue-router'
 import { onMounted, onUnmounted, ref, watch } from 'vue'
@@ -57,7 +58,11 @@ onUnmounted(() => {
         >
         <span class="admin-app-label">管理权限由服务端核验</span>
         <button v-if="session.user.value" class="admin-signout" @click="logout">
-          退出 {{ session.user.value.username }}
+          退出
+          <AccountName
+            :username="session.user.value.username"
+            :nickname="session.user.value.nickname"
+          />
         </button>
         <ThemeToggle />
         <a href="/" class="admin-return">返回前台 <UiIcon name="arrow" /></a>

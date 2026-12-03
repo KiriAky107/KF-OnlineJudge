@@ -111,7 +111,7 @@ function hiddenReply() {
         v-if="target && user"
         :key="target.id"
         :creation-scope="JSON.stringify([user.id, postId, target.id])"
-        :body-label="'回复 @' + target.author_name"
+        :body-label="'回复 @' + (target.author_nickname ?? target.author_name)"
         :save="reply"
         submit-label="发布回复"
         cancelable

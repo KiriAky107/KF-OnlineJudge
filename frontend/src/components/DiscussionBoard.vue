@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AccountName from '../components/AccountName.vue'
 import { computed, ref, watch } from 'vue'
 import { EditPen, Search } from '@element-plus/icons-vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -187,8 +188,8 @@ function backToList() {
           <RouterLink
             class="avatar"
             :to="'/users/' + post.author_name"
-            :aria-label="post.author_name"
-            >{{ post.author_name[0] }}</RouterLink
+            :aria-label="post.author_nickname ?? post.author_name"
+            >{{ (post.author_nickname ?? post.author_name)[0] }}</RouterLink
           >
           <div class="post-info">
             <h2>
@@ -202,7 +203,9 @@ function backToList() {
               <RouterLink v-if="!embedded" :to="'/problems/' + post.problem_version_id">{{
                 post.problem_code + ' · ' + post.problem_title
               }}</RouterLink>
-              <RouterLink :to="'/users/' + post.author_name">{{ post.author_name }}</RouterLink>
+              <RouterLink :to="'/users/' + post.author_name"
+                ><AccountName :username="post.author_name" :nickname="post.author_nickname"
+              /></RouterLink>
               <time :datetime="post.created_at">{{ displayTime(post.created_at) }}</time>
             </p>
           </div>

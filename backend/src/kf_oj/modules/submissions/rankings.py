@@ -51,6 +51,7 @@ class PracticeStatistics:
             select(
                 rank.label("rank"),
                 accounts.c.username,
+                accounts.c.nickname,
                 solved.label("solved"),
                 func.coalesce(practice.c.submissions, 0).label("submissions"),
                 ratings.c.rating,

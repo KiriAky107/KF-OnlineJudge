@@ -14,7 +14,11 @@ from kf_oj.contracts.identity import (
     CurrentUser,
     LoginRequest,
     LoginResponse,
+    PublicProfile,
+    RegisterRequest,
     RegistrationPolicy,
+    UpdateNickname,
+    Username,
 )
 from kf_oj.modules.identity.public import (
     AuthenticationFailed,
@@ -31,6 +35,7 @@ def current_user(principal: Principal) -> CurrentUser:
     return CurrentUser(
         id=principal.account_id,
         username=principal.username,
+        nickname=principal.nickname,
         capabilities=AccountCapabilities(
             problem_maintenance=principal.can_maintain_problems,
             authorization_version=str(principal.authorization_version),
@@ -70,10 +75,12 @@ def _require_public_registration(request: Request) -> None:
     },
 )
 async def register(
-    body: LoginRequest, identity: Annotated[IdentityService, Depends(identity_service)]
+    body: RegisterRequest, identity: Annotated[IdentityService, Depends(identity_service)]
 ) -> CurrentUser:
     try:
-        principal = await identity.create_account(body.username, body.password.get_secret_value())
+        principal = await identity.create_account(
+            body.username, body.password.get_secret_value(), body.nickname
+        )
     except UsernameTaken:
         raise HTTPException(409, "username already taken") from None
     except LoginThrottled:
@@ -137,6 +144,34 @@ async def login(
 async def me(response: Response, principal: Annotated[Principal, Depends(current_principal)]):
     response.headers["Cache-Control"] = "no-store"
     return current_user(principal)
+
+
+@router.get("/users/{username}", responses={404: {"description": "Public profile unavailable"}})
+async def public_profile(
+    username: Username, identity: Annotated[IdentityService, Depends(identity_service)]
+) -> PublicProfile:
+    profile = await identity.public_profile(username)
+    if profile is None:
+        raise HTTPException(404, "profile unavailable")
+    return profile
+
+
+@router.put(
+    "/me/nickname",
+    responses={
+        401: {"description": "Session required"},
+        403: {"description": "Trusted origin and CSRF token required"},
+    },
+)
+async def set_nickname(
+    body: UpdateNickname,
+    principal: Annotated[Principal, Depends(unsafe_principal)],
+    identity: Annotated[IdentityService, Depends(identity_service)],
+) -> CurrentUser:
+    try:
+        return current_user(await identity.set_nickname(principal, body.nickname))
+    except AuthenticationFailed:
+        raise HTTPException(401, "authentication required") from None
 
 
 @router.post("/logout", status_code=204, dependencies=[Depends(unsafe_principal)])

@@ -57,6 +57,7 @@ class DiscussionSummary(WireModel):
     problem_title: str
     author_id: UUID
     author_name: str
+    author_nickname: str | None
     kind: DiscussionKind
     title: str
     created_at: AwareDatetime
@@ -76,11 +77,13 @@ class DiscussionComment(WireModel):
     id: UUID
     author_id: UUID
     author_name: str
+    author_nickname: str | None
     body: str
     created_at: AwareDatetime
     updated_at: AwareDatetime
     revision: Revision
     reply_to_name: str | None
+    reply_to_nickname: str | None
     reply_count: Annotated[int, Field(ge=0)]
     like_count: Annotated[int, Field(ge=0)]
     liked: bool

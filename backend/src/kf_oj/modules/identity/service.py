@@ -3,7 +3,7 @@ import hashlib
 import hmac
 import re
 import secrets
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from uuid import UUID, uuid4
 
@@ -12,6 +12,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
+from kf_oj.contracts.identity import PublicProfile
 from kf_oj.modules.identity import repository
 from kf_oj.modules.identity.models import Account, Session
 from kf_oj.modules.identity.passwords import (
@@ -28,6 +29,7 @@ from kf_oj.modules.identity.public import (
     MaintenanceDenied,
     Principal,
     UsernameTaken,
+    public_accounts,
 )
 
 TOKEN = re.compile(r"[0-9a-f]{64}\Z")
@@ -59,19 +61,47 @@ class IdentityService:
             raise LoginThrottled("password verification capacity exhausted")
         return self._hash_slots
 
-    async def create_account(self, username: str, password: str) -> Principal:
+    async def create_account(
+        self, username: str, password: str, nickname: str | None = None
+    ) -> Principal:
         async with self._available_hash_slot():
             hashed = await asyncio.to_thread(hash_password, username, password)
         async with self.sessions.begin() as session:
             account_id = await session.scalar(
                 insert(Account)
-                .values(id=uuid4(), username=username, password_hash=hashed)
+                .values(id=uuid4(), username=username, password_hash=hashed, nickname=nickname)
                 .on_conflict_do_nothing(index_elements=[Account.username])
                 .returning(Account.id)
             )
             if account_id is None:
                 raise UsernameTaken("username already taken")
-        return Principal(account_id, username)
+        return Principal(account_id, username, nickname=nickname)
+
+    async def public_profile(self, username: str) -> PublicProfile | None:
+        profiles = public_accounts()
+        async with self.sessions() as db:
+            row = (
+                (
+                    await db.execute(
+                        select(profiles.c.username, profiles.c.nickname).where(
+                            profiles.c.username == username
+                        )
+                    )
+                )
+                .mappings()
+                .one_or_none()
+            )
+            return PublicProfile.model_validate(row) if row is not None else None
+
+    async def set_nickname(self, principal: Principal, nickname: str | None) -> Principal:
+        async with self.sessions.begin() as db:
+            # The account update takes the authority guard and account locks in trigger order.
+            # A revoked session rolls back the change in this same transaction.
+            await db.execute(
+                update(Account).where(Account.id == principal.account_id).values(nickname=nickname)
+            )
+            await self.require_active_session(db, principal)
+            return replace(principal, nickname=nickname)
 
     async def disable_account(self, username: str) -> bool:
         async with self.sessions.begin() as session:
@@ -152,6 +182,7 @@ class IdentityService:
             account.is_administrator,
             account.authorization_version,
             session_token_hash,
+            nickname=account.nickname,
         )
 
     async def require_problem_maintenance(self, session, principal: Principal) -> None:

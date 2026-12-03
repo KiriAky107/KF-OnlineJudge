@@ -177,7 +177,6 @@ export const router = createRouter({
 router.beforeEach(async (to) => {
   if (to.path === '/about' && to.hash === '#system') return '/about/developers#system'
   if (
-    to.name === 'profile' ||
     to.name === 'profile-notes' ||
     to.path === '/submissions' ||
     to.path.startsWith('/submissions/') ||

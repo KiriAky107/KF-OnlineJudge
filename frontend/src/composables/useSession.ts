@@ -38,6 +38,17 @@ async function login(username: string, password: string) {
   if (current === generation) user.value = data.user
 }
 
+async function setNickname(nickname: string | null) {
+  const current = generation
+  const data = unwrap(
+    await api.PUT('/api/v1/auth/me/nickname', { body: { nickname }, headers: csrfHeaders() }),
+  )
+  if (current === generation) {
+    generation++
+    user.value = data
+  }
+}
+
 async function logout() {
   advanceAuthorization()
   const response = await api.POST('/api/v1/auth/logout', { headers: csrfHeaders() })
@@ -47,5 +58,5 @@ async function logout() {
 }
 
 export function useSession() {
-  return { user: readonly(user), refresh, login, logout }
+  return { user: readonly(user), refresh, login, logout, setNickname }
 }

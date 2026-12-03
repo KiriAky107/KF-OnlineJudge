@@ -9,7 +9,8 @@ import { useSession } from '../composables/useSession'
 import { profilePreview } from '../data/preview'
 import { confirmedMistakeReview } from '../lib/assistantNavigation'
 import { displayTime } from '../lib/presentation'
-import EmptyState from '../components/EmptyState.vue'
+import PublicProfileCard from '../components/PublicProfileCard.vue'
+import NicknameEditor from '../components/NicknameEditor.vue'
 import JudgementStatus from '../components/JudgementStatus.vue'
 import PanelCard from '../components/PanelCard.vue'
 import SubmissionHeatmap from '../components/SubmissionHeatmap.vue'
@@ -201,10 +202,12 @@ watch(
         <div class="profile-identity-row">
           <div class="profile-identity">
             <span class="avatar profile-avatar" aria-hidden="true">{{
-              owner.username[0]?.toUpperCase()
+              (owner.nickname ?? owner.username)[0]?.toUpperCase()
             }}</span>
             <div>
-              <h1>{{ owner.username }}</h1>
+              <h1>{{ owner.nickname ?? owner.username }}</h1>
+              <small class="muted">@{{ owner.username }}</small>
+              <NicknameEditor :key="owner.id" />
               <span v-if="owner.capabilities?.problem_maintenance" class="tag">管理员</span>
             </div>
           </div>
@@ -445,15 +448,7 @@ watch(
       </div>
     </template>
   </div>
-  <EmptyState v-else title="公开个人资料尚未开放">
-    <RouterLink
-      v-if="session.user.value"
-      :to="{ name: 'profile', params: { username: session.user.value.username } }"
-      class="el-button"
-    >
-      返回我的主页
-    </RouterLink>
-  </EmptyState>
+  <PublicProfileCard v-else :username="String(route.params.username)" />
 </template>
 
 <style scoped>

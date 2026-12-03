@@ -12,6 +12,7 @@ RankingOrder = Literal["solved", "rating"]
 class RankingEntry(WireModel):
     rank: int
     username: str
+    nickname: str | None
     solved: int
     submissions: int
     rating: int | None

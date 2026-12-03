@@ -5,6 +5,8 @@ from hashlib import sha256
 from typing import Protocol
 from uuid import UUID
 
+from kf_oj.contracts.identity import PublicProfile
+
 
 @dataclass(frozen=True)
 class Principal:
@@ -13,6 +15,7 @@ class Principal:
     can_maintain_problems: bool = False
     authorization_version: int = 1
     session_token_hash: str | None = field(default=None, repr=False, compare=False)
+    nickname: str | None = None
 
 
 class MaintenanceDenied(ValueError):
@@ -92,24 +95,18 @@ def enabled_account_ids():
     return select(Account.id).where(Account.enabled)
 
 
-async def enabled_account_names(session, accounts: set[UUID]) -> dict[UUID, str]:
-    """Return canonical display names without exposing credential or role information."""
+async def enabled_account_profiles(session, accounts: set[UUID]) -> dict[UUID, PublicProfile]:
     from sqlalchemy import select
 
-    from .models import Account
-
-    if not accounts:
-        return {}
-    rows = await session.execute(
-        select(Account.id, Account.username).where(Account.id.in_(accounts), Account.enabled)
-    )
-    return {account: name for account, name in rows}
+    profiles = public_accounts()
+    rows = await session.execute(select(profiles).where(profiles.c.id.in_(accounts)))
+    return {row.id: PublicProfile(username=row.username, nickname=row.nickname) for row in rows}
 
 
 def public_accounts():
-    """Enabled accounts and the only identity field displayed on the public leaderboard."""
+    """Public identity projection for enabled accounts."""
     from sqlalchemy import select
 
     from .models import Account
 
-    return select(Account.id, Account.username).where(Account.enabled).subquery()
+    return select(Account.id, Account.username, Account.nickname).where(Account.enabled).subquery()

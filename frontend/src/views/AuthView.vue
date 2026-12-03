@@ -9,7 +9,7 @@ const route = useRoute()
 const router = useRouter()
 const registering = computed(() => route.path === '/register')
 const form = ref<FormInstance>()
-const model = reactive({ username: '', password: '' })
+const model = reactive({ username: '', password: '', nickname: '' })
 const busy = ref(false)
 const registrationEnabled = ref<boolean>()
 const createdUsername = ref('')
@@ -43,7 +43,11 @@ async function submit() {
     if (!(await form.value?.validate().catch(() => false))) return
     error.value = ''
     if (registering.value) {
-      const account = unwrap(await api.POST('/api/v1/auth/register', { body: { ...model } }))
+      const account = unwrap(
+        await api.POST('/api/v1/auth/register', {
+          body: { ...model, nickname: model.nickname.trim() || null },
+        }),
+      )
       model.password = ''
       createdUsername.value = account.username
       return
@@ -90,12 +94,19 @@ async function submit() {
         label-position="top"
         @submit.prevent="submit"
       >
-        <el-form-item label="用户名" prop="username"
+        <el-form-item label="登录账号" prop="username"
           ><el-input
             v-model="model.username"
             autocomplete="username"
-            aria-label="用户名"
+            aria-label="登录账号"
             :placeholder="registering ? '3 至 24 位小写字母、数字或下划线' : undefined"
+        /></el-form-item>
+        <el-form-item v-if="registering" label="展示昵称（选填）" prop="nickname"
+          ><el-input
+            v-model="model.nickname"
+            maxlength="40"
+            autocomplete="nickname"
+            placeholder="留空时展示登录账号"
         /></el-form-item>
         <el-form-item label="密码" prop="password"
           ><el-input

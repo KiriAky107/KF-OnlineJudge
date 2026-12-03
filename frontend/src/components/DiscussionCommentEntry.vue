@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AccountName from '../components/AccountName.vue'
 import { ref } from 'vue'
 import { ChatLineRound, EditPen, Hide } from '@element-plus/icons-vue'
 import { editComment, hideComment, setCommentLike, type DiscussionComment } from '../api/community'
@@ -43,15 +44,17 @@ async function save(_title: string, body: string, _key: string, signal: AbortSig
 <template>
   <div class="comment-entry">
     <span class="avatar comment-avatar" aria-hidden="true">{{
-      item.author_name[0]?.toUpperCase()
+      (item.author_nickname ?? item.author_name)[0]?.toUpperCase()
     }}</span>
     <div class="comment-main">
       <header class="comment-byline">
-        <RouterLink :to="'/users/' + item.author_name">{{ item.author_name }}</RouterLink>
+        <RouterLink :to="'/users/' + item.author_name"
+          ><AccountName :username="item.author_name" :nickname="item.author_nickname"
+        /></RouterLink>
         <span v-if="item.reply_to_name"
           >回复
           <RouterLink :to="'/users/' + item.reply_to_name"
-            >@{{ item.reply_to_name }}</RouterLink
+            >@{{ item.reply_to_nickname ?? item.reply_to_name }}</RouterLink
           ></span
         >
         <time :datetime="item.created_at">{{ displayTime(item.created_at) }}</time>
@@ -70,7 +73,7 @@ async function save(_title: string, body: string, _key: string, signal: AbortSig
         <button
           type="button"
           class="comment-like"
-          :aria-label="`给 ${item.author_name} 的${item.reply_to_name ? '回复' : '评论'}点赞，当前 ${item.like_count} 个赞`"
+          :aria-label="`给 ${item.author_nickname ?? item.author_name} 的${item.reply_to_name ? '回复' : '评论'}点赞，当前 ${item.like_count} 个赞`"
           :aria-pressed="item.liked"
           :title="!user ? '登录后点赞' : item.liked ? '取消点赞' : '点赞'"
           :disabled="!user || busy"

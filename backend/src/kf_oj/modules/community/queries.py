@@ -15,6 +15,7 @@ from kf_oj.contracts.community import (
     DiscussionSort,
     DiscussionSummary,
 )
+from kf_oj.modules.identity.public import public_accounts
 from kf_oj.modules.problems.public import public_version_titles
 
 from .models import CommentLike
@@ -29,6 +30,7 @@ class ResourceUnavailable(ValueError):
 
 
 def _posts(*, detail=False):
+    authors = public_accounts()
     public = public_version_titles().subquery()
     visible_comments = (
         select(func.count())
@@ -45,6 +47,7 @@ def _posts(*, detail=False):
         Post.title,
         Post.author_id,
         Post.author_name,
+        authors.c.nickname.label("author_nickname"),
         Post.created_at,
         Post.updated_at,
         Post.revision,
@@ -55,8 +58,11 @@ def _posts(*, detail=False):
     )
     if detail:
         query = query.add_columns(Post.body)
-    return query.join(public, public.c.id == Post.problem_version_id).where(
-        Post.hidden_at.is_(None)
+    return (
+        query.select_from(Post)
+        .outerjoin(authors, authors.c.id == Post.author_id)
+        .join(public, public.c.id == Post.problem_version_id)
+        .where(Post.hidden_at.is_(None))
     )
 
 
@@ -97,25 +103,32 @@ async def posts_page(
 def _comments(viewer_id: UUID | None):
     child = aliased(Reply)
     target = aliased(Reply)
+    authors = public_accounts()
+    recipients = public_accounts()
     likes = select(CommentLike.account_id).where(CommentLike.comment_id == Reply.id)
-    return select(
-        Reply.id,
-        Reply.author_id,
-        Reply.author_name,
-        Reply.body,
-        Reply.created_at,
-        Reply.updated_at,
-        Reply.revision,
-        select(target.author_name)
-        .where(target.id == Reply.reply_to_id, target.hidden_at.is_(None))
-        .scalar_subquery()
-        .label("reply_to_name"),
-        select(func.count())
-        .where(child.root_id == Reply.id, child.hidden_at.is_(None))
-        .scalar_subquery()
-        .label("reply_count"),
-        likes.with_only_columns(func.count()).scalar_subquery().label("like_count"),
-        likes.where(CommentLike.account_id == viewer_id).exists().label("liked"),
+    return (
+        select(
+            Reply.id,
+            Reply.author_id,
+            Reply.author_name,
+            authors.c.nickname.label("author_nickname"),
+            Reply.body,
+            Reply.created_at,
+            Reply.updated_at,
+            Reply.revision,
+            target.author_name.label("reply_to_name"),
+            recipients.c.nickname.label("reply_to_nickname"),
+            select(func.count())
+            .where(child.root_id == Reply.id, child.hidden_at.is_(None))
+            .scalar_subquery()
+            .label("reply_count"),
+            likes.with_only_columns(func.count()).scalar_subquery().label("like_count"),
+            likes.where(CommentLike.account_id == viewer_id).exists().label("liked"),
+        )
+        .select_from(Reply)
+        .outerjoin(authors, authors.c.id == Reply.author_id)
+        .outerjoin(target, (target.id == Reply.reply_to_id) & target.hidden_at.is_(None))
+        .outerjoin(recipients, recipients.c.id == target.author_id)
     )
 
 

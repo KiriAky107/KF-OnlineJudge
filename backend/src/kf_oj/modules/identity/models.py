@@ -49,6 +49,7 @@ class Account(CreatedAt, Base):
 
     id: Mapped[UUID] = mapped_column(primary_key=True)
     username: Mapped[str] = mapped_column(String(24), unique=True)
+    nickname: Mapped[str | None] = mapped_column(String(40))
     password_hash: Mapped[str] = mapped_column(Text)
     enabled: Mapped[bool] = mapped_column(Boolean, server_default="true")
     is_administrator: Mapped[bool] = mapped_column(Boolean, server_default="false")

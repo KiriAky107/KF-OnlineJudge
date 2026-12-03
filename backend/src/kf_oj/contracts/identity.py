@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import Field, SecretStr
+from pydantic import AfterValidator, Field, SecretStr, StringConstraints
 
 from kf_oj.contracts.judging import Digest, Identifier, WireModel
 
@@ -9,11 +9,37 @@ MIN_PASSWORD_LENGTH = 8
 MAX_PASSWORD_LENGTH = 128
 
 
+Username = Annotated[str, Field(strict=True, pattern=r"^[a-z0-9_]{3,24}$")]
+
+
 class LoginRequest(WireModel):
-    username: Annotated[str, Field(strict=True, pattern=r"^[a-z0-9_]{3,24}$")]
+    username: Username
     password: Annotated[
         SecretStr, Field(min_length=MIN_PASSWORD_LENGTH, max_length=MAX_PASSWORD_LENGTH)
     ]
+
+
+Nickname = (
+    Annotated[
+        str,
+        StringConstraints(strip_whitespace=True, max_length=40, pattern=r"^[^\x00-\x1f\x7f]*$"),
+        AfterValidator(lambda value: value or None),
+    ]
+    | None
+)
+
+
+class RegisterRequest(LoginRequest):
+    nickname: Nickname = None
+
+
+class UpdateNickname(WireModel):
+    nickname: Nickname
+
+
+class PublicProfile(WireModel):
+    username: str
+    nickname: str | None
 
 
 class RegistrationPolicy(WireModel):
@@ -26,9 +52,8 @@ class AccountCapabilities(WireModel):
     authorization_version: Annotated[str, Field(pattern=r"^[1-9][0-9]{0,18}$")] = "1"
 
 
-class CurrentUser(WireModel):
+class CurrentUser(PublicProfile):
     id: Identifier
-    username: str
     capabilities: AccountCapabilities = Field(default_factory=AccountCapabilities)
 
 

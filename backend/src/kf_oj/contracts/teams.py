@@ -3,6 +3,7 @@ from uuid import UUID
 
 from pydantic import AwareDatetime, StringConstraints
 
+from kf_oj.contracts.identity import PublicProfile
 from kf_oj.contracts.judging import WireModel
 
 TeamRole = Literal["captain", "member", "pending"]
@@ -33,9 +34,8 @@ class TeamMembershipView(WireModel):
     role: TeamRole | None
 
 
-class TeamMemberView(WireModel):
+class TeamMemberView(PublicProfile):
     account_id: UUID
-    username: str
     role: TeamRole
 
 

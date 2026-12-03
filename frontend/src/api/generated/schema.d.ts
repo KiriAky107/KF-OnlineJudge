@@ -674,6 +674,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/me/nickname": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Nickname */
+        put: operations["set_nickname_api_v1_auth_me_nickname_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/register": {
         parameters: {
             query?: never;
@@ -686,6 +703,23 @@ export interface paths {
         put?: never;
         /** Register */
         post: operations["register_api_v1_auth_register_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/users/{username}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Public Profile */
+        get: operations["public_profile_api_v1_auth_users__username__get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3323,6 +3357,8 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Nickname */
+            nickname: string | null;
             /** Username */
             username: string;
         };
@@ -3530,6 +3566,8 @@ export interface components {
             author_id: string;
             /** Author Name */
             author_name: string;
+            /** Author Nickname */
+            author_nickname: string | null;
             /** Body */
             body: string;
             /**
@@ -3550,6 +3588,8 @@ export interface components {
             reply_count: number;
             /** Reply To Name */
             reply_to_name: string | null;
+            /** Reply To Nickname */
+            reply_to_nickname: string | null;
             /** Revision */
             revision: number;
             /**
@@ -3574,6 +3614,8 @@ export interface components {
             author_id: string;
             /** Author Name */
             author_name: string;
+            /** Author Nickname */
+            author_nickname: string | null;
             /** Body */
             body: string;
             /** Comment Count */
@@ -3633,6 +3675,8 @@ export interface components {
             author_id: string;
             /** Author Name */
             author_name: string;
+            /** Author Nickname */
+            author_nickname: string | null;
             /** Comment Count */
             comment_count: number;
             /**
@@ -5160,6 +5204,13 @@ export interface components {
             /** Source Name */
             source_name: string;
         };
+        /** PublicProfile */
+        PublicProfile: {
+            /** Nickname */
+            nickname: string | null;
+            /** Username */
+            username: string;
+        };
         /** PublicSample */
         PublicSample: {
             /**
@@ -5245,6 +5296,8 @@ export interface components {
         };
         /** RankingEntry */
         RankingEntry: {
+            /** Nickname */
+            nickname: string | null;
             /** Rank */
             rank: number;
             /** Rating */
@@ -5318,6 +5371,18 @@ export interface components {
             timing?: components["schemas"]["TrainingTiming"] | null;
             /** Title */
             title: string;
+        };
+        /** RegisterRequest */
+        RegisterRequest: {
+            /** Nickname */
+            nickname?: string | null;
+            /**
+             * Password
+             * Format: password
+             */
+            password: string;
+            /** Username */
+            username: string;
         };
         /** RegistrationPolicy */
         RegistrationPolicy: {
@@ -6351,6 +6416,8 @@ export interface components {
              * Format: uuid
              */
             account_id: string;
+            /** Nickname */
+            nickname: string | null;
             /**
              * Role
              * @enum {string}
@@ -6830,6 +6897,11 @@ export interface components {
         UbsanObservation: {
             finding: components["schemas"]["UbsanFinding"] | null;
             verdict: components["schemas"]["Verdict"];
+        };
+        /** UpdateNickname */
+        UpdateNickname: {
+            /** Nickname */
+            nickname: string | null;
         };
         /** UpdatePersonalMistake */
         UpdatePersonalMistake: {
@@ -8292,6 +8364,53 @@ export interface operations {
             };
         };
     };
+    set_nickname_api_v1_auth_me_nickname_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateNickname"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CurrentUser"];
+                };
+            };
+            /** @description Session required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Trusted origin and CSRF token required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     registration_policy_api_v1_auth_register_get: {
         parameters: {
             query?: never;
@@ -8321,7 +8440,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["LoginRequest"];
+                "application/json": components["schemas"]["RegisterRequest"];
             };
         };
         responses: {
@@ -8363,6 +8482,44 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    public_profile_api_v1_auth_users__username__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                username: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicProfile"];
+                };
+            };
+            /** @description Public profile unavailable */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };

@@ -16,7 +16,7 @@ from kf_oj.contracts.teams import (
     TeamView,
     UpdateTeamMember,
 )
-from kf_oj.modules.identity.public import ActiveSessionPort, Principal, enabled_account_names
+from kf_oj.modules.identity.public import ActiveSessionPort, Principal, enabled_account_profiles
 
 from .models import Team, TeamMembership
 from .public import TeamConflict, TeamUnavailable, require_team_role
@@ -161,14 +161,16 @@ class TeamService:
                 )
             ).all()
             page = rows[:_PAGE_SIZE]
-            names = await enabled_account_names(session, {row.account_id for row in page})
+            profiles = await enabled_account_profiles(session, {row.account_id for row in page})
             return TeamMembersPage(
                 items=tuple(
                     TeamMemberView(
-                        account_id=row.account_id, username=names[row.account_id], role=role
+                        account_id=row.account_id,
+                        **profiles[row.account_id].model_dump(),
+                        role=role,
                     )
                     for row in page
-                    if row.account_id in names
+                    if row.account_id in profiles
                 ),
                 next_offset=offset + _PAGE_SIZE if len(rows) > _PAGE_SIZE else None,
             )
@@ -188,7 +190,7 @@ class TeamService:
             if body.decision == "remove":
                 await session.delete(row)
                 return TeamMembershipView(role=None)
-            if account_id not in await enabled_account_names(session, {account_id}):
+            if account_id not in await enabled_account_profiles(session, {account_id}):
                 raise TeamUnavailable("team application unavailable")
             if row.role == "pending":
                 row.role = "member"

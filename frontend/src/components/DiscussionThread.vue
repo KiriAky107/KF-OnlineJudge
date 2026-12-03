@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AccountName from '../components/AccountName.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { ArrowLeft, EditPen, Hide } from '@element-plus/icons-vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -185,7 +186,9 @@ async function hide() {
           >
         </template>
         <div class="detail-meta">
-          <RouterLink :to="'/users/' + post.author_name">{{ post.author_name }}</RouterLink>
+          <RouterLink :to="'/users/' + post.author_name"
+            ><AccountName :username="post.author_name" :nickname="post.author_nickname"
+          /></RouterLink>
           <time :datetime="post.created_at">{{ displayTime(post.created_at) }}</time>
           <span v-if="post.revision > 1">编辑于 {{ displayTime(post.updated_at) }}</span>
           <RouterLink class="text-link" :to="'/problems/' + post.problem_version_id"
