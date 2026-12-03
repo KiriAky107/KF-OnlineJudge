@@ -11,7 +11,7 @@ def query():
         select(
             Problem.id.label("problem_id"),
             Problem.slug,
-            Problem.enabled,
+            (Problem.enabled & (Problem.visibility == "public")).label("enabled"),
             Problem.active_version_id,
             ProblemVersion.id.label("version_id"),
             ProblemVersion.title,
@@ -60,6 +60,7 @@ async def candidates(
         query()
         .where(
             Problem.enabled.is_(True),
+            Problem.visibility == "public",
             Problem.active_version_id == ProblemVersion.id,
             ProblemVersion.published_at.is_not(None),
         )
@@ -112,6 +113,7 @@ async def selected(session, version_ids, *, current_only: bool = True):
     selection = query().where(
         ProblemVersion.id.in_(version_ids),
         Problem.enabled.is_(True),
+        Problem.visibility == "public",
         ProblemVersion.published_at.is_not(None),
     )
     if current_only:

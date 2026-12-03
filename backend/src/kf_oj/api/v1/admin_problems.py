@@ -16,6 +16,7 @@ from kf_oj.contracts.problem_learning import LearningMetadataUpdate, LearningMet
 from kf_oj.contracts.problem_maintenance import (
     AuditAction,
     ChangeProblemAvailability,
+    CreateProblem,
     MaintainedProblem,
     MaintainedProblemPage,
     MaintainedVersionPage,
@@ -24,6 +25,8 @@ from kf_oj.contracts.problem_maintenance import (
     ProblemEditor,
     PublishCandidate,
     ReviseProblem,
+    SetProblemVisibility,
+    Visibility,
 )
 from kf_oj.infra.artifacts.store import ArtifactError
 from kf_oj.modules.identity.public import AdministrationDenied, MaintenanceDenied, Principal
@@ -72,10 +75,40 @@ async def page(
     after: Annotated[str | None, Query(pattern=r"^[a-z0-9][a-z0-9_.-]{0,63}$")] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     enabled: bool | None = None,
+    visibility: Visibility | None = None,
+    difficulty: DifficultyKey | None = None,
+    search: Annotated[str | None, Query(max_length=80)] = None,
 ):
     return await operation(
-        service(request).page(principal, after=after, limit=limit, enabled=enabled)
+        service(request).page(
+            principal,
+            after=after,
+            limit=limit,
+            enabled=enabled,
+            visibility=visibility,
+            difficulty=difficulty,
+            search=search,
+        )
     )
+
+
+@router.post("/problems", response_model=MaintenanceReceipt, status_code=201)
+async def create_problem(
+    body: CreateProblem,
+    request: Request,
+    principal: Annotated[Principal, Depends(maintenance_writer)],
+):
+    return await operation(service(request).create(principal, body))
+
+
+@router.put("/problems/{problem_id}/visibility", response_model=MaintainedProblem)
+async def set_visibility(
+    problem_id: UUID,
+    body: SetProblemVisibility,
+    request: Request,
+    principal: Annotated[Principal, Depends(maintenance_writer)],
+):
+    return await operation(service(request).set_visibility(principal, problem_id, body.visibility))
 
 
 @router.get("/problem-slugs/{slug}", response_model=MaintainedProblem)

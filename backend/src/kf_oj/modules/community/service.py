@@ -184,7 +184,9 @@ class CommunityService:
     @asynccontextmanager
     async def _discussion_session(self, account_id: UUID | None):
         async with self.sessions.begin() as db:
-            if account_id is not None and await has_active_participation(db, account_id):
+            if account_id is not None and await has_active_participation(
+                db, account_id, discussion=True
+            ):
                 raise CommunityPermissionDenied("discussions unavailable during contest")
             yield db
 

@@ -4,6 +4,7 @@ from uuid import UUID
 from sqlalchemy import func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from kf_oj.modules.contests.public import contest_problem_access
 from kf_oj.modules.problems.learning_models import ProblemLearningMetadata
 from kf_oj.modules.problems.models import Problem, ProblemCase, ProblemVersion
 
@@ -38,20 +39,31 @@ async def published_version(session: AsyncSession, version_id: UUID, *, admissio
     return (await session.execute(query)).one_or_none()
 
 
-async def public_version(session: AsyncSession, version_id: UUID, *, admission=False):
-    if admission:
-        return await published_version(session, version_id, admission=True)
-    return (
-        await session.execute(
-            select(ProblemVersion, Problem)
-            .join(Problem, Problem.id == ProblemVersion.problem_id)
-            .where(
-                ProblemVersion.id == version_id,
-                ProblemVersion.published_at.is_not(None),
-                Problem.enabled.is_(True),
-            )
+def readable_visibility(account_id, version_id):
+    public = Problem.visibility == "public"
+    if account_id is None:
+        return public
+    return public | (
+        (Problem.visibility == "contest_only") & contest_problem_access(account_id, version_id)
+    )
+
+
+async def public_version(
+    session: AsyncSession, version_id: UUID, *, account_id=None, admission=False
+):
+    query = (
+        select(ProblemVersion, Problem)
+        .join(Problem, Problem.id == ProblemVersion.problem_id)
+        .where(
+            ProblemVersion.id == version_id,
+            ProblemVersion.published_at.is_not(None),
+            Problem.enabled.is_(True),
+            readable_visibility(account_id, version_id),
         )
-    ).one_or_none()
+    )
+    if admission:
+        query = query.with_for_update(read=True, of=Problem)
+    return (await session.execute(query)).one_or_none()
 
 
 async def ordered_cases(session: AsyncSession, version_id: UUID):
@@ -71,7 +83,11 @@ def public_catalog():
         .outerjoin(
             ProblemLearningMetadata, ProblemLearningMetadata.problem_version_id == ProblemVersion.id
         )
-        .where(Problem.enabled.is_(True), ProblemVersion.published_at.is_not(None))
+        .where(
+            Problem.enabled.is_(True),
+            Problem.visibility == "public",
+            ProblemVersion.published_at.is_not(None),
+        )
     )
 
 

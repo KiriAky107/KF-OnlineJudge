@@ -22,9 +22,21 @@ def _registered_contests(account_id: UUID):
     )
 
 
-async def has_active_participation(db: AsyncSession, account_id: UUID) -> bool:
+def contest_problem_access(account_id, version_id):
+    return (
+        _registered_contests(account_id)
+        .join(ContestEditorProblem, ContestEditorProblem.contest_key == ScheduledContest.key)
+        .where(
+            ContestEditorProblem.version_id == version_id, ScheduledContest.starts_at <= func.now()
+        )
+        .exists()
+    )
+
+
+async def has_active_participation(db: AsyncSession, account_id: UUID, *, discussion=False) -> bool:
     now = datetime.now(UTC)
     active = _registered_contests(account_id).where(
+        ScheduledContest.discussion_disabled if discussion else ScheduledContest.agent_disabled,
         ScheduledContest.starts_at <= now,
         ScheduledContest.ends_at > now,
     )
@@ -51,7 +63,9 @@ async def blocks_semantic_completion(db: AsyncSession, account_id: UUID, version
     return bool(await db.scalar(select(restricted.exists())))
 
 
-async def agent_access(db: AsyncSession, account_id: UUID) -> ContestAgentAccess:
+async def agent_access(
+    db: AsyncSession, account_id: UUID, *, discussion=False
+) -> ContestAgentAccess:
     now = datetime.now(UTC)
     end, start = (
         await db.execute(
@@ -61,7 +75,12 @@ async def agent_access(db: AsyncSession, account_id: UUID) -> ContestAgentAccess
                 func.min(ScheduledContest.starts_at).filter(ScheduledContest.starts_at > now),
                 maintain_column_froms=True,
             )
-            .where(ScheduledContest.ends_at > now)
+            .where(
+                ScheduledContest.ends_at > now,
+                ScheduledContest.discussion_disabled
+                if discussion
+                else ScheduledContest.agent_disabled,
+            )
         )
     ).one()
     return ContestAgentAccess(blocked_until=end, next_start_at=start, checked_at=now)

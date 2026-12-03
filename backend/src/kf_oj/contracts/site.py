@@ -24,6 +24,13 @@ class RankingPage(WireModel):
     next_offset: int | None
 
 
+class AdminOverview(WireModel):
+    users: int
+    public_problems: int
+    today_submissions: int
+    today_accepted: int
+
+
 class PracticeDay(WireModel):
     day: date
     total: int

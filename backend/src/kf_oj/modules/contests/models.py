@@ -42,6 +42,9 @@ class ScheduledContest(Base):
     title: Mapped[str] = mapped_column(String(120))
     starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    contest_format: Mapped[str] = mapped_column(String(3), server_default="ACM")
+    agent_disabled: Mapped[bool] = mapped_column(server_default=true())
+    discussion_disabled: Mapped[bool] = mapped_column(server_default=true())
     semantic_completion_enabled: Mapped[bool] = mapped_column(server_default=true())
 
 

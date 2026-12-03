@@ -42,6 +42,7 @@ class Problem(CreatedAt, Base):
     id: Mapped[UUID] = mapped_column(primary_key=True)
     slug: Mapped[str] = mapped_column(String(64), unique=True)
     active_version_id: Mapped[UUID | None]
+    visibility: Mapped[str] = mapped_column(String(12), server_default="public")
     enabled: Mapped[bool] = mapped_column(Boolean, server_default="true")
 
 

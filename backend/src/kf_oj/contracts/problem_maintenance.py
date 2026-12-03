@@ -8,6 +8,7 @@ from pydantic import Field, StrictBool, model_validator
 
 from kf_oj.contracts.admin_problems import CandidatePreview
 from kf_oj.contracts.judging import Identifier, Label, Version, WireModel
+from kf_oj.contracts.judging_v2 import Language
 from kf_oj.contracts.problem_learning import LearningMetadataUpdate, LearningMetadataView
 from kf_oj.contracts.problems import ProblemDetail, ProblemSummary, PublicSample
 
@@ -31,7 +32,30 @@ AuditAction = Literal[
 ]
 
 
+Visibility = Literal["public", "hidden", "contest_only"]
+LanguageSelection = Annotated[tuple[Language, ...], Field(min_length=1, max_length=4)]
+
+
+class SetProblemVisibility(WireModel):
+    visibility: Visibility
+
+
+class AuthoringCase(WireModel):
+    input: Annotated[str, Field(max_length=65536)]
+    output: Annotated[str, Field(max_length=65536)]
+
+
+class CreateProblem(SetProblemVisibility):
+    operation_id: Identifier
+    slug: Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,63}$")]
+    title: Annotated[str, Field(min_length=1, max_length=160, pattern=r"^[^\x00]*$")]
+    statement: Annotated[str, Field(min_length=1, max_length=262144, pattern=r"^[^\x00]*$")]
+    languages: LanguageSelection
+    cases: Annotated[tuple[AuthoringCase, ...], Field(min_length=1, max_length=16)]
+
+
 class MaintainedProblem(WireModel):
+    visibility: Visibility = "public"
     id: Identifier
     slug: Label
     enabled: StrictBool
@@ -77,6 +101,9 @@ class ReviseProblem(WireModel):
     schema_version: Version = 1
     operation_id: Identifier
     expected_active_version_id: Identifier
+    languages: LanguageSelection | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     expected_metadata_revision: Annotated[int, Field(strict=True, ge=0)]
     title: Annotated[str, Field(min_length=1, max_length=160)]
     statement: Annotated[str, Field(min_length=1, max_length=262144)]

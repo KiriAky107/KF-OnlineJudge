@@ -1,4 +1,4 @@
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import AwareDatetime, Field, model_validator
@@ -59,6 +59,9 @@ class ContestSchedule(WireModel):
     title: Annotated[str, Field(min_length=1, max_length=120)]
     starts_at: AwareDatetime
     ends_at: AwareDatetime
+    contest_format: Literal["ACM", "OI"] = "ACM"
+    agent_disabled: bool = True
+    discussion_disabled: bool = True
     semantic_completion_enabled: bool = True
 
     @model_validator(mode="after")
@@ -72,8 +75,7 @@ class ContestRegistration(WireModel):
     confirmed: bool
 
 
-class ContestEditorPolicy(WireModel):
-    semantic_completion_enabled: bool
+class ContestProblemSelection(WireModel):
     version_ids: Annotated[tuple[UUID, ...], Field(max_length=24)]
 
     @model_validator(mode="after")
@@ -83,7 +85,22 @@ class ContestEditorPolicy(WireModel):
         return self
 
 
+class PublishContest(ContestSchedule, ContestProblemSelection):
+    version_ids: Annotated[tuple[UUID, ...], Field(max_length=24)] = ()
+
+
+class ContestEditorPolicy(ContestProblemSelection):
+    semantic_completion_enabled: bool
+    agent_disabled: bool = True
+    discussion_disabled: bool = True
+
+
+class ContestPolicyDetail(ContestEditorPolicy):
+    titles: dict[UUID, str]
+
+
 class ContestEditorProblem(WireModel):
+    label: str
     version_id: UUID
     title: str
 

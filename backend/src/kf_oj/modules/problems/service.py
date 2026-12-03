@@ -221,9 +221,9 @@ class ProblemService:
         async with self.sessions() as session:
             return tuple((await difficulty_levels(session)).values())
 
-    async def detail(self, version_id: UUID) -> ProblemDetail:
+    async def detail(self, version_id: UUID, *, account_id=None) -> ProblemDetail:
         async with self.sessions() as session:
-            row = await repository.public_version(session, version_id)
+            row = await repository.public_version(session, version_id, account_id=account_id)
             if row is None:
                 raise ProblemUnavailable("problem version unavailable")
             version, problem = row
@@ -253,10 +253,12 @@ class ProblemService:
             ),
         )
 
-    async def for_submission(self, session, version_id: UUID) -> JudgingVersion:
+    async def for_submission(self, session, version_id: UUID, *, account_id=None) -> JudgingVersion:
         if self.artifacts is None:
             raise ProblemUnavailable("artifact service unavailable")
-        row = await repository.public_version(session, version_id, admission=True)
+        row = await repository.public_version(
+            session, version_id, admission=True, account_id=account_id
+        )
         return await self._judging_version(session, row)
 
     async def for_accepted_execution(self, session, version_id: UUID) -> JudgingVersion:
@@ -265,8 +267,14 @@ class ProblemService:
         row = await repository.published_version(session, version_id)
         return await self._judging_version(session, row)
 
-    async def for_self_test(self, session, version_id: UUID, *, accepted=False):
-        row = await repository.published_version(session, version_id, admission=not accepted)
+    async def for_self_test(self, session, version_id: UUID, *, accepted=False, account_id=None):
+        row = (
+            await repository.published_version(session, version_id)
+            if accepted
+            else await repository.public_version(
+                session, version_id, admission=True, account_id=account_id
+            )
+        )
         return await self._judging_version(session, row, include_cases=False)
 
     @staticmethod

@@ -1,4 +1,4 @@
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
@@ -7,8 +7,10 @@ from kf_oj.contracts.contests import (
     ContestAgentAccess,
     ContestEditorPolicy,
     ContestEditorProblem,
+    ContestPolicyDetail,
     ContestRegistration,
     ContestSchedule,
+    PublishContest,
 )
 from kf_oj.modules.contests.public import agent_access
 from kf_oj.modules.contests.schedule import ContestSchedules, ScheduleConflict, ScheduleUnavailable
@@ -30,15 +32,22 @@ Writer = Annotated[Principal, Depends(unsafe_principal)]
 
 
 @router.get("/contests", response_model=tuple[ContestSchedule, ...])
-async def contests(schedules: Schedules):
-    return await schedules.list()
+async def contests(
+    schedules: Schedules, status: Literal["upcoming", "running", "ended"] | None = None
+):
+    return await schedules.list(status)
 
 
 @router.get("/contests/agent-access", response_model=ContestAgentAccess)
-async def learning_agent_access(response: Response, principal: Reader, schedules: Schedules):
+async def learning_agent_access(
+    response: Response,
+    principal: Reader,
+    schedules: Schedules,
+    feature: Literal["agent", "discussion"] = "agent",
+):
     response.headers["Cache-Control"] = "no-store"
     async with schedules.sessions() as db:
-        return await agent_access(db, principal.account_id)
+        return await agent_access(db, principal.account_id, discussion=feature == "discussion")
 
 
 @router.get("/contests/{key}", response_model=ContestSchedule)
@@ -50,7 +59,7 @@ async def schedule(key: str, schedules: Schedules):
 
 
 @router.post("/admin/contest-schedules", response_model=ContestSchedule, status_code=201)
-async def publish(body: ContestSchedule, principal: Writer, schedules: Schedules):
+async def publish(body: PublishContest, principal: Writer, schedules: Schedules):
     try:
         return await schedules.publish(principal, body)
     except AdministrationDenied:
@@ -74,7 +83,7 @@ async def editor_policy_result(schedules, principal, key, body=None):
         raise HTTPException(409, str(error)) from None
 
 
-@router.get("/admin/contest-schedules/{key}/editor-policy", response_model=ContestEditorPolicy)
+@router.get("/admin/contest-schedules/{key}/editor-policy", response_model=ContestPolicyDetail)
 async def read_editor_policy(key: str, principal: Reader, schedules: Schedules):
     return await editor_policy_result(schedules, principal, key)
 

@@ -151,3 +151,11 @@ async def submission_account_names(session, account_ids: set[UUID]) -> dict[UUID
         select(Account.id, Account.username).where(Account.id.in_(account_ids))
     )
     return dict(rows.all())
+
+
+def account_count():
+    from sqlalchemy import func, select
+
+    from .models import Account
+
+    return select(func.count(Account.id)).scalar_subquery()

@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 from dataclasses import replace
 from uuid import uuid4, uuid5
 
-from sqlalchemy import func, select, text
+from sqlalchemy import func, or_, select, text
 
 from kf_oj.contracts.admin_problems import CandidatePreview
 from kf_oj.contracts.judging import ArtifactReference, TestCase
@@ -23,6 +23,7 @@ from kf_oj.contracts.problem_maintenance import (
 from kf_oj.modules.identity.public import MaintenanceDenied, ProblemMaintenancePort
 from kf_oj.modules.operations.public import MaintenanceAuditPort
 from kf_oj.modules.problems import repository
+from kf_oj.modules.problems.authoring import configure_languages, direct_version
 from kf_oj.modules.problems.candidate_validation import validate_candidate
 from kf_oj.modules.problems.difficulty import save_difficulty, select_difficulty_key
 from kf_oj.modules.problems.import_format import ImportEnvelope
@@ -49,6 +50,7 @@ def project_problem(problem, version):
         id=problem.id,
         slug=problem.slug,
         enabled=problem.enabled,
+        visibility=problem.visibility,
         active_version_id=problem.active_version_id,
         revision=version.revision if version else 0,
         title=version.title if version else None,
@@ -88,13 +90,42 @@ class ProblemMaintenance:
             await self.identity.require_problem_maintenance(session, principal)
             yield session
 
-    async def page(self, principal, *, after=None, limit=20, enabled=None):
+    async def page(
+        self,
+        principal,
+        *,
+        after=None,
+        limit=20,
+        enabled=None,
+        visibility=None,
+        difficulty=None,
+        search=None,
+    ):
         if not 1 <= limit <= 100:
             raise ValueError("invalid page limit")
         async with self.transaction(principal) as session:
             q = select(Problem, ProblemVersion).outerjoin(
                 ProblemVersion, Problem.active_version_id == ProblemVersion.id
             )
+            if search:
+                q = q.where(
+                    or_(
+                        Problem.slug.icontains(search, autoescape=True),
+                        ProblemVersion.title.icontains(search, autoescape=True),
+                    )
+                )
+            if visibility:
+                q = q.where(Problem.visibility == visibility)
+            if difficulty:
+                q = q.join(
+                    ProblemLearningMetadata,
+                    ProblemLearningMetadata.problem_version_id == ProblemVersion.id,
+                ).where(
+                    func.coalesce(
+                        ProblemLearningMetadata.difficulty_key, ProblemLearningMetadata.difficulty
+                    )
+                    == difficulty
+                )
             if after is not None:
                 q = q.where(Problem.slug > after)
             if enabled is not None:
@@ -104,6 +135,15 @@ class ProblemMaintenance:
                 items=tuple(project_problem(*r) for r in rows[:limit]),
                 next_after=rows[limit - 1][0].slug if len(rows) > limit else None,
             )
+
+    async def set_visibility(self, principal, problem_id, visibility):
+        async with self.transaction(principal) as db:
+            problem = await db.get(Problem, problem_id, with_for_update=True)
+            if problem is None:
+                raise ImportMissing("problem unavailable")
+            problem.visibility = visibility
+            version = await db.get(ProblemVersion, problem.active_version_id)
+            return project_problem(problem, version)
 
     async def by_slug(self, principal, slug):
         async with self.transaction(principal) as session:
@@ -191,7 +231,11 @@ class ProblemMaintenance:
     async def _replay(self, session, principal, action, body, target):
         digest = hashlib.sha256(
             json.dumps(
-                {"action": action, "target": str(target), "request": body.model_dump(mode="json")},
+                {
+                    "action": action,
+                    "target": str(target),
+                    "request": body.model_dump(mode="json"),
+                },
                 sort_keys=True,
                 separators=(",", ":"),
             ).encode()
@@ -341,6 +385,25 @@ class ProblemMaintenance:
                     session, principal, request, "publish", digest, problem, version, version.id
                 )
 
+    async def create(self, principal, request):
+        if self.artifacts is None or self.policy is None or self._publishing.locked():
+            raise ImportUnavailable("publication unavailable")
+        async with self._publishing, self.transaction(principal) as db:
+            digest, replay = await self._replay(db, principal, "publish", request, request.slug)
+            if replay:
+                return replay
+            await repository.lock_slug(db, request.slug)
+            if await repository.lock_problem(db, request.slug):
+                raise ImportConflict("problem slug already exists")
+            problem = Problem(id=uuid4(), slug=request.slug, visibility=request.visibility)
+            db.add(problem)
+            await db.flush()
+            version, cases = await direct_version(db, problem, request, self.artifacts, self.policy)
+            await persist_published_version(db, problem, version, cases)
+            return await self._record(
+                db, principal, request, "publish", digest, problem, version, version.id
+            )
+
     async def revise(self, principal, problem_id, request):
         if self.artifacts is None or self.policy is None or self._publishing.locked():
             raise ImportUnavailable("publication unavailable")
@@ -371,22 +434,17 @@ class ProblemMaintenance:
                 case.model_copy(update={"case_id": uuid5(version_id, str(case.case_id))})
                 for case in original.cases
             )
-            admit_judging_version(
-                self.policy, replace(original, version_id=version_id, cases=cases)
-            )
+            projection = replace(original, version_id=version_id, cases=cases)
+            if request.languages:
+                projection = configure_languages(projection, request.languages, self.policy)
+            admit_judging_version(self.policy, projection)
             version = ProblemVersion(
                 id=version_id,
                 problem_id=problem.id,
                 title=request.title.strip(),
                 statement=request.statement,
                 public_samples=[sample.model_dump(mode="json") for sample in request.samples],
-                languages=previous.languages,
-                judging_schema_version=previous.judging_schema_version,
-                language_configurations=previous.language_configurations,
-                toolchain=previous.toolchain,
-                compile_limits=previous.compile_limits,
-                run_limits=previous.run_limits,
-                job_wall_time_us=previous.job_wall_time_us,
+                **projection.storage_configuration(),
                 comparison=previous.comparison,
                 oi_case_points=previous.oi_case_points,
             )

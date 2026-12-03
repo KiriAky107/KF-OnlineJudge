@@ -4,6 +4,16 @@
       "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$",
       "type": "string"
     },
+    "Language": {
+      "enum": [
+        "c17",
+        "cpp20",
+        "python313",
+        "java21"
+      ],
+      "title": "Language",
+      "type": "string"
+    },
     "LearningLabel": {
       "maxLength": 40,
       "minLength": 1,
@@ -114,6 +124,23 @@
       "minimum": 0,
       "title": "Expected Metadata Revision",
       "type": "integer"
+    },
+    "languages": {
+      "anyOf": [
+        {
+          "items": {
+            "$ref": "#/$defs/Language"
+          },
+          "maxItems": 4,
+          "minItems": 1,
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Languages"
     },
     "metadata": {
       "$ref": "#/$defs/LearningMetadataUpdate"

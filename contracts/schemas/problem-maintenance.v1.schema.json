@@ -50,6 +50,16 @@
             }
           ],
           "title": "Title"
+        },
+        "visibility": {
+          "default": "public",
+          "enum": [
+            "public",
+            "hidden",
+            "contest_only"
+          ],
+          "title": "Visibility",
+          "type": "string"
         }
       },
       "required": [

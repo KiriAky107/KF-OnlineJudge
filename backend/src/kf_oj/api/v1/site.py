@@ -3,10 +3,12 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
+from kf_oj.api.admin_dependencies import maintenance_reader
 from kf_oj.api.dependencies import current_principal
 from kf_oj.api.v1.community import Community, Writer
 from kf_oj.contracts.site import (
     AdminNoticePage,
+    AdminOverview,
     AdminSlide,
     CarouselSlide,
     PracticeDay,
@@ -30,6 +32,13 @@ def practice_statistics(request: Request) -> PracticeStatistics:
 
 
 Statistics = Annotated[PracticeStatistics, Depends(practice_statistics)]
+
+
+@router.get("/admin/overview")
+async def admin_overview(
+    statistics: Statistics, principal: Annotated[Principal, Depends(maintenance_reader)]
+) -> AdminOverview:
+    return await statistics.admin_overview()
 
 
 @router.get("/rankings")

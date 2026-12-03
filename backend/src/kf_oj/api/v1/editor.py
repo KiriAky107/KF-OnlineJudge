@@ -33,7 +33,7 @@ async def completion_block(state, account_id, version_id):
             return "service_unavailable"
         return "not_configured"
     async with state.sessions() as db:
-        if version_id not in await editor_problem_titles(db, (version_id,)):
+        if version_id not in await editor_problem_titles(db, (version_id,), account_id=account_id):
             return "problem_unavailable"
         if await blocks_semantic_completion(db, account_id, version_id):
             return "contest_disabled"

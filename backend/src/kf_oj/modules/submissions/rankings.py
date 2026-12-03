@@ -3,10 +3,10 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import Date, and_, cast, func, select
 
-from kf_oj.contracts.site import PracticeDay, RankingEntry, RankingOrder, RankingPage
+from kf_oj.contracts.site import AdminOverview, PracticeDay, RankingEntry, RankingOrder, RankingPage
 from kf_oj.modules.contests.public import latest_public_ratings
-from kf_oj.modules.identity.public import enabled_account_ids, public_accounts
-from kf_oj.modules.problems.public import public_version_titles
+from kf_oj.modules.identity.public import account_count, enabled_account_ids, public_accounts
+from kf_oj.modules.problems.public import public_problem_count, public_version_titles
 
 from .models import Evaluation, Submission
 from .queries import VERIFIED_ACCEPTANCE
@@ -74,6 +74,33 @@ class PracticeStatistics:
         return RankingPage(
             items=tuple(RankingEntry(**row) for row in rows[:limit]),
             next_offset=offset + limit if len(rows) > limit else None,
+        )
+
+    async def admin_overview(self) -> AdminOverview:
+        zone = ZoneInfo("Asia/Shanghai")
+        start = datetime.combine(datetime.now(zone).date(), time.min, zone)
+        query = (
+            select(
+                account_count(),
+                public_problem_count(),
+                func.count(Submission.id),
+                func.count().filter(VERIFIED_ACCEPTANCE),
+            )
+            .select_from(Submission)
+            .outerjoin(
+                Evaluation, and_(Evaluation.submission_id == Submission.id, Evaluation.is_current)
+            )
+            .where(
+                Submission.created_at >= start, Submission.created_at < start + timedelta(days=1)
+            )
+        )
+        async with self.sessions() as db:
+            users, problems, submitted, accepted = (await db.execute(query)).one()
+        return AdminOverview(
+            users=users,
+            public_problems=problems,
+            today_submissions=submitted,
+            today_accepted=accepted,
         )
 
     async def week(self) -> tuple[PracticeDay, ...]:

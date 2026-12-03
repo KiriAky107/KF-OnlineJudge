@@ -162,6 +162,35 @@
         "title": "AdminNoticePage",
         "type": "object"
       },
+      "AdminOverview": {
+        "additionalProperties": false,
+        "properties": {
+          "public_problems": {
+            "title": "Public Problems",
+            "type": "integer"
+          },
+          "today_accepted": {
+            "title": "Today Accepted",
+            "type": "integer"
+          },
+          "today_submissions": {
+            "title": "Today Submissions",
+            "type": "integer"
+          },
+          "users": {
+            "title": "Users",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "users",
+          "public_problems",
+          "today_submissions",
+          "today_accepted"
+        ],
+        "title": "AdminOverview",
+        "type": "object"
+      },
       "AdminSlide": {
         "additionalProperties": false,
         "properties": {
@@ -910,6 +939,27 @@
           "bytes"
         ],
         "title": "ArtifactReference",
+        "type": "object"
+      },
+      "AuthoringCase": {
+        "additionalProperties": false,
+        "properties": {
+          "input": {
+            "maxLength": 65536,
+            "title": "Input",
+            "type": "string"
+          },
+          "output": {
+            "maxLength": 65536,
+            "title": "Output",
+            "type": "string"
+          }
+        },
+        "required": [
+          "input",
+          "output"
+        ],
+        "title": "AuthoringCase",
         "type": "object"
       },
       "BatchDiagnosticOption": {
@@ -2072,6 +2122,16 @@
       "ContestEditorPolicy": {
         "additionalProperties": false,
         "properties": {
+          "agent_disabled": {
+            "default": true,
+            "title": "Agent Disabled",
+            "type": "boolean"
+          },
+          "discussion_disabled": {
+            "default": true,
+            "title": "Discussion Disabled",
+            "type": "boolean"
+          },
           "semantic_completion_enabled": {
             "title": "Semantic Completion Enabled",
             "type": "boolean"
@@ -2087,8 +2147,8 @@
           }
         },
         "required": [
-          "semantic_completion_enabled",
-          "version_ids"
+          "version_ids",
+          "semantic_completion_enabled"
         ],
         "title": "ContestEditorPolicy",
         "type": "object"
@@ -2096,6 +2156,10 @@
       "ContestEditorProblem": {
         "additionalProperties": false,
         "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -2107,10 +2171,56 @@
           }
         },
         "required": [
+          "label",
           "version_id",
           "title"
         ],
         "title": "ContestEditorProblem",
+        "type": "object"
+      },
+      "ContestPolicyDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "agent_disabled": {
+            "default": true,
+            "title": "Agent Disabled",
+            "type": "boolean"
+          },
+          "discussion_disabled": {
+            "default": true,
+            "title": "Discussion Disabled",
+            "type": "boolean"
+          },
+          "semantic_completion_enabled": {
+            "title": "Semantic Completion Enabled",
+            "type": "boolean"
+          },
+          "titles": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "title": "Titles",
+            "type": "object"
+          },
+          "version_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 24,
+            "title": "Version Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "version_ids",
+          "semantic_completion_enabled",
+          "titles"
+        ],
+        "title": "ContestPolicyDetail",
         "type": "object"
       },
       "ContestRating": {
@@ -2176,6 +2286,25 @@
       "ContestSchedule": {
         "additionalProperties": false,
         "properties": {
+          "agent_disabled": {
+            "default": true,
+            "title": "Agent Disabled",
+            "type": "boolean"
+          },
+          "contest_format": {
+            "default": "ACM",
+            "enum": [
+              "ACM",
+              "OI"
+            ],
+            "title": "Contest Format",
+            "type": "string"
+          },
+          "discussion_disabled": {
+            "default": true,
+            "title": "Discussion Disabled",
+            "type": "boolean"
+          },
           "ends_at": {
             "format": "date-time",
             "title": "Ends At",
@@ -2439,6 +2568,73 @@
           "purpose"
         ],
         "title": "CreateLearningSession",
+        "type": "object"
+      },
+      "CreateProblem": {
+        "additionalProperties": false,
+        "properties": {
+          "cases": {
+            "items": {
+              "$ref": "#/components/schemas/AuthoringCase"
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "title": "Cases",
+            "type": "array"
+          },
+          "languages": {
+            "items": {
+              "$ref": "#/components/schemas/Language-Input"
+            },
+            "maxItems": 4,
+            "minItems": 1,
+            "title": "Languages",
+            "type": "array"
+          },
+          "operation_id": {
+            "format": "uuid",
+            "title": "Operation Id",
+            "type": "string"
+          },
+          "slug": {
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+            "title": "Slug",
+            "type": "string"
+          },
+          "statement": {
+            "maxLength": 262144,
+            "minLength": 1,
+            "pattern": "^[^\\x00]*$",
+            "title": "Statement",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 160,
+            "minLength": 1,
+            "pattern": "^[^\\x00]*$",
+            "title": "Title",
+            "type": "string"
+          },
+          "visibility": {
+            "enum": [
+              "public",
+              "hidden",
+              "contest_only"
+            ],
+            "title": "Visibility",
+            "type": "string"
+          }
+        },
+        "required": [
+          "visibility",
+          "operation_id",
+          "slug",
+          "title",
+          "statement",
+          "languages",
+          "cases"
+        ],
+        "title": "CreateProblem",
         "type": "object"
       },
       "CreateProblemImport": {
@@ -5527,6 +5723,16 @@
               }
             ],
             "title": "Title"
+          },
+          "visibility": {
+            "default": "public",
+            "enum": [
+              "public",
+              "hidden",
+              "contest_only"
+            ],
+            "title": "Visibility",
+            "type": "string"
           }
         },
         "required": [
@@ -8277,6 +8483,74 @@
         "title": "PublishCandidate",
         "type": "object"
       },
+      "PublishContest": {
+        "additionalProperties": false,
+        "properties": {
+          "agent_disabled": {
+            "default": true,
+            "title": "Agent Disabled",
+            "type": "boolean"
+          },
+          "contest_format": {
+            "default": "ACM",
+            "enum": [
+              "ACM",
+              "OI"
+            ],
+            "title": "Contest Format",
+            "type": "string"
+          },
+          "discussion_disabled": {
+            "default": true,
+            "title": "Discussion Disabled",
+            "type": "boolean"
+          },
+          "ends_at": {
+            "format": "date-time",
+            "title": "Ends At",
+            "type": "string"
+          },
+          "key": {
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,79}$",
+            "title": "Key",
+            "type": "string"
+          },
+          "semantic_completion_enabled": {
+            "default": true,
+            "title": "Semantic Completion Enabled",
+            "type": "boolean"
+          },
+          "starts_at": {
+            "format": "date-time",
+            "title": "Starts At",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "version_ids": {
+            "default": [],
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 24,
+            "title": "Version Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "starts_at",
+          "ends_at"
+        ],
+        "title": "PublishContest",
+        "type": "object"
+      },
       "PublishedSkill": {
         "additionalProperties": false,
         "properties": {
@@ -8846,6 +9120,22 @@
             "title": "Expected Metadata Revision",
             "type": "integer"
           },
+          "languages": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/Language-Input"
+                },
+                "maxItems": 4,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Languages"
+          },
           "metadata": {
             "$ref": "#/components/schemas/LearningMetadataUpdate"
           },
@@ -9413,6 +9703,25 @@
           "liked"
         ],
         "title": "SetCommentLike",
+        "type": "object"
+      },
+      "SetProblemVisibility": {
+        "additionalProperties": false,
+        "properties": {
+          "visibility": {
+            "enum": [
+              "public",
+              "hidden",
+              "contest_only"
+            ],
+            "title": "Visibility",
+            "type": "string"
+          }
+        },
+        "required": [
+          "visibility"
+        ],
+        "title": "SetProblemVisibility",
         "type": "object"
       },
       "SettleContest": {
@@ -13618,7 +13927,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ContestSchedule"
+                "$ref": "#/components/schemas/PublishContest"
               }
             }
           },
@@ -13671,7 +13980,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ContestEditorPolicy"
+                  "$ref": "#/components/schemas/ContestPolicyDetail"
                 }
               }
             },
@@ -14195,6 +14504,27 @@
           }
         },
         "summary": "Save Notice",
+        "tags": [
+          "site"
+        ]
+      }
+    },
+    "/api/v1/admin/overview": {
+      "get": {
+        "operationId": "admin_overview_api_v1_admin_overview_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminOverview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Admin Overview",
         "tags": [
           "site"
         ]
@@ -14783,6 +15113,60 @@
               ],
               "title": "Enabled"
             }
+          },
+          {
+            "in": "query",
+            "name": "visibility",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "public",
+                    "hidden",
+                    "contest_only"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Visibility"
+            }
+          },
+          {
+            "in": "query",
+            "name": "difficulty",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/DifficultyKey"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Difficulty"
+            }
+          },
+          {
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 80,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Search"
+            }
           }
         ],
         "responses": {
@@ -14808,6 +15192,45 @@
           }
         },
         "summary": "Page",
+        "tags": [
+          "problem-maintenance"
+        ]
+      },
+      "post": {
+        "operationId": "create_problem_api_v1_admin_problems_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateProblem"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaintenanceReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Problem",
         "tags": [
           "problem-maintenance"
         ]
@@ -15125,6 +15548,59 @@
           }
         },
         "summary": "Versions",
+        "tags": [
+          "problem-maintenance"
+        ]
+      }
+    },
+    "/api/v1/admin/problems/{problem_id}/visibility": {
+      "put": {
+        "operationId": "set_visibility_api_v1_admin_problems__problem_id__visibility_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "problem_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Problem Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetProblemVisibility"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaintainedProblem"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Visibility",
         "tags": [
           "problem-maintenance"
         ]
@@ -16052,6 +16528,29 @@
     "/api/v1/contests": {
       "get": {
         "operationId": "contests_api_v1_contests_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "upcoming",
+                    "running",
+                    "ended"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -16066,6 +16565,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "Contests",
@@ -16077,6 +16586,22 @@
     "/api/v1/contests/agent-access": {
       "get": {
         "operationId": "learning_agent_access_api_v1_contests_agent_access_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "feature",
+            "required": false,
+            "schema": {
+              "default": "agent",
+              "enum": [
+                "agent",
+                "discussion"
+              ],
+              "title": "Feature",
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -16087,6 +16612,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "Learning Agent Access",

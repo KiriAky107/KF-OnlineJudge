@@ -26,6 +26,22 @@ class JudgingVersion:
     judging_schema_version: int = 1
     language_configurations: tuple[v2.LanguageConfiguration, ...] = ()
 
+    def storage_configuration(self):
+        return dict(
+            languages=[v.value for v in self.languages],
+            judging_schema_version=self.judging_schema_version,
+            language_configurations=[
+                v.model_dump(mode="json") for v in self.language_configurations
+            ]
+            or None,
+            toolchain=self.toolchain.model_dump(mode="json") if self.toolchain else None,
+            compile_limits=self.compile_limits.model_dump(mode="json")
+            if self.compile_limits
+            else None,
+            run_limits=self.run_limits.model_dump(mode="json") if self.run_limits else None,
+            job_wall_time_us=self.job_wall_time_us,
+        )
+
     def manifest(
         self,
         evaluation_id: UUID,
@@ -82,10 +98,12 @@ class JudgingVersion:
 
 class ProblemPort(Protocol):
     async def for_self_test(
-        self, session, version_id: UUID, *, accepted=False
+        self, session, version_id: UUID, *, accepted=False, account_id=None
     ) -> JudgingVersion: ...
 
-    async def for_submission(self, session, version_id: UUID) -> JudgingVersion: ...
+    async def for_submission(
+        self, session, version_id: UUID, *, account_id=None
+    ) -> JudgingVersion: ...
 
     async def for_accepted_execution(self, session, version_id: UUID) -> JudgingVersion:
         """For a validated execution lease or a rejudge authorized inside the write transaction."""
@@ -151,7 +169,7 @@ def learning_version_labels():
             func.coalesce(
                 ProblemLearningMetadata.difficulty_key, ProblemLearningMetadata.difficulty
             ).label("difficulty_key"),
-            Problem.enabled.label("available"),
+            (Problem.enabled & (Problem.visibility == "public")).label("available"),
         )
         .join(Problem, Problem.id == ProblemVersion.problem_id)
         .outerjoin(
@@ -224,13 +242,13 @@ class PublicDiagnosticSample:
 
 async def diagnostic_version_available(session, version_id: UUID) -> bool:
     """Check that a currently enabled, published version can still run a diagnostic."""
-    from .repository import published_version
+    from .repository import public_version
 
-    return await published_version(session, version_id, admission=True) is not None
+    return await public_version(session, version_id, admission=True) is not None
 
 
 async def public_diagnostic_sample(
-    session, version_id: UUID, ordinal: int
+    session, version_id: UUID, ordinal: int, *, account_id=None
 ) -> PublicDiagnosticSample:
     """Resolve an advertised sample by zero-based ordinal while holding the admission lock."""
     from base64 import b64decode
@@ -242,7 +260,7 @@ async def public_diagnostic_sample(
 
     if ordinal < 0:
         raise ProblemUnavailable("public sample unavailable")
-    row = await public_version(session, version_id, admission=True)
+    row = await public_version(session, version_id, admission=True, account_id=account_id)
     if row is None or ordinal >= len(row[0].public_samples):
         raise ProblemUnavailable("public sample unavailable")
     try:
@@ -265,7 +283,11 @@ def public_version_titles(*, version_id: UUID | None = None, lock: bool = False)
     query = (
         select(ProblemVersion.id, ProblemVersion.title, Problem.slug)
         .join(Problem, Problem.id == ProblemVersion.problem_id)
-        .where(ProblemVersion.published_at.is_not(None), Problem.enabled.is_(True))
+        .where(
+            ProblemVersion.published_at.is_not(None),
+            Problem.enabled.is_(True),
+            Problem.visibility == "public",
+        )
     )
     if version_id is not None:
         query = query.where(ProblemVersion.id == version_id)
@@ -274,11 +296,14 @@ def public_version_titles(*, version_id: UUID | None = None, lock: bool = False)
     return query
 
 
-async def editor_problem_titles(session, version_ids: tuple[UUID, ...]) -> dict[UUID, str]:
+async def editor_problem_titles(
+    session, version_ids: tuple[UUID, ...], *, contest=False, account_id=None
+) -> dict[UUID, str]:
     """Project only public, enabled versions, without judging data."""
     from sqlalchemy import select
 
     from .models import Problem, ProblemVersion
+    from .repository import readable_visibility
 
     if not version_ids:
         return {}
@@ -286,6 +311,9 @@ async def editor_problem_titles(session, version_ids: tuple[UUID, ...]) -> dict[
         select(ProblemVersion.id, ProblemVersion.title)
         .join(Problem, Problem.id == ProblemVersion.problem_id)
         .where(
+            Problem.visibility != "hidden"
+            if contest
+            else readable_visibility(account_id, ProblemVersion.id),
             ProblemVersion.id.in_(version_ids),
             ProblemVersion.published_at.is_not(None),
             Problem.enabled.is_(True),
@@ -322,3 +350,15 @@ async def published_by(session, version_id: UUID, actor_id: UUID) -> bool:
         Operation.receipt["published_version_id"].astext == str(version_id),
     )
     return bool(await session.scalar(select(receipt.exists())))
+
+
+def public_problem_count():
+    from sqlalchemy import func
+
+    from .repository import public_catalog
+
+    return (
+        public_catalog()
+        .with_only_columns(func.count(), maintain_column_froms=True)
+        .scalar_subquery()
+    )

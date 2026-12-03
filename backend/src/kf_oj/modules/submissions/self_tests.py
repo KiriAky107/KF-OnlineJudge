@@ -95,7 +95,9 @@ class SelfTestService:
         if ordinal is None:
             return {}
         try:
-            sample = await public_diagnostic_sample(session, request.problem_version_id, ordinal)
+            sample = await public_diagnostic_sample(
+                session, request.problem_version_id, ordinal, account_id=principal.account_id
+            )
         except ProblemUnavailable:
             return {}
         if sample.input_bytes != stdin:
@@ -154,7 +156,9 @@ class SelfTestService:
                     raise IdempotencyConflict("idempotency key belongs to another request")
                 return self._response(*existing)
             try:
-                version = await self.problems.for_self_test(session, request.problem_version_id)
+                version = await self.problems.for_self_test(
+                    session, request.problem_version_id, account_id=principal.account_id
+                )
             except ProblemUnavailable:
                 raise AdmissionUnavailable("problem") from None
             if request.language not in version.languages:

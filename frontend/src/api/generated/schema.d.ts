@@ -322,6 +322,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Admin Overview */
+        get: operations["admin_overview_api_v1_admin_overview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/problem-difficulty-levels/{key}": {
         parameters: {
             query?: never;
@@ -504,7 +521,8 @@ export interface paths {
         /** Page */
         get: operations["page_api_v1_admin_problems_get"];
         put?: never;
-        post?: never;
+        /** Create Problem */
+        post: operations["create_problem_api_v1_admin_problems_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -606,6 +624,23 @@ export interface paths {
         /** Versions */
         get: operations["versions_api_v1_admin_problems__problem_id__versions_get"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/problems/{problem_id}/visibility": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Visibility */
+        put: operations["set_visibility_api_v1_admin_problems__problem_id__visibility_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -2696,6 +2731,17 @@ export interface components {
             /** Next Offset */
             next_offset: number | null;
         };
+        /** AdminOverview */
+        AdminOverview: {
+            /** Public Problems */
+            public_problems: number;
+            /** Today Accepted */
+            today_accepted: number;
+            /** Today Submissions */
+            today_submissions: number;
+            /** Users */
+            users: number;
+        };
         /** AdminSlide */
         AdminSlide: {
             /**
@@ -2948,6 +2994,13 @@ export interface components {
             bytes: number;
             /** Digest */
             digest: string;
+        };
+        /** AuthoringCase */
+        AuthoringCase: {
+            /** Input */
+            input: string;
+            /** Output */
+            output: string;
         };
         /** BatchDiagnosticOption */
         BatchDiagnosticOption: {
@@ -3413,6 +3466,16 @@ export interface components {
         };
         /** ContestEditorPolicy */
         ContestEditorPolicy: {
+            /**
+             * Agent Disabled
+             * @default true
+             */
+            agent_disabled: boolean;
+            /**
+             * Discussion Disabled
+             * @default true
+             */
+            discussion_disabled: boolean;
             /** Semantic Completion Enabled */
             semantic_completion_enabled: boolean;
             /** Version Ids */
@@ -3420,6 +3483,8 @@ export interface components {
         };
         /** ContestEditorProblem */
         ContestEditorProblem: {
+            /** Label */
+            label: string;
             /** Title */
             title: string;
             /**
@@ -3427,6 +3492,27 @@ export interface components {
              * Format: uuid
              */
             version_id: string;
+        };
+        /** ContestPolicyDetail */
+        ContestPolicyDetail: {
+            /**
+             * Agent Disabled
+             * @default true
+             */
+            agent_disabled: boolean;
+            /**
+             * Discussion Disabled
+             * @default true
+             */
+            discussion_disabled: boolean;
+            /** Semantic Completion Enabled */
+            semantic_completion_enabled: boolean;
+            /** Titles */
+            titles: {
+                [key: string]: string;
+            };
+            /** Version Ids */
+            version_ids: string[];
         };
         /** ContestRating */
         ContestRating: {
@@ -3446,6 +3532,22 @@ export interface components {
         };
         /** ContestSchedule */
         ContestSchedule: {
+            /**
+             * Agent Disabled
+             * @default true
+             */
+            agent_disabled: boolean;
+            /**
+             * Contest Format
+             * @default ACM
+             * @enum {string}
+             */
+            contest_format: "ACM" | "OI";
+            /**
+             * Discussion Disabled
+             * @default true
+             */
+            discussion_disabled: boolean;
             /**
              * Ends At
              * Format: date-time
@@ -3545,6 +3647,29 @@ export interface components {
             /** Conversation Session Id */
             conversation_session_id?: string | null;
             purpose: components["schemas"]["AgentPurpose"];
+        };
+        /** CreateProblem */
+        CreateProblem: {
+            /** Cases */
+            cases: components["schemas"]["AuthoringCase"][];
+            /** Languages */
+            languages: components["schemas"]["Language-Input"][];
+            /**
+             * Operation Id
+             * Format: uuid
+             */
+            operation_id: string;
+            /** Slug */
+            slug: string;
+            /** Statement */
+            statement: string;
+            /** Title */
+            title: string;
+            /**
+             * Visibility
+             * @enum {string}
+             */
+            visibility: "public" | "hidden" | "contest_only";
         };
         /** CreateProblemImport */
         CreateProblemImport: {
@@ -4679,6 +4804,12 @@ export interface components {
             slug: string;
             /** Title */
             title: string | null;
+            /**
+             * Visibility
+             * @default public
+             * @enum {string}
+             */
+            visibility: "public" | "hidden" | "contest_only";
         };
         /** MaintainedProblemPage */
         MaintainedProblemPage: {
@@ -5704,6 +5835,49 @@ export interface components {
              */
             schema_version: 1;
         };
+        /** PublishContest */
+        PublishContest: {
+            /**
+             * Agent Disabled
+             * @default true
+             */
+            agent_disabled: boolean;
+            /**
+             * Contest Format
+             * @default ACM
+             * @enum {string}
+             */
+            contest_format: "ACM" | "OI";
+            /**
+             * Discussion Disabled
+             * @default true
+             */
+            discussion_disabled: boolean;
+            /**
+             * Ends At
+             * Format: date-time
+             */
+            ends_at: string;
+            /** Key */
+            key: string;
+            /**
+             * Semantic Completion Enabled
+             * @default true
+             */
+            semantic_completion_enabled: boolean;
+            /**
+             * Starts At
+             * Format: date-time
+             */
+            starts_at: string;
+            /** Title */
+            title: string;
+            /**
+             * Version Ids
+             * @default []
+             */
+            version_ids: string[];
+        };
         /** PublishedSkill */
         PublishedSkill: {
             /** Author */
@@ -5910,6 +6084,8 @@ export interface components {
             expected_active_version_id: string;
             /** Expected Metadata Revision */
             expected_metadata_revision: number;
+            /** Languages */
+            languages?: components["schemas"]["Language-Input"][] | null;
             metadata: components["schemas"]["LearningMetadataUpdate"];
             /**
              * Operation Id
@@ -6138,6 +6314,14 @@ export interface components {
         SetCommentLike: {
             /** Liked */
             liked: boolean;
+        };
+        /** SetProblemVisibility */
+        SetProblemVisibility: {
+            /**
+             * Visibility
+             * @enum {string}
+             */
+            visibility: "public" | "hidden" | "contest_only";
         };
         /** SettleContest */
         SettleContest: {
@@ -7886,7 +8070,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ContestSchedule"];
+                "application/json": components["schemas"]["PublishContest"];
             };
         };
         responses: {
@@ -7927,7 +8111,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ContestEditorPolicy"];
+                    "application/json": components["schemas"]["ContestPolicyDetail"];
                 };
             };
             /** @description Validation Error */
@@ -8295,6 +8479,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_overview_api_v1_admin_overview_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminOverview"];
                 };
             };
         };
@@ -8683,6 +8887,9 @@ export interface operations {
                 after?: string | null;
                 limit?: number;
                 enabled?: boolean | null;
+                visibility?: ("public" | "hidden" | "contest_only") | null;
+                difficulty?: components["schemas"]["DifficultyKey"] | null;
+                search?: string | null;
             };
             header?: never;
             path?: never;
@@ -8697,6 +8904,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MaintainedProblemPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_problem_api_v1_admin_problems_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateProblem"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MaintenanceReceipt"];
                 };
             };
             /** @description Validation Error */
@@ -8898,6 +9138,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MaintainedVersionPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_visibility_api_v1_admin_problems__problem_id__visibility_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                problem_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetProblemVisibility"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MaintainedProblem"];
                 };
             };
             /** @description Validation Error */
@@ -9696,7 +9971,9 @@ export interface operations {
     };
     contests_api_v1_contests_get: {
         parameters: {
-            query?: never;
+            query?: {
+                status?: ("upcoming" | "running" | "ended") | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -9712,11 +9989,22 @@ export interface operations {
                     "application/json": components["schemas"]["ContestSchedule"][];
                 };
             };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
         };
     };
     learning_agent_access_api_v1_contests_agent_access_get: {
         parameters: {
-            query?: never;
+            query?: {
+                feature?: "agent" | "discussion";
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -9730,6 +10018,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ContestAgentAccess"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

@@ -85,7 +85,11 @@ def test_editor_policy_controls_registered_accounts_and_assigned_versions(
                     assert (await admin.put(POLICY, json=unknown)).status_code == 409
                     saved = await admin.put(POLICY, json=policy)
                     assert saved.status_code == 200, saved.text
-                    assert (await admin.get(POLICY)).json() == policy
+                    assert (await admin.get(POLICY)).json() == policy | {
+                        "agent_disabled": True,
+                        "discussion_disabled": True,
+                        "titles": {str(version): (await app.state.problems.detail(version)).title},
+                    }
                     response = await entrant.put("/api/v1/contests/editor-cup/registration")
                     assert response.json() == {"confirmed": True}
                     assert (await entrant.get(PROBLEMS)).json() == []
@@ -116,7 +120,10 @@ def test_editor_policy_controls_registered_accounts_and_assigned_versions(
                     assert calls[0][-1] == warmups[0][-1]
 
                     change = policy | {"semantic_completion_enabled": True}
-                    assert (await admin.put(POLICY, json=change)).json() == change
+                    assert (await admin.put(POLICY, json=change)).json() == change | {
+                        "agent_disabled": True,
+                        "discussion_disabled": True,
+                    }
                     assert (await entrant.post(editor, json=payload)).json()[0][
                         "name"
                     ] == "push_back"
