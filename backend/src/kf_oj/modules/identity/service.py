@@ -7,13 +7,15 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from uuid import UUID, uuid4
 
+from pydantic import SecretStr
 from sqlalchemy import func, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
-from kf_oj.contracts.identity import PublicProfile
+from kf_oj.contracts.identity import PublicProfile, RegisterRequest
 from kf_oj.modules.identity import repository
+from kf_oj.modules.identity.mail import InvalidCode, RegistrationMail
 from kf_oj.modules.identity.models import Account, Session
 from kf_oj.modules.identity.passwords import (
     HASHER,
@@ -47,11 +49,22 @@ class IssuedSession:
     csrf_token: str = field(repr=False)
 
 
+class EmailTaken(Exception):
+    pass
+
+
 class IdentityService:
-    def __init__(self, sessions: async_sessionmaker, *, lifetime_seconds: int = 43200):
+    def __init__(
+        self,
+        sessions: async_sessionmaker,
+        *,
+        lifetime_seconds: int = 43200,
+        smtp_key: SecretStr | None = None,
+    ):
         if not 300 <= lifetime_seconds <= 86400:
             raise ValueError("invalid session lifetime")
         self.sessions = sessions
+        self.mail = RegistrationMail(sessions, self, smtp_key)
         self.lifetime_seconds = lifetime_seconds
         self._hash_slots = asyncio.Semaphore(2)
         self._dummy_hash = HASHER.hash(secrets.token_hex(32))
@@ -64,17 +77,39 @@ class IdentityService:
     async def create_account(
         self, username: str, password: str, nickname: str | None = None
     ) -> Principal:
+        hashed = await self._hash_account_password(username, password)
+        async with self.sessions.begin() as db:
+            return await self._insert_account(db, username, hashed, nickname, None)
+
+    async def register(self, body: RegisterRequest) -> Principal:
+        hashed = await self._hash_account_password(body.username, body.password.get_secret_value())
+        async with self.sessions.begin() as db:
+            required = await self.mail.required(db, lock=True)
+            if not required or await self.mail.consume(db, body.email, body.code):
+                return await self._insert_account(
+                    db, body.username, hashed, body.nickname, body.email if required else None
+                )
+        # Leave the transaction first so an incorrect guess consumes an attempt.
+        raise InvalidCode
+
+    async def _hash_account_password(self, username: str, password: str) -> str:
         async with self._available_hash_slot():
-            hashed = await asyncio.to_thread(hash_password, username, password)
-        async with self.sessions.begin() as session:
-            account_id = await session.scalar(
-                insert(Account)
-                .values(id=uuid4(), username=username, password_hash=hashed, nickname=nickname)
-                .on_conflict_do_nothing(index_elements=[Account.username])
-                .returning(Account.id)
+            return await asyncio.to_thread(hash_password, username, password)
+
+    @staticmethod
+    async def _insert_account(db, username, hashed, nickname, email) -> Principal:
+        account_id = await db.scalar(
+            insert(Account)
+            .values(
+                id=uuid4(), username=username, password_hash=hashed, nickname=nickname, email=email
             )
-            if account_id is None:
-                raise UsernameTaken("username already taken")
+            .on_conflict_do_nothing()
+            .returning(Account.id)
+        )
+        if account_id is None:
+            if email and await db.scalar(select(Account.id).where(Account.email == email)):
+                raise EmailTaken
+            raise UsernameTaken("username already taken")
         return Principal(account_id, username, nickname=nickname)
 
     async def public_profile(self, username: str) -> PublicProfile | None:

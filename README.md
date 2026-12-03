@@ -94,6 +94,7 @@ make sandbox-probe  # 只读观察 Linux 环境，不创建隔离资源
 分别记录，生产部署需另行进行。固定双 Worker 的 TLS 判题与故障接管已验证，有限多槽及静态 CPU/内存预算配置见
 [多节点说明](deploy/multi-node.md)。它不等同于通用分布式调度或多节点安装交付。
 公开注册默认关闭，部署可通过 `KF_OJ_PUBLIC_REGISTRATION_ENABLED=true` 开放普通用户注册。
+需要注册邮箱验证时，部署邮件加密密钥，在管理面板「注册邮件设置」配置 SMTP 和验证码模板。详见[身份域说明](backend/src/kf_oj/modules/identity/README.md#注册邮箱验证)。
 自测、SPJ/交互题、Rust 用户程序、预测调度和学习能力仍待后续实现。
 
 ## 许可证

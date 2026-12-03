@@ -4,6 +4,7 @@ from typing import Annotated, Literal
 from pydantic import AfterValidator, Field, SecretStr, StringConstraints
 
 from kf_oj.contracts.judging import Digest, Identifier, WireModel
+from kf_oj.contracts.mail import Mailbox
 
 MIN_PASSWORD_LENGTH = 8
 MAX_PASSWORD_LENGTH = 128
@@ -30,6 +31,8 @@ Nickname = (
 
 
 class RegisterRequest(LoginRequest):
+    email: Mailbox | None = None
+    code: Annotated[str, Field(pattern=r"^[0-9]{6}$")] | None = None
     nickname: Nickname = None
 
 
@@ -43,6 +46,7 @@ class PublicProfile(WireModel):
 
 
 class RegistrationPolicy(WireModel):
+    email_verification_required: bool
     enabled: bool
 
 

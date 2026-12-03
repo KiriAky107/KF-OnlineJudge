@@ -46,6 +46,7 @@ class Settings(BaseSettings):
     amqp_url: SecretStr | None = None
     login_require_trusted_origin: bool = True
     public_registration_enabled: bool = False
+    smtp_encryption_key: SecretStr | None = None
     browser_origins: tuple[str, ...] = (
         "http://localhost:5173",
         "http://localhost:8000",

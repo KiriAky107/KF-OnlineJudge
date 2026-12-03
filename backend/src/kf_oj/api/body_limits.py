@@ -24,7 +24,8 @@ class BodyLimitMiddleware:
             return
         limit = (
             8192
-            if scope["path"] in {"/api/v1/auth/login", "/api/v1/auth/register"}
+            if scope["path"]
+            in {"/api/v1/auth/login", "/api/v1/auth/register", "/api/v1/auth/register/code"}
             else 1024 * 1024
         )
         if scope["path"].startswith("/api/v1/learning/agent/"):

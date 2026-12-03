@@ -13,6 +13,7 @@ from kf_oj.api.dependency_errors import install_handlers
 from kf_oj.api.v1.admin_imports import router as import_router
 from kf_oj.api.v1.admin_judges import router as admin_judge_router
 from kf_oj.api.v1.admin_learning import router as admin_learning_router
+from kf_oj.api.v1.admin_mail import router as admin_mail_router
 from kf_oj.api.v1.admin_problems import router as maintenance_router
 from kf_oj.api.v1.agent_learning import router as agent_learning_router
 from kf_oj.api.v1.community import router as community_router
@@ -82,7 +83,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 engine = build_engine(settings)
                 app.state.sessions = build_session_factory(engine)
                 app.state.identity = IdentityService(
-                    app.state.sessions, lifetime_seconds=settings.session_lifetime_seconds
+                    app.state.sessions,
+                    lifetime_seconds=settings.session_lifetime_seconds,
+                    smtp_key=settings.smtp_encryption_key,
                 )
                 app.state.coordinator = (
                     CoordinatorControl(
@@ -274,6 +277,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(contest_rating_router, prefix="/api/v1")
     app.include_router(contest_schedule_router, prefix="/api/v1")
     app.include_router(editor_router, prefix="/api/v1")
+    app.include_router(admin_mail_router, prefix="/api/v1")
     app.include_router(identity_router, prefix="/api/v1")
     app.include_router(learning_router, prefix="/api/v1")
     app.include_router(admin_judge_router, prefix="/api/v1")

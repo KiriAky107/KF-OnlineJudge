@@ -20,13 +20,21 @@ from kf_oj.contracts.identity import (
     UpdateNickname,
     Username,
 )
+from kf_oj.contracts.mail import CodeSent, MailRecipient
+from kf_oj.modules.identity.mail import (
+    RESEND_SECONDS,
+    InvalidCode,
+    MailLimited,
+    MailUnavailable,
+    VerificationDisabled,
+)
 from kf_oj.modules.identity.public import (
     AuthenticationFailed,
     LoginThrottled,
     Principal,
     UsernameTaken,
 )
-from kf_oj.modules.identity.service import IdentityService
+from kf_oj.modules.identity.service import EmailTaken, IdentityService
 
 router = APIRouter(prefix="/auth", tags=["identity"])
 
@@ -55,7 +63,13 @@ def _require_json(request: Request) -> None:
 
 @router.get("/register")
 async def registration_policy(request: Request) -> RegistrationPolicy:
-    return RegistrationPolicy(enabled=request.app.state.settings.public_registration_enabled)
+    enabled = request.app.state.settings.public_registration_enabled
+    required = False
+    if enabled:
+        identity = identity_service(request)
+        async with identity.sessions() as db:
+            required = await identity.mail.required(db)
+    return RegistrationPolicy(enabled=enabled, email_verification_required=required)
 
 
 def _require_public_registration(request: Request) -> None:
@@ -70,7 +84,7 @@ def _require_public_registration(request: Request) -> None:
     dependencies=[Depends(_require_public_registration), Depends(_require_json)],
     responses={
         403: {"description": "Public registration disabled or origin rejected"},
-        409: {"description": "Username already taken"},
+        409: {"description": "Username or verified email already taken"},
         429: {"description": "Registration temporarily busy"},
     },
 )
@@ -78,9 +92,13 @@ async def register(
     body: RegisterRequest, identity: Annotated[IdentityService, Depends(identity_service)]
 ) -> CurrentUser:
     try:
-        principal = await identity.create_account(
-            body.username, body.password.get_secret_value(), body.nickname
-        )
+        principal = await identity.register(body)
+    except InvalidCode:
+        raise HTTPException(422, "invalid or expired email code") from None
+    except EmailTaken:
+        raise HTTPException(409, "email already registered") from None
+    except MailUnavailable:
+        raise HTTPException(503, "registration email unavailable") from None
     except UsernameTaken:
         raise HTTPException(409, "username already taken") from None
     except LoginThrottled:
@@ -88,6 +106,33 @@ async def register(
     except ValueError:
         raise HTTPException(422, "invalid request") from None
     return current_user(principal)
+
+
+@router.post(
+    "/register/code",
+    dependencies=[Depends(_require_public_registration), Depends(_require_json)],
+    responses={
+        403: {"description": "Registration verification disabled or origin rejected"},
+        429: {"description": "Send limit reached"},
+        503: {"description": "Delivery unavailable"},
+    },
+)
+async def send_registration_code(
+    body: MailRecipient,
+    request: Request,
+    identity: Annotated[IdentityService, Depends(identity_service)],
+) -> CodeSent:
+    try:
+        await identity.mail.issue(body.email, request.client.host if request.client else "")
+    except VerificationDisabled:
+        raise HTTPException(403, "email verification disabled") from None
+    except MailLimited as error:
+        raise HTTPException(
+            429, "email send limited", headers={"Retry-After": str(error.retry_after)}
+        ) from None
+    except MailUnavailable:
+        raise HTTPException(503, "registration email unavailable") from None
+    return CodeSent(retry_after_seconds=RESEND_SECONDS)
 
 
 @router.post(

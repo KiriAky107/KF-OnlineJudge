@@ -606,6 +606,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/smtp": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Smtp */
+        get: operations["read_smtp_api_v1_admin_smtp_get"];
+        /** Save Smtp */
+        put: operations["save_smtp_api_v1_admin_smtp_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/smtp/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Test Smtp */
+        post: operations["test_smtp_api_v1_admin_smtp_test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/submissions/{submission_id}/rejudge": {
         parameters: {
             query?: never;
@@ -703,6 +738,23 @@ export interface paths {
         put?: never;
         /** Register */
         post: operations["register_api_v1_auth_register_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/register/code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send Registration Code */
+        post: operations["send_registration_code_api_v1_auth_register_code_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2469,6 +2521,54 @@ export interface components {
             /** Visible */
             visible: boolean;
         };
+        /** AdminSmtp */
+        AdminSmtp: {
+            /**
+             * Enabled
+             * @default false
+             */
+            enabled: boolean;
+            /**
+             * Encryption
+             * @default starttls
+             * @enum {string}
+             */
+            encryption: "starttls" | "tls" | "none";
+            /**
+             * Host
+             * @default
+             */
+            host: string;
+            /**
+             * Html Template
+             * @default <div lang="zh-CN"><h2>注册邮箱验证</h2><p>你的验证码是 <strong>{{code}}</strong>，{{expires_minutes}} 分钟内有效。</p><p>如果你没有注册账号，可以忽略这封邮件。</p></div>
+             */
+            html_template: string;
+            /** Password Configured */
+            password_configured: boolean;
+            /**
+             * Port
+             * @default 587
+             */
+            port: number;
+            /** Sender Email */
+            sender_email?: string | null;
+            /**
+             * Sender Name
+             * @default
+             */
+            sender_name: string;
+            /**
+             * Username
+             * @default
+             */
+            username: string;
+            /**
+             * Verification Required
+             * @default false
+             */
+            verification_required: boolean;
+        };
         /** AgentConversationPage */
         AgentConversationPage: {
             /**
@@ -2941,6 +3041,11 @@ export interface components {
              * @enum {string}
              */
             kind: "replace" | "insert" | "delete";
+        };
+        /** CodeSent */
+        CodeSent: {
+            /** Retry After Seconds */
+            retry_after_seconds: number;
         };
         /** CodeSubmissionRef */
         CodeSubmissionRef: {
@@ -4240,6 +4345,11 @@ export interface components {
             expires_at: string;
             user: components["schemas"]["CurrentUser"];
         };
+        /** MailRecipient */
+        MailRecipient: {
+            /** Email */
+            email: string;
+        };
         /** MaintainedProblem */
         MaintainedProblem: {
             /** Active Version Id */
@@ -5374,6 +5484,10 @@ export interface components {
         };
         /** RegisterRequest */
         RegisterRequest: {
+            /** Code */
+            code?: string | null;
+            /** Email */
+            email?: string | null;
             /** Nickname */
             nickname?: string | null;
             /**
@@ -5386,6 +5500,8 @@ export interface components {
         };
         /** RegistrationPolicy */
         RegistrationPolicy: {
+            /** Email Verification Required */
+            email_verification_required: boolean;
             /** Enabled */
             enabled: boolean;
         };
@@ -5531,6 +5647,59 @@ export interface components {
             title: string;
             /** Visible */
             visible: boolean;
+        };
+        /** SaveSmtp */
+        SaveSmtp: {
+            /**
+             * Clear Password
+             * @default false
+             */
+            clear_password: boolean;
+            /**
+             * Enabled
+             * @default false
+             */
+            enabled: boolean;
+            /**
+             * Encryption
+             * @default starttls
+             * @enum {string}
+             */
+            encryption: "starttls" | "tls" | "none";
+            /**
+             * Host
+             * @default
+             */
+            host: string;
+            /**
+             * Html Template
+             * @default <div lang="zh-CN"><h2>注册邮箱验证</h2><p>你的验证码是 <strong>{{code}}</strong>，{{expires_minutes}} 分钟内有效。</p><p>如果你没有注册账号，可以忽略这封邮件。</p></div>
+             */
+            html_template: string;
+            /** Password */
+            password?: string | null;
+            /**
+             * Port
+             * @default 587
+             */
+            port: number;
+            /** Sender Email */
+            sender_email?: string | null;
+            /**
+             * Sender Name
+             * @default
+             */
+            sender_name: string;
+            /**
+             * Username
+             * @default
+             */
+            username: string;
+            /**
+             * Verification Required
+             * @default false
+             */
+            verification_required: boolean;
         };
         /**
          * SelfTestComparisonCount
@@ -8258,6 +8427,132 @@ export interface operations {
             };
         };
     };
+    read_smtp_api_v1_admin_smtp_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminSmtp"];
+                };
+            };
+            /** @description Session required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Administrator required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    save_smtp_api_v1_admin_smtp_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveSmtp"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminSmtp"];
+                };
+            };
+            /** @description Session required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Administrator required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    test_smtp_api_v1_admin_smtp_test_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailRecipient"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Session required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Administrator required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     rejudge_api_v1_admin_submissions__submission_id__rejudge_post: {
         parameters: {
             query?: never;
@@ -8460,7 +8755,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Username already taken */
+            /** @description Username or verified email already taken */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -8478,6 +8773,60 @@ export interface operations {
             };
             /** @description Registration temporarily busy */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    send_registration_code_api_v1_auth_register_code_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailRecipient"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CodeSent"];
+                };
+            };
+            /** @description Registration verification disabled or origin rejected */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Send limit reached */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Delivery unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -15,6 +15,7 @@ from sqlalchemy import (
     Text,
     text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from kf_oj.infra.db.base import Base
@@ -50,6 +51,7 @@ class Account(CreatedAt, Base):
     id: Mapped[UUID] = mapped_column(primary_key=True)
     username: Mapped[str] = mapped_column(String(24), unique=True)
     nickname: Mapped[str | None] = mapped_column(String(40))
+    email: Mapped[str | None] = mapped_column(String(254), unique=True)
     password_hash: Mapped[str] = mapped_column(Text)
     enabled: Mapped[bool] = mapped_column(Boolean, server_default="true")
     is_administrator: Mapped[bool] = mapped_column(Boolean, server_default="false")
@@ -83,3 +85,23 @@ class LoginThrottle(Base):
     bucket_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
     attempts: Mapped[int]
     reset_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class MailSettings(Base):
+    __tablename__ = "identity_mail_settings"
+    __table_args__ = (CheckConstraint("id = 1", name="singleton"),)
+
+    id: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
+    configuration: Mapped[dict] = mapped_column(JSONB)
+    password_ciphertext: Mapped[bytes | None]
+
+
+class RegistrationCode(Base):
+    __tablename__ = "registration_codes"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    email: Mapped[str] = mapped_column(String(254), index=True)
+    peer_hash: Mapped[str] = mapped_column(String(64), index=True)
+    sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    digest: Mapped[bytes | None]
+    attempts_left: Mapped[int] = mapped_column(SmallInteger)

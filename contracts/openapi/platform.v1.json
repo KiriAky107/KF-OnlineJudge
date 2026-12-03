@@ -146,6 +146,88 @@
         "title": "AdminSlide",
         "type": "object"
       },
+      "AdminSmtp": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "default": false,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "encryption": {
+            "default": "starttls",
+            "enum": [
+              "starttls",
+              "tls",
+              "none"
+            ],
+            "title": "Encryption",
+            "type": "string"
+          },
+          "host": {
+            "default": "",
+            "maxLength": 253,
+            "pattern": "^[A-Za-z0-9.:-]*$",
+            "title": "Host",
+            "type": "string"
+          },
+          "html_template": {
+            "default": "<div lang=\"zh-CN\"><h2>注册邮箱验证</h2><p>你的验证码是 <strong>{{code}}</strong>，{{expires_minutes}} 分钟内有效。</p><p>如果你没有注册账号，可以忽略这封邮件。</p></div>",
+            "maxLength": 16384,
+            "minLength": 1,
+            "title": "Html Template",
+            "type": "string"
+          },
+          "password_configured": {
+            "title": "Password Configured",
+            "type": "boolean"
+          },
+          "port": {
+            "default": 587,
+            "maximum": 65535.0,
+            "minimum": 1.0,
+            "title": "Port",
+            "type": "integer"
+          },
+          "sender_email": {
+            "anyOf": [
+              {
+                "maxLength": 254,
+                "pattern": "^[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sender Email"
+          },
+          "sender_name": {
+            "default": "",
+            "maxLength": 100,
+            "pattern": "^[^\\x00-\\x1f\\x7f]*$",
+            "title": "Sender Name",
+            "type": "string"
+          },
+          "username": {
+            "default": "",
+            "maxLength": 254,
+            "pattern": "^[ -~]*$",
+            "title": "Username",
+            "type": "string"
+          },
+          "verification_required": {
+            "default": false,
+            "title": "Verification Required",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "password_configured"
+        ],
+        "title": "AdminSmtp",
+        "type": "object"
+      },
       "AgentConversationPage": {
         "additionalProperties": false,
         "properties": {
@@ -1483,6 +1565,20 @@
           "after_count"
         ],
         "title": "CodeDiffRegion",
+        "type": "object"
+      },
+      "CodeSent": {
+        "additionalProperties": false,
+        "properties": {
+          "retry_after_seconds": {
+            "title": "Retry After Seconds",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "retry_after_seconds"
+        ],
+        "title": "CodeSent",
         "type": "object"
       },
       "CodeSubmissionRef": {
@@ -4978,6 +5074,22 @@
         "title": "LoginResponse",
         "type": "object"
       },
+      "MailRecipient": {
+        "additionalProperties": false,
+        "properties": {
+          "email": {
+            "maxLength": 254,
+            "pattern": "^[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$",
+            "title": "Email",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email"
+        ],
+        "title": "MailRecipient",
+        "type": "object"
+      },
       "MaintainedProblem": {
         "additionalProperties": false,
         "properties": {
@@ -8021,6 +8133,31 @@
       "RegisterRequest": {
         "additionalProperties": false,
         "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]{6}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "maxLength": 254,
+                "pattern": "^[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
           "nickname": {
             "anyOf": [
               {
@@ -8058,12 +8195,17 @@
       "RegistrationPolicy": {
         "additionalProperties": false,
         "properties": {
+          "email_verification_required": {
+            "title": "Email Verification Required",
+            "type": "boolean"
+          },
           "enabled": {
             "title": "Enabled",
             "type": "boolean"
           }
         },
         "required": [
+          "email_verification_required",
           "enabled"
         ],
         "title": "RegistrationPolicy",
@@ -8438,6 +8580,100 @@
           "visible"
         ],
         "title": "SaveSlide",
+        "type": "object"
+      },
+      "SaveSmtp": {
+        "additionalProperties": false,
+        "properties": {
+          "clear_password": {
+            "default": false,
+            "title": "Clear Password",
+            "type": "boolean"
+          },
+          "enabled": {
+            "default": false,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "encryption": {
+            "default": "starttls",
+            "enum": [
+              "starttls",
+              "tls",
+              "none"
+            ],
+            "title": "Encryption",
+            "type": "string"
+          },
+          "host": {
+            "default": "",
+            "maxLength": 253,
+            "pattern": "^[A-Za-z0-9.:-]*$",
+            "title": "Host",
+            "type": "string"
+          },
+          "html_template": {
+            "default": "<div lang=\"zh-CN\"><h2>注册邮箱验证</h2><p>你的验证码是 <strong>{{code}}</strong>，{{expires_minutes}} 分钟内有效。</p><p>如果你没有注册账号，可以忽略这封邮件。</p></div>",
+            "maxLength": 16384,
+            "minLength": 1,
+            "title": "Html Template",
+            "type": "string"
+          },
+          "password": {
+            "anyOf": [
+              {
+                "format": "password",
+                "maxLength": 1024,
+                "type": "string",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
+          },
+          "port": {
+            "default": 587,
+            "maximum": 65535.0,
+            "minimum": 1.0,
+            "title": "Port",
+            "type": "integer"
+          },
+          "sender_email": {
+            "anyOf": [
+              {
+                "maxLength": 254,
+                "pattern": "^[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sender Email"
+          },
+          "sender_name": {
+            "default": "",
+            "maxLength": 100,
+            "pattern": "^[^\\x00-\\x1f\\x7f]*$",
+            "title": "Sender Name",
+            "type": "string"
+          },
+          "username": {
+            "default": "",
+            "maxLength": 254,
+            "pattern": "^[ -~]*$",
+            "title": "Username",
+            "type": "string"
+          },
+          "verification_required": {
+            "default": false,
+            "title": "Verification Required",
+            "type": "boolean"
+          }
+        },
+        "title": "SaveSmtp",
         "type": "object"
       },
       "SelfTestComparisonCount": {
@@ -14240,6 +14476,118 @@
         ]
       }
     },
+    "/api/v1/admin/smtp": {
+      "get": {
+        "operationId": "read_smtp_api_v1_admin_smtp_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminSmtp"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Session required"
+          },
+          "403": {
+            "description": "Administrator required"
+          }
+        },
+        "summary": "Read Smtp",
+        "tags": [
+          "registration-mail"
+        ]
+      },
+      "put": {
+        "operationId": "save_smtp_api_v1_admin_smtp_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveSmtp"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminSmtp"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Session required"
+          },
+          "403": {
+            "description": "Administrator required"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Smtp",
+        "tags": [
+          "registration-mail"
+        ]
+      }
+    },
+    "/api/v1/admin/smtp/test": {
+      "post": {
+        "operationId": "test_smtp_api_v1_admin_smtp_test_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MailRecipient"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Session required"
+          },
+          "403": {
+            "description": "Administrator required"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Test Smtp",
+        "tags": [
+          "registration-mail"
+        ]
+      }
+    },
     "/api/v1/admin/submissions/{submission_id}/rejudge": {
       "post": {
         "operationId": "rejudge_api_v1_admin_submissions__submission_id__rejudge_post",
@@ -14463,7 +14811,7 @@
             "description": "Public registration disabled or origin rejected"
           },
           "409": {
-            "description": "Username already taken"
+            "description": "Username or verified email already taken"
           },
           "422": {
             "content": {
@@ -14480,6 +14828,56 @@
           }
         },
         "summary": "Register",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
+    "/api/v1/auth/register/code": {
+      "post": {
+        "operationId": "send_registration_code_api_v1_auth_register_code_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MailRecipient"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodeSent"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "Registration verification disabled or origin rejected"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "description": "Send limit reached"
+          },
+          "503": {
+            "description": "Delivery unavailable"
+          }
+        },
+        "summary": "Send Registration Code",
         "tags": [
           "identity"
         ]
