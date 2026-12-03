@@ -6,8 +6,10 @@ import LoginPrompt from '../components/LoginPrompt.vue'
 import AccountName from '../components/AccountName.vue'
 import { computed, ref, watch } from 'vue'
 import { EditPen, Search } from '@element-plus/icons-vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import {
+  discussionFilters,
+  discussionTagName,
   kindNames,
   listDiscussions,
   type DiscussionKind,
@@ -16,6 +18,8 @@ import {
 import type { components } from '../api/generated/schema'
 import { api } from '../api/client'
 import { errorText, unwrap } from '../api/transport'
+import { useDiscussionTags } from '../composables/useDiscussionTags'
+import DiscussionBoardFilters from './DiscussionBoardFilters.vue'
 import DiscussionPager from './DiscussionPager.vue'
 import DiscussionThread from './DiscussionThread.vue'
 import NewDiscussion from './NewDiscussion.vue'
@@ -27,6 +31,7 @@ import { displayTime } from '../lib/presentation'
 
 const { user } = useSession()
 const router = useRouter()
+const route = useRoute()
 const props = defineProps<{
   problem?: string
   problemCode?: string
@@ -62,8 +67,16 @@ watch(
   },
   { immediate: true },
 )
-const kind = ref<DiscussionKind | ''>('')
-const sort = ref<DiscussionSort>('latest')
+const initial = discussionFilters(props.embedded ? {} : route.query)
+const kind = ref<DiscussionKind | ''>(initial.kind)
+const sort = ref<DiscussionSort>(initial.sort)
+const tag = ref(initial.tag)
+const {
+  options: tags,
+  loading: tagsLoading,
+  error: tagsError,
+  find: findTags,
+} = useDiscussionTags()
 const selectedPost = ref<string>()
 const searchInput = ref('')
 const search = ref('')
@@ -72,8 +85,29 @@ const retry = ref(0)
 const result = ref<components['schemas']['DiscussionPage']>()
 const error = useFeedback()
 const composing = ref(false)
+watch([kind, sort, tag], ([category, order, selectedTag]) => {
+  if (props.embedded || route.path !== '/discussions') return
+  void router.replace({
+    query: {
+      ...route.query,
+      kind: category || undefined,
+      sort: order === 'latest' ? undefined : order,
+      tag: selectedTag,
+    },
+  })
+})
 watch(
-  [() => props.problem, kind, sort, search],
+  () => route.query,
+  (query) => {
+    if (props.embedded || route.path !== '/discussions') return
+    const filters = discussionFilters(query)
+    kind.value = filters.kind
+    sort.value = filters.sort
+    tag.value = filters.tag
+  },
+)
+watch(
+  [() => props.problem, kind, sort, search, tag],
   () => {
     offset.value = 0
   },
@@ -87,8 +121,8 @@ watch(
   { flush: 'sync' },
 )
 watch(
-  [() => props.problem, kind, sort, search, offset, retry],
-  async ([version, selectedKind, order, term, start], _, cleanup) => {
+  [() => props.problem, kind, sort, search, tag, offset, retry],
+  async ([version, selectedKind, order, term, selectedTag, start], _, cleanup) => {
     const controller = new AbortController()
     cleanup(() => controller.abort())
     error.value = ''
@@ -100,6 +134,7 @@ watch(
           kind: selectedKind || undefined,
           sort: order,
           search: term || undefined,
+          tag: selectedTag || undefined,
           offset: start,
         },
         controller.signal,
@@ -111,13 +146,29 @@ watch(
   },
   { immediate: true },
 )
+function postLocation(id: string) {
+  return {
+    path: '/discussions/' + id,
+    query: {
+      ...route.query,
+      kind: kind.value || undefined,
+      sort: sort.value === 'latest' ? undefined : sort.value,
+      tag: tag.value,
+    },
+  }
+}
 function openPost(id: string) {
   composing.value = false
   if (props.embedded) selectedPost.value = id
-  else void router.push('/discussions/' + id)
+  else void router.push(postLocation(id))
 }
-function backToList() {
+function backToList(filters?: { kind: DiscussionKind | ''; sort: DiscussionSort; tag?: string }) {
   selectedPost.value = undefined
+  if (filters) {
+    kind.value = filters.kind
+    sort.value = filters.sort
+    tag.value = filters.tag
+  }
   retry.value++
 }
 </script>
@@ -126,6 +177,7 @@ function backToList() {
     v-if="selectedPost"
     :id="selectedPost"
     :key="selectedPost"
+    :board-filters="{ kind, sort, tag }"
     embedded
     @back="backToList"
   />
@@ -144,7 +196,15 @@ function backToList() {
     </PanelCard>
     <PanelCard
       v-else
-      :title="problem ? problemLabel || t('本题帖子') : t('全部帖子')"
+      :title="
+        problem
+          ? problemLabel || t('本题帖子')
+          : kind === 'solution'
+            ? t('题解栏')
+            : kind === 'discussion'
+              ? t('讨论栏')
+              : t('全部帖子')
+      "
       icon="discussions"
     >
       <template #actions>
@@ -165,18 +225,25 @@ function backToList() {
         <LoginPrompt v-else>{{ t('登录后发帖') }}</LoginPrompt>
       </template>
       <form class="filters" @submit.prevent="search = searchInput.trim()">
-        <el-radio-group v-model="kind" size="small" :aria-label="t('帖子分类')">
-          <el-radio-button value="">{{ t('全部') }}</el-radio-button>
-          <el-radio-button v-for="(label, value) in kindNames" :key="value" :value="value">{{
-            label
-          }}</el-radio-button>
-        </el-radio-group>
-        <el-radio-group v-model="sort" class="post-sort" size="small" :aria-label="t('帖子排序')">
-          <el-radio-button value="latest"><UiIcon name="clock" /> {{ t('最新') }}</el-radio-button>
-          <el-radio-button value="likes"
-            ><UiIcon name="heart" /> {{ t('最多点赞') }}</el-radio-button
-          >
-        </el-radio-group>
+        <DiscussionBoardFilters v-model:kind="kind" v-model:sort="sort" />
+        <el-select
+          v-model="tag"
+          filterable
+          remote
+          clearable
+          :remote-method="findTags"
+          :loading="tagsLoading"
+          :placeholder="t('按标签筛选')"
+          :aria-label="t('按标签筛选')"
+          @visible-change="(open: boolean) => open && findTags('')"
+        >
+          <el-option
+            v-for="item in new Set([...(tag ? [tag] : []), ...tags])"
+            :key="item"
+            :value="item"
+            :label="discussionTagName(item)"
+          />
+        </el-select>
         <el-input
           v-model="searchInput"
           maxlength="120"
@@ -195,6 +262,7 @@ function backToList() {
           </template>
         </el-input>
       </form>
+      <p v-if="tagsError" role="alert">{{ tagsError }}</p>
       <p v-if="error" role="alert">
         {{ error }} <el-button size="small" @click="retry++">{{ t('重试') }}</el-button>
       </p>
@@ -216,17 +284,30 @@ function backToList() {
               ><button v-if="embedded" class="post-title" type="button" @click="openPost(post.id)">
                 {{ post.title }}
               </button>
-              <RouterLink v-else :to="'/discussions/' + post.id">{{ post.title }}</RouterLink>
+              <RouterLink v-else :to="postLocation(post.id)">{{ post.title }}</RouterLink>
             </h2>
             <p>
-              <RouterLink v-if="!embedded" :to="'/problems/' + post.problem_version_id">{{
-                post.problem_code + ' · ' + post.problem_title
-              }}</RouterLink>
+              <RouterLink
+                v-if="!embedded && post.problem_version_id"
+                :to="'/problems/' + post.problem_version_id"
+                >{{ post.problem_code + ' · ' + post.problem_title }}</RouterLink
+              >
               <RouterLink :to="'/users/' + post.author_name"
                 ><AccountName :username="post.author_name" :nickname="post.author_nickname"
               /></RouterLink>
               <time :datetime="post.created_at">{{ displayTime(post.created_at) }}</time>
             </p>
+            <div v-if="post.tags.length" class="post-tags">
+              <el-button
+                v-for="item in post.tags"
+                :key="item"
+                size="small"
+                plain
+                :type="tag === item ? 'primary' : 'default'"
+                @click="tag = item"
+                >{{ discussionTagName(item) }}</el-button
+              >
+            </div>
           </div>
           <div class="post-counts">
             <span :title="t('评论数')"
@@ -241,7 +322,7 @@ function backToList() {
         </article>
         <el-empty
           v-if="!result.items.length"
-          :description="search || kind ? t('没有符合条件的帖子') : t('暂无帖子')"
+          :description="search || kind || tag ? t('没有符合条件的帖子') : t('暂无帖子')"
         />
         <DiscussionPager :offset="offset" :next="result.next_offset" @change="offset = $event" />
       </template>
@@ -257,6 +338,12 @@ function backToList() {
 .post-info {
   min-width: 0;
   overflow-wrap: anywhere;
+}
+.post-info .el-tag {
+  flex: none;
+  background: var(--accent-bg);
+  color: var(--accent-ink);
+  border-color: var(--accent-border);
 }
 .post-title {
   padding: 0;
@@ -278,16 +365,18 @@ function backToList() {
   flex: 1 1 160px;
   max-width: 300px;
 }
-.post-sort :deep(.el-radio-button__inner) {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
+.filters .el-select {
+  flex: 1 1 150px;
+  max-width: 220px;
 }
-.post-sort :deep(.el-radio-button.is-active .el-radio-button__inner) {
-  background: var(--surface);
-  color: var(--accent-ink);
-  border-color: var(--accent-border);
-  box-shadow: -1px 0 0 var(--accent-border);
+.post-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.post-tags .el-button {
+  margin: 0;
 }
 .post-counts,
 .post-counts > span {

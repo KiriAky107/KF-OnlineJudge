@@ -4,6 +4,9 @@ export const discussionContestMessage = '比赛进行中，讨论与题解将在
 export const apiErrorMessages = new Map<string, Message>([
   ['profile is private', '该用户已将个人主页设为私密。'],
   ['account muted', '账号已被禁言，暂时无法发布或点赞。'],
+  ['invalid_discussion_image', '请使用有效的 PNG、JPEG 或 WebP 静态图片。'],
+  ['invalid_discussion_image_type', '请使用有效的 PNG、JPEG 或 WebP 静态图片。'],
+  ['discussion_image_rate_limited', '图片上传过于频繁，请稍后重试。'],
   ['incorrect current password', '当前密码不正确。'],
   ['invalid avatar', '头像格式或内容无效，请选择 PNG、JPEG 或 WebP 静态图片。'],
   ['cannot demote or disable own account', '不能降低自己的角色或禁用自己的账号。'],

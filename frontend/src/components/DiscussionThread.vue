@@ -7,9 +7,12 @@ import LoginPrompt from '../components/LoginPrompt.vue'
 import AccountName from '../components/AccountName.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { ArrowLeft, EditPen, Hide } from '@element-plus/icons-vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import {
   createComment,
+  discussionFilters,
+  discussionImageSrc,
+  discussionTagName,
   editDiscussion,
   fetchDiscussion,
   problemDiscussions,
@@ -18,25 +21,50 @@ import {
   listComments,
   type Discussion,
   type CommentsPage,
+  type DiscussionComment,
+  type DiscussionSort,
 } from '../api/community'
 import { errorText } from '../api/transport'
 import DiscussionEditor from './DiscussionEditor.vue'
+import DiscussionBoardFilters from './DiscussionBoardFilters.vue'
 import DiscussionFloor from './DiscussionFloor.vue'
 import DiscussionPager from './DiscussionPager.vue'
 import PageHeading from './PageHeading.vue'
 import PanelCard from './PanelCard.vue'
 import StatementMarkdown from './StatementMarkdown.vue'
+import DiscussionSortButtons from './DiscussionSortButtons.vue'
 import { useSession } from '../composables/useSession'
 import { displayTime } from '../lib/presentation'
 
 const router = useRouter()
-const { id, embedded } = defineProps<{ id: string; embedded?: boolean }>()
-const emit = defineEmits<{ back: [] }>()
+const route = useRoute()
+type BoardFilters = ReturnType<typeof discussionFilters>
+const {
+  id,
+  embedded,
+  boardFilters = undefined,
+} = defineProps<{
+  id: string
+  embedded?: boolean
+  boardFilters?: BoardFilters
+}>()
+const emit = defineEmits<{ back: [filters?: BoardFilters] }>()
+const filters = computed(() => boardFilters ?? discussionFilters(route.query))
+function browse(change: Partial<BoardFilters>) {
+  const next = { ...filters.value, ...change }
+  if (embedded) emit('back', next)
+  else
+    void router.push({
+      path: '/discussions',
+      query: { ...route.query, ...next, kind: next.kind || undefined },
+    })
+}
 const { user } = useSession()
 const moderator = computed(() => post.value?.can_moderate === true)
 const post = ref<Discussion>()
 const page = ref<CommentsPage>()
 const offset = ref(0)
+const commentSort = ref<DiscussionSort>('latest')
 const reloadPost = ref(0)
 const reloadComments = ref(0)
 const postError = useFeedback()
@@ -66,16 +94,21 @@ watch(
 )
 
 watch(
-  [() => post.value?.id, offset, () => user.value?.id, reloadComments],
-  async ([topicId, start, viewer], previous, cleanup) => {
+  [() => post.value?.id, offset, () => user.value?.id, commentSort, reloadComments],
+  async ([topicId, start, viewer, order], previous, cleanup) => {
     const request = new AbortController()
     cleanup(() => request.abort())
-    if (topicId !== previous[0] || start !== previous[1] || viewer !== previous[2])
+    if (
+      topicId !== previous[0] ||
+      start !== previous[1] ||
+      viewer !== previous[2] ||
+      order !== previous[3]
+    )
       page.value = undefined
     commentsError.value = ''
     if (!topicId) return
     try {
-      const data = await listComments(topicId, start, request.signal)
+      const data = await listComments(topicId, start, request.signal, undefined, order)
       if (!request.signal.aborted) page.value = data
     } catch (cause) {
       if (!request.signal.aborted) commentsError.value = () => errorText(cause)
@@ -90,10 +123,20 @@ watch(
   },
 )
 
-async function updatePost(title: string, body: string, _key: string, signal: AbortSignal) {
+async function updatePost(
+  title: string,
+  body: string,
+  _key: string,
+  signal: AbortSignal,
+  tags: string[],
+) {
   const original = editingPost.value
   if (!original) return
-  const updated = await editDiscussion(id, { title, body, revision: original.revision }, signal)
+  const updated = await editDiscussion(
+    id,
+    { title, body, tags, revision: original.revision },
+    signal,
+  )
   if (!signal.aborted) {
     post.value = { ...updated, can_moderate: original.can_moderate }
     editingPost.value = undefined
@@ -102,6 +145,19 @@ async function updatePost(title: string, body: string, _key: string, signal: Abo
 function reloadAfterComment() {
   reloadPost.value++
   reloadComments.value++
+}
+function setCommentSort(order: DiscussionSort) {
+  offset.value = 0
+  commentSort.value = order
+}
+function updateFloor(index: number, item: DiscussionComment) {
+  const items = page.value!.items
+  const liked = items[index]?.like_count !== item.like_count
+  items[index] = item
+  if (liked) {
+    reloadPost.value++
+    if (commentSort.value === 'likes') reloadComments.value++
+  }
 }
 async function reply(_title: string, body: string, key: string, signal: AbortSignal) {
   await createComment(id, { body, idempotency_key: key }, signal)
@@ -122,14 +178,15 @@ async function hide() {
     await hideDiscussion(id, scope.signal)
     if (!scope.signal.aborted && owner === user.value?.id) {
       if (embedded) emit('back')
-      else if (post.value)
+      else if (post.value?.problem_version_id)
         await router.replace(
           problemDiscussions(
             post.value.problem_version_id,
-            post.value.problem_code,
-            post.value.problem_title,
+            post.value.problem_code ?? '',
+            post.value.problem_title ?? '',
           ),
         )
+      else await router.replace('/discussions')
     }
   } catch (cause) {
     if (!scope.signal.aborted && owner === user.value?.id) showActionError(cause)
@@ -146,10 +203,16 @@ async function hide() {
   </nav>
   <nav v-else class="breadcrumbs" :aria-label="t('返回')">
     <RouterLink to="/discussions">{{ t('讨论社区') }}</RouterLink>
-    <template v-if="post"
+    <template v-if="post?.problem_version_id"
       ><span>/</span
       ><RouterLink
-        :to="problemDiscussions(post.problem_version_id, post.problem_code, post.problem_title)"
+        :to="
+          problemDiscussions(
+            post.problem_version_id,
+            post.problem_code ?? '',
+            post.problem_title ?? '',
+          )
+        "
         >{{ t('本题帖子') }}</RouterLink
       ></template
     >
@@ -163,6 +226,14 @@ async function hide() {
       ><el-tag effect="plain">{{ kindNames[post.kind] }}</el-tag></PageHeading
     >
     <div class="stack">
+      <nav class="thread-filters" :aria-label="t('浏览帖子')">
+        <DiscussionBoardFilters
+          :kind="filters.kind"
+          :sort="filters.sort"
+          @update:kind="browse({ kind: $event })"
+          @update:sort="browse({ sort: $event })"
+        />
+      </nav>
       <PanelCard class="thread-post" :title="embedded ? post.title : t('正文')" icon="reading">
         <template #actions>
           <el-tag v-if="embedded" size="small" effect="plain">{{ kindNames[post.kind] }}</el-tag>
@@ -197,20 +268,39 @@ async function hide() {
           /></RouterLink>
           <time :datetime="post.created_at">{{ displayTime(post.created_at) }}</time>
           <span v-if="post.revision > 1">{{ t('编辑于 {0}', displayTime(post.updated_at)) }}</span>
-          <RouterLink class="text-link" :to="'/problems/' + post.problem_version_id"
+          <RouterLink
+            v-if="post.problem_version_id"
+            class="text-link"
+            :to="'/problems/' + post.problem_version_id"
             >{{ post.problem_code }} · {{ post.problem_title }}</RouterLink
+          >
+        </div>
+        <div v-if="!editingPost && post.tags.length" class="thread-tags">
+          <el-button
+            v-for="tag in post.tags"
+            :key="tag"
+            size="small"
+            plain
+            @click="browse({ tag })"
+            >{{ discussionTagName(tag) }}</el-button
           >
         </div>
         <DiscussionEditor
           v-if="editingPost"
           :initial-title="editingPost.title"
           :initial-body="editingPost.body"
+          :initial-tags="editingPost.tags"
           :save="updatePost"
           :submit-label="t('保存帖子')"
           cancelable
           @cancel="editingPost = undefined"
         />
-        <StatementMarkdown v-else :source="post.body" />
+        <StatementMarkdown
+          v-else
+          :source="post.body"
+          :image-source="discussionImageSrc"
+          highlight-code
+        />
       </PanelCard>
       <PanelCard :title="t('评论区')" icon="discussions">
         <DiscussionEditor
@@ -221,9 +311,17 @@ async function hide() {
           :submit-label="t('发表评论')"
         />
         <LoginPrompt v-else>{{ t('登录后发表评论') }}</LoginPrompt>
-        <h3 class="comments-heading">
-          {{ t('全部评论') }} <span>{{ post.comment_count }}</span>
-        </h3>
+        <div class="comments-heading">
+          <el-button plain @click="setCommentSort('latest')"
+            >{{ t('全部评论') }}
+            <span class="comment-count">{{ post.comment_count }}</span></el-button
+          >
+          <DiscussionSortButtons
+            :model-value="commentSort"
+            :label="t('评论排序')"
+            @update:model-value="setCommentSort"
+          />
+        </div>
         <p v-if="commentsError" role="alert">
           {{ commentsError }}
           <el-button size="small" @click="reloadComments++">{{ t('重试') }}</el-button>
@@ -236,7 +334,8 @@ async function hide() {
             :moderator="moderator"
             :post-id="id"
             :floor="item"
-            @updated="page.items[index] = $event"
+            :sort="commentSort"
+            @updated="updateFloor(index, $event)"
             @hidden="hiddenFloor"
             @recount="reloadAfterComment"
           />
@@ -257,15 +356,22 @@ async function hide() {
   margin-bottom: 12px;
   overflow-wrap: anywhere;
 }
+.thread-filters,
+.thread-tags,
 .comments-heading {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  margin: 24px 0 0;
-  font-size: 16px;
-  color: var(--strong-ink);
 }
-.comments-heading span {
+.thread-tags .el-button {
+  margin: 0;
+}
+.comments-heading {
+  margin: 24px 0 12px;
+}
+.comment-count {
+  margin-inline-start: 0.4rem;
   padding: 2px 8px;
   border-radius: 10px;
   background: var(--accent-bg);

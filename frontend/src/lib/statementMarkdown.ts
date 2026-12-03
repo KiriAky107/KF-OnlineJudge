@@ -23,6 +23,7 @@ const conversationMarkdown = new MarkdownIt({ html: false })
   .use(katex, { delimiters: 'all', mathFence: true, trust: false, throwOnError: false })
 
 type Highlight = (code: string, language: string) => string
+type MarkdownEnvironment = { codeToolbar: boolean }
 
 for (const parser of [markdown, conversationMarkdown]) {
   const fence = parser.renderer.rules.fence!
@@ -38,7 +39,7 @@ for (const parser of [markdown, conversationMarkdown]) {
 function prepareTokens(
   parser: typeof markdown,
   tokens: ReturnType<typeof markdown.parse>,
-  env: { codeToolbar: boolean },
+  env: MarkdownEnvironment,
 ) {
   return {
     hasCode: tokens.some((token) => token.type === 'fence' && token.info.trim() !== 'math'),
@@ -51,10 +52,24 @@ function prepareTokens(
 
 export type PreparedStatement = ReturnType<typeof prepareTokens>
 
-export function prepareStatement(source: string, links = true, codeToolbar = false) {
+export function prepareStatement(
+  source: string,
+  links = true,
+  codeToolbar = false,
+  imageSource?: (src: string) => string,
+) {
   const parser = links ? markdown : conversationMarkdown
   const env = { codeToolbar }
-  return prepareTokens(parser, parser.parse(source, env), env)
+  const tokens = parser.parse(source, env)
+  if (imageSource) {
+    for (const token of tokens) {
+      for (const child of token.children ?? []) {
+        const src = child.type === 'image' && child.attrGet('src')
+        if (src) child.attrSet('src', imageSource(String(src)))
+      }
+    }
+  }
+  return prepareTokens(parser, tokens, env)
 }
 
 export function prepareNoteBlocks(source: string, offset = 0) {

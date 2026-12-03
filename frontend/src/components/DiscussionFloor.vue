@@ -8,6 +8,7 @@ import {
   listComments,
   type CommentsPage,
   type DiscussionComment,
+  type DiscussionSort,
 } from '../api/community'
 import { errorText } from '../api/transport'
 import { useSession } from '../composables/useSession'
@@ -15,7 +16,12 @@ import DiscussionCommentEntry from './DiscussionCommentEntry.vue'
 import DiscussionEditor from './DiscussionEditor.vue'
 import DiscussionPager from './DiscussionPager.vue'
 
-const props = defineProps<{ postId: string; moderator: boolean; floor: DiscussionComment }>()
+const props = defineProps<{
+  postId: string
+  moderator: boolean
+  floor: DiscussionComment
+  sort: DiscussionSort
+}>()
 const emit = defineEmits<{ updated: [item: DiscussionComment]; hidden: []; recount: [] }>()
 const { user } = useSession()
 const expanded = ref(false)
@@ -25,19 +31,29 @@ const offset = ref(0)
 const reload = ref(0)
 const error = useFeedback()
 
-watch([expanded, offset, reload], async ([open, start], _, cleanup) => {
+watch([expanded, offset, reload, () => props.sort], async ([open, start, , order], _, cleanup) => {
   const request = new AbortController()
   cleanup(() => request.abort())
   replies.value = undefined
   error.value = ''
   if (!open) return
   try {
-    const data = await listComments(props.postId, start, request.signal, props.floor.id)
+    const data = await listComments(props.postId, start, request.signal, props.floor.id, order)
     if (!request.signal.aborted) replies.value = data
   } catch (cause) {
     if (!request.signal.aborted) error.value = () => errorText(cause)
   }
 })
+
+function updateReply(index: number, item: DiscussionComment) {
+  const items = replies.value!.items
+  const liked = items[index]?.like_count !== item.like_count
+  items[index] = item
+  if (liked) {
+    if (props.sort === 'likes') reload.value++
+    emit('recount')
+  }
+}
 
 function toggle() {
   expanded.value = !expanded.value
@@ -105,7 +121,7 @@ function hiddenReply() {
             :post-id="postId"
             :item="item"
             @reply="target = item"
-            @updated="replies.items[index] = $event"
+            @updated="updateReply(index, $event)"
             @hidden="hiddenReply"
           />
           <DiscussionPager :offset="offset" :next="replies.next_offset" @change="offset = $event" />

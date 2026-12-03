@@ -11,11 +11,14 @@ const props = withDefaults(
     prepared?: PreparedStatement
     links?: boolean
     highlightCode?: boolean
+    imageSource?: (src: string) => string
   }>(),
-  { source: '', prepared: undefined, links: true },
+  { source: '', prepared: undefined, links: true, imageSource: undefined },
 )
 const content = computed(
-  () => props.prepared ?? prepareStatement(props.source, props.links, props.highlightCode),
+  () =>
+    props.prepared ??
+    prepareStatement(props.source, props.links, props.highlightCode, props.imageSource),
 )
 const highlighter = shallowRef<Awaited<ReturnType<typeof markdownHighlighter>>>()
 const rendered = computed(() => content.value.render(highlighter.value))

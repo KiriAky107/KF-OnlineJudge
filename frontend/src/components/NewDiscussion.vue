@@ -41,10 +41,22 @@ async function findProblems(search: string) {
     if (!current.signal.aborted) loading.value = false
   }
 }
-async function publish(title: string, body: string, key: string, signal: AbortSignal) {
-  if (!selection.value) throw new Error(t('请先选择相关题目。'))
+async function publish(
+  title: string,
+  body: string,
+  key: string,
+  signal: AbortSignal,
+  tags: string[],
+) {
   const post = await createDiscussion(
-    { problem_version_id: selection.value, kind: kind.value, title, body, idempotency_key: key },
+    {
+      problem_version_id: selection.value || null,
+      kind: kind.value,
+      title,
+      body,
+      tags,
+      idempotency_key: key,
+    },
     signal,
   )
   if (!signal.aborted) emit('created', post.id)
@@ -56,12 +68,27 @@ onBeforeUnmount(() => request?.abort())
     initial-title=""
     :submit-label="t('发布')"
     :creation-scope="JSON.stringify([owner, selection, kind])"
-    :disabled="!selection"
+    :disabled="kind === 'solution' && !selection"
     cancelable
     :save="publish"
     @cancel="$emit('cancel')"
   >
-    <el-form-item :label="t('相关题目')">
+    <el-form-item :label="t('分类')">
+      <el-button-group role="group" :aria-label="t('帖子分类')">
+        <el-button
+          v-for="(label, value) in kindNames"
+          :key="value"
+          :type="kind === value ? 'primary' : 'default'"
+          :aria-pressed="kind === value"
+          @click="kind = value"
+          >{{ label }}</el-button
+        >
+      </el-button-group>
+    </el-form-item>
+    <el-form-item
+      :label="kind === 'solution' ? t('相关题目') : t('相关题目（可选）')"
+      :required="kind === 'solution'"
+    >
       <RouterLink v-if="problem" :to="'/problems/' + problem" class="text-link">{{
         problemLabel || t('查看当前题目')
       }}</RouterLink>
@@ -69,6 +96,7 @@ onBeforeUnmount(() => request?.abort())
         v-else
         v-model="selection"
         filterable
+        clearable
         remote
         :remote-method="findProblems"
         :loading="loading"
@@ -83,13 +111,9 @@ onBeforeUnmount(() => request?.abort())
         />
       </el-select>
       <span v-if="error" role="alert">{{ error }}</span>
+      <span v-else-if="kind === 'solution' && !selection" class="muted">{{
+        t('题解须关联已发布题目。')
+      }}</span>
     </el-form-item>
-    <el-form-item :label="t('分类')"
-      ><el-radio-group v-model="kind">
-        <el-radio-button v-for="(label, value) in kindNames" :key="value" :value="value">{{
-          label
-        }}</el-radio-button>
-      </el-radio-group></el-form-item
-    >
   </DiscussionEditor>
 </template>
