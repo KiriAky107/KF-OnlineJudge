@@ -4520,6 +4520,11 @@
       "JudgeStatus": {
         "additionalProperties": false,
         "properties": {
+          "consumer_ready": {
+            "default": false,
+            "title": "Consumer Ready",
+            "type": "boolean"
+          },
           "counters": {
             "$ref": "#/components/schemas/JudgeCounters"
           },
@@ -19700,6 +19705,28 @@
           }
         },
         "summary": "Problem Status",
+        "tags": [
+          "submissions"
+        ]
+      }
+    },
+    "/api/v1/submissions/readiness": {
+      "get": {
+        "operationId": "readiness_api_v1_submissions_readiness_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Readiness Api V1 Submissions Readiness Get",
+                  "type": "boolean"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Readiness",
         "tags": [
           "submissions"
         ]

@@ -11,19 +11,30 @@ use axum::{
 use kf_contracts::judging_versions::{JudgementReport, StageReport, StoppedReport};
 use kf_contracts::{JudgeTaskNotification, judging::*};
 use serde_json::{Value, json};
-use std::{sync::Arc, time::Duration};
+use std::{
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
 use tokio::sync::Semaphore;
 #[derive(Clone)]
 pub struct App {
     pub repository: Repository,
     pub config: Arc<Config>,
     slots: Arc<Semaphore>,
+    last_ready: Arc<Mutex<Option<Instant>>>,
 }
 impl App {
+    fn consumer_ready(&self) -> bool {
+        self.last_ready
+            .lock()
+            .expect("readiness lock")
+            .is_some_and(|at| at.elapsed() < Duration::from_secs(5))
+    }
     pub fn new(repository: Repository, config: Config) -> Self {
         Self {
             repository,
             config: Arc::new(config),
+            last_ready: Arc::default(),
             slots: Arc::new(Semaphore::new(16)),
         }
     }
@@ -145,13 +156,26 @@ async fn operations(State(app): State<App>, headers: HeaderMap) -> ApiResult<Jso
         "counters": counters,
     })))
 }
+async fn judge_readiness(State(app): State<App>, headers: HeaderMap) -> ApiResult<StatusCode> {
+    platform(&app, &headers)?;
+    Ok(if app.consumer_ready() {
+        StatusCode::NO_CONTENT
+    } else {
+        StatusCode::SERVICE_UNAVAILABLE
+    })
+}
 async fn judge_status(
     State(app): State<App>,
     headers: HeaderMap,
 ) -> ApiResult<Json<crate::operations::JudgeStatus>> {
     platform(&app, &headers)?;
     Ok(Json(
-        crate::operations::judge_status(&app.repository.database, &app.config).await?,
+        crate::operations::judge_status(
+            &app.repository.database,
+            &app.config,
+            app.consumer_ready(),
+        )
+        .await?,
     ))
 }
 async fn notification_probe_id(
@@ -208,7 +232,14 @@ async fn stopped(State(app): State<App>, h: HeaderMap, b: Bytes) -> ApiResult<St
     Ok(StatusCode::NO_CONTENT)
 }
 async fn pending(State(app): State<App>, h: HeaderMap) -> ApiResult<Json<Value>> {
-    Ok(Json(app.repository.pending_stops(worker(&app, &h)?).await?))
+    let pending = app.repository.pending_stops(worker(&app, &h)?).await?;
+    if h.get("x-judge-consumer-ready")
+        .is_some_and(|value| value == "1")
+        && pending.as_array().is_some_and(Vec::is_empty)
+    {
+        *app.last_ready.lock().expect("readiness lock") = Some(Instant::now());
+    }
+    Ok(Json(pending))
 }
 async fn cancel(State(app): State<App>, h: HeaderMap, b: Bytes) -> ApiResult<StatusCode> {
     platform(&app, &h)?;
@@ -231,7 +262,10 @@ pub fn application(app: App) -> Router {
         .route("/health/live", get(live))
         .route("/health/ready", get(ready))
         .route("/internal/operations/status", get(operations))
-        .route("/internal/operations/judges", get(judge_status))
+        .route(
+            "/internal/operations/judges",
+            get(judge_status).head(judge_readiness),
+        )
         .route("/internal/operations/probe-id", get(notification_probe_id))
         .route("/internal/claim", post(claim))
         .route("/internal/renew", post(renew))

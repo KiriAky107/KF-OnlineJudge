@@ -59,6 +59,7 @@ from kf_oj.modules.problems.maintenance import ProblemMaintenance
 from kf_oj.modules.problems.service import ProblemService
 from kf_oj.modules.skills.public import SkillDrafts, SkillPublications, SkillReports
 from kf_oj.modules.submissions.performance import SubmissionPerformanceQueries
+from kf_oj.modules.submissions.public import JudgeReady
 from kf_oj.modules.submissions.queries import SubmissionQueries
 from kf_oj.modules.submissions.rankings import PracticeStatistics
 from kf_oj.modules.submissions.self_tests import SelfTestService
@@ -67,7 +68,9 @@ from kf_oj.modules.submissions.worker_access import WorkerAccess
 from kf_oj.modules.teams.service import TeamService
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None, *, judge_ready: JudgeReady | None = None
+) -> FastAPI:
     settings = settings or Settings()
 
     @asynccontextmanager
@@ -96,6 +99,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     if settings.coordinator_url and settings.coordinator_token
                     else None
                 )
+
+                async def consumer_ready() -> bool:
+                    if not (settings.judge_admission and app.state.coordinator):
+                        return False
+                    return await app.state.coordinator.consumer_ready()
+
+                app.state.judge_ready = judge_ready or consumer_ready
                 app.state.practice_statistics = PracticeStatistics(app.state.sessions)
                 app.state.community = CommunityService(app.state.sessions, app.state.identity)
                 app.state.teams = TeamService(app.state.sessions, app.state.identity)
@@ -161,10 +171,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                         app.state.problems,
                         artifacts,
                         settings.judge_admission,
+                        app.state.judge_ready,
                         app.state.identity,
                     )
                     app.state.self_tests = SelfTestService(
-                        app.state.sessions, app.state.problems, artifacts, settings.judge_admission
+                        app.state.sessions,
+                        app.state.problems,
+                        artifacts,
+                        settings.judge_admission,
+                        app.state.judge_ready,
                     )
                     app.state.worker_access = WorkerAccess(
                         app.state.sessions, app.state.problems, artifacts

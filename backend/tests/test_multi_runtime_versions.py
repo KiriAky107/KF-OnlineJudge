@@ -11,7 +11,7 @@ from uuid import uuid4
 import asyncpg
 import httpx
 import pytest
-from conftest import connect, migrate
+from conftest import connect, migrate, ready_consumer
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from test_database_foundation import fixture_rows
@@ -238,7 +238,8 @@ def test_real_four_language_import_public_projection_and_initial_submissions(
                 database_url=postgres_url,
                 artifact_root=tmp_path / "artifacts",
                 judge_admission=registry,
-            )
+            ),
+            judge_ready=ready_consumer,
         )
         async with app.router.lifespan_context(app):
             owner = await app.state.identity.create_account(
@@ -389,7 +390,8 @@ def test_v2_worker_reads_immutable_language_snapshot_with_live_lease(postgres_ur
                 database_url=postgres_url,
                 artifact_root=tmp_path / "artifacts",
                 judge_admission=registry,
-            )
+            ),
+            judge_ready=ready_consumer,
         )
         try:
             async with app.router.lifespan_context(app):

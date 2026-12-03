@@ -2062,6 +2062,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/submissions/readiness": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Readiness */
+        get: operations["readiness_api_v1_submissions_readiness_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/submissions/weekly-activity": {
         parameters: {
             query?: never;
@@ -4207,6 +4224,11 @@ export interface components {
         };
         /** JudgeStatus */
         JudgeStatus: {
+            /**
+             * Consumer Ready
+             * @default false
+             */
+            consumer_ready: boolean;
             counters: components["schemas"]["JudgeCounters"];
             /** Lease Seconds */
             lease_seconds: number;
@@ -7300,7 +7322,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["BatchPasswordStatus"];
+                    "application/json": components["schemas"]["BatchPasswordDetail"];
                 };
             };
             /** @description Session required */
@@ -7338,7 +7360,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["BatchPasswordDetail"];
+                    "application/json": components["schemas"]["BatchPasswordStatus"];
                 };
             };
             /** @description Session required */
@@ -12048,6 +12070,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    readiness_api_v1_submissions_readiness_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": boolean;
                 };
             };
         };

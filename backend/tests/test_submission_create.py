@@ -5,6 +5,7 @@ from uuid import uuid4
 
 import httpx
 import pytest
+from conftest import ready_consumer
 from sqlalchemy import func, select, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import create_async_engine
@@ -43,7 +44,8 @@ async def setup_app(postgres_url, tmp_path):
             database_url=postgres_url,
             artifact_root=tmp_path / "artifacts",
             judge_admission=policy,
-        )
+        ),
+        judge_ready=ready_consumer,
     )
     engine = create_async_engine(postgres_url)
     platform_role(engine)

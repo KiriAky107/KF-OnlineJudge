@@ -79,7 +79,7 @@ async def create(
         raise HTTPException(415, "JSON request required")
     service = getattr(request.app.state, "submissions", None)
     if service is None:
-        raise HTTPException(503, "submission service unavailable")
+        raise HTTPException(503, "no ready judge worker")
     try:
         result = await service.create(principal, body)
     except IdempotencyConflict:
@@ -126,6 +126,14 @@ async def history(
         )
     except ValueError:
         raise HTTPException(422, "invalid history request") from None
+
+
+@router.get("/readiness")
+async def readiness(request: Request) -> bool:
+    return (
+        getattr(request.app.state, "submissions", None) is not None
+        and await request.app.state.judge_ready()
+    )
 
 
 @router.get("/activity", response_model=SubmissionActivity)

@@ -29,7 +29,7 @@ async def create(
         raise HTTPException(415, "JSON request required")
     service = getattr(request.app.state, "self_tests", None)
     if service is None:
-        raise HTTPException(503, "self-test service unavailable")
+        raise HTTPException(503, "no ready judge worker")
     try:
         result = await service.create(principal, body)
     except IdempotencyConflict:

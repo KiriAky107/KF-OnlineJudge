@@ -19,6 +19,7 @@ from kf_oj.modules.submissions.models import Evaluation, SelfTest, Submission
 from kf_oj.modules.submissions.public import (
     AdmissionUnavailable,
     IdempotencyConflict,
+    JudgeReady,
     RejudgeConflict,
     SubmissionBusy,
     SubmissionUnavailable,
@@ -34,9 +35,11 @@ class SubmissionService:
         problems: ProblemPort,
         artifacts: ArtifactRepository,
         admission,
+        judge_ready: JudgeReady,
         administration: AdministrationPort | None = None,
     ):
         self.sessions, self.problems = sessions, problems
+        self.judge_ready = judge_ready
         self.artifacts, self.admission = artifacts, admission
         self.administration = administration
 
@@ -69,6 +72,7 @@ class SubmissionService:
         ).hexdigest()
         if self.admission is None:
             raise AdmissionUnavailable("judge")
+        ready = await self.judge_ready()
         async with self.sessions.begin() as session:
             # Bounded pending capacity and per-account idempotency serialize across API processes.
             # Two-key namespace is separate from artifact/slug advisory locks.
@@ -88,13 +92,15 @@ class SubmissionService:
                 if existing[0].request_digest != request_digest:
                     raise IdempotencyConflict("idempotency key belongs to another request")
                 return self._response(*existing)
-            await self._check_pending_capacity(session, principal.account_id)
             try:
                 version = await self.problems.for_submission(session, request.problem_version_id)
             except ProblemUnavailable:
                 raise AdmissionUnavailable("problem") from None
             if request.language not in version.languages:
                 raise AdmissionUnavailable("language")
+            if not ready:
+                raise AdmissionUnavailable("judge")
+            await self._check_pending_capacity(session, principal.account_id)
             # Bytes fsync before metadata/ref transaction. Rollback may leave collectable bytes,
             # but cannot leave an evaluation that refers to non-durable bytes.
             reference = await self.artifacts.put(session, source)

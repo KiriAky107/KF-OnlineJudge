@@ -86,8 +86,9 @@ function observedTime(milliseconds: number) {
       <section class="admin-real-panel">
         <h2>已配置节点（{{ status.workers.length }}）</h2>
         <p class="admin-muted">
-          全局并发上限 {{ status.max_concurrent_jobs }}，租约
-          {{ status.lease_seconds }} 秒。最近领取时间取自实际任务记录，在线状态未采集。
+          全局并发上限 {{ status.max_concurrent_jobs }}，租约 {{ status.lease_seconds }} 秒。{{
+            status.consumer_ready ? '有判题节点就绪' : '暂无就绪节点'
+          }}。最近领取时间取自实际任务记录。
         </p>
         <div v-if="status.workers.length" class="admin-table-scroll">
           <table>

@@ -54,6 +54,7 @@ class JudgeRetry(WireModel):
 
 class JudgeStatus(WireModel):
     schema_version: Version
+    consumer_ready: StrictBool = False
     max_concurrent_jobs: Slots
     lease_seconds: Annotated[int, Field(strict=True, ge=5, le=300)]
     counters: JudgeCounters

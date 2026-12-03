@@ -15,6 +15,7 @@ from uuid import UUID, uuid4
 
 import asyncpg
 import httpx
+from conftest import ready_consumer
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import create_async_engine
 from test_problems import import_fixture, platform_role
@@ -60,7 +61,8 @@ async def fixture(
             database_url=postgres_url,
             artifact_root=tmp_path / "artifacts",
             judge_admission=policy,
-        )
+        ),
+        judge_ready=ready_consumer,
     )
     url = make_url(postgres_url)
     c = await asyncpg.connect(

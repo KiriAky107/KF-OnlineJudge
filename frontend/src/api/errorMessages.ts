@@ -46,7 +46,7 @@ export const apiErrorMessages = new Map([
   ['submission service unavailable', '提交服务不可用。'],
   ['submission outside admission policy', '此评测任务不符合当前节点的运行要求。'],
   ['submission capability unavailable', '当前无法评测这份提交。'],
-  ['judge admission unavailable', '评测服务尚未就绪。'],
+  ['no ready judge worker', '当前未配置可用判题机，暂无法提交评测。'],
   ['submission language unavailable', '该题目不支持所选语言。'],
   ['idempotency request conflict', '本次请求凭据已用于另一份内容。'],
   ['pending submission capacity exhausted', '待评测任务已达到上限。'],

@@ -78,6 +78,7 @@ pub async fn snapshot(database: &Database) -> Result<ExecutionCounters> {
 #[cfg_attr(test, derive(serde::Deserialize))]
 pub struct JudgeStatus {
     schema_version: u8,
+    consumer_ready: bool,
     max_concurrent_jobs: u32,
     lease_seconds: u32,
     counters: ExecutionCounters,
@@ -179,7 +180,11 @@ async fn retry_claims(transaction: &Transaction<'_>) -> Result<(Vec<RetryClaim>,
     Ok((claims, truncated))
 }
 
-pub async fn judge_status(database: &Database, config: &Config) -> Result<JudgeStatus> {
+pub async fn judge_status(
+    database: &Database,
+    config: &Config,
+    consumer_ready: bool,
+) -> Result<JudgeStatus> {
     let mut session = database.session().await?;
     let transaction = read_transaction(&mut session.client).await?;
     let counters = counters(&transaction).await?;
@@ -188,6 +193,7 @@ pub async fn judge_status(database: &Database, config: &Config) -> Result<JudgeS
     transaction.commit().await?;
     Ok(JudgeStatus {
         schema_version: 1,
+        consumer_ready,
         max_concurrent_jobs: config.admission.max_concurrent_jobs(),
         lease_seconds: config.lease_seconds,
         counters,

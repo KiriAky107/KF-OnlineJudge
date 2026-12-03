@@ -3,7 +3,7 @@ from fastapi import HTTPException
 from kf_oj.modules.submissions.public import AdmissionUnavailable
 
 _ADMISSION_ERRORS = {
-    "judge": (503, "judge admission unavailable"),
+    "judge": (503, "no ready judge worker"),
     "problem": (404, "problem version unavailable"),
     "language": (422, "submission language unavailable"),
 }

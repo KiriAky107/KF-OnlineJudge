@@ -13,6 +13,11 @@ import pytest
 from sqlalchemy.engine import make_url
 
 
+async def ready_consumer():
+    """Admission input for fixtures which exercise already available judging."""
+    return True
+
+
 @pytest.fixture
 def postgres_url():
     admin = os.environ.get("KF_OJ_TEST_POSTGRES")

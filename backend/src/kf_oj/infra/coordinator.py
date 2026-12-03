@@ -50,6 +50,19 @@ class CoordinatorControl:
         except httpx.HTTPError:
             return False
 
+    async def consumer_ready(self) -> bool:
+        # Only the explicit readiness HEAD returns 204. An older GET-only
+        # coordinator can return 200 to HEAD without observing a consumer.
+        try:
+            async with timeout(2), httpx.AsyncClient(trust_env=False) as client:
+                response = await client.head(
+                    self.url + "/internal/operations/judges",
+                    headers={"Authorization": "Bearer " + self.token},
+                )
+                return response.status_code == 204
+        except (TimeoutError, httpx.HTTPError):
+            return False
+
     async def judge_status(self) -> JudgeStatus:
         headers = {"Authorization": "Bearer " + self.token, "Accept-Encoding": "identity"}
         try:

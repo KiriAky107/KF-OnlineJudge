@@ -1,5 +1,6 @@
 {
   "schema_version": 1,
+  "consumer_ready": true,
   "max_concurrent_jobs": 2,
   "lease_seconds": 120,
   "counters": {

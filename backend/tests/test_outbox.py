@@ -12,6 +12,7 @@ from uuid import uuid4
 
 import aio_pika
 import pytest
+from conftest import ready_consumer
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 from test_problems import import_fixture, platform_role
@@ -46,7 +47,8 @@ async def outbox_acceptance(postgres_url, tmp_path, monkeypatch):
             database_url=postgres_url,
             artifact_root=tmp_path / "artifacts",
             judge_admission=policy,
-        )
+        ),
+        judge_ready=ready_consumer,
     )
     broker = ConfirmedBroker(url)
     connection = await aio_pika.connect(url, timeout=5)

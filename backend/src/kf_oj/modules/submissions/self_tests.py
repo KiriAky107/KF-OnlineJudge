@@ -24,14 +24,23 @@ from kf_oj.modules.submissions.models import (
 from kf_oj.modules.submissions.public import (
     AdmissionUnavailable,
     IdempotencyConflict,
+    JudgeReady,
     SubmissionBusy,
     SubmissionUnavailable,
 )
 
 
 class SelfTestService:
-    def __init__(self, sessions, problems: ProblemPort, artifacts: ArtifactRepository, admission):
+    def __init__(
+        self,
+        sessions,
+        problems: ProblemPort,
+        artifacts: ArtifactRepository,
+        admission,
+        judge_ready: JudgeReady,
+    ):
         self.sessions, self.problems = sessions, problems
+        self.judge_ready = judge_ready
         self.artifacts, self.admission = artifacts, admission
 
     @staticmethod
@@ -125,6 +134,7 @@ class SelfTestService:
         ).hexdigest()
         if self.admission is None:
             raise AdmissionUnavailable("judge")
+        ready = await self.judge_ready()
         async with self.sessions.begin() as session:
             # Bounded pending capacity and per-account idempotency serialize across API processes.
             # Two-key namespace is separate from artifact/slug advisory locks.
@@ -143,6 +153,14 @@ class SelfTestService:
                 if existing[0].request_digest != request_digest:
                     raise IdempotencyConflict("idempotency key belongs to another request")
                 return self._response(*existing)
+            try:
+                version = await self.problems.for_self_test(session, request.problem_version_id)
+            except ProblemUnavailable:
+                raise AdmissionUnavailable("problem") from None
+            if request.language not in version.languages:
+                raise AdmissionUnavailable("language")
+            if not ready:
+                raise AdmissionUnavailable("judge")
             pending = ("queued", "claimed", "compiling", "running", "cancelling")
             total = await session.scalar(
                 select(func.count()).select_from(Evaluation).where(Evaluation.state.in_(pending))
@@ -163,12 +181,6 @@ class SelfTestService:
                 raise SubmissionBusy("account pending submission capacity exhausted")
             if total >= 64:
                 raise SubmissionBusy("pending submission capacity exhausted")
-            try:
-                version = await self.problems.for_self_test(session, request.problem_version_id)
-            except ProblemUnavailable:
-                raise AdmissionUnavailable("problem") from None
-            if request.language not in version.languages:
-                raise AdmissionUnavailable("language")
             sample_metadata = await self._sample_metadata(session, principal, request, input_bytes)
             # Bytes fsync before metadata/ref transaction. Rollback may leave collectable bytes,
             # but cannot leave an evaluation that refers to non-durable bytes.

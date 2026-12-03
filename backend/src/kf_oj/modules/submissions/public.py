@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal, Protocol
@@ -12,6 +13,9 @@ from kf_oj.contracts.submission_evidence import SubmissionCodeEvidence, Submissi
 
 class CancelUnavailable(ValueError):
     pass
+
+
+JudgeReady = Callable[[], Awaitable[bool]]
 
 
 class CancellationPort(Protocol):

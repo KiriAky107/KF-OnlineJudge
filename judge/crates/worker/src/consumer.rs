@@ -192,6 +192,7 @@ struct Remote {
     artifact_client: Client,
     base: String,
     service: String,
+    factory_status: Arc<Mutex<Option<(Instant, bool)>>>,
 }
 impl Remote {
     fn new(c: &Config) -> io::Result<Self> {
@@ -223,6 +224,7 @@ impl Remote {
             client,
             artifact_client,
             base: c.coordinator_url.trim_end_matches('/').into(),
+            factory_status: Arc::default(),
             service: c.service_token.expose_secret().into(),
         })
     }
@@ -262,10 +264,31 @@ impl Remote {
         }
         Ok(b)
     }
-    fn pending(&self) -> io::Result<Vec<Pending>> {
-        let r = self
+    fn factory_available(&self, socket: &Path) -> bool {
+        let mut cached = self.factory_status.lock().expect("factory status lock");
+        if let Some((at, ready)) = *cached
+            && at.elapsed() < Duration::from_secs(30)
+        {
+            return ready;
+        }
+        let ready = FactoryClient::new(socket.into())
+            .health()
+            .is_ok_and(|health| {
+                health.remaining_requests > 0 && health.remaining_lifetime_seconds > 0
+            });
+        *cached = Some((Instant::now(), ready));
+        ready
+    }
+    fn pending(&self, ready: bool) -> io::Result<Vec<Pending>> {
+        let request = self
             .client
-            .get(format!("{}/internal/pending-stops", self.base))
+            .get(format!("{}/internal/pending-stops", self.base));
+        let request = if ready {
+            request.header("x-judge-consumer-ready", "1")
+        } else {
+            request
+        };
+        let r = request
             .bearer_auth(&self.service)
             .send()
             .map_err(|_| transport_error("coordinator_pending", "send"))?;
@@ -282,7 +305,7 @@ impl Remote {
         Ok(v)
     }
     fn reconcile(&self, c: &Config) -> io::Result<bool> {
-        let pending = self.pending()?;
+        let pending = self.pending(false)?;
         if pending.is_empty() {
             return Ok(true);
         }
@@ -757,17 +780,17 @@ async fn bounded<T>(
 }
 // Recovery drains the whole factory and staging tree. It must never overlap
 // another slot's claim/execution, including the gap between sandbox stages.
-fn reconcile_idle(c: &Config, r: &Remote, gate: &RwLock<()>) -> io::Result<bool> {
+fn reconcile_idle(c: &Config, r: &Remote, gate: &RwLock<()>, ready: bool) -> io::Result<bool> {
     // An idle consumer must not wait for a long-running sibling when there
     // is nothing to recover. Recheck under the exclusive gate before recovery.
-    if r.pending()?.is_empty() {
+    if r.pending(ready)?.is_empty() {
         return Ok(true);
     }
     let _idle = gate.write().map_err(|_| error())?;
     r.reconcile(c)
 }
 async fn consume(c: &Config, r: &Remote, stop: &AtomicBool, gate: &RwLock<()>) -> io::Result<()> {
-    if !reconcile_idle(c, r, gate)? {
+    if !reconcile_idle(c, r, gate, false)? {
         return Err(error());
     }
     let connection = bounded(
@@ -819,7 +842,7 @@ async fn consume(c: &Config, r: &Remote, stop: &AtomicBool, gate: &RwLock<()>) -
         let delivery = tokio::time::timeout(Duration::from_secs(1), consumer.next()).await;
         let delivery = match delivery {
             Err(_) => {
-                if !reconcile_idle(c, r, gate)? {
+                if !reconcile_idle(c, r, gate, r.factory_available(&c.socket))? {
                     return Err(error());
                 }
                 continue;
@@ -849,7 +872,7 @@ async fn consume(c: &Config, r: &Remote, stop: &AtomicBool, gate: &RwLock<()>) -
                     decode_wire(&Remote::bytes(grant, MAX_WIRE_BYTES)?).map_err(|_| error())?;
                 let result = execute(c, r, g.into(), stop);
                 drop(active);
-                if result.is_err() && !reconcile_idle(c, r, gate)? {
+                if result.is_err() && !reconcile_idle(c, r, gate, false)? {
                     return Err(error());
                 }
                 // If report was unconfirmed, DB expiry/recovery owns the next notification.
@@ -1489,6 +1512,7 @@ mod tests {
                 .build()
                 .unwrap();
             let remote = Remote {
+                factory_status: Arc::default(),
                 artifact_client: client.clone(),
                 client,
                 base,
