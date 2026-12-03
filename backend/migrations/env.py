@@ -19,6 +19,7 @@ from kf_oj.modules.learning import (  # noqa: F401
     mistake_models,
 )
 from kf_oj.modules.learning import models as training_models  # noqa: F401
+from kf_oj.modules.notifications import models as notification_models  # noqa: F401
 from kf_oj.modules.operations import models as operations_models  # noqa: F401
 from kf_oj.modules.problems import import_models, learning_models, maintenance_models  # noqa: F401
 from kf_oj.modules.problems import models as problem_models  # noqa: F401

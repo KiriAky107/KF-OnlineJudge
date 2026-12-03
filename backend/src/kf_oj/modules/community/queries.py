@@ -73,6 +73,14 @@ def _posts(*, detail=False):
     )
 
 
+async def visible_post_titles(db: AsyncSession, post_ids: set[UUID]) -> dict[UUID, str]:
+    query = _visible_posts(
+        select(Post.id, Post.title).where(Post.id.in_(post_ids)),
+        public_version_titles().subquery(),
+    )
+    return {post_id: title for post_id, title in await db.execute(query)}
+
+
 async def post_detail(db: AsyncSession, post_id: UUID) -> DiscussionDetail:
     row = (await db.execute(_posts(detail=True).where(Post.id == post_id))).mappings().one_or_none()
     if row is None:

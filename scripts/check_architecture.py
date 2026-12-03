@@ -26,6 +26,10 @@ PYTHON_ALLOWED = {
 }
 
 
+# Inbox reads use its own projection and account identifiers from the API.
+PYTHON_MODULE_LEAVES = {"notifications"}
+
+
 def imports(tree: ast.AST, package: str):
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
@@ -61,7 +65,13 @@ def python_violations() -> list[str]:
                 violations.append(f"{path.relative_to(ROOT)}: {layer} cannot import {target}")
             elif layer == "modules" and parts[1] == "modules" and len(parts) >= 3:
                 own_module = relative.parts[1]
-                if parts[2] != own_module and (len(parts) < 4 or parts[3] != "public"):
+                if parts[2] == own_module:
+                    continue
+                if own_module in PYTHON_MODULE_LEAVES:
+                    violations.append(
+                        f"{path.relative_to(ROOT)}: {own_module} cannot import {target}"
+                    )
+                elif len(parts) < 4 or parts[3] != "public":
                     violations.append(
                         f"{path.relative_to(ROOT)}: cross-module import must use public.py: "
                         f"{target}"

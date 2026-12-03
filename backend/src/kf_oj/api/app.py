@@ -23,6 +23,7 @@ from kf_oj.api.v1.contest_schedule import router as contest_schedule_router
 from kf_oj.api.v1.editor import router as editor_router
 from kf_oj.api.v1.identity import router as identity_router
 from kf_oj.api.v1.learning import router as learning_router
+from kf_oj.api.v1.notifications import router as notifications_router
 from kf_oj.api.v1.problems import router as problems_router
 from kf_oj.api.v1.router import router
 from kf_oj.api.v1.self_tests import router as self_test_router
@@ -52,6 +53,7 @@ from kf_oj.modules.learning.hint_policy import HintPolicy
 from kf_oj.modules.learning.observations import LearningObservations
 from kf_oj.modules.learning.public import AGENT_TOOL_SCOPES
 from kf_oj.modules.learning.service import LearningService
+from kf_oj.modules.notifications.service import NotificationInbox
 from kf_oj.modules.operations.queries import MaintenanceAuditQueries
 from kf_oj.modules.operations.service import MaintenanceAudit
 from kf_oj.modules.problems.imports import ProblemImports
@@ -109,6 +111,7 @@ def create_app(
                 app.state.judge_ready = judge_ready or consumer_ready
                 app.state.practice_statistics = PracticeStatistics(app.state.sessions)
                 app.state.community = CommunityService(app.state.sessions, app.state.identity)
+                app.state.notification_inbox = NotificationInbox(app.state.sessions)
                 app.state.teams = TeamService(app.state.sessions, app.state.identity)
                 app.state.submission_performance = SubmissionPerformanceQueries(app.state.sessions)
                 app.state.contest_ratings = ContestRatings(app.state.sessions, app.state.identity)
@@ -232,6 +235,7 @@ def create_app(
             app.state.coordinator = None
             app.state.practice_statistics = None
             app.state.community = None
+            app.state.notification_inbox = None
             app.state.teams = None
             app.state.identity = None
             app.state.problems = None
@@ -292,6 +296,7 @@ def create_app(
     app.include_router(router, prefix="/api/v1")
     app.include_router(site_router, prefix="/api/v1")
     app.include_router(community_router, prefix="/api/v1")
+    app.include_router(notifications_router, prefix="/api/v1")
     app.include_router(contest_rating_router, prefix="/api/v1")
     app.include_router(contest_schedule_router, prefix="/api/v1")
     app.include_router(editor_router, prefix="/api/v1")

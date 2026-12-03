@@ -3,6 +3,7 @@ import { t } from '../i18n'
 import AccountAvatar from '../components/AccountAvatar.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import NotificationBell from '../components/NotificationBell.vue'
 import LocaleToggle from '../components/LocaleToggle.vue'
 import ThemeToggle from '../components/ThemeToggle.vue'
 import UiIcon from '../components/UiIcon.vue'
@@ -106,6 +107,7 @@ const showFloatingAssistant = computed(
         <div class="header-account">
           <LocaleToggle />
           <ThemeToggle />
+          <NotificationBell v-if="user" :key="user.id" />
           <details
             v-if="user"
             ref="accountMenu"

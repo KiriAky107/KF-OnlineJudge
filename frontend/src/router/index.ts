@@ -109,6 +109,17 @@ export const router = createRouter({
       component: () => import('../views/RankingsView.vue'),
     },
     {
+      path: '/notifications',
+      redirect: { name: 'notifications', params: { category: 'comment' } },
+    },
+    {
+      path: '/notifications/:category(comment|reply|like|system|message)',
+      name: 'notifications',
+      meta: { title: '通知中心' },
+      props: true,
+      component: () => import('../views/NotificationsView.vue'),
+    },
+    {
       path: '/discussions',
       meta: { title: '讨论' },
       component: () => import('../views/DiscussionView.vue'),
@@ -188,6 +199,7 @@ router.beforeEach(async (to) => {
   if (to.path === '/about' && to.hash === '#system') return '/about/developers#system'
   if (
     to.name === 'profile-notes' ||
+    to.name === 'notifications' ||
     to.path === '/submissions' ||
     to.path.startsWith('/submissions/') ||
     to.path === '/logout'

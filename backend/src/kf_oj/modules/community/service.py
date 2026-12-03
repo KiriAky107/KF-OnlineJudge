@@ -35,6 +35,7 @@ from kf_oj.contracts.site import (
 from kf_oj.infra.raster import normalize_raster
 from kf_oj.modules.contests.public import has_active_participation
 from kf_oj.modules.identity.public import AdministrationPort, Principal
+from kf_oj.modules.notifications.public import record_discussion_notification
 from kf_oj.modules.problems.public import public_version_titles, published_by
 
 from .models import (
@@ -55,6 +56,7 @@ from .queries import (
     post_detail,
     posts_page,
     tag_options,
+    visible_post_titles,
 )
 
 
@@ -292,6 +294,15 @@ class CommunityService:
                 )
             return post
 
+    async def notification_post_titles(
+        self, viewer_id: UUID, post_ids: set[UUID]
+    ) -> dict[UUID, str]:
+        try:
+            async with self._discussion_session(viewer_id) as db:
+                return await visible_post_titles(db, post_ids)
+        except CommunityPermissionDenied:
+            return {}
+
     async def comments(
         self,
         post_id: UUID,
@@ -398,7 +409,7 @@ class CommunityService:
         async with self._discussion_session(principal.account_id) as db:
             await self._require_posting(db, principal)
             await _lock_author(db, author)
-            await _post(db, post_id)
+            post = await _post(db, post_id)
             reply = await db.scalar(
                 select(Reply).where(Reply.id == comment_id).with_for_update(read=True)
             )
@@ -415,6 +426,14 @@ class CommunityService:
                     body=body.body,
                 )
                 db.add(reply)
+                record_discussion_notification(
+                    db,
+                    "reply" if target else "comment",
+                    recipient_id=target.author_id if target else post.author_id,
+                    actor_id=author,
+                    actor_name=principal.username,
+                    post_id=post.id,
+                )
                 await db.flush()
             else:
                 if reply.hidden_at is not None:
@@ -462,13 +481,23 @@ class CommunityService:
         async with self._discussion_session(principal.account_id) as db:
             await self._require_posting(db, principal)
             await _post(db, post_id)
-            await _reply(db, post_id, comment_id)
+            reply = await _reply(db, post_id, comment_id)
             if liked:
-                await db.execute(
+                added = await db.scalar(
                     insert(CommentLike)
                     .values(comment_id=comment_id, account_id=principal.account_id)
                     .on_conflict_do_nothing()
+                    .returning(CommentLike.comment_id)
                 )
+                if added is not None:
+                    record_discussion_notification(
+                        db,
+                        "like",
+                        recipient_id=reply.author_id,
+                        actor_id=principal.account_id,
+                        actor_name=principal.username,
+                        post_id=post_id,
+                    )
             else:
                 await db.execute(
                     delete(CommentLike).where(
