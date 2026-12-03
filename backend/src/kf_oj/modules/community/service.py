@@ -20,12 +20,20 @@ from kf_oj.contracts.community import (
     EditDiscussion,
     EditDiscussionComment,
 )
-from kf_oj.contracts.site import AdminNotice, AdminNoticePage, SaveNotice, SiteNotice
+from kf_oj.contracts.site import (
+    AdminNotice,
+    AdminNoticePage,
+    AdminSlide,
+    CarouselSlide,
+    SaveNotice,
+    SaveSlide,
+    SiteNotice,
+)
 from kf_oj.modules.contests.public import has_active_participation
 from kf_oj.modules.identity.public import AdministrationPort, Principal
 from kf_oj.modules.problems.public import public_version_titles
 
-from .models import CommentLike, Notice, PreviousPost, PreviousReply
+from .models import CommentLike, Notice, PreviousPost, PreviousReply, Slide
 from .models import DiscussionPost as Post
 from .models import DiscussionReply as Reply
 from .queries import ResourceUnavailable, comment_detail, comments_page, post_detail, posts_page
@@ -107,6 +115,30 @@ class CommunityService:
     def __init__(self, sessions: async_sessionmaker[AsyncSession], identity: AdministrationPort):
         self.sessions = sessions
         self.identity = identity
+
+    async def carousel(self) -> tuple[CarouselSlide, ...]:
+        query = select(Slide).where(Slide.visible).order_by(Slide.position, Slide.id)
+        async with self.sessions() as db:
+            return tuple(
+                CarouselSlide.model_validate(row, from_attributes=True)
+                for row in await db.scalars(query)
+            )
+
+    async def admin_carousel(self, principal: Principal) -> tuple[AdminSlide, ...]:
+        async with self.sessions.begin() as db:
+            await self.identity.require_administrator(db, principal)
+            rows = await db.scalars(select(Slide).order_by(Slide.position, Slide.id))
+            return tuple(AdminSlide.model_validate(row, from_attributes=True) for row in rows)
+
+    async def save_slide(self, principal: Principal, slide_id: UUID, content: SaveSlide) -> None:
+        values = content.model_dump()
+        async with self.sessions.begin() as db:
+            await self.identity.require_administrator(db, principal)
+            await db.execute(
+                insert(Slide)
+                .values(id=slide_id, **values)
+                .on_conflict_do_update(index_elements=[Slide.id], set_=values)
+            )
 
     async def notices(self, limit: int) -> tuple[SiteNotice, ...]:
         query = (

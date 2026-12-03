@@ -4,6 +4,43 @@
  */
 
 export interface paths {
+    "/api/v1/admin/carousel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Admin Carousel */
+        get: operations["admin_carousel_api_v1_admin_carousel_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/carousel/{slide_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Save Slide
+         * @description Create or replace a slide, including its position and visibility.
+         */
+        put: operations["save_slide_api_v1_admin_carousel__slide_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/contest-schedules": {
         parameters: {
             query?: never;
@@ -649,6 +686,26 @@ export interface paths {
         put?: never;
         /** Register */
         post: operations["register_api_v1_auth_register_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/carousel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Carousel
+         * @description Visible home slides ordered by position, then UUID.
+         */
+        get: operations["carousel_api_v1_carousel_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2362,6 +2419,22 @@ export interface components {
             /** Next Offset */
             next_offset: number | null;
         };
+        /** AdminSlide */
+        AdminSlide: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Image Url */
+            image_url: string;
+            /** Position */
+            position: number;
+            /** Title */
+            title: string;
+            /** Visible */
+            visible: boolean;
+        };
         /** AgentConversationPage */
         AgentConversationPage: {
             /**
@@ -2661,6 +2734,18 @@ export interface components {
             slug: string;
             /** Statement */
             statement: string;
+            /** Title */
+            title: string;
+        };
+        /** CarouselSlide */
+        CarouselSlide: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Image Url */
+            image_url: string;
             /** Title */
             title: string;
         };
@@ -5371,6 +5456,17 @@ export interface components {
             /** Visible */
             visible: boolean;
         };
+        /** SaveSlide */
+        SaveSlide: {
+            /** Image Url */
+            image_url: string;
+            /** Position */
+            position: number;
+            /** Title */
+            title: string;
+            /** Visible */
+            visible: boolean;
+        };
         /**
          * SelfTestComparisonCount
          * @description Public-sample self-tests with final reports, grouped by verified diagnostic linkage.
@@ -6808,6 +6904,87 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    admin_carousel_api_v1_admin_carousel_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminSlide"][];
+                };
+            };
+            /** @description Session required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Administrator required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    save_slide_api_v1_admin_carousel__slide_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slide_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveSlide"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Session required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Administrator, trusted origin and session CSRF token required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     publish_api_v1_admin_contest_schedules_post: {
         parameters: {
             query?: never;
@@ -8186,6 +8363,26 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    carousel_api_v1_carousel_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CarouselSlide"][];
+                };
             };
         };
     };

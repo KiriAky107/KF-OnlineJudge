@@ -7,10 +7,13 @@ from kf_oj.api.dependencies import current_principal
 from kf_oj.api.v1.community import Community, Writer
 from kf_oj.contracts.site import (
     AdminNoticePage,
+    AdminSlide,
+    CarouselSlide,
     PracticeDay,
     RankingOrder,
     RankingPage,
     SaveNotice,
+    SaveSlide,
     SiteNotice,
 )
 from kf_oj.modules.identity.public import AdministrationDenied, Principal
@@ -96,3 +99,43 @@ async def save_notice(
         await community.save_notice(principal, notice_id, body)
     except AdministrationDenied:
         raise HTTPException(403, "site notice requires administrator access") from None
+
+
+@router.get("/carousel")
+async def carousel(community: Community) -> tuple[CarouselSlide, ...]:
+    """Visible home slides ordered by position, then UUID."""
+    return await community.carousel()
+
+
+@router.get(
+    "/admin/carousel",
+    responses={
+        401: {"description": "Session required"},
+        403: {"description": "Administrator required"},
+    },
+)
+async def admin_carousel(
+    principal: Annotated[Principal, Depends(current_principal)], community: Community
+) -> tuple[AdminSlide, ...]:
+    try:
+        return await community.admin_carousel(principal)
+    except AdministrationDenied:
+        raise HTTPException(403, "administrator required") from None
+
+
+@router.put(
+    "/admin/carousel/{slide_id}",
+    status_code=204,
+    responses={
+        401: {"description": "Session required"},
+        403: {"description": "Administrator, trusted origin and session CSRF token required"},
+    },
+)
+async def save_slide(
+    slide_id: UUID, body: SaveSlide, principal: Writer, community: Community
+) -> None:
+    """Create or replace a slide, including its position and visibility."""
+    try:
+        await community.save_slide(principal, slide_id, body)
+    except AdministrationDenied:
+        raise HTTPException(403, "administrator required") from None

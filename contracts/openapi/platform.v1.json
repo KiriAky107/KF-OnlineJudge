@@ -104,6 +104,48 @@
         "title": "AdminNoticePage",
         "type": "object"
       },
+      "AdminSlide": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "image_url": {
+            "maxLength": 2048,
+            "pattern": "^(https://[^/\\s\\\\]+|/[^/\\s\\\\])[^\\s\\\\\\x00]*$",
+            "title": "Image Url",
+            "type": "string"
+          },
+          "position": {
+            "maximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "Position",
+            "type": "integer"
+          },
+          "title": {
+            "maxLength": 80,
+            "minLength": 1,
+            "pattern": "^[^\\x00]*$",
+            "title": "Title",
+            "type": "string"
+          },
+          "visible": {
+            "title": "Visible",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "title",
+          "image_url",
+          "position",
+          "visible",
+          "id"
+        ],
+        "title": "AdminSlide",
+        "type": "object"
+      },
       "AgentConversationPage": {
         "additionalProperties": false,
         "properties": {
@@ -1003,6 +1045,36 @@
           "case_count"
         ],
         "title": "CandidatePreview",
+        "type": "object"
+      },
+      "CarouselSlide": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "image_url": {
+            "maxLength": 2048,
+            "pattern": "^(https://[^/\\s\\\\]+|/[^/\\s\\\\])[^\\s\\\\\\x00]*$",
+            "title": "Image Url",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 80,
+            "minLength": 1,
+            "pattern": "^[^\\x00]*$",
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "image_url",
+          "id"
+        ],
+        "title": "CarouselSlide",
         "type": "object"
       },
       "CatalogOverview": {
@@ -8197,6 +8269,42 @@
         "title": "SaveNotice",
         "type": "object"
       },
+      "SaveSlide": {
+        "additionalProperties": false,
+        "properties": {
+          "image_url": {
+            "maxLength": 2048,
+            "pattern": "^(https://[^/\\s\\\\]+|/[^/\\s\\\\])[^\\s\\\\\\x00]*$",
+            "title": "Image Url",
+            "type": "string"
+          },
+          "position": {
+            "maximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "Position",
+            "type": "integer"
+          },
+          "title": {
+            "maxLength": 80,
+            "minLength": 1,
+            "pattern": "^[^\\x00]*$",
+            "title": "Title",
+            "type": "string"
+          },
+          "visible": {
+            "title": "Visible",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "title",
+          "image_url",
+          "position",
+          "visible"
+        ],
+        "title": "SaveSlide",
+        "type": "object"
+      },
       "SelfTestComparisonCount": {
         "additionalProperties": false,
         "description": "Public-sample self-tests with final reports, grouped by verified diagnostic linkage.\n\nA comparison requires a successful execution, matching attempt and case, and complete\ncaptured stdout without truncation or UTF-8 replacement characters. The expected digest\nis fixed when the server binds the public sample. Direct samples have no verified link.",
@@ -12101,6 +12209,90 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/admin/carousel": {
+      "get": {
+        "operationId": "admin_carousel_api_v1_admin_carousel_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AdminSlide"
+                  },
+                  "title": "Response Admin Carousel Api V1 Admin Carousel Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Session required"
+          },
+          "403": {
+            "description": "Administrator required"
+          }
+        },
+        "summary": "Admin Carousel",
+        "tags": [
+          "site"
+        ]
+      }
+    },
+    "/api/v1/admin/carousel/{slide_id}": {
+      "put": {
+        "description": "Create or replace a slide, including its position and visibility.",
+        "operationId": "save_slide_api_v1_admin_carousel__slide_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slide_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Slide Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveSlide"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Session required"
+          },
+          "403": {
+            "description": "Administrator, trusted origin and session CSRF token required"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Slide",
+        "tags": [
+          "site"
+        ]
+      }
+    },
     "/api/v1/admin/contest-schedules": {
       "post": {
         "operationId": "publish_api_v1_admin_contest_schedules_post",
@@ -14073,6 +14265,32 @@
         "summary": "Register",
         "tags": [
           "identity"
+        ]
+      }
+    },
+    "/api/v1/carousel": {
+      "get": {
+        "description": "Visible home slides ordered by position, then UUID.",
+        "operationId": "carousel_api_v1_carousel_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CarouselSlide"
+                  },
+                  "title": "Response Carousel Api V1 Carousel Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Carousel",
+        "tags": [
+          "site"
         ]
       }
     },

@@ -9,6 +9,7 @@ import { displayTime } from '../lib/presentation'
 import PanelCard from '../components/PanelCard.vue'
 import ProblemTable from '../components/ProblemTable.vue'
 import SubmissionChart from '../components/SubmissionChart.vue'
+import HomeCarousel from '../components/HomeCarousel.vue'
 import TagSphere from '../components/TagSphere.vue'
 import UiIcon from '../components/UiIcon.vue'
 
@@ -29,6 +30,7 @@ function useSection<T>(load: () => Promise<T>) {
   return section
 }
 
+const carousel = useSection(async () => unwrap(await api.GET('/api/v1/carousel', { signal })))
 const notices = useSection(async () => unwrap(await api.GET('/api/v1/notices', { signal })))
 const activity = useSection(async () =>
   unwrap(await api.GET('/api/v1/submissions/weekly-activity', { signal })),
@@ -62,24 +64,8 @@ function focusNoticeControl(panel: Element) {
 </script>
 <template>
   <div class="practice-home">
-    <header class="practice-hero">
-      <div>
-        <h1>练习中心</h1>
-        <p v-if="overview.data" class="muted">
-          {{ overview.data.problem_count }} 道公开题目 ·
-          {{ Object.keys(overview.data.tag_counts).length }} 个标签
-        </p>
-        <div class="practice-actions">
-          <RouterLink class="el-button el-button--primary" to="/problems"
-            >开始解题 <UiIcon name="arrow"
-          /></RouterLink>
-          <RouterLink class="text-link" to="/trainings"
-            >浏览训练题单 <UiIcon name="arrow"
-          /></RouterLink>
-        </div>
-      </div>
-      <img src="/images/practice-space.svg" alt="" />
-    </header>
+    <HomeCarousel :slides="carousel.data ?? []" :overview="overview.data" />
+    <p v-if="carousel.error" role="alert">{{ carousel.error }}</p>
     <section class="practice-announcements panel" aria-label="站内公告">
       <header class="panel-heading">
         <h2><UiIcon name="bell" />站内公告</h2>
@@ -208,26 +194,6 @@ function focusNoticeControl(panel: Element) {
   display: grid;
   gap: 16px;
 }
-.practice-hero {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 22px;
-  padding: 20px clamp(18px, 3vw, 44px);
-  border: 1px solid var(--line);
-  border-radius: 16px;
-  background: linear-gradient(110deg, var(--surface) 35%, var(--accent-bg));
-}
-.practice-hero h1 {
-  color: var(--strong-ink);
-  font-size: clamp(24px, 3vw, 36px);
-  margin: 0 0 6px;
-}
-.practice-hero img {
-  width: min(38%, 290px);
-  max-height: 145px;
-}
-.practice-actions,
 .practice-links {
   display: flex;
   align-items: center;
@@ -365,9 +331,6 @@ function focusNoticeControl(panel: Element) {
 @media (max-width: 760px) {
   .practice-row {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .practice-hero img {
-    display: none;
   }
 }
 </style>

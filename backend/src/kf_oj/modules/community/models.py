@@ -89,3 +89,13 @@ class Notice(CreatedAt, Base):
     category: Mapped[str] = mapped_column(String(32))
     body: Mapped[str] = mapped_column(String(4000))
     visible: Mapped[bool]
+
+
+class Slide(Base):
+    __tablename__ = "site_carousel"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    title: Mapped[str] = mapped_column(String(80))
+    image_url: Mapped[str] = mapped_column(String(2048))
+    position: Mapped[int]
+    visible: Mapped[bool]

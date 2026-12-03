@@ -2,7 +2,7 @@ from datetime import date
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import AwareDatetime, StringConstraints
+from pydantic import AwareDatetime, Field, StringConstraints
 
 from kf_oj.contracts.judging import WireModel
 
@@ -65,3 +65,29 @@ class AdminNotice(SiteNotice):
 class AdminNoticePage(WireModel):
     items: tuple[AdminNotice, ...]
     next_offset: int | None
+
+
+class SlideContent(WireModel):
+    title: Annotated[
+        str,
+        StringConstraints(
+            strip_whitespace=True, min_length=1, max_length=80, pattern=r"^[^\x00]*$"
+        ),
+    ]
+    image_url: Annotated[
+        str,
+        StringConstraints(max_length=2048, pattern=r"^(https://[^/\s\\]+|/[^/\s\\])[^\s\\\x00]*$"),
+    ]
+
+
+class CarouselSlide(SlideContent):
+    id: UUID
+
+
+class SaveSlide(SlideContent):
+    position: Annotated[int, Field(ge=0, le=2147483647)]
+    visible: bool
+
+
+class AdminSlide(SaveSlide):
+    id: UUID
