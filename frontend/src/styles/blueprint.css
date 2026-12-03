@@ -305,6 +305,7 @@
   margin-left: auto;
 }
 .admin-app-nav {
+  overflow-y: auto;
   position: fixed;
   left: 0;
   top: 80px;
@@ -480,5 +481,48 @@
   .footer-inner,
   .footer-bottom {
     width: calc(100% - 36px);
+  }
+}
+
+/* Route changes keep the new view available for navigation and focus immediately. */
+@media (prefers-reduced-motion: no-preference) {
+  .route-view,
+  details[open] > :not(summary),
+  .notice-enter-active {
+    animation: view-enter 150ms ease-out;
+  }
+  .notice-leave-active {
+    transition: opacity 80ms ease-in;
+  }
+  .notice-leave-to {
+    opacity: 0;
+  }
+  :where(button, summary, .main-nav a, .admin-app-nav a, .text-link) {
+    transition:
+      color 120ms ease,
+      background-color 120ms ease,
+      border-color 120ms ease;
+  }
+  .disclosure-chevron {
+    transition: transform 140ms ease-out;
+  }
+}
+@keyframes view-enter {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
   }
 }

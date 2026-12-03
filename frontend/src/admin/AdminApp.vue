@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import RouteOutlet from '../components/RouteOutlet.vue'
 import { useRoute, useRouter } from 'vue-router'
 import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { useSession } from '../composables/useSession'
@@ -75,9 +76,7 @@ onUnmounted(() => {
       </nav>
       <main class="admin-app-main">
         <p v-if="identityError" class="admin-feedback" role="alert">{{ identityError }}</p>
-        <RouterView v-slot="{ Component, route: currentRoute }"
-          ><component :is="Component" :key="currentRoute.path"
-        /></RouterView>
+        <RouteOutlet />
       </main>
       <footer class="admin-app-footer">
         KF OnlineJudge / 管理控制台<span>已接通题目维护和技能审核</span>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import RouteOutlet from './components/RouteOutlet.vue'
 import AppLayout from './layouts/AppLayout.vue'
 import zhCn from 'element-plus/es/locale/lang/zh-cn'
 </script>
@@ -6,9 +7,7 @@ import zhCn from 'element-plus/es/locale/lang/zh-cn'
 <template>
   <el-config-provider :locale="zhCn">
     <AppLayout>
-      <RouterView v-slot="{ Component, route }">
-        <component :is="Component" :key="route.path" />
-      </RouterView>
+      <RouteOutlet />
     </AppLayout>
   </el-config-provider>
 </template>
