@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { showActionError } from '../lib/actionError'
+import { useRoute } from 'vue-router'
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { api } from '../api/client'
 import type { components } from '../api/generated/schema'
@@ -76,7 +77,11 @@ function toggle({ id, title, category, body, visible }: Notice) {
     offset.value,
   )
 }
-onMounted(() => load(0))
+const route = useRoute()
+onMounted(() => {
+  if (route.query.new) edit()
+  void load(0)
+})
 onBeforeUnmount(() => controller.abort())
 </script>
 <template>

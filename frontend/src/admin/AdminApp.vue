@@ -4,7 +4,7 @@ import RouteProgress from '../components/RouteProgress.vue'
 import AccountName from '../components/AccountName.vue'
 import RouteOutlet from '../components/RouteOutlet.vue'
 import { useRoute, useRouter } from 'vue-router'
-import { onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useSession } from '../composables/useSession'
 import { clearIntents } from './intents'
 import { canOpenSection } from './roles'
@@ -12,11 +12,25 @@ import { errorText } from '../api/transport'
 import zhCn from 'element-plus/es/locale/lang/zh-cn'
 import ThemeToggle from '../components/ThemeToggle.vue'
 import UiIcon from '../components/UiIcon.vue'
-import { adminSections } from './navigation'
+import { adminGroups } from './navigation'
 const route = useRoute(),
   router = useRouter(),
   session = useSession()
 const identityError = ref('')
+const groups = computed(() =>
+  adminGroups
+    .map((group) => ({
+      ...group,
+      sections: group.sections.filter((s) => canOpenSection(session.user.value?.role, s.id)),
+    }))
+    .filter((group) => group.sections.length),
+)
+const sectionId = computed(() => route.path.split('/')[1] || 'overview')
+const group = computed(() =>
+  groups.value.find((g) => g.sections.some((s) => s.id === sectionId.value)),
+)
+const section = computed(() => group.value?.sections.find((s) => s.id === sectionId.value))
+const child = computed(() => route.meta.title)
 watch(session.user, (user) => {
   if (!user) {
     clearIntents()
@@ -64,7 +78,7 @@ onUnmounted(() => {
           ><span class="brand-mark">KF.</span
           ><span class="brand-name">管理控制台<small>ADMIN CONSOLE</small></span></a
         >
-        <span class="admin-app-label">管理权限由服务端核验</span>
+
         <button v-if="session.user.value" class="admin-signout" @click="logout">
           退出
           <AccountName
@@ -75,27 +89,34 @@ onUnmounted(() => {
         <ThemeToggle />
         <a href="/" class="admin-return">返回前台 <UiIcon name="arrow" /></a>
       </header>
-      <nav class="admin-app-nav" aria-label="管理导航">
-        <RouterLink
-          v-for="section in adminSections.filter((item) =>
-            canOpenSection(session.user.value?.role, item.id),
-          )"
-          :key="section.id"
-          :to="section.id === 'overview' ? '/' : '/' + section.id"
-          :aria-label="section.title"
-          :class="{
-            active: (route.path.split('/')[1] || 'overview') === section.id,
-          }"
-          ><UiIcon :name="section.icon" /><span>{{ section.title }}</span></RouterLink
-        >
+      <nav v-if="!route.meta.public" class="admin-app-nav" aria-label="管理导航">
+        <section v-for="item in groups" :key="item.title" :aria-label="item.title">
+          <h2>{{ item.title }}</h2>
+          <RouterLink
+            v-for="link in item.sections"
+            :key="link.id"
+            :aria-label="link.title"
+            :title="link.title"
+            :to="link.id === 'overview' ? '/' : '/' + link.id"
+            :class="{ active: sectionId === link.id }"
+          >
+            <UiIcon :name="link.icon" /><span>{{ link.title }}</span>
+          </RouterLink>
+        </section>
       </nav>
-      <main class="admin-app-main">
+      <main class="admin-app-main" :class="{ 'public-entry': route.meta.public }">
+        <nav v-if="section && !route.meta.public" class="admin-breadcrumb" aria-label="面包屑">
+          <RouterLink to="/">管理控制台</RouterLink><span>/</span>
+          <template v-if="group?.title !== section.title"
+            >{{ group?.title }} <span>/</span></template
+          >
+          <RouterLink v-if="child" :to="'/' + section.id">{{ section.title }}</RouterLink
+          ><template v-else>{{ section.title }}</template>
+          <template v-if="child"><span>/</span>{{ child }}</template>
+        </nav>
         <p v-if="identityError" class="admin-feedback" role="alert">{{ identityError }}</p>
         <RouteOutlet />
       </main>
-      <footer class="admin-app-footer">
-        KF OnlineJudge / 管理控制台<span>已接通题目维护和技能审核</span>
-      </footer>
     </div>
   </el-config-provider>
 </template>

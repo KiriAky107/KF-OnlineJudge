@@ -17,7 +17,7 @@ async function login() {
   try {
     await session.login(username.value, password.value)
     await router.replace(
-      hasMaintenance(session.user.value) ? loginReturn(route.query.next) : '/forbidden',
+      hasMaintenance(session.user.value) ? loginReturn(route.query.next, '/') : '/forbidden',
     )
   } catch (e) {
     showActionError(e)
