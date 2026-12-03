@@ -28,6 +28,11 @@ export const adminRouter = createRouter({
     { path: '/settings', component: () => import('./AdminSmtp.vue') },
     { path: '/contests', component: () => import('./AdminContestSettlement.vue') },
     { path: '/problem-difficulties', component: () => import('./AdminDifficultyLevels.vue') },
+    {
+      path: '/problems/new',
+      meta: { title: '新建题目' },
+      component: () => import('./AdminProblemCreate.vue'),
+    },
     { path: '/problems', component: () => import('./AdminProblems.vue') },
     {
       path: '/problems/:id/edit',

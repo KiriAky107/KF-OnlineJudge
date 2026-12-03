@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { visibilityNames, type Visibility } from './problemSettings'
 import { showActionError } from '../lib/actionError'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useSession } from '../composables/useSession'
@@ -9,7 +10,9 @@ import {
   type Version,
   type AuditEvent,
 } from '../api/adminProblems'
-import { ApiError, errorText } from '../api/transport'
+import type { components } from '../api/generated/schema'
+import { api as platform } from '../api/client'
+import { ApiError, errorText, csrfHeaders, unwrap } from '../api/transport'
 import { boundedPoll } from '../api/polling'
 import { auditActionLabels, importFailureLabels, importStateLabels } from './presentation'
 import StatementMarkdown from '../components/StatementMarkdown.vue'
@@ -28,6 +31,7 @@ import {
   type MutationIntent,
 } from './intents'
 const session = useSession()
+const levels = ref<components['schemas']['DifficultyLevel'][]>([])
 const metadata = ref<Awaited<ReturnType<typeof api.learningMetadata>> | null>(null)
 const metadataVersion = ref<number | null>(null)
 const metadataTags = ref('')
@@ -96,6 +100,8 @@ const file = ref<File | null>(null),
 const targetReady = ref(false)
 const uploadAvailable = ref(false),
   importHistoryAvailable = ref(true),
+  filterVisibility = ref<Visibility | ''>(''),
+  filterDifficulty = ref(''),
   enabledFilter = ref('all'),
   publicationTarget = ref<ManagedProblem | null>(null)
 let intent = loadIntent<ImportIntent>('import'),
@@ -157,11 +163,34 @@ async function loadProblems(append = false) {
       s,
       append ? (problemAfter.value ?? undefined) : undefined,
       enabledFilter.value === 'all' ? undefined : enabledFilter.value === 'enabled',
+      {
+        visibility: filterVisibility.value || undefined,
+        difficulty: filterDifficulty.value || undefined,
+      },
     ),
   )
   if (current !== generation) return
   problems.value = page.items
   problemAfter.value = page.next_after
+}
+function changeVisibility(problem: ManagedProblem, event: Event) {
+  const select = event.target as HTMLSelectElement
+  const visibility = select.value as Visibility
+  select.value = problem.visibility ?? 'public'
+  void run(async () => {
+    const updated = await request(async (signal) =>
+      unwrap(
+        await platform.PUT('/api/v1/admin/problems/{problem_id}/visibility', {
+          signal,
+          headers: csrfHeaders(),
+          params: { path: { problem_id: problem.id } },
+          body: { visibility },
+        }),
+      ),
+    )
+    if (selected.value?.id === updated.id) selected.value = updated
+    await loadProblems()
+  })
 }
 async function loadImports(append = false) {
   const current = generation
@@ -453,6 +482,9 @@ onMounted(() => {
   document.addEventListener('visibilitychange', visibility)
   void run(async () => {
     const current = generation
+    levels.value = await request(async (signal) =>
+      unwrap(await platform.GET('/api/v1/problems/difficulty-levels', { signal })),
+    )
     const caps = await request((s) => api.capabilities(s))
     if (current !== generation) return
     uploadAvailable.value = caps.uploads_available && caps.validation_available
@@ -481,6 +513,7 @@ function sampleText(encoded: string) {
   <div class="admin-management" data-testid="admin-problems">
     <header class="admin-page-heading">
       <h1>题目维护</h1>
+      <RouterLink to="/problems/new" class="admin-link-button">新建题目</RouterLink>
       <p>发布将创建新版本。下架后停止公开访问和新提交，已受理任务继续。</p>
     </header>
     <p v-if="loading" class="admin-feedback" role="status">正在读取维护服务…</p>
@@ -489,6 +522,30 @@ function sampleText(encoded: string) {
     <section class="admin-real-panel" aria-labelledby="managed-problems-title">
       <h2 id="managed-problems-title">已发布题目</h2>
       <div class="admin-real-toolbar">
+        <label
+          >可见性<select
+            v-model="filterVisibility"
+            :disabled="busy"
+            @change="run(() => loadProblems())"
+          >
+            <option value="">全部可见性</option>
+            <option v-for="(label, key) in visibilityNames" :key="key" :value="key">
+              {{ label }}
+            </option>
+          </select></label
+        >
+        <label
+          >难度<select
+            v-model="filterDifficulty"
+            :disabled="busy"
+            @change="run(() => loadProblems())"
+          >
+            <option value="">全部难度</option>
+            <option v-for="level in levels" :key="level.key" :value="level.key">
+              {{ level.label }}
+            </option>
+          </select></label
+        >
         <label
           >状态
           <select v-model="enabledFilter" :disabled="busy" @change="run(() => loadProblems())">
@@ -505,6 +562,7 @@ function sampleText(encoded: string) {
             <tr>
               <th>题目</th>
               <th>当前版本</th>
+              <th>可见性</th>
               <th>状态</th>
               <th>操作</th>
             </tr>
@@ -516,6 +574,18 @@ function sampleText(encoded: string) {
                 ><small>{{ p.slug }}</small>
               </td>
               <td>版本 {{ p.revision }}</td>
+              <td>
+                <select
+                  :aria-label="p.slug + ' 可见性'"
+                  :value="p.visibility"
+                  :disabled="busy"
+                  @change="changeVisibility(p, $event)"
+                >
+                  <option v-for="(label, key) in visibilityNames" :key="key" :value="key">
+                    {{ label }}
+                  </option>
+                </select>
+              </td>
               <td>
                 <span class="admin-status" :class="{ 'is-positive': p.enabled }">{{
                   p.enabled ? '已上架' : '已下架'

@@ -38,7 +38,11 @@ import { activeJudgementPolling, boundedPoll } from '../api/polling'
 import type { components } from '../api/generated/schema'
 import { useSession } from '../composables/useSession'
 import { useCodeDraft, codeTemplates, languageLabels } from '../composables/useCodeDraft'
-import { languageCapability, preparationName } from '../composables/judgingLanguage'
+import {
+  editorLanguages,
+  languageCapability,
+  preparationName,
+} from '../composables/judgingLanguage'
 import {
   completionHttpError,
   completionReason,
@@ -154,6 +158,13 @@ const settingsOpen = ref(false)
 const request = new AbortController()
 let alive = true
 const intents = new Map<string, ReturnType<typeof submissionIntent>>()
+const availableLanguages = computed(() =>
+  (problem.value?.languages ?? []).map((id) => editorLanguages[id]),
+)
+watch(availableLanguages, (choices) => {
+  if (choices[0] && !choices.some((choice) => choice === language.value))
+    language.value = choices[0]
+})
 const capability = computed(() => languageCapability(problem.value, language.value))
 const wireLanguage = computed(() => capability.value?.wire ?? null)
 const semanticAvailable = ref(false)
@@ -541,9 +552,9 @@ onBeforeUnmount(() => {
           <span class="small muted">语言</span
           ><el-select v-model="language" aria-label="编程语言" size="small"
             ><el-option
-              v-for="(label, value) in languageLabels"
+              v-for="value in availableLanguages"
               :key="value"
-              :label="label"
+              :label="languageLabels[value]"
               :value="value" /></el-select
           ><el-button
             size="small"

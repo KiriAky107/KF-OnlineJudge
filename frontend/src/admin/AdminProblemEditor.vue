@@ -9,6 +9,8 @@ import { api as platform } from '../api/client'
 import { useSession } from '../composables/useSession'
 import ProblemAuthoringReview from './ProblemAuthoringReview.vue'
 import { sha256Fingerprint } from '../lib/requestCrypto'
+import { languageNames, type ProblemLanguage } from './problemSettings'
+import ProblemJudgingSettings from './ProblemJudgingSettings.vue'
 import StatementAuthor from './StatementAuthor.vue'
 import { loadIntent, mutationIntent, saveIntent, type MutationIntent } from './intents'
 
@@ -43,7 +45,7 @@ let intent = loadIntent<MutationIntent>('revision')
 const editable = computed(
   () => editor.value?.enabled && !conflict.value && !loading.value && !busy.value,
 )
-const languageNames = { c17: 'C17', cpp20: 'C++20', python313: 'Python 3.13', java21: 'Java 21' }
+const languages = ref<ProblemLanguage[]>([])
 const limits = computed(() => {
   const detail = editor.value?.detail
   if (!detail) return []
@@ -101,6 +103,7 @@ async function load() {
     ])
     levels.value = settings
     editor.value = value
+    languages.value = [...value.detail.languages]
     title.value = value.detail.title
     statement.value = value.detail.statement
     difficulty.value = value.metadata.difficulty_key ?? value.metadata.difficulty ?? ''
@@ -139,6 +142,7 @@ async function publish() {
       expected_active_version_id: current.detail.version_id,
       expected_metadata_revision: current.metadata.revision,
       title: title.value.trim(),
+      languages: languages.value,
       statement: statement.value,
       samples: samples.value.map(({ input, output }) => ({
         encoding: 'base64' as const,
@@ -227,7 +231,12 @@ onUnmounted(() => controller.abort())
                 </option>
               </select>
             </label>
-            <RouterLink class="text-link" to="/problem-difficulties">管理难度档位</RouterLink>
+            <RouterLink
+              v-if="session.user.value?.role !== 'problem_admin'"
+              class="text-link"
+              to="/problem-difficulties"
+              >管理难度档位</RouterLink
+            >
             <label>知识点（逗号分隔）<input v-model="tags" /></label>
             <label>先修知识点（逗号分隔）<input v-model="prerequisites" /></label>
           </div>
@@ -272,7 +281,8 @@ onUnmounted(() => controller.abort())
       <ProblemAuthoringReview :statement="statement" :samples="reviewSamples" />
       <section class="admin-real-panel">
         <h2>判题配置</h2>
-        <p>{{ editor.case_count }} 个隐藏测试点。发布后继续使用当前测试数据和语言限额。</p>
+        <p>{{ editor.case_count }} 个隐藏测试点。当前版本的运行限额如下。</p>
+        <ProblemJudgingSettings v-model="languages" :disabled="!editable" />
         <ul>
           <li v-for="{ language, run } in limits" :key="language">
             {{ language }} · CPU {{ run.cpu_time_us / 1000 }} ms · 内存
@@ -281,7 +291,7 @@ onUnmounted(() => controller.abort())
         </ul>
       </section>
       <div class="admin-actions revision-submit">
-        <button class="admin-primary" type="submit" :disabled="!editable">
+        <button class="admin-primary" type="submit" :disabled="!editable || !languages.length">
           {{ busy ? '正在发布…' : '发布新版本' }}
         </button>
       </div>

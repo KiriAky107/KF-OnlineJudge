@@ -48,11 +48,16 @@ export const adminProblems = {
     ),
   capabilities: async (signal: AbortSignal) =>
     unwrap(await api.GET('/api/v1/admin/problem-imports/capabilities', { signal })),
-  page: async (signal: AbortSignal, after?: string, enabled?: boolean) =>
+  page: async (
+    signal: AbortSignal,
+    after?: string,
+    enabled?: boolean,
+    filters?: { visibility?: ManagedProblem['visibility']; difficulty?: string; search?: string },
+  ) =>
     unwrap(
       await api.GET('/api/v1/admin/problems', {
         signal,
-        params: { query: { after, enabled, limit: 20 } },
+        params: { query: { after, enabled, ...filters, limit: 20 } },
       }),
     ),
   bySlug: async (slug: string, signal: AbortSignal) =>
