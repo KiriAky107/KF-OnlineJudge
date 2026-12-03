@@ -1,6 +1,7 @@
+import type { Message } from '../i18n/messages.ts'
 export const discussionContestMessage = '比赛进行中，讨论与题解将在比赛结束后恢复。'
 
-export const apiErrorMessages = new Map([
+export const apiErrorMessages = new Map<string, Message>([
   ['profile is private', '该用户已将个人主页设为私密。'],
   ['account muted', '账号已被禁言，暂时无法发布或点赞。'],
   ['incorrect current password', '当前密码不正确。'],

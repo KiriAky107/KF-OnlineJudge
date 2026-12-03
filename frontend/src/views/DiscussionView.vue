@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { onBeforeUnmount } from 'vue'
 import type { Middleware } from 'openapi-fetch'
 import { api } from '../api/client'
@@ -30,8 +31,8 @@ onBeforeUnmount(() => api.eject(contestAccess))
 
 <template>
   <template v-if="blocked || checking">
-    <PageHeading v-if="!embedded" :title="id ? '讨论详情' : '讨论社区'" />
-    <p role="status">{{ blocked ? discussionContestMessage : '正在确认参赛状态…' }}</p>
+    <PageHeading v-if="!embedded" :title="id ? t('讨论详情') : t('讨论社区')" />
+    <p role="status">{{ blocked ? t(discussionContestMessage) : t('正在确认参赛状态…') }}</p>
   </template>
   <DiscussionThread v-else-if="id" :id="id" :key="user?.id" />
   <DiscussionBoard

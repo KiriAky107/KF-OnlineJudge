@@ -1,3 +1,4 @@
+import { t } from '../src/i18n/index.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
@@ -29,7 +30,7 @@ async function renderTemplate(relative: string, state: Record<string, unknown>) 
   const { ssrRender } = await import(
     'data:text/javascript;base64,' + Buffer.from(code).toString('base64')
   )
-  const app = createSSRApp({ ssrRender, setup: () => state })
+  const app = createSSRApp({ ssrRender, setup: () => ({ ...state, t }) })
   return renderToString(app)
 }
 

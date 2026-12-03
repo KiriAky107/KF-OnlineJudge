@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useFeedback } from '../i18n/feedback'
+import { t } from '../i18n'
 import { showActionError } from '../lib/actionError'
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { api } from '../api/client'
@@ -10,7 +12,7 @@ const note = ref('')
 const saved = ref(false)
 const loading = ref(false)
 const saving = ref(false)
-const error = ref('')
+const error = useFeedback()
 const life = new AbortController()
 const { signal } = life
 const params = { path: { request_id: props.requestId } }
@@ -24,7 +26,7 @@ async function load() {
   } catch (cause) {
     if (signal.aborted) return
     if (cause instanceof ApiError && cause.status === 404) saved.value = false
-    else error.value = errorText(cause)
+    else error.value = () => errorText(cause)
   } finally {
     loading.value = false
   }
@@ -66,22 +68,22 @@ onBeforeUnmount(() => life.abort())
 
 <template>
   <form class="mistake-proposal" @submit.prevent="confirm">
-    <h4>记录这个错因</h4>
-    <p v-if="loading" class="small muted" role="status">正在读取个人记录…</p>
+    <h4>{{ t('记录这个错因') }}</h4>
+    <p v-if="loading" class="small muted" role="status">{{ t('正在读取个人记录…') }}</p>
     <p v-if="error" class="small" role="alert">{{ error }}</p>
     <div v-if="saved" class="proposal-actions">
-      <span class="small" role="status">已加入个人错因</span>
-      <el-button text @click="emit('open')">查看个人错因</el-button>
+      <span class="small" role="status">{{ t('已加入个人错因') }}</span>
+      <el-button text @click="emit('open')">{{ t('查看个人错因') }}</el-button>
     </div>
     <template v-else-if="!loading">
-      <p class="small muted">核对原提交和样例后，可将上面的线索保存为个人错因。</p>
+      <p class="small muted">{{ t('核对原提交和样例后，可将上面的线索保存为个人错因。') }}</p>
       <label class="field">
-        <span class="small">复盘备注（选填）</span>
+        <span class="small">{{ t('复盘备注（选填）') }}</span>
         <textarea v-model="note" rows="2" maxlength="600" :disabled="saving || disabled" />
       </label>
       <div class="proposal-actions">
         <el-button native-type="submit" :loading="saving" :disabled="disabled">
-          确认并保存错因
+          {{ t('确认并保存错因') }}
         </el-button>
       </div>
     </template>

@@ -1,3 +1,5 @@
+import { t } from '../i18n/index.ts'
+import { computed } from 'vue'
 import type { components } from '../api/generated/schema'
 
 export type ProblemLanguage = components['schemas']['CreateProblem']['languages'][number]
@@ -8,8 +10,8 @@ export const languageNames: Record<ProblemLanguage, string> = {
   java21: 'Java 21',
 }
 export type Visibility = components['schemas']['SetProblemVisibility']['visibility']
-export const visibilityNames: Record<Visibility, string> = {
-  public: '公开',
-  hidden: '隐藏',
-  contest_only: '仅比赛可见',
-}
+export const visibilityNames = computed<Record<Visibility, string>>(() => ({
+  public: t('公开'),
+  hidden: t('隐藏'),
+  contest_only: t('仅比赛可见'),
+}))

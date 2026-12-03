@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useFeedback } from '../i18n/feedback'
+import { locale, t } from '../i18n'
 import AccountAvatar from '../components/AccountAvatar.vue'
 import { showActionError } from '../lib/actionError'
 import { computed, ref, watch } from 'vue'
@@ -10,7 +12,7 @@ import { relatedMistakes, type MistakeLink } from '../api/relatedMistakes'
 import { useSession } from '../composables/useSession'
 import { profilePreview } from '../data/preview'
 import { confirmedMistakeReview } from '../lib/assistantNavigation'
-import { displayTime } from '../lib/presentation'
+import { difficultyName, displayTime } from '../lib/presentation'
 import PublicProfileCard from '../components/PublicProfileCard.vue'
 import { roleLabels } from '../admin/roles'
 import JudgementStatus from '../components/JudgementStatus.vue'
@@ -30,13 +32,13 @@ const showingSolved = computed(() => route.query.records === 'solved')
 const submissionMistakes = ref<Record<string, MistakeLink>>({})
 const page = ref<components['schemas']['SubmissionPage'] | null>(null)
 const versions = computed(() => page.value?.problem_versions ?? {})
-const error = ref('')
+const error = useFeedback()
 const activity = ref<components['schemas']['SubmissionActivity']>()
 const difficultyLevels = ref<components['schemas']['DifficultyLevel'][]>()
-const difficultyError = ref('')
-const activityError = ref('')
+const difficultyError = useFeedback()
+const activityError = useFeedback()
 const rating = ref<components['schemas']['ContestRating']>()
-const ratingError = ref('')
+const ratingError = useFeedback()
 const resumingTraining = ref(false)
 let resumeRequest: AbortController | undefined
 const limit = 100
@@ -59,7 +61,9 @@ const solved = computed(() => {
 const submissionCount = computed(() =>
   activity.value?.days.reduce((total, day) => total + day.count, 0),
 )
-const difficultyLabels = { easy: '简单', medium: '中等', hard: '困难', unrated: '未标注' } as const
+const difficultyLabels = computed(
+  () => ({ easy: t('简单'), medium: t('中等'), hard: t('困难'), unrated: t('未标注') }) as const,
+)
 const difficulties = computed(() => {
   const counts = activity.value?.solved_by_difficulty
   if (!counts) return undefined
@@ -69,26 +73,28 @@ const difficulties = computed(() => {
     return [
       ...difficultyLevels.value.map(({ key, label, color }) => ({
         key,
-        label,
+        label: difficultyName({ key, label }),
         color,
         count: precise[key] ?? 0,
       })),
-      { key: 'unrated', label: '未标注', color: undefined, count: counts.unrated ?? 0 },
+      { key: 'unrated', label: t('未标注'), color: undefined, count: counts.unrated ?? 0 },
     ]
   }
-  return (Object.keys(difficultyLabels) as (keyof typeof difficultyLabels)[]).map((key) => ({
-    key,
-    label: difficultyLabels[key],
-    color: undefined,
-    count: counts[key] ?? 0,
-  }))
+  return (Object.keys(difficultyLabels.value) as (keyof typeof difficultyLabels.value)[]).map(
+    (key) => ({
+      key,
+      label: difficultyLabels.value[key],
+      color: undefined,
+      count: counts[key] ?? 0,
+    }),
+  )
 })
 const solvedCount = computed(() => {
   const counts = activity.value?.solved_by_difficulty
   return counts ? Object.values(counts).reduce((total, count) => total + count, 0) : undefined
 })
 function problemTitle(version: string) {
-  return versions.value[version]?.title ?? `题目版本 ${version.slice(0, 8)}`
+  return versions.value[version]?.title ?? t('题目版本 {0}', version.slice(0, 8))
 }
 
 async function resumeTraining() {
@@ -145,7 +151,7 @@ watch(
         if (!signal.aborted) rating.value = result
       })
       .catch((cause) => {
-        if (!signal.aborted) ratingError.value = errorText(cause)
+        if (!signal.aborted) ratingError.value = () => errorText(cause)
       })
     const loadActivity = api
       .GET('/api/v1/submissions/activity', { signal })
@@ -154,7 +160,7 @@ watch(
         if (!signal.aborted) activity.value = result
       })
       .catch((cause) => {
-        if (!signal.aborted) activityError.value = errorText(cause)
+        if (!signal.aborted) activityError.value = () => errorText(cause)
       })
     const loadDifficultyLevels = api
       .GET('/api/v1/problems/difficulty-levels', { signal })
@@ -163,7 +169,7 @@ watch(
         if (!signal.aborted) difficultyLevels.value = result
       })
       .catch((cause) => {
-        if (!signal.aborted) difficultyError.value = errorText(cause)
+        if (!signal.aborted) difficultyError.value = () => errorText(cause)
       })
     try {
       const result = unwrap(
@@ -185,7 +191,7 @@ watch(
         )
       }
     } catch (cause) {
-      if (!signal.aborted && page.value === null) error.value = errorText(cause)
+      if (!signal.aborted && page.value === null) error.value = () => errorText(cause)
     } finally {
       await Promise.all([loadActivity, loadDifficultyLevels, loadRating])
     }
@@ -209,7 +215,7 @@ watch(
             <div>
               <h1>{{ owner.nickname ?? owner.username }}</h1>
               <small class="muted">@{{ owner.username }}</small>
-              <RouterLink class="text-link" to="/account/settings">账户设置</RouterLink>
+              <RouterLink class="text-link" to="/account/settings">{{ t('账户设置') }}</RouterLink>
               <span v-if="owner.capabilities?.problem_maintenance" class="tag">{{
                 roleLabels[owner.role]
               }}</span>
@@ -217,48 +223,48 @@ watch(
           </div>
           <div class="profile-actions">
             <el-button type="primary" :loading="resumingTraining" @click="resumeTraining">
-              继续训练
+              {{ t('继续训练') }}
             </el-button>
-            <RouterLink class="el-button" to="/trainings">我的训练</RouterLink>
+            <RouterLink class="el-button" to="/trainings">{{ t('我的训练') }}</RouterLink>
           </div>
         </div>
         <dl class="profile-summary">
           <div class="profile-stat profile-stat--submissions">
-            <dt><UiIcon name="submissions" />近 365 天提交</dt>
-            <dd>{{ submissionCount?.toLocaleString('zh-CN') ?? '—' }}</dd>
+            <dt><UiIcon name="submissions" />{{ t('近 365 天提交') }}</dt>
+            <dd>{{ submissionCount?.toLocaleString(locale) ?? '—' }}</dd>
           </div>
           <div class="profile-stat profile-stat--solved">
-            <dt><UiIcon name="problems" />近 365 天通过题数</dt>
-            <dd>{{ solvedCount?.toLocaleString('zh-CN') ?? '—' }}</dd>
+            <dt><UiIcon name="problems" />{{ t('近 365 天通过题数') }}</dt>
+            <dd>{{ solvedCount?.toLocaleString(locale) ?? '—' }}</dd>
           </div>
           <div class="profile-stat profile-stat--oi">
-            <dt><UiIcon name="rankings" />OI 得分</dt>
-            <dd>{{ activity?.oi_score?.toLocaleString('zh-CN') ?? '—' }}</dd>
+            <dt><UiIcon name="rankings" />{{ t('OI 得分') }}</dt>
+            <dd>{{ activity?.oi_score?.toLocaleString(locale) ?? '—' }}</dd>
           </div>
           <div class="profile-stat profile-stat--rating">
-            <dt><UiIcon name="contests" />CF 得分</dt>
-            <dd>{{ rating ? (rating.rating?.toLocaleString('zh-CN') ?? '未定级') : '—' }}</dd>
+            <dt><UiIcon name="contests" />{{ t('CF 得分') }}</dt>
+            <dd>{{ rating ? (rating.rating?.toLocaleString(locale) ?? t('未定级')) : '—' }}</dd>
           </div>
         </dl>
       </section>
       <PanelCard
         v-if="!showingContests"
         class="profile-progress"
-        title="解题难度分布"
+        :title="t('解题难度分布')"
         icon="problems"
       >
         <p class="small muted profile-progress-caption">
-          近 365 天按题目去重，以最近通过版本的难度归类。
+          {{ t('近 365 天按题目去重，以最近通过版本的难度归类。') }}
         </p>
         <p v-if="activityError" role="alert">{{ activityError }}</p>
-        <p v-else-if="!activity" role="status">正在读取解题记录…</p>
+        <p v-else-if="!activity" role="status">{{ t('正在读取解题记录…') }}</p>
         <p v-else-if="activity.solved_by_difficulty_key && difficultyError" role="alert">
           {{ difficultyError }}
         </p>
         <p v-else-if="activity.solved_by_difficulty_key && !difficultyLevels" role="status">
-          正在读取难度档位…
+          {{ t('正在读取难度档位…') }}
         </p>
-        <p v-else-if="!difficulties" class="small muted">暂时没有难度统计</p>
+        <p v-else-if="!difficulties" class="small muted">{{ t('暂时没有难度统计') }}</p>
         <dl v-else class="solved-difficulties">
           <div
             v-for="row in difficulties"
@@ -275,43 +281,53 @@ watch(
         </dl>
       </PanelCard>
     </div>
-    <nav class="panel profile-nav" aria-label="个人主页">
+    <nav class="panel profile-nav" :aria-label="t('个人主页')">
       <RouterLink :to="{ path: route.path }" :aria-current="!showingContests ? 'page' : undefined">
-        <UiIcon name="submissions" /> 练习动态
+        <UiIcon name="submissions" /> {{ t('练习动态') }}
       </RouterLink>
       <RouterLink
         :to="{ path: route.path, query: { tab: 'contests' } }"
         :aria-current="showingContests ? 'page' : undefined"
       >
-        <UiIcon name="contests" /> 比赛
+        <UiIcon name="contests" /> {{ t('比赛') }}
       </RouterLink>
       <RouterLink :to="{ name: 'profile-notes', params: { username: owner.username } }">
-        <UiIcon name="document" /> 我的笔记
+        <UiIcon name="document" /> {{ t('我的笔记') }}
       </RouterLink>
     </nav>
-    <PanelCard v-if="!showingContests" class="profile-calendar" title="交题热力图" icon="rankings">
+    <PanelCard
+      v-if="!showingContests"
+      class="profile-calendar"
+      :title="t('交题热力图')"
+      icon="rankings"
+    >
       <SubmissionHeatmap v-if="activity" :activity="activity" />
       <p v-else-if="activityError" role="alert">{{ activityError }}</p>
-      <p v-else role="status">正在读取交题活动…</p>
+      <p v-else role="status">{{ t('正在读取交题活动…') }}</p>
     </PanelCard>
-    <PanelCard v-if="showingContests" class="profile-calendar" title="比赛评分" icon="contests">
+    <PanelCard
+      v-if="showingContests"
+      class="profile-calendar"
+      :title="t('比赛评分')"
+      icon="contests"
+    >
       <p v-if="ratingError" role="alert">{{ ratingError }}</p>
-      <p v-else-if="!rating" role="status">正在读取比赛评分…</p>
+      <p v-else-if="!rating" role="status">{{ t('正在读取比赛评分…') }}</p>
       <p v-else-if="rating.rating === null" class="muted">
-        未定级 · 完成首场正式计分赛并结算后显示评分。
+        {{ t('未定级 · 完成首场正式计分赛并结算后显示评分。') }}
       </p>
       <template v-else>
         <dl class="rating-summary">
           <div>
-            <dt>当前评分</dt>
+            <dt>{{ t('当前评分') }}</dt>
             <dd>{{ rating.rating }}</dd>
           </div>
           <div>
-            <dt>最高评分</dt>
+            <dt>{{ t('最高评分') }}</dt>
             <dd>{{ rating.highest_rating }}</dd>
           </div>
           <div>
-            <dt>计分比赛</dt>
+            <dt>{{ t('计分比赛') }}</dt>
             <dd>{{ rating.rated_contests }}</dd>
           </div>
         </dl>
@@ -319,11 +335,11 @@ watch(
           <table>
             <thead>
               <tr>
-                <th scope="col">比赛</th>
-                <th scope="col">时间</th>
-                <th scope="col">名次</th>
-                <th scope="col">赛前 → 赛后</th>
-                <th scope="col">变化</th>
+                <th scope="col">{{ t('比赛') }}</th>
+                <th scope="col">{{ t('时间') }}</th>
+                <th scope="col">{{ t('名次') }}</th>
+                <th scope="col">{{ t('赛前 → 赛后') }}</th>
+                <th scope="col">{{ t('变化') }}</th>
               </tr>
             </thead>
             <tbody>
@@ -351,37 +367,37 @@ watch(
           </table>
         </div>
         <p v-if="rating.rated_contests > rating.history.length" class="small muted">
-          显示最近 {{ rating.history.length }} 场。
+          {{ t('显示最近 {0} 场。', rating.history.length) }}
         </p>
       </template>
     </PanelCard>
     <template v-if="!showingContests">
       <div class="profile-lower">
-        <PanelCard title="近期记录" icon="submissions">
+        <PanelCard :title="t('近期记录')" icon="submissions">
           <template #actions>
             <RouterLink class="text-link" to="/submissions"
-              >全部提交 <UiIcon name="arrow"
+              >{{ t('全部提交') }} <UiIcon name="arrow"
             /></RouterLink>
           </template>
-          <nav class="profile-record-nav" aria-label="近期记录">
+          <nav class="profile-record-nav" :aria-label="t('近期记录')">
             <RouterLink
               :to="{ path: route.path }"
               :aria-current="!showingSolved ? 'page' : undefined"
             >
-              最近提交
+              {{ t('最近提交') }}
             </RouterLink>
             <RouterLink
               :to="{ path: route.path, query: { records: 'solved' } }"
               :aria-current="showingSolved ? 'page' : undefined"
             >
-              最近通过
+              {{ t('最近通过') }}
             </RouterLink>
           </nav>
           <p v-if="error" role="alert">{{ error }}</p>
-          <p v-else-if="!page" role="status">正在读取记录…</p>
+          <p v-else-if="!page" role="status">{{ t('正在读取记录…') }}</p>
           <template v-else-if="showingSolved">
-            <p v-if="!solved.length" class="profile-record-empty muted">暂无通过记录</p>
-            <ul v-else class="profile-record-list" aria-label="最近通过的题目版本">
+            <p v-if="!solved.length" class="profile-record-empty muted">{{ t('暂无通过记录') }}</p>
+            <ul v-else class="profile-record-list" :aria-label="t('最近通过的题目版本')">
               <li
                 v-for="row in solved"
                 :key="row.problem_version_id"
@@ -397,7 +413,7 @@ watch(
                   </RouterLink>
                   <span v-else>{{ problemTitle(row.problem_version_id) }}</span>
                   <small v-if="versions[row.problem_version_id]?.available === false" class="muted">
-                    题目暂不可用
+                    {{ t('题目暂不可用') }}
                   </small>
                 </div>
                 <span class="profile-record-language">{{ languages[row.language] }}</span>
@@ -406,8 +422,8 @@ watch(
             </ul>
           </template>
           <template v-else>
-            <p v-if="!records.length" class="profile-record-empty muted">暂无提交</p>
-            <ul v-else class="profile-record-list" aria-label="最近提交">
+            <p v-if="!records.length" class="profile-record-empty muted">{{ t('暂无提交') }}</p>
+            <ul v-else class="profile-record-list" :aria-label="t('最近提交')">
               <li
                 v-for="row in records.slice(0, 8)"
                 :key="row.submission_id"
@@ -422,7 +438,7 @@ watch(
                     :to="confirmedMistakeReview(submissionMistakes[row.submission_id]!)"
                     class="small text-link mistake-link"
                   >
-                    按错因复盘
+                    {{ t('按错因复盘') }}
                   </RouterLink>
                 </div>
                 <span class="profile-record-language">{{ languages[row.language] }}</span>

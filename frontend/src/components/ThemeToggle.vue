@@ -1,10 +1,11 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { computed } from 'vue'
 import { useSiteTheme } from '../composables/useSiteTheme'
 import UiIcon from './UiIcon.vue'
 
 const { theme, toggle } = useSiteTheme()
-const label = computed(() => (theme.value === 'dark' ? '切换浅色主题' : '切换深色主题'))
+const label = computed(() => (theme.value === 'dark' ? t('切换浅色主题') : t('切换深色主题')))
 </script>
 
 <template>

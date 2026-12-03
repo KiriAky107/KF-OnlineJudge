@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useFeedback } from '../i18n/feedback'
+import { t } from '../i18n'
 import { showActionError } from '../lib/actionError'
 import LoginPrompt from '../components/LoginPrompt.vue'
 import DisclosureHeading from '../components/DisclosureHeading.vue'
@@ -27,7 +29,7 @@ const canPublishOfficial = computed(
 )
 const training = ref<components['schemas']['TrainingDetail'] | null>(null)
 const confirmingPublication = ref(false)
-const publicationError = ref('')
+const publicationError = useFeedback()
 const confirmingTeamPublication = ref(false)
 const canPublishTeam = ref(false)
 const captainTeams = ref<components['schemas']['TeamView'][]>([])
@@ -37,7 +39,7 @@ const loadingTeams = ref(false)
 let teamSearch = new AbortController()
 const hintCeiling = ref<HintLevel>('L3')
 const availableHintLevels = computed(() =>
-  hintLevels.slice(0, hintIndex(training.value?.publication_max_hint_level ?? 'L3') + 1),
+  hintLevels.value.slice(0, hintIndex(training.value?.publication_max_hint_level ?? 'L3') + 1),
 )
 watch(
   () => training.value?.max_hint_level,
@@ -113,15 +115,21 @@ watch(
 )
 
 const notes = ref<Record<string, string>>({})
-const trainingDifficulties = { easy: '简单', medium: '中等', hard: '困难' } as const
-const error = ref('')
-const notice = ref('')
+const trainingDifficulties = computed(
+  () => ({ easy: t('简单'), medium: t('中等'), hard: t('困难') }) as const,
+)
+const error = useFeedback()
+const notice = useFeedback()
 const loading = ref(false)
 const saving = ref<string | null>(null)
 const dailyMinutes = ref<number | ''>('')
 const cycleDays = ref<number | ''>('')
 const sessionsPerWeek = ref<number | ''>('')
-const progressLabels = { not_started: '尚未开始', attempted: '已尝试', completed: '已完成（AC）' }
+const progressLabels = computed(() => ({
+  not_started: t('尚未开始'),
+  attempted: t('已尝试'),
+  completed: t('已完成（AC）'),
+}))
 let controller = new AbortController()
 let mutation: AbortController | undefined
 function clear() {
@@ -165,7 +173,7 @@ async function loadCaptainTeams(search = '') {
     }
   } catch (cause) {
     if (!signal.aborted && confirmingTeamPublication.value) {
-      publicationError.value = errorText(cause)
+      publicationError.value = () => errorText(cause)
     }
   } finally {
     if (!signal.aborted) loadingTeams.value = false
@@ -199,7 +207,7 @@ async function publishToTeam() {
     if (!signal.aborted && training.value?.id === original) {
       teamPublication.value = { teamId, id: publication.id }
       confirmingTeamPublication.value = false
-      notice.value = '已发布团队训练。'
+      notice.value = () => t('已发布团队训练。')
     }
   } catch (cause) {
     if (!signal.aborted) showActionError(cause)
@@ -239,7 +247,7 @@ async function publishOfficial() {
     if (!signal.aborted && training.value?.id === original) {
       training.value.official_publication_id = publication.id
       confirmingPublication.value = false
-      notice.value = '已发布官方训练。'
+      notice.value = () => t('已发布官方训练。')
     }
   } catch (cause) {
     if (!signal.aborted) showActionError(cause)
@@ -283,7 +291,7 @@ async function load(keepView = false) {
       )
     }
   } catch (cause) {
-    if (!signal.aborted) error.value = errorText(cause)
+    if (!signal.aborted) error.value = () => errorText(cause)
   } finally {
     if (!signal.aborted) loading.value = false
   }
@@ -307,7 +315,7 @@ async function saveNote(itemId: string) {
     if (!signal.aborted) {
       training.value = result
       notes.value[itemId] = result.items.find((item) => item.id === itemId)?.note ?? ''
-      notice.value = '笔记已保存。'
+      notice.value = () => t('笔记已保存。')
     }
   } catch (cause) {
     if (!signal.aborted) showActionError(cause)
@@ -335,7 +343,7 @@ async function saveHintCeiling() {
     )
     if (!signal.aborted && training.value?.id === id) {
       training.value = { ...training.value, ...policy }
-      notice.value = '题单提示上限已保存。'
+      notice.value = () => t('题单提示上限已保存。')
     }
   } catch (cause) {
     if (!signal.aborted) showActionError(cause)
@@ -406,11 +414,12 @@ onBeforeUnmount(clear)
 </script>
 <template>
   <div v-if="!selectedProblem" class="breadcrumbs">
-    <RouterLink to="/trainings">训练集</RouterLink><span>/</span><span>详情</span>
+    <RouterLink to="/trainings">{{ t('训练集') }}</RouterLink
+    ><span>/</span><span>{{ t('详情') }}</span>
   </div>
   <p v-if="error" role="alert">{{ error }}</p>
   <p v-if="notice" role="status">{{ notice }}</p>
-  <LoginPrompt v-if="!user">登录后查看本人计划</LoginPrompt>
+  <LoginPrompt v-if="!user">{{ t('登录后查看本人计划') }}</LoginPrompt>
   <template v-else>
     <div
       v-if="training"
@@ -421,7 +430,7 @@ onBeforeUnmount(clear)
       <header class="panel training-hero">
         <div class="training-title">
           <div>
-            <span class="tag">私有训练</span>
+            <span class="tag">{{ t('私有训练') }}</span>
             <h1>{{ training.title }}</h1>
           </div>
           <div class="training-hero-actions">
@@ -433,31 +442,31 @@ onBeforeUnmount(clear)
                 params: { id: training.official_publication_id },
               }"
             >
-              查看官方训练
+              {{ t('查看官方训练') }}
             </RouterLink>
             <el-button
               v-else-if="canPublishOfficial && training.items.length"
               :disabled="loading || !!saving || training.items.some((item) => !item.available)"
               @click="openPublication"
             >
-              发布为官方训练
+              {{ t('发布为官方训练') }}
             </el-button>
             <el-button
               v-if="canPublishTeam && training.items.length"
               :disabled="loading || !!saving || training.items.some((item) => !item.available)"
               @click="openTeamPublication"
             >
-              发布给团队
+              {{ t('发布给团队') }}
             </el-button>
             <RouterLink
               v-if="teamPublication"
               class="el-button"
               :to="{ name: 'team-training-detail', params: teamPublication }"
             >
-              查看团队训练
+              {{ t('查看团队训练') }}
             </RouterLink>
             <el-button :disabled="loading || !!saving" @click="load(true)"
-              ><UiIcon name="refresh" /> 刷新进度</el-button
+              ><UiIcon name="refresh" /> {{ t('刷新进度') }}</el-button
             >
           </div>
         </div>
@@ -465,41 +474,43 @@ onBeforeUnmount(clear)
           <progress
             :value="training.completed_count"
             :max="training.item_count || 1"
-            aria-label="训练集完成进度"
+            :aria-label="t('训练集完成进度')"
           />
-          <span>{{ training.completed_count }} / {{ training.item_count }} 道已完成</span>
+          <span>{{ t('{0} / {1} 道已完成', training.completed_count, training.item_count) }}</span>
         </div>
       </header>
       <ElDialog
         v-if="canPublishOfficial"
         v-model="confirmingPublication"
-        title="发布官方训练"
+        :title="t('发布官方训练')"
         width="min(92vw, 520px)"
       >
         <p>
           <strong>{{ training.title }}</strong>
         </p>
-        <p>发布后全站可浏览下列题目。各账号的练习进度、笔记和自评分别保存。</p>
-        <p>题单提示上限为 {{ training.max_hint_level ?? 'L3' }}。</p>
+        <p>{{ t('发布后全站可浏览下列题目。各账号的练习进度、笔记和自评分别保存。') }}</p>
+        <p>{{ t('题单提示上限为 {0}。', training.max_hint_level ?? 'L3') }}</p>
         <ol class="publication-exercises">
           <li v-for="item in training.items" :key="item.id">{{ item.title }}</li>
         </ol>
         <p v-if="publicationError" role="alert">{{ publicationError }}</p>
         <template #footer>
-          <el-button :disabled="!!saving" @click="confirmingPublication = false">取消</el-button>
+          <el-button :disabled="!!saving" @click="confirmingPublication = false">{{
+            t('取消')
+          }}</el-button>
           <el-button
             type="primary"
             :loading="saving === 'publish-official'"
             @click="publishOfficial"
           >
-            确认公开发布
+            {{ t('确认公开发布') }}
           </el-button>
         </template>
       </ElDialog>
       <ElDialog
         v-if="canPublishTeam"
         v-model="confirmingTeamPublication"
-        title="发布团队训练"
+        :title="t('发布团队训练')"
         width="min(92vw, 520px)"
       >
         <p>
@@ -513,8 +524,8 @@ onBeforeUnmount(clear)
           :remote-method="loadCaptainTeams"
           :loading="loadingTeams"
           :disabled="!!saving"
-          placeholder="选择你担任队长的团队"
-          aria-label="发布团队"
+          :placeholder="t('选择你担任队长的团队')"
+          :aria-label="t('发布团队')"
         >
           <el-option
             v-for="option in captainTeams"
@@ -524,52 +535,52 @@ onBeforeUnmount(clear)
           />
         </el-select>
         <template v-if="teamChoice">
-          <p>发布后，只有「{{ teamChoice.name }}」的正式成员可以查看这份题单。</p>
+          <p>{{ t('发布后，只有「{0}」的正式成员可以查看这份题单。', teamChoice.name) }}</p>
           <p class="muted">{{ teamChoice.description }}</p>
         </template>
-        <p>各成员的练习进度、笔记和难度自评分别保存。</p>
-        <p>题单提示上限为 {{ training.max_hint_level ?? 'L3' }}。</p>
+        <p>{{ t('各成员的练习进度、笔记和难度自评分别保存。') }}</p>
+        <p>{{ t('题单提示上限为 {0}。', training.max_hint_level ?? 'L3') }}</p>
         <ol class="publication-exercises">
           <li v-for="item in training.items" :key="item.id">{{ item.title }}</li>
         </ol>
         <p v-if="publicationError" role="alert">{{ publicationError }}</p>
         <template #footer>
-          <el-button :disabled="!!saving" @click="confirmingTeamPublication = false"
-            >取消</el-button
-          >
+          <el-button :disabled="!!saving" @click="confirmingTeamPublication = false">{{
+            t('取消')
+          }}</el-button>
           <el-button
             type="primary"
             :disabled="!teamChoice"
             :loading="saving === 'publish-team'"
             @click="publishToTeam"
           >
-            确认发布给该团队
+            {{ t('确认发布给该团队') }}
           </el-button>
         </template>
       </ElDialog>
-      <nav class="panel training-nav" aria-label="训练集详情">
+      <nav class="panel training-nav" :aria-label="t('训练集详情')">
         <RouterLink
           :to="{ path: route.path }"
           :aria-current="tab === 'overview' ? 'page' : undefined"
         >
-          <UiIcon name="reading" /> 训练简介
+          <UiIcon name="reading" /> {{ t('训练简介') }}
         </RouterLink>
         <RouterLink :to="problemList" :aria-current="tab === 'problems' ? 'page' : undefined">
-          <UiIcon name="problems" /> 题目列表
+          <UiIcon name="problems" /> {{ t('题目列表') }}
         </RouterLink>
         <RouterLink
           :to="openNote(selectedProblem?.id)"
           :aria-current="tab === 'notes' ? 'page' : undefined"
         >
-          <UiIcon name="document" /> 训练笔记
+          <UiIcon name="document" /> {{ t('训练笔记') }}
         </RouterLink>
       </nav>
-      <section v-if="selectedProblem" class="training-practice" aria-label="训练练习">
+      <section v-if="selectedProblem" class="training-practice" :aria-label="t('训练练习')">
         <div class="practice-toolbar">
-          <RouterLink class="text-link" :to="problemList">返回题目列表</RouterLink>
-          <span class="small muted"
-            >第 {{ selectedProblem.position + 1 }} / {{ training.item_count }} 题</span
-          >
+          <RouterLink class="text-link" :to="problemList">{{ t('返回题目列表') }}</RouterLink>
+          <span class="small muted">{{
+            t('第 {0} / {1} 题', selectedProblem.position + 1, training.item_count)
+          }}</span>
         </div>
         <ProblemWorkspaceView
           :key="selectedProblem.problem_version_id"
@@ -590,25 +601,25 @@ onBeforeUnmount(clear)
           </template>
         </ProblemWorkspaceView>
       </section>
-      <PanelCard v-else-if="tab === 'problems'" title="训练题单" icon="problems">
+      <PanelCard v-else-if="tab === 'problems'" :title="t('训练题单')" icon="problems">
         <template #actions>
           <el-button text size="small" :aria-pressed="showTags" @click="showTags = !showTags">{{
-            showTags ? '隐藏知识点' : '显示知识点'
+            showTags ? t('隐藏知识点') : t('显示知识点')
           }}</el-button>
         </template>
         <p v-if="route.query.problem" role="status" class="small muted">
-          该题目当前无法打开，请从下方重新选择。
+          {{ t('该题目当前无法打开，请从下方重新选择。') }}
         </p>
         <div v-if="training.items.length" class="training-table">
           <table>
             <thead>
               <tr>
-                <th scope="col">进度</th>
-                <th scope="col">题目标识</th>
-                <th scope="col">题目</th>
-                <th scope="col">难度</th>
-                <th v-if="showTags" scope="col">知识点</th>
-                <th scope="col">通过率</th>
+                <th scope="col">{{ t('进度') }}</th>
+                <th scope="col">{{ t('题目标识') }}</th>
+                <th scope="col">{{ t('题目') }}</th>
+                <th scope="col">{{ t('难度') }}</th>
+                <th v-if="showTags" scope="col">{{ t('知识点') }}</th>
+                <th scope="col">{{ t('通过率') }}</th>
               </tr>
             </thead>
             <tbody>
@@ -623,20 +634,20 @@ onBeforeUnmount(clear)
                   <RouterLink v-if="item.available" :to="openProblem(item.problem_version_id)">{{
                     item.title
                   }}</RouterLink>
-                  <span v-else>{{ item.title }}（当前不可用）</span>
+                  <span v-else>{{ t('{0}（当前不可用）', item.title) }}</span>
                 </th>
                 <td>
                   <DifficultyTag
-                    :value="item.difficulty ? trainingDifficulties[item.difficulty] : '未标注'"
+                    :value="item.difficulty ? trainingDifficulties[item.difficulty] : t('未标注')"
                   />
                 </td>
-                <td v-if="showTags">{{ item.tags.join('、') || '未标注' }}</td>
+                <td v-if="showTags">{{ item.tags.join('、') || t('未标注') }}</td>
                 <td>
                   <div v-if="rates[item.problem_version_id] != null" class="problem-rate">
                     <progress
                       :value="rates[item.problem_version_id] ?? 0"
                       max="100"
-                      :aria-label="item.title + '通过率'"
+                      :aria-label="t('{0}通过率', item.title)"
                     />
                     {{ rates[item.problem_version_id]?.toFixed(1) }}%
                   </div>
@@ -646,11 +657,11 @@ onBeforeUnmount(clear)
             </tbody>
           </table>
         </div>
-        <el-empty v-else description="此训练集没有题目" />
+        <el-empty v-else :description="t('此训练集没有题目')" />
       </PanelCard>
-      <PanelCard v-else-if="tab === 'notes'" title="训练笔记" icon="document">
+      <PanelCard v-else-if="tab === 'notes'" :title="t('训练笔记')" icon="document">
         <div v-if="selectedNote" class="training-notes">
-          <nav class="note-list" aria-label="按题查看笔记">
+          <nav class="note-list" :aria-label="t('按题查看笔记')">
             <RouterLink
               v-for="item in training.items"
               :key="item.id"
@@ -658,7 +669,7 @@ onBeforeUnmount(clear)
               :aria-current="item.id === selectedNote.id ? 'page' : undefined"
             >
               <span>{{ item.title }}</span>
-              <span v-if="item.note" class="small muted">已记录</span>
+              <span v-if="item.note" class="small muted">{{ t('已记录') }}</span>
             </RouterLink>
           </nav>
           <TrainingNoteEditor
@@ -672,65 +683,72 @@ onBeforeUnmount(clear)
             @save="saveNote(selectedNote.id)"
           />
         </div>
-        <el-empty v-else description="此训练集没有题目" />
+        <el-empty v-else :description="t('此训练集没有题目')" />
       </PanelCard>
       <div v-else class="training-overview">
-        <PanelCard title="计划信息" icon="trainings"
+        <PanelCard :title="t('计划信息')" icon="trainings"
           ><dl class="details-list">
             <div>
-              <dt>创建时间</dt>
+              <dt>{{ t('创建时间') }}</dt>
               <dd>{{ displayTime(training.created_at) }}</dd>
             </div>
             <div v-if="training.previous_plan_id">
-              <dt>计划来源</dt>
+              <dt>{{ t('计划来源') }}</dt>
               <dd>
                 <RouterLink class="text-link" :to="'/trainings/' + training.previous_plan_id">
-                  上一轮计划
+                  {{ t('上一轮计划') }}
                 </RouterLink>
               </dd>
             </div>
             <div>
-              <dt>完成进度</dt>
+              <dt>{{ t('完成进度') }}</dt>
               <dd>{{ training.completed_count }} / {{ training.item_count }}</dd>
             </div>
             <div>
-              <dt>目标知识点</dt>
-              <dd>{{ training.parameters.tags?.join(' / ') || '不限' }}</dd>
+              <dt>{{ t('目标知识点') }}</dt>
+              <dd>{{ training.parameters.tags?.join(' / ') || t('不限') }}</dd>
             </div>
             <div v-if="training.schedule?.goal">
-              <dt>训练目标</dt>
+              <dt>{{ t('训练目标') }}</dt>
               <dd>{{ training.schedule.goal }}</dd>
             </div>
             <div v-if="training.schedule">
-              <dt>训练节奏</dt>
+              <dt>{{ t('训练节奏') }}</dt>
               <dd v-if="training.schedule.purpose === 'focused_training'">
-                每日 {{ training.schedule.daily_minutes }} 分钟
+                {{ t('每日 {0} 分钟', training.schedule.daily_minutes) }}
               </dd>
               <dd v-else>
-                周期 {{ training.schedule.cycle_days }} 天 · 每周
-                {{ training.schedule.sessions_per_week }} 次
+                {{
+                  t(
+                    '周期 {0} 天 · 每周 {1} 次',
+                    training.schedule.cycle_days,
+                    training.schedule.sessions_per_week,
+                  )
+                }}
                 <template v-if="training.schedule.available_minutes != null">
-                  · 本次安排 {{ training.schedule.available_minutes }} 分钟
+                  {{ t('· 本次安排 {0} 分钟', training.schedule.available_minutes) }}
                 </template>
               </dd>
             </div>
             <div>
-              <dt>规则版本</dt>
+              <dt>{{ t('规则版本') }}</dt>
               <dd>{{ training.rule_version }}</dd>
             </div>
             <div v-if="training.parameters.ranking_profile">
-              <dt>排序侧重</dt>
+              <dt>{{ t('排序侧重') }}</dt>
               <dd>{{ trainingRankingLabels[training.parameters.ranking_profile] }}</dd>
             </div>
           </dl>
         </PanelCard>
-        <PanelCard title="训练简介" icon="reading">
+        <PanelCard :title="t('训练简介')" icon="reading">
           <p v-if="training.schedule?.goal">{{ training.schedule.goal }}</p>
           <TrainingGoalCoverage v-if="training.goal_coverage" :coverage="training.goal_coverage" />
-          <p class="small muted">通过本计划所选题目版本即记为完成，只统计计划创建后的本人评测。</p>
+          <p class="small muted">
+            {{ t('通过本计划所选题目版本即记为完成，只统计计划创建后的本人评测。') }}
+          </p>
           <form class="overview-actions training-hint-setting" @submit.prevent="saveHintCeiling">
             <label>
-              训练提示上限
+              {{ t('训练提示上限') }}
               <select v-model="hintCeiling" :disabled="!!saving">
                 <option v-for="{ value, label } in availableHintLevels" :key="value" :value="value">
                   {{ value }} · {{ label }}
@@ -741,26 +759,30 @@ onBeforeUnmount(clear)
               native-type="submit"
               :disabled="!!saving || hintCeiling === (training.max_hint_level ?? 'L3')"
               :loading="saving === 'hint-ceiling'"
-              >保存上限</el-button
+              >{{ t('保存上限') }}</el-button
             >
           </form>
           <p v-if="training.publication_max_hint_level" class="small muted">
-            共享题单提示上限为 {{ training.publication_max_hint_level }}。
+            {{ t('共享题单提示上限为 {0}。', training.publication_max_hint_level) }}
           </p>
           <div class="overview-actions">
-            <RouterLink class="el-button el-button--primary" :to="problemList">打开题单</RouterLink>
+            <RouterLink class="el-button el-button--primary" :to="problemList">{{
+              t('打开题单')
+            }}</RouterLink>
             <el-button
               :disabled="loading || !!saving"
               :loading="saving === 'follow-up'"
               @click="followUp()"
-              >生成下一轮</el-button
+              >{{ t('生成下一轮') }}</el-button
             >
           </div>
           <details v-if="training.schedule" class="follow-up-pace native-form">
-            <DisclosureHeading icon="clock" tone="accent">调整下一轮节奏</DisclosureHeading>
+            <DisclosureHeading icon="clock" tone="accent">{{
+              t('调整下一轮节奏')
+            }}</DisclosureHeading>
             <form class="stack" @submit.prevent="followUpAtNewPace">
               <label v-if="training.schedule.purpose === 'focused_training'">
-                每日分钟数
+                {{ t('每日分钟数') }}
                 <input
                   v-model.number="dailyMinutes"
                   type="number"
@@ -772,7 +794,7 @@ onBeforeUnmount(clear)
               </label>
               <template v-else>
                 <label>
-                  复习周期（天）
+                  {{ t('复习周期（天）') }}
                   <input
                     v-model.number="cycleDays"
                     type="number"
@@ -783,7 +805,7 @@ onBeforeUnmount(clear)
                   />
                 </label>
                 <label>
-                  每周次数
+                  {{ t('每周次数') }}
                   <input
                     v-model.number="sessionsPerWeek"
                     type="number"
@@ -799,14 +821,14 @@ onBeforeUnmount(clear)
                 :loading="saving === 'follow-up'"
                 :disabled="!!saving"
               >
-                按新节奏生成下一轮
+                {{ t('按新节奏生成下一轮') }}
               </el-button>
             </form>
           </details>
         </PanelCard>
       </div>
     </div>
-    <p v-else-if="!loading && !error">暂无计划数据。</p>
+    <p v-else-if="!loading && !error">{{ t('暂无计划数据。') }}</p>
   </template>
 </template>
 

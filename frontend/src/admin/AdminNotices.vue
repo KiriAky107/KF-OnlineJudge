@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useFeedback } from '../i18n/feedback'
+import { t } from '../i18n'
 import { showActionError } from '../lib/actionError'
 import { useRoute } from 'vue-router'
 import { onBeforeUnmount, onMounted, ref } from 'vue'
@@ -19,7 +21,7 @@ const editing = ref(false)
 let noticeId = ''
 const busy = ref(false)
 const status = ref('')
-const error = ref('')
+const error = useFeedback()
 const controller = new AbortController()
 const { signal } = controller
 
@@ -35,7 +37,7 @@ async function load(start: number) {
     )
     offset.value = start
   } catch (cause) {
-    if (!signal.aborted) error.value = errorText(cause)
+    if (!signal.aborted) error.value = () => errorText(cause)
   } finally {
     busy.value = false
   }
@@ -73,7 +75,7 @@ function toggle({ id, title, category, body, visible }: Notice) {
   return save(
     id,
     { title, category, body, visible: !visible },
-    visible ? '公告已隐藏。' : '公告已发布。',
+    visible ? t('公告已隐藏。') : t('公告已发布。'),
     offset.value,
   )
 }
@@ -87,14 +89,14 @@ onBeforeUnmount(() => controller.abort())
 <template>
   <div class="admin-management">
     <header class="admin-page-heading">
-      <h1>站点公告</h1>
-      <p>首页按创建时间展示最近三条已发布公告。</p>
+      <h1>{{ t('站点公告') }}</h1>
+      <p>{{ t('首页按创建时间展示最近三条已发布公告。') }}</p>
     </header>
-    <section class="admin-real-panel" aria-label="公告管理">
+    <section class="admin-real-panel" :aria-label="t('公告管理')">
       <div class="admin-actions">
-        <h2>公告列表</h2>
+        <h2>{{ t('公告列表') }}</h2>
         <button v-if="!draft" class="admin-primary" :disabled="busy" @click="edit()">
-          <UiIcon name="bell" />发布公告
+          <UiIcon name="bell" />{{ t('发布公告') }}
         </button>
       </div>
       <p v-if="status" role="status">{{ status }}</p>
@@ -103,32 +105,40 @@ onBeforeUnmount(() => controller.abort())
         v-if="draft"
         class="notice-form"
         @submit.prevent="
-          save(noticeId, draft, editing ? '公告已保存。' : '公告已发布。', editing ? offset : 0)
+          save(
+            noticeId,
+            draft,
+            editing ? t('公告已保存。') : t('公告已发布。'),
+            editing ? offset : 0,
+          )
         "
       >
-        <h3>{{ editing ? '编辑公告' : '新公告' }}</h3>
-        <label>标题<input v-model.trim="draft.title" required maxlength="120" /></label>
-        <label>类别<input v-model.trim="draft.category" required maxlength="32" /></label>
+        <h3>{{ editing ? t('编辑公告') : t('新公告') }}</h3>
+        <label>{{ t('标题') }}<input v-model.trim="draft.title" required maxlength="120" /></label>
         <label
-          >正文<textarea v-model="draft.body" required maxlength="4000" rows="5"></textarea>
+          >{{ t('类别') }}<input v-model.trim="draft.category" required maxlength="32"
+        /></label>
+        <label
+          >{{ t('正文')
+          }}<textarea v-model="draft.body" required maxlength="4000" rows="5"></textarea>
         </label>
         <div class="admin-actions">
           <button class="admin-primary" :disabled="busy">
-            {{ editing ? '保存修改' : '确认发布' }}
+            {{ editing ? t('保存修改') : t('确认发布') }}
           </button>
-          <button type="button" :disabled="busy" @click="draft = undefined">取消</button>
+          <button type="button" :disabled="busy" @click="draft = undefined">{{ t('取消') }}</button>
         </div>
       </form>
-      <p v-if="busy" role="status">正在处理公告…</p>
-      <p v-else-if="page && !page.items.length" class="admin-empty">暂无公告</p>
+      <p v-if="busy" role="status">{{ t('正在处理公告…') }}</p>
+      <p v-else-if="page && !page.items.length" class="admin-empty">{{ t('暂无公告') }}</p>
       <div v-if="page?.items.length" class="admin-table-scroll">
         <table>
           <thead>
             <tr>
-              <th>标题 / 类别</th>
-              <th>创建时间</th>
-              <th>状态</th>
-              <th>操作</th>
+              <th>{{ t('标题 / 类别') }}</th>
+              <th>{{ t('创建时间') }}</th>
+              <th>{{ t('状态') }}</th>
+              <th>{{ t('操作') }}</th>
             </tr>
           </thead>
           <tbody>
@@ -142,14 +152,14 @@ onBeforeUnmount(() => controller.abort())
               </td>
               <td>
                 <span class="admin-status" :class="{ 'is-positive': row.visible }">{{
-                  row.visible ? '已发布' : '已隐藏'
+                  row.visible ? t('已发布') : t('已隐藏')
                 }}</span>
               </td>
               <td>
                 <div class="admin-actions">
-                  <button :disabled="busy || !!draft" @click="edit(row)">编辑</button>
+                  <button :disabled="busy || !!draft" @click="edit(row)">{{ t('编辑') }}</button>
                   <button :disabled="busy || !!draft" @click="toggle(row)">
-                    {{ row.visible ? '隐藏' : '重新发布' }}
+                    {{ row.visible ? t('隐藏') : t('重新发布') }}
                   </button>
                 </div>
               </td>
@@ -160,16 +170,16 @@ onBeforeUnmount(() => controller.abort())
       <nav
         v-if="page && (offset || page.next_offset !== null)"
         class="admin-actions"
-        aria-label="公告分页"
+        :aria-label="t('公告分页')"
       >
         <button :disabled="busy || !!draft || offset === 0" @click="load(offset - limit)">
-          上一页
+          {{ t('上一页') }}
         </button>
         <button
           :disabled="busy || !!draft || page.next_offset === null"
           @click="page.next_offset !== null && load(page.next_offset)"
         >
-          下一页
+          {{ t('下一页') }}
         </button>
       </nav>
     </section>

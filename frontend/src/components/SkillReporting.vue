@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useFeedback } from '../i18n/feedback'
+import { t } from '../i18n'
 import { showActionError } from '../lib/actionError'
 import DisclosureHeading from './DisclosureHeading.vue'
 import { computed, onUnmounted, ref } from 'vue'
@@ -19,7 +21,7 @@ const reason = ref<SkillReport['reason']>('incorrect_content')
 const details = ref('')
 const busy = ref(false)
 const error = ref('')
-const notice = ref('')
+const notice = useFeedback()
 const opened = ref(false)
 const pending = computed(() => page.value?.items.some((item) => item.state === 'pending'))
 const controller = new AbortController()
@@ -62,7 +64,7 @@ async function perform(action: 'load' | 'submit') {
         truncated: !!page.value?.truncated || next.length > 20,
       }
       details.value = ''
-      notice.value = '举报已提交。'
+      notice.value = () => t('举报已提交。')
     } else {
       const result = unwrap(await api.GET(path, { params, signal }))
       if (!signal.aborted) page.value = result
@@ -84,22 +86,22 @@ onUnmounted(() => controller.abort())
 
 <template>
   <details class="reporting native-form" @toggle="read">
-    <DisclosureHeading icon="bell" tone="warning">举报此版本</DisclosureHeading>
+    <DisclosureHeading icon="bell" tone="warning">{{ t('举报此版本') }}</DisclosureHeading>
     <p v-if="error" role="alert">{{ error }}</p>
-    <el-button v-if="error && page && !pending" :disabled="busy" @click="perform('load')"
-      >重新读取</el-button
-    >
+    <el-button v-if="error && page && !pending" :disabled="busy" @click="perform('load')">{{
+      t('重新读取')
+    }}</el-button>
     <p v-if="notice" role="status">{{ notice }}</p>
-    <p v-if="busy && !page" role="status">正在读取举报…</p>
-    <el-button v-else-if="!page" @click="perform('load')">重新读取</el-button>
+    <p v-if="busy && !page" role="status">{{ t('正在读取举报…') }}</p>
+    <el-button v-else-if="!page" @click="perform('load')">{{ t('重新读取') }}</el-button>
     <template v-if="page">
       <div v-if="pending">
-        <p class="small muted">该版本已有你提交的待处理举报。</p>
-        <el-button :disabled="busy" @click="perform('load')">更新处理状态</el-button>
+        <p class="small muted">{{ t('该版本已有你提交的待处理举报。') }}</p>
+        <el-button :disabled="busy" @click="perform('load')">{{ t('更新处理状态') }}</el-button>
       </div>
       <form v-else class="stack" @submit.prevent="perform('submit')">
         <label>
-          举报原因
+          {{ t('举报原因') }}
           <select v-model="reason" :disabled="busy">
             <option v-for="(label, key) in skillReportReasons" :key="key" :value="key">
               {{ label }}
@@ -107,11 +109,13 @@ onUnmounted(() => controller.abort())
           </select>
         </label>
         <label class="explanation">
-          说明
+          {{ t('说明') }}
           <textarea v-model="details" required maxlength="500" rows="3" :disabled="busy" />
         </label>
         <div>
-          <el-button native-type="submit" :disabled="busy || !details.trim()">提交举报</el-button>
+          <el-button native-type="submit" :disabled="busy || !details.trim()">{{
+            t('提交举报')
+          }}</el-button>
         </div>
       </form>
       <div v-for="report in page.items" :key="report.report_id" class="report-history">
@@ -120,9 +124,9 @@ onUnmounted(() => controller.abort())
           {{ skillReportReasons[report.reason] }} · {{ displayTime(report.submitted_at) }}
         </p>
         <p>{{ report.details }}</p>
-        <p v-if="report.decision_note">处理说明 · {{ report.decision_note }}</p>
+        <p v-if="report.decision_note">{{ t('处理说明 · {0}', report.decision_note) }}</p>
       </div>
-      <p v-if="page.truncated" class="small muted">仅显示最近 20 条举报。</p>
+      <p v-if="page.truncated" class="small muted">{{ t('仅显示最近 20 条举报。') }}</p>
     </template>
   </details>
 </template>

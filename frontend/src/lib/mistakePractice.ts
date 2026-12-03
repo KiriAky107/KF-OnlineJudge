@@ -1,3 +1,4 @@
+import { t } from '../i18n/index.ts'
 import { requestedPracticeMinutes } from './assistantPeriodicReview.ts'
 
 type MistakeTurn = { minutes?: number } | { clarification: string }
@@ -21,8 +22,8 @@ export function mistakePracticeTurn(
   const timeOnly = requestedPracticeMinutes(duration, true) !== undefined
   if (!similar && !practice && !(hasMistakeContext && timeOnly)) return
   if (minutes === undefined)
-    return similar ? {} : { clarification: '这次想留多少时间补练？例如「30 分钟」。' }
+    return similar ? {} : { clarification: t('这次想留多少时间补练？例如「30 分钟」。') }
   if (!Number.isInteger(minutes) || minutes < 5 || minutes > 180)
-    return { clarification: '请给出 5 到 180 分钟的补练时间。' }
+    return { clarification: t('请给出 5 到 180 分钟的补练时间。') }
   return { minutes }
 }

@@ -1,3 +1,4 @@
+import { t } from '../i18n/index.ts'
 import { sha256 } from '@noble/hashes/sha2.js'
 import { bytesToHex } from '@noble/hashes/utils.js'
 
@@ -7,7 +8,7 @@ export function sha256Fingerprint(bytes: Uint8Array): string {
 
 export function newRequestId(): string {
   const source = globalThis.crypto
-  if (!source?.getRandomValues) throw new Error('浏览器无法生成请求凭据。请更换浏览器后重试。')
+  if (!source?.getRandomValues) throw new Error(t('浏览器无法生成请求凭据。请更换浏览器后重试。'))
   if (source.randomUUID) return source.randomUUID()
 
   const bytes = source.getRandomValues(new Uint8Array(16))

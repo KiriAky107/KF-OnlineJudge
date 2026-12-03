@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { ref, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
 import { api } from '../api/client'
@@ -60,47 +61,50 @@ async function publish() {
 <template>
   <form class="admin-management" @submit.prevent="publish">
     <header class="admin-page-heading">
-      <h1>{{ inContest ? '新建赛题' : '新建题目' }}</h1>
+      <h1>{{ inContest ? t('新建赛题') : t('新建题目') }}</h1>
     </header>
     <section class="admin-real-panel">
-      <h2>基本信息</h2>
+      <h2>{{ t('基本信息') }}</h2>
       <div class="admin-fields">
         <label
-          >题目标识<input
-            v-model="slug"
-            required
-            pattern="[a-z0-9][a-z0-9_\-]{0,63}"
-            maxlength="64"
+          >{{ t('题目标识')
+          }}<input v-model="slug" required pattern="[a-z0-9][a-z0-9_\-]{0,63}" maxlength="64"
         /></label>
-        <label>题目标题<input v-model="title" required maxlength="160" /></label>
+        <label>{{ t('题目标题') }}<input v-model="title" required maxlength="160" /></label>
         <label v-if="!inContest"
-          >可见性<select v-model="visibility">
+          >{{ t('可见性')
+          }}<select v-model="visibility">
             <option v-for="(name, id) in visibilityNames" :key="id" :value="id">{{ name }}</option>
           </select></label
         >
       </div>
-      <h3>题目描述</h3>
+      <h3>{{ t('题目描述') }}</h3>
       <StatementAuthor v-model="statement" publishing />
     </section>
     <section class="admin-real-panel">
-      <h2>隐藏测试数据</h2>
+      <h2>{{ t('隐藏测试数据') }}</h2>
       <div v-for="(item, i) in cases" :key="i" class="admin-fields">
         <label
-          >测试 {{ i + 1 }} 输入<textarea v-model="item.input" maxlength="65536" rows="3" />
+          >{{ t('测试 {0} 输入', i + 1)
+          }}<textarea v-model="item.input" maxlength="65536" rows="3" />
         </label>
-        <label>期望输出<textarea v-model="item.output" maxlength="65536" rows="3" /></label>
-        <button v-if="cases.length > 1" type="button" @click="cases.splice(i, 1)">移除测试</button>
+        <label
+          >{{ t('期望输出') }}<textarea v-model="item.output" maxlength="65536" rows="3" />
+        </label>
+        <button v-if="cases.length > 1" type="button" @click="cases.splice(i, 1)">
+          {{ t('移除测试') }}
+        </button>
       </div>
       <button
         type="button"
         :disabled="cases.length >= 16"
         @click="cases.push({ input: '', output: '' })"
       >
-        添加测试点
+        {{ t('添加测试点') }}
       </button>
     </section>
     <section class="admin-real-panel">
-      <h2>判题配置</h2>
+      <h2>{{ t('判题配置') }}</h2>
       <ProblemJudgingSettings v-model="languages" :disabled="busy" />
     </section>
     <div class="admin-actions">
@@ -109,7 +113,7 @@ async function publish() {
         type="submit"
         :disabled="busy || !statement.trim() || !languages.length"
       >
-        {{ inContest ? '创建并加入赛题' : '创建题目' }}
+        {{ inContest ? t('创建并加入赛题') : t('创建题目') }}
       </button>
       <button
         v-if="inContest"
@@ -118,7 +122,7 @@ async function publish() {
         :disabled="busy"
         @click="emit('cancel')"
       >
-        取消新建
+        {{ t('取消新建') }}
       </button>
     </div>
   </form>

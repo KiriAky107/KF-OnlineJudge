@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useFeedback } from '../i18n/feedback'
+import { t } from '../i18n'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { api } from '../api/client'
 import type { components } from '../api/generated/schema'
@@ -10,43 +12,48 @@ type Run = components['schemas']['AgentRunView']
 type Step = components['schemas']['AgentTraceStep']
 const props = defineProps<{ runId: string; chatRun?: Run }>()
 const trace = ref<components['schemas']['AgentRunTrace'] | null>(null)
-const error = ref('')
+const error = useFeedback()
 const loading = ref(false)
 let request: AbortController | undefined
 let lastRefresh = 0
 
-const names: Record<string, string> = {
-  submission_history: '本人提交记录',
-  source_evidence: '本人代码证据',
-  training_candidates: '训练候选题',
-  'responses-concept-verdict': '结合评测类别的模型提示',
-  'responses-review-evidence-focus': '模型选择复核线索',
-  'responses-review-control-flow': '模型复盘代码结构',
-  'responses-review-control-flow-focus': '模型复盘代码结构并选择线索',
-  'responses-review-comparison-cases': '模型复盘比较条件',
-  'responses-review-mcp': '模型结合站内资料复盘',
-  'responses-source-excerpt': '本机模型分析源码片段',
-  'responses-plan-explanation': '模型训练说明',
-  'responses-guided-chat': '生成答复',
-}
-const states = { running: '执行中', succeeded: '成功', failed: '失败', cancelled: '已取消' }
+const names = computed<Record<string, string>>(() => ({
+  submission_history: t('本人提交记录'),
+  source_evidence: t('本人代码证据'),
+  training_candidates: t('训练候选题'),
+  'responses-concept-verdict': t('结合评测类别的模型提示'),
+  'responses-review-evidence-focus': t('模型选择复核线索'),
+  'responses-review-control-flow': t('模型复盘代码结构'),
+  'responses-review-control-flow-focus': t('模型复盘代码结构并选择线索'),
+  'responses-review-comparison-cases': t('模型复盘比较条件'),
+  'responses-review-mcp': t('模型结合站内资料复盘'),
+  'responses-source-excerpt': t('本机模型分析源码片段'),
+  'responses-plan-explanation': t('模型训练说明'),
+  'responses-guided-chat': t('生成答复'),
+}))
+const states = computed(() => ({
+  running: t('执行中'),
+  succeeded: t('成功'),
+  failed: t('失败'),
+  cancelled: t('已取消'),
+}))
 
-const phases: Record<Run['state'], string> = {
-  queued: '正在排队',
-  running: '正在处理',
-  retry_wait: '等待重试',
-  cancel_requested: '正在停止',
-  cancelled: '已停止',
-  succeeded: '处理完成',
-  failed: '处理未完成',
-}
+const phases = computed<Record<Run['state'], string>>(() => ({
+  queued: t('正在排队'),
+  running: t('正在处理'),
+  retry_wait: t('等待重试'),
+  cancel_requested: t('正在停止'),
+  cancelled: t('已停止'),
+  succeeded: t('处理完成'),
+  failed: t('处理未完成'),
+}))
 function active(state: Run['state']) {
   return state === 'running' || state === 'cancel_requested'
 }
 function stepTitle(step: Step) {
   return (
-    names[step.invocation_version.replace(/-v\d+$/, '')] ??
-    (step.kind === 'model' ? '生成答复' : '调用工具')
+    names.value[step.invocation_version.replace(/-v\d+$/, '')] ??
+    (step.kind === 'model' ? t('生成答复') : t('调用工具'))
   )
 }
 const liveStep = computed(() => {
@@ -56,16 +63,16 @@ const liveStep = computed(() => {
 const activity = computed(() => {
   const state = props.chatRun?.state
   if (!state) return ''
-  if (state === 'running' && liveStep.value) return stepTitle(liveStep.value) + '中'
-  return phases[state]
+  if (state === 'running' && liveStep.value) return stepTitle(liveStep.value) + t('中')
+  return phases.value[state]
 })
-const resourceLabels = {
-  problem: '公开题面',
-  evaluations: '评测统计',
-  code: '代码改动摘要',
-  batch_diagnostics: '批量诊断',
-  recent_practice: '近期做题概览',
-}
+const resourceLabels = computed(() => ({
+  problem: t('公开题面'),
+  evaluations: t('评测统计'),
+  code: t('代码改动摘要'),
+  batch_diagnostics: t('批量诊断'),
+  recent_practice: t('近期做题概览'),
+}))
 const consultedResources = computed(() => props.chatRun?.result?.model_hint?.review_resources ?? [])
 const inProgress = computed(() => {
   const state = props.chatRun?.state
@@ -73,13 +80,13 @@ const inProgress = computed(() => {
 })
 
 function duration(value: number | null) {
-  if (value === null) return '暂无记录'
-  return value < 1000 ? `${value} 毫秒` : `${(value / 1000).toFixed(1)} 秒`
+  if (value === null) return t('暂无记录')
+  return value < 1000 ? t('{0} 毫秒', value) : t('{0} 秒', (value / 1000).toFixed(1))
 }
 function invocation(value: string) {
   const suffix = value.lastIndexOf('-')
   const name = value.slice(0, suffix)
-  return names[name] ? `${names[name]} · ${value.slice(suffix + 1)}` : value
+  return names.value[name] ? `${names.value[name]} · ${value.slice(suffix + 1)}` : value
 }
 async function load() {
   request?.abort()
@@ -97,7 +104,7 @@ async function load() {
     )
     if (!signal.aborted) trace.value = data
   } catch (cause) {
-    if (!signal.aborted) error.value = errorText(cause)
+    if (!signal.aborted) error.value = () => errorText(cause)
   } finally {
     if (!signal.aborted) loading.value = false
   }
@@ -150,7 +157,7 @@ onBeforeUnmount(() => request?.abort())
       <template #indicator>
         <span class="activity-indicator" :class="{ pulsing: inProgress }" aria-hidden="true" />
       </template>
-      <span role="status">执行记录 · {{ activity }}</span>
+      <span role="status">{{ t('执行记录 · {0}', activity) }}</span>
       <span v-if="!inProgress && trace?.duration_ms != null" class="muted">
         · {{ duration(trace.duration_ms) }}
       </span>
@@ -158,7 +165,7 @@ onBeforeUnmount(() => request?.abort())
     <div class="activity-details">
       <p v-if="error" class="small muted" role="alert">
         {{ error }}
-        <button type="button" class="text-link" @click="load">重试</button>
+        <button type="button" class="text-link" @click="load">{{ t('重试') }}</button>
       </p>
       <ol v-else-if="trace?.steps.length" class="activity-steps">
         <li v-for="step in trace.steps" :key="step.sequence" :data-state="step.state">
@@ -169,49 +176,60 @@ onBeforeUnmount(() => request?.abort())
         </li>
       </ol>
       <p v-else class="small muted">
-        {{ inProgress || loading ? '等待可显示的处理步骤…' : '暂无可显示的处理步骤。' }}
+        {{ inProgress || loading ? t('等待可显示的处理步骤…') : t('暂无可显示的处理步骤。') }}
       </p>
-      <p v-if="trace?.truncated" class="small muted">仅展示最近 12 步。</p>
+      <p v-if="trace?.truncated" class="small muted">{{ t('仅展示最近 12 步。') }}</p>
       <p v-if="consultedResources.length" class="small muted">
-        模型查阅了{{ consultedResources.map((resource) => resourceLabels[resource]).join('、') }}。
+        {{
+          t(
+            '模型查阅了{0}。',
+            consultedResources.map((resource) => resourceLabels[resource]).join('、'),
+          )
+        }}
       </p>
     </div>
   </details>
   <details v-else class="run-trace" @toggle="toggle">
-    <DisclosureHeading icon="clock" tone="accent">查看执行步骤</DisclosureHeading>
+    <DisclosureHeading icon="clock" tone="accent">{{ t('查看执行步骤') }}</DisclosureHeading>
     <p v-if="error" role="alert">{{ error }}</p>
-    <p v-if="loading" role="status">正在读取执行步骤…</p>
+    <p v-if="loading" role="status">{{ t('正在读取执行步骤…') }}</p>
     <div v-if="trace" class="stack">
       <dl class="details-list">
         <div>
-          <dt>领取次数</dt>
+          <dt>{{ t('领取次数') }}</dt>
           <dd>{{ trace.attempts }}</dd>
         </div>
         <div>
-          <dt>首次排队</dt>
+          <dt>{{ t('首次排队') }}</dt>
           <dd>{{ duration(trace.queue_ms) }}</dd>
         </div>
         <div>
-          <dt>运行总时长</dt>
+          <dt>{{ t('运行总时长') }}</dt>
           <dd>{{ duration(trace.duration_ms) }}</dd>
         </div>
         <div>
-          <dt>工具调用</dt>
-          <dd>{{ trace.finished_tool_calls }} / {{ trace.tool_calls }} 次已结束</dd>
+          <dt>{{ t('工具调用') }}</dt>
+          <dd>{{ t('{0} / {1} 次已结束', trace.finished_tool_calls, trace.tool_calls) }}</dd>
         </div>
         <div>
-          <dt>已结束的工具累计耗时</dt>
+          <dt>{{ t('已结束的工具累计耗时') }}</dt>
           <dd>{{ duration(trace.tool_elapsed_ms) }}</dd>
         </div>
         <div v-if="trace.model_elapsed_ms != null">
-          <dt>已结束的模型步骤耗时</dt>
+          <dt>{{ t('已结束的模型步骤耗时') }}</dt>
           <dd>{{ duration(trace.model_elapsed_ms) }}</dd>
         </div>
         <div v-if="trace.model_usage">
-          <dt>模型服务报告的用量</dt>
+          <dt>{{ t('模型服务报告的用量') }}</dt>
           <dd>
-            输入 {{ trace.model_usage.input_tokens }} · 输出 {{ trace.model_usage.output_tokens }} ·
-            合计 {{ trace.model_usage.total_tokens }} token
+            {{
+              t(
+                '输入 {0} · 输出 {1} · 合计 {2} token',
+                trace.model_usage.input_tokens,
+                trace.model_usage.output_tokens,
+                trace.model_usage.total_tokens,
+              )
+            }}
           </dd>
         </div>
       </dl>
@@ -223,10 +241,12 @@ onBeforeUnmount(() => request?.abort())
           </span>
         </li>
       </ul>
-      <p v-else class="small muted">暂无执行步骤。</p>
-      <p v-if="trace.truncated" class="small muted">仅展示最近 12 步。</p>
+      <p v-else class="small muted">{{ t('暂无执行步骤。') }}</p>
+      <p v-if="trace.truncated" class="small muted">{{ t('仅展示最近 12 步。') }}</p>
     </div>
-    <el-button v-if="trace || error" :disabled="loading" @click="load">刷新执行步骤</el-button>
+    <el-button v-if="trace || error" :disabled="loading" @click="load">{{
+      t('刷新执行步骤')
+    }}</el-button>
   </details>
 </template>
 

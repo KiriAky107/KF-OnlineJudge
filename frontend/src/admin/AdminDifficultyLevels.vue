@@ -1,6 +1,8 @@
 <script setup lang="ts">
+import { useFeedback } from '../i18n/feedback'
+import { t } from '../i18n'
 import { showActionError } from '../lib/actionError'
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { api } from '../api/client'
 import type { components } from '../api/generated/schema'
 import { csrfHeaders, errorText, unwrap } from '../api/transport'
@@ -16,11 +18,11 @@ const emptyLevel = (): Level => ({
 })
 const draft = ref<Level>(emptyLevel())
 const levels = ref<Level[]>([])
-const error = ref('')
-const notice = ref('')
+const error = useFeedback()
+const notice = useFeedback()
 const busy = ref(false)
 const existing = ref(false)
-const tiers = { easy: '简单', medium: '中等', hard: '困难' }
+const tiers = computed(() => ({ easy: t('简单'), medium: t('中等'), hard: t('困难') }))
 const controller = new AbortController()
 function edit(level?: Level) {
   existing.value = !!level
@@ -33,7 +35,7 @@ async function load() {
       await api.GET('/api/v1/problems/difficulty-levels', { signal: controller.signal }),
     )
   } catch (cause) {
-    if (!controller.signal.aborted) error.value = errorText(cause)
+    if (!controller.signal.aborted) error.value = () => errorText(cause)
   }
 }
 async function save() {
@@ -51,7 +53,7 @@ async function save() {
       }),
     )
     edit(stored)
-    notice.value = '难度档位已保存。'
+    notice.value = () => t('难度档位已保存。')
     await load()
   } catch (cause) {
     if (!controller.signal.aborted) showActionError(cause)
@@ -65,18 +67,22 @@ onBeforeUnmount(() => controller.abort())
 
 <template>
   <div class="admin-management">
-    <header class="admin-page-heading"><h1>题目难度档位</h1></header>
+    <header class="admin-page-heading">
+      <h1>{{ t('题目难度档位') }}</h1>
+    </header>
     <section class="admin-real-panel stack">
       <div v-for="level in levels" :key="level.key" class="level-row">
         <DifficultyTag :level="level" :value="level.label" />
         <span>{{ level.key }} · {{ tiers[level.tier] }}</span>
-        <el-button size="small" :disabled="busy" @click="edit(level)">编辑</el-button>
+        <el-button size="small" :disabled="busy" @click="edit(level)">{{ t('编辑') }}</el-button>
       </div>
-      <div><el-button :disabled="busy" @click="edit()">添加档位</el-button></div>
+      <div>
+        <el-button :disabled="busy" @click="edit()">{{ t('添加档位') }}</el-button>
+      </div>
     </section>
     <form class="admin-real-panel native-form stack" @submit.prevent="save">
       <label
-        >档位编号
+        >{{ t('档位编号') }}
         <input
           v-model="draft.key"
           :readonly="existing"
@@ -84,18 +90,23 @@ onBeforeUnmount(() => controller.abort())
           maxlength="32"
           pattern="[a-z0-9][a-z0-9_-]{0,31}"
       /></label>
-      <label>显示名称 <input v-model="draft.label" required maxlength="24" /></label>
+      <label>{{ t('显示名称') }} <input v-model="draft.label" required maxlength="24" /></label>
       <label
-        >难度分 <input v-model.number="draft.score" type="number" required min="1" max="10000"
+        >{{ t('难度分') }}
+        <input v-model.number="draft.score" type="number" required min="1" max="10000"
       /></label>
-      <label>标签颜色 <input v-model="draft.color" type="color" /></label>
+      <label>{{ t('标签颜色') }} <input v-model="draft.color" type="color" /></label>
       <label
-        >训练推荐分组
+        >{{ t('训练推荐分组') }}
         <select v-model="draft.tier" :disabled="existing">
           <option v-for="(label, tier) in tiers" :key="tier" :value="tier">{{ label }}</option>
         </select>
       </label>
-      <div><el-button type="primary" native-type="submit" :loading="busy">保存档位</el-button></div>
+      <div>
+        <el-button type="primary" native-type="submit" :loading="busy">{{
+          t('保存档位')
+        }}</el-button>
+      </div>
       <p v-if="error" role="alert">{{ error }}</p>
       <p v-if="notice" role="status">{{ notice }}</p>
     </form>

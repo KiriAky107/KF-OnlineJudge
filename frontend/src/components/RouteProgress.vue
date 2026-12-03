@@ -1,8 +1,14 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { navigating } from '../router/progress'
 </script>
 <template>
-  <div v-if="navigating" class="route-progress" role="progressbar" aria-label="正在切换页面"></div>
+  <div
+    v-if="navigating"
+    class="route-progress"
+    role="progressbar"
+    :aria-label="t('正在切换页面')"
+  ></div>
 </template>
 <style scoped>
 .route-progress {

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useFeedback } from '../i18n/feedback'
+import { t } from '../i18n'
 import { showActionError } from '../lib/actionError'
 import { onMounted, onUnmounted, ref } from 'vue'
 import { api } from '../api/client'
@@ -11,7 +13,7 @@ const path = '/api/v1/learning/agent/skill-library/{version_id}/rating'
 const score = ref<number | ''>('')
 const summary = ref<Summary | null>(null)
 const busy = ref(false)
-const notice = ref('')
+const notice = useFeedback()
 const controller = new AbortController()
 const { signal } = controller
 
@@ -39,8 +41,8 @@ async function request(action: 'load' | 'save' | 'remove') {
     if (signal.aborted) return
     summary.value = data
     score.value = data.own_score ?? ''
-    if (action === 'save') notice.value = '评分已保存。'
-    if (action === 'remove') notice.value = '评分已撤回。'
+    if (action === 'save') notice.value = () => t('评分已保存。')
+    if (action === 'remove') notice.value = () => t('评分已撤回。')
   } catch (cause) {
     if (!signal.aborted) showActionError(cause)
   } finally {
@@ -52,34 +54,36 @@ onUnmounted(() => controller.abort())
 </script>
 
 <template>
-  <section class="rating" aria-label="版本评价">
+  <section class="rating" :aria-label="t('版本评价')">
     <p v-if="notice" role="status">{{ notice }}</p>
     <template v-if="summary">
       <p v-if="summary.count">
-        平均 {{ summary.average?.toFixed(1) }} / 5 · {{ summary.count }} 人评分
+        {{ t('平均 {0} / 5 · {1} 人评分', summary.average?.toFixed(1), summary.count) }}
       </p>
-      <p v-else>该版本暂无评分。</p>
+      <p v-else>{{ t('该版本暂无评分。') }}</p>
       <form class="native-form" @submit.prevent="request('save')">
         <label
-          >我的评分
+          >{{ t('我的评分') }}
           <select v-model="score" :disabled="busy">
-            <option value="" disabled>选 1–5 分</option>
-            <option v-for="points in 5" :key="points" :value="points">{{ points }} 分</option>
+            <option value="" disabled>{{ t('选 1–5 分') }}</option>
+            <option v-for="points in 5" :key="points" :value="points">
+              {{ t('{0} 分', points) }}
+            </option>
           </select>
         </label>
         <el-button
           native-type="submit"
           :disabled="busy || score === '' || score === summary.own_score"
         >
-          保存评分
+          {{ t('保存评分') }}
         </el-button>
-        <el-button v-if="summary.own_score" :disabled="busy" @click="request('remove')"
-          >撤回评分</el-button
-        >
+        <el-button v-if="summary.own_score" :disabled="busy" @click="request('remove')">{{
+          t('撤回评分')
+        }}</el-button>
       </form>
     </template>
-    <p v-else-if="busy" role="status">正在读取评分…</p>
-    <el-button v-else @click="request('load')">重新读取评分</el-button>
+    <p v-else-if="busy" role="status">{{ t('正在读取评分…') }}</p>
+    <el-button v-else @click="request('load')">{{ t('重新读取评分') }}</el-button>
   </section>
 </template>
 

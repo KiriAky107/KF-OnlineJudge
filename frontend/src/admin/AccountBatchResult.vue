@@ -1,23 +1,29 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { computed } from 'vue'
 import type { components } from '../api/generated/schema'
 
 type Row = components['schemas']['AccountRow']
 const props = defineProps<{ rows: Row[]; preview?: boolean; range?: boolean }>()
-const labels = { ready: '格式通过', created: '创建成功', skipped: '已跳过', error: '错误' }
-const reasons: Record<NonNullable<Row['reason']>, string> = {
-  invalid_columns: '数据列多于表头',
-  invalid_csv: 'CSV 引号或换行格式有误',
-  invalid_username: '用户名须为 3 至 24 位小写字母、数字或下划线',
-  invalid_password: '密码长度须为 8 至 128 个字符',
-  invalid_nickname: '昵称最多 40 个字符且不能含控制字符',
-  invalid_email: '邮箱格式无效',
-  missing_default: '此行密码为空，请先设置默认密码',
-  username_taken: '用户名已存在',
-  email_taken: '邮箱已被使用',
-}
+const labels = computed(() => ({
+  ready: t('格式通过'),
+  created: t('创建成功'),
+  skipped: t('已跳过'),
+  error: t('错误'),
+}))
+const reasons = computed<Record<NonNullable<Row['reason']>, string>>(() => ({
+  invalid_columns: t('数据列多于表头'),
+  invalid_csv: t('CSV 引号或换行格式有误'),
+  invalid_username: t('用户名须为 3 至 24 位小写字母、数字或下划线'),
+  invalid_password: t('密码长度须为 8 至 128 个字符'),
+  invalid_nickname: t('昵称最多 40 个字符且不能含控制字符'),
+  invalid_email: t('邮箱格式无效'),
+  missing_default: t('此行密码为空，请先设置默认密码'),
+  username_taken: t('用户名已存在'),
+  email_taken: t('邮箱已被使用'),
+}))
 const summary = computed(() =>
-  Object.entries(labels)
+  Object.entries(labels.value)
     .map(([key, label]) => {
       const n = props.rows.filter((row) => row.status === key).length
       return n ? label + ' ' + n : null
@@ -29,16 +35,16 @@ const summary = computed(() =>
 
 <template>
   <p class="batch-summary" role="status">
-    <strong>{{ preview ? '格式预览' : '处理结果' }}</strong> · {{ summary }}
+    <strong>{{ preview ? t('格式预览') : t('处理结果') }}</strong> · {{ summary }}
   </p>
   <div class="admin-table-scroll batch-results">
     <table>
       <thead>
         <tr>
-          <th>{{ range ? '编号' : 'CSV 行号' }}</th>
-          <th>用户名</th>
-          <th>状态</th>
-          <th>说明</th>
+          <th>{{ range ? t('编号') : t('CSV 行号') }}</th>
+          <th>{{ t('用户名') }}</th>
+          <th>{{ t('状态') }}</th>
+          <th>{{ t('说明') }}</th>
         </tr>
       </thead>
       <tbody>
@@ -57,8 +63,8 @@ const summary = computed(() =>
               row.reason
                 ? reasons[row.reason]
                 : row.status === 'ready'
-                  ? '提交时检查重名'
-                  : '普通账号'
+                  ? t('提交时检查重名')
+                  : t('普通账号')
             }}
           </td>
         </tr>

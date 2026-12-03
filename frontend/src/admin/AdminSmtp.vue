@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useFeedback } from '../i18n/feedback'
+import { t } from '../i18n'
 import { showActionError } from '../lib/actionError'
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { api } from '../api/client'
@@ -12,7 +14,7 @@ const clearPassword = ref(false)
 const recipient = ref('')
 const savedEnabled = ref(false)
 const busy = ref(false)
-const status = ref('')
+const status = useFeedback()
 const controller = new AbortController()
 const { signal } = controller
 
@@ -67,7 +69,7 @@ function save(settings: Settings) {
         }),
       ),
     )
-    status.value = '邮件设置已保存。'
+    status.value = () => t('邮件设置已保存。')
   })
 }
 function sendTest() {
@@ -79,96 +81,110 @@ function sendTest() {
         signal,
       }),
     )
-    status.value = '测试邮件已由 SMTP 服务器接收，请检查收件箱。'
+    status.value = () => t('测试邮件已由 SMTP 服务器接收，请检查收件箱。')
   })
 }
 onMounted(() =>
   perform(async () => accept(unwrap(await api.GET('/api/v1/admin/smtp', { signal })))),
 )
 onBeforeUnmount(() => controller.abort())
+const codeToken = '{{ code }}'
+const expiryToken = '{{ expires_minutes }}'
 </script>
 <template>
   <div class="admin-management">
     <header class="admin-page-heading">
-      <h1>注册邮件设置</h1>
-      <p>配置发件服务和验证码邮件，确认投递后即可开启注册邮箱验证。</p>
+      <h1>{{ t('注册邮件设置') }}</h1>
+      <p>{{ t('配置发件服务和验证码邮件，确认投递后即可开启注册邮箱验证。') }}</p>
     </header>
     <form v-if="draft" class="admin-real-panel mail-form" @submit.prevent="save(draft)">
-      <h2>发件服务</h2>
+      <h2>{{ t('发件服务') }}</h2>
       <div class="admin-actions">
-        <label><input v-model="draft.enabled" type="checkbox" />启用 SMTP</label>
+        <label><input v-model="draft.enabled" type="checkbox" />{{ t('启用 SMTP') }}</label>
         <label
           ><input
             v-model="draft.verification_required"
             type="checkbox"
             :disabled="!draft.enabled"
-          />注册时验证邮箱</label
+          />{{ t('注册时验证邮箱') }}</label
         >
       </div>
       <div class="mail-fields">
         <label
-          >SMTP 主机<input
+          >{{ t('SMTP 主机')
+          }}<input
             v-model.trim="draft.host"
             maxlength="253"
             :required="draft.enabled"
             placeholder="smtp.example.org"
         /></label>
         <label
-          >端口<input v-model.number="draft.port" type="number" min="1" max="65535" required
+          >{{ t('端口')
+          }}<input v-model.number="draft.port" type="number" min="1" max="65535" required
         /></label>
         <label
-          >加密方式<select v-model="draft.encryption">
+          >{{ t('加密方式')
+          }}<select v-model="draft.encryption">
             <option value="starttls">STARTTLS</option>
-            <option value="tls">隐式 TLS</option>
-            <option value="none">无加密（仅无认证中继）</option>
+            <option value="tls">{{ t('隐式 TLS') }}</option>
+            <option value="none">{{ t('无加密（仅无认证中继）') }}</option>
           </select></label
         >
-        <label>发件人名称<input v-model.trim="draft.sender_name" maxlength="100" /></label>
         <label
-          >发件人邮箱<input
+          >{{ t('发件人名称') }}<input v-model.trim="draft.sender_name" maxlength="100"
+        /></label>
+        <label
+          >{{ t('发件人邮箱')
+          }}<input
             v-model.trim="draft.sender_email"
             type="email"
             maxlength="254"
             :required="draft.enabled"
         /></label>
         <label
-          >SMTP 用户名<input v-model.trim="draft.username" autocomplete="off" maxlength="254"
+          >{{ t('SMTP 用户名')
+          }}<input v-model.trim="draft.username" autocomplete="off" maxlength="254"
         /></label>
         <label
-          >SMTP 密码<input
+          >{{ t('SMTP 密码')
+          }}<input
             v-model="password"
             type="password"
             autocomplete="new-password"
             maxlength="1024"
             :disabled="clearPassword"
-            :placeholder="draft.password_configured ? '已设置，留空保留' : '使用 SMTP 认证时填写'"
+            :placeholder="
+              draft.password_configured ? t('已设置，留空保留') : t('使用 SMTP 认证时填写')
+            "
         /></label>
         <label v-if="draft.password_configured" class="clear-password"
-          ><input v-model="clearPassword" type="checkbox" />清除已保存的密码</label
+          ><input v-model="clearPassword" type="checkbox" />{{ t('清除已保存的密码') }}</label
         >
       </div>
-      <h2>验证码邮件模板</h2>
-      <p v-pre class="admin-muted">
-        保留 {{ code }} 以插入验证码。{{ expires_minutes }} 会替换为有效分钟数。
+      <h2>{{ t('验证码邮件模板') }}</h2>
+      <p class="admin-muted">
+        {{ t('保留 {0} 以插入验证码。{1} 会替换为有效分钟数。', codeToken, expiryToken) }}
       </p>
       <textarea
         v-model="draft.html_template"
-        aria-label="HTML 邮件模板"
+        :aria-label="t('HTML 邮件模板')"
         rows="4"
         maxlength="16384"
         required
         spellcheck="false"
       />
-      <button class="admin-primary" :disabled="busy">保存邮件设置</button>
+      <button class="admin-primary" :disabled="busy">{{ t('保存邮件设置') }}</button>
     </form>
     <form v-if="draft" class="admin-real-panel" @submit.prevent="sendTest">
-      <h2>发送测试邮件</h2>
-      <p class="admin-muted">使用已保存的发件服务与模板。测试邮件中的验证码不能用于注册。</p>
+      <h2>{{ t('发送测试邮件') }}</h2>
+      <p class="admin-muted">
+        {{ t('使用已保存的发件服务与模板。测试邮件中的验证码不能用于注册。') }}
+      </p>
       <div class="admin-actions">
         <label
-          >收件邮箱<input v-model.trim="recipient" type="email" maxlength="254" required
+          >{{ t('收件邮箱') }}<input v-model.trim="recipient" type="email" maxlength="254" required
         /></label>
-        <button :disabled="busy || !savedEnabled">发送测试邮件</button>
+        <button :disabled="busy || !savedEnabled">{{ t('发送测试邮件') }}</button>
       </div>
     </form>
     <p v-if="status" role="status" class="notice-strip">{{ status }}</p>

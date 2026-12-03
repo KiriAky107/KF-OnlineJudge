@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useFeedback } from '../i18n/feedback'
+import { t } from '../i18n'
 import { showActionError } from '../lib/actionError'
 import LoginPrompt from '../components/LoginPrompt.vue'
 import { computed, ref, watch } from 'vue'
@@ -20,9 +22,9 @@ const confirmed = ref(false)
 const acknowledging = ref(false)
 const loading = ref(true)
 const busy = ref(false)
-const error = ref('')
+const error = useFeedback()
 const workbenchProblems = ref<components['schemas']['ContestEditorProblem'][]>([])
-const workbenchError = ref('')
+const workbenchError = useFeedback()
 const ended = computed(() => contest.value && Date.parse(contest.value.ends_at) <= Date.now())
 let request = new AbortController()
 
@@ -52,7 +54,7 @@ watch(
         if (!signal.aborted) confirmed.value = registration.confirmed
       }
     } catch (cause) {
-      if (!signal.aborted) error.value = errorText(cause)
+      if (!signal.aborted) error.value = () => errorText(cause)
     } finally {
       if (!signal.aborted) loading.value = false
     }
@@ -86,7 +88,7 @@ watch([contest, confirmed], ([schedule, joined], _, cleanup) => {
       )
       if (!controller.signal.aborted) workbenchProblems.value = rows
     } catch (cause) {
-      if (!controller.signal.aborted) workbenchError.value = errorText(cause)
+      if (!controller.signal.aborted) workbenchError.value = () => errorText(cause)
     }
   }
   void load()
@@ -118,40 +120,44 @@ async function confirm() {
 </script>
 
 <template>
-  <PageHeading :title="contest?.title ?? '比赛'">
-    <RouterLink class="el-button" to="/contests">返回比赛列表</RouterLink>
+  <PageHeading :title="contest?.title ?? t('比赛')">
+    <RouterLink class="el-button" to="/contests">{{ t('返回比赛列表') }}</RouterLink>
   </PageHeading>
   <p v-if="error" role="alert">{{ error }}</p>
-  <p v-if="loading" role="status">正在读取比赛…</p>
-  <PanelCard v-else-if="contest" title="比赛时间与参赛确认" icon="contests">
+  <p v-if="loading" role="status">{{ t('正在读取比赛…') }}</p>
+  <PanelCard v-else-if="contest" :title="t('比赛时间与参赛确认')" icon="contests">
     <dl class="details-list">
       <div>
-        <dt>开始时间</dt>
+        <dt>{{ t('开始时间') }}</dt>
         <dd>{{ displayTime(contest.starts_at) }}</dd>
       </div>
       <div>
-        <dt>结束时间</dt>
+        <dt>{{ t('结束时间') }}</dt>
         <dd>{{ displayTime(contest.ends_at) }}</dd>
       </div>
     </dl>
-    <p>赛制 · {{ contest.contest_format }}</p>
-    <p v-if="contest.agent_disabled">参赛期间暂停使用学习助手。</p>
-    <p v-if="contest.discussion_disabled">参赛期间暂停使用讨论与题解。</p>
-    <p v-if="contest.semantic_completion_enabled === false">比赛期间，比赛题目仅提供基础补全。</p>
-    <p v-if="confirmed" role="status"><el-tag type="success">已确认参赛</el-tag></p>
-    <p v-else-if="ended">比赛已结束。</p>
-    <LoginPrompt v-else-if="!user">登录后参赛</LoginPrompt>
+    <p>{{ t('赛制 · {0}', contest.contest_format) }}</p>
+    <p v-if="contest.agent_disabled">{{ t('参赛期间暂停使用学习助手。') }}</p>
+    <p v-if="contest.discussion_disabled">{{ t('参赛期间暂停使用讨论与题解。') }}</p>
+    <p v-if="contest.semantic_completion_enabled === false">
+      {{ t('比赛期间，比赛题目仅提供基础补全。') }}
+    </p>
+    <p v-if="confirmed" role="status">
+      <el-tag type="success">{{ t('已确认参赛') }}</el-tag>
+    </p>
+    <p v-else-if="ended">{{ t('比赛已结束。') }}</p>
+    <LoginPrompt v-else-if="!user">{{ t('登录后参赛') }}</LoginPrompt>
     <form v-else class="stack native-form" @submit.prevent="confirm">
-      <label><input v-model="acknowledging" type="checkbox" /> 我确认参加这场比赛</label>
+      <label><input v-model="acknowledging" type="checkbox" /> {{ t('我确认参加这场比赛') }}</label>
       <div>
         <el-button type="primary" native-type="submit" :disabled="!acknowledging" :loading="busy">
-          确认参赛
+          {{ t('确认参赛') }}
         </el-button>
       </div>
     </form>
   </PanelCard>
   <p v-if="workbenchError" role="alert">{{ workbenchError }}</p>
-  <PanelCard v-if="workbenchProblems.length" title="比赛题目" icon="problems">
+  <PanelCard v-if="workbenchProblems.length" :title="t('比赛题目')" icon="problems">
     <ul class="contest-problem-list">
       <li v-for="item in workbenchProblems" :key="item.version_id">
         <RouterLink :to="'/problems/' + item.version_id"

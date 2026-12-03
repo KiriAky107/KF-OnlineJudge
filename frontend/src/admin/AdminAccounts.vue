@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useFeedback } from '../i18n/feedback'
+import { t } from '../i18n'
 import { computed, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { api } from '../api/client'
@@ -18,7 +20,7 @@ const offset = ref(0),
   reload = ref(0),
   busy = ref(false)
 const page = ref<components['schemas']['ManagedAccounts']>()
-const error = ref('')
+const error = useFeedback()
 const limit = 20
 function filter() {
   applied.value = search.value.trim()
@@ -48,7 +50,7 @@ watch(
       )
       if (!request.signal.aborted) page.value = data
     } catch (cause) {
-      if (!request.signal.aborted) error.value = errorText(cause)
+      if (!request.signal.aborted) error.value = () => errorText(cause)
     }
   },
   { immediate: true },
@@ -64,7 +66,7 @@ async function change(accountId: string, body: components['schemas']['ChangeAuth
         body,
       }),
     )
-    ElMessage.success('账号权限已更新')
+    ElMessage.success(t('账号权限已更新'))
     reload.value++
   } catch (cause) {
     showActionError(cause)
@@ -75,34 +77,35 @@ async function change(accountId: string, body: components['schemas']['ChangeAuth
 </script>
 <template>
   <div class="admin-management">
-    <PageHeading title="账号与权限管理" />
+    <PageHeading :title="t('账号与权限管理')" />
     <section class="admin-real-panel">
       <form class="admin-actions" @submit.prevent="filter">
         <label
-          >搜索账号 <input v-model="search" type="search" placeholder="用户名或昵称" maxlength="40"
+          >{{ t('搜索账号') }}
+          <input v-model="search" type="search" :placeholder="t('用户名或昵称')" maxlength="40"
         /></label>
         <label
-          >角色
+          >{{ t('角色') }}
           <select v-model="role" @change="offset = 0">
-            <option value="">全部角色</option>
+            <option value="">{{ t('全部角色') }}</option>
             <option v-for="(label, key) in roleLabels" :key="key" :value="key">{{ label }}</option>
           </select></label
         >
-        <button class="admin-primary">搜索</button>
+        <button class="admin-primary">{{ t('搜索') }}</button>
       </form>
       <p v-if="error" role="alert">{{ error }}</p>
-      <el-table :data="page?.items ?? []" :empty-text="page ? '未找到账号' : '正在读取账号…'">
-        <el-table-column label="账号" min-width="160"
+      <el-table :data="page?.items ?? []" :empty-text="page ? t('未找到账号') : t('正在读取账号…')">
+        <el-table-column :label="t('账号')" min-width="160"
           ><template #default="{ row }"
             ><strong>{{ row.nickname || row.username }}</strong
             ><br /><small>@{{ row.username }}</small></template
           ></el-table-column
         >
-        <el-table-column label="角色" min-width="150"
+        <el-table-column :label="t('角色')" min-width="150"
           ><template #default="{ row }"
             ><el-select
               v-if="canEdit"
-              :aria-label="'修改 ' + row.username + ' 的角色'"
+              :aria-label="t('修改 {0} 的角色', row.username)"
               :model-value="row.role"
               :disabled="busy"
               @change="(value) => change(row.id, { role: value })"
@@ -114,27 +117,29 @@ async function change(accountId: string, body: components['schemas']['ChangeAuth
             ><span v-else>{{ roleLabels[row.role as AccountRole] }}</span></template
           ></el-table-column
         >
-        <el-table-column label="禁用" width="94"
+        <el-table-column :label="t('禁用')" width="94"
           ><template #default="{ row }"
             ><el-switch
               :model-value="row.disabled"
-              :aria-label="'禁用 ' + row.username"
+              :aria-label="t('禁用 {0}', row.username)"
               :disabled="!canEdit || busy"
               @change="(value) => change(row.id, { disabled: !!value })" /></template
         ></el-table-column>
-        <el-table-column label="禁言" width="94"
+        <el-table-column :label="t('禁言')" width="94"
           ><template #default="{ row }"
             ><el-switch
               :model-value="row.muted"
-              :aria-label="'禁言 ' + row.username"
+              :aria-label="t('禁言 {0}', row.username)"
               :disabled="!canEdit || busy"
               @change="(value) => change(row.id, { muted: !!value })" /></template
         ></el-table-column>
       </el-table>
       <div class="admin-actions pager">
-        <button :disabled="!offset" @click="offset -= limit">上一页</button
-        ><span>第 {{ offset / limit + 1 }} 页</span
-        ><button :disabled="page?.next_offset == null" @click="offset += limit">下一页</button>
+        <button :disabled="!offset" @click="offset -= limit">{{ t('上一页') }}</button
+        ><span>{{ t('第 {0} 页', offset / limit + 1) }}</span
+        ><button :disabled="page?.next_offset == null" @click="offset += limit">
+          {{ t('下一页') }}
+        </button>
       </div>
     </section>
   </div>

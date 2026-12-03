@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { useFeedback } from '../i18n/feedback'
+import { locale, t } from '../i18n'
+import { computed, ref, watch } from 'vue'
 import { api } from '../api/client'
 import type { components } from '../api/generated/schema'
 import { errorText, unwrap } from '../api/transport'
@@ -14,7 +16,7 @@ const { user } = useSession()
 const status = ref<Status>()
 const reload = ref(0)
 const loading = ref(false)
-const error = ref('')
+const error = useFeedback()
 watch(
   [() => user.value?.id, () => hasMaintenance(user.value), reload],
   async ([, authorized], _previous, cleanup) => {
@@ -28,7 +30,7 @@ watch(
       const data = unwrap(await api.GET('/api/v1/admin/judge-status', { signal: request.signal }))
       if (!request.signal.aborted) status.value = data
     } catch (cause) {
-      if (!request.signal.aborted) error.value = errorText(cause)
+      if (!request.signal.aborted) error.value = () => errorText(cause)
     } finally {
       if (!request.signal.aborted) loading.value = false
     }
@@ -39,67 +41,72 @@ watch(
 function count({ count_capped, truncated }: { count_capped: number; truncated: boolean }) {
   return truncated ? count_capped + '+' : count_capped
 }
-const states: Record<Status['recent_retries'][number]['evaluation_state'], string> = {
-  queued: '排队中',
-  claimed: '已领取',
-  compiling: '编译中',
-  running: '运行中',
-  cancelling: '正在取消',
-  cancelled: '已取消',
-  finished: '已完成',
-  failed: '失败',
-}
+const states = computed<Record<Status['recent_retries'][number]['evaluation_state'], string>>(
+  () => ({
+    queued: t('排队中'),
+    claimed: t('已领取'),
+    compiling: t('编译中'),
+    running: t('运行中'),
+    cancelling: t('正在取消'),
+    cancelled: t('已取消'),
+    finished: t('已完成'),
+    failed: t('失败'),
+  }),
+)
 function observedTime(milliseconds: number) {
   const date = new Date(milliseconds)
-  return Number.isNaN(date.getTime()) ? '时间记录无效' : displayTime(date.toISOString())
+  return Number.isNaN(date.getTime()) ? t('时间记录无效') : displayTime(date.toISOString())
 }
 </script>
 <template>
   <div class="admin-management">
-    <PageHeading title="判题节点">
-      <el-button :loading="loading" @click="reload++">刷新观测</el-button>
+    <PageHeading :title="t('判题节点')">
+      <el-button :loading="loading" @click="reload++">{{ t('刷新观测') }}</el-button>
     </PageHeading>
     <p v-if="error" role="alert">{{ error }}</p>
-    <p v-else-if="loading" role="status">正在读取协调器记录…</p>
+    <p v-else-if="loading" role="status">{{ t('正在读取协调器记录…') }}</p>
     <template v-else-if="status">
       <section class="admin-real-panel">
-        <h2>任务积压</h2>
-        <p class="admin-muted">观测于 {{ observedTime(status.counters.database_clock_unix_ms) }}</p>
+        <h2>{{ t('任务积压') }}</h2>
+        <p class="admin-muted">
+          {{ t('观测于 {0}', observedTime(status.counters.database_clock_unix_ms)) }}
+        </p>
         <dl class="judge-counts">
           <div>
-            <dt>排队中</dt>
+            <dt>{{ t('排队中') }}</dt>
             <dd>{{ count(status.counters.queued) }}</dd>
           </div>
           <div>
-            <dt>执行中</dt>
+            <dt>{{ t('执行中') }}</dt>
             <dd>{{ count(status.counters.in_flight) }}</dd>
           </div>
           <div>
-            <dt>清理待确认</dt>
+            <dt>{{ t('清理待确认') }}</dt>
             <dd>{{ count(status.counters.cleanup_unconfirmed) }}</dd>
           </div>
         </dl>
         <p class="admin-muted">
-          单项计数上限为 128，超过上限显示为 128+。清理待确认可与执行中重叠。
+          {{ t('单项计数上限为 128，超过上限显示为 128+。清理待确认可与执行中重叠。') }}
         </p>
       </section>
       <section class="admin-real-panel">
-        <h2>已配置节点（{{ status.workers.length }}）</h2>
+        <h2>{{ t('已配置节点（{0}）', status.workers.length) }}</h2>
         <p class="admin-muted">
-          全局并发上限 {{ status.max_concurrent_jobs }}，租约 {{ status.lease_seconds }} 秒。{{
-            status.consumer_ready ? '有判题节点就绪' : '暂无就绪节点'
-          }}。最近领取时间取自实际任务记录。
+          {{ t('全局并发上限') }} {{ status.max_concurrent_jobs }} {{ t('，租约') }}
+          {{ status.lease_seconds }} {{ t('秒。') }}
+          {{ status.consumer_ready ? t('有判题节点就绪') : t('暂无就绪节点') }}
+          {{ t('。最近领取时间取自实际任务记录。') }}
         </p>
         <div v-if="status.workers.length" class="admin-table-scroll">
           <table>
             <thead>
               <tr>
-                <th scope="col">节点</th>
-                <th scope="col">执行位</th>
-                <th scope="col">每任务 CPU</th>
-                <th scope="col">节点资源预算</th>
-                <th scope="col">清理待确认的尝试</th>
-                <th scope="col">最近领取</th>
+                <th scope="col">{{ t('节点') }}</th>
+                <th scope="col">{{ t('执行位') }}</th>
+                <th scope="col">{{ t('每任务 CPU') }}</th>
+                <th scope="col">{{ t('节点资源预算') }}</th>
+                <th scope="col">{{ t('清理待确认的尝试') }}</th>
+                <th scope="col">{{ t('最近领取') }}</th>
               </tr>
             </thead>
             <tbody>
@@ -110,16 +117,16 @@ function observedTime(milliseconds: number) {
                 <td>
                   <template v-if="worker.resource_budget"
                     >{{ worker.resource_budget.cpu_millicores }} mCPU
-                    <small
-                      >{{ worker.resource_budget.memory_bytes.toLocaleString('zh-CN') }} 字节</small
-                    ></template
-                  ><template v-else>未配置</template>
+                    <small>{{
+                      t('{0} 字节', worker.resource_budget.memory_bytes.toLocaleString(locale))
+                    }}</small></template
+                  ><template v-else>{{ t('未配置') }}</template>
                 </td>
                 <td>{{ count(worker.outstanding) }}</td>
                 <td>
                   {{
                     worker.last_claimed_at_unix_ms === null
-                      ? '暂无领取记录'
+                      ? t('暂无领取记录')
                       : observedTime(worker.last_claimed_at_unix_ms)
                   }}
                 </td>
@@ -127,23 +134,23 @@ function observedTime(milliseconds: number) {
             </tbody>
           </table>
         </div>
-        <p v-else class="admin-empty">协调器未配置判题节点。</p>
+        <p v-else class="admin-empty">{{ t('协调器未配置判题节点。') }}</p>
       </section>
       <section class="admin-real-panel">
-        <h2>最近重试</h2>
+        <h2>{{ t('最近重试') }}</h2>
         <p v-if="status.retries_truncated" class="admin-muted">
-          仅显示最近 20 次已重新领取的尝试，更早还有记录。
+          {{ t('仅显示最近 20 次已重新领取的尝试，更早还有记录。') }}
         </p>
         <div v-if="status.recent_retries.length" class="admin-table-scroll">
           <table>
             <thead>
               <tr>
-                <th scope="col">领取时间</th>
-                <th scope="col">第几次尝试</th>
-                <th scope="col">上一节点</th>
-                <th scope="col">本次节点</th>
-                <th scope="col">前次失败原因</th>
-                <th scope="col">当前评测状态</th>
+                <th scope="col">{{ t('领取时间') }}</th>
+                <th scope="col">{{ t('第几次尝试') }}</th>
+                <th scope="col">{{ t('上一节点') }}</th>
+                <th scope="col">{{ t('本次节点') }}</th>
+                <th scope="col">{{ t('前次失败原因') }}</th>
+                <th scope="col">{{ t('当前评测状态') }}</th>
               </tr>
             </thead>
             <tbody>
@@ -152,13 +159,13 @@ function observedTime(milliseconds: number) {
                 <td>{{ attempt.attempt_number }}</td>
                 <td>{{ attempt.previous_worker_id }}</td>
                 <td>{{ attempt.worker_id }}</td>
-                <td>{{ attempt.reason ? judgingFailure(attempt.reason) : '无可核实的记录' }}</td>
+                <td>{{ attempt.reason ? judgingFailure(attempt.reason) : t('无可核实的记录') }}</td>
                 <td>{{ states[attempt.evaluation_state] }}</td>
               </tr>
             </tbody>
           </table>
         </div>
-        <p v-else class="admin-empty">暂无重新领取的尝试。</p>
+        <p v-else class="admin-empty">{{ t('暂无重新领取的尝试。') }}</p>
       </section>
     </template>
   </div>

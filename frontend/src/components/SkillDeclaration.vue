@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import DisclosureHeading from './DisclosureHeading.vue'
 import type { components } from '../api/generated/schema'
 
@@ -7,12 +8,12 @@ defineProps<{ declaration: components['schemas']['SkillDraftDocument'] }>()
 
 <template>
   <dl class="declaration">
-    <dt>简介</dt>
+    <dt>{{ t('简介') }}</dt>
     <dd>{{ declaration.description }}</dd>
-    <dt>教学方法</dt>
+    <dt>{{ t('教学方法') }}</dt>
     <dd>{{ declaration.method }}</dd>
     <template v-if="declaration.references?.length">
-      <dt>参考资料</dt>
+      <dt>{{ t('参考资料') }}</dt>
       <dd>
         <details
           v-for="reference in declaration.references"
@@ -24,14 +25,14 @@ defineProps<{ declaration: components['schemas']['SkillDraftDocument'] }>()
         </details>
       </dd>
     </template>
-    <dt>许可</dt>
+    <dt>{{ t('许可') }}</dt>
     <dd>{{ declaration.license }}</dd>
     <template v-if="declaration.attribution">
-      <dt>来源与署名</dt>
+      <dt>{{ t('来源与署名') }}</dt>
       <dd>{{ declaration.attribution }}</dd>
     </template>
     <template v-if="declaration.requested_tools?.length">
-      <dt>申请的工具</dt>
+      <dt>{{ t('申请的工具') }}</dt>
       <dd>
         <ul>
           <li v-for="tool in declaration.requested_tools" :key="tool.name + ':' + tool.version">
@@ -41,7 +42,7 @@ defineProps<{ declaration: components['schemas']['SkillDraftDocument'] }>()
       </dd>
     </template>
     <template v-if="declaration.parameters && Object.keys(declaration.parameters).length">
-      <dt>默认参数</dt>
+      <dt>{{ t('默认参数') }}</dt>
       <dd>
         <pre>{{ JSON.stringify(declaration.parameters, null, 2) }}</pre>
       </dd>

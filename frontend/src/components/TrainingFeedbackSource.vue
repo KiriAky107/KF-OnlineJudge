@@ -1,15 +1,17 @@
 <script setup lang="ts">
+import { t } from '../i18n'
+import { computed } from 'vue'
 import type { components } from '../api/generated/schema'
 import { trainingFeedbackRatingLabels } from '../api/trainingRanking'
 defineProps<{ evidence: components['schemas']['TrainingFeedbackEvidence']; compact?: boolean }>()
-const difficulties = { easy: '简单', medium: '中等', hard: '困难' }
+const difficulties = computed(() => ({ easy: t('简单'), medium: t('中等'), hard: t('困难') }))
 </script>
 
 <template>
   <p class="small muted">
-    本人自评 · {{ trainingFeedbackRatingLabels[evidence.rating] }}
+    {{ t('本人自评 · {0}', trainingFeedbackRatingLabels[evidence.rating]) }}
     <template v-if="!compact">
-      · 下轮建议优先练习{{ difficulties[evidence.preferred_difficulty] }}难度</template
+      {{ t('· 下轮建议优先练习{0}难度', difficulties[evidence.preferred_difficulty]) }}</template
     >
   </p>
 </template>

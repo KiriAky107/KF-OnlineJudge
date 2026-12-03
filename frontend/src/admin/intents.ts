@@ -1,3 +1,4 @@
+import { t } from '../i18n/index.ts'
 import { newRequestId } from '../lib/requestCrypto.ts'
 
 // Persist UUID receipts, never file bytes, passwords, roles or session tokens.
@@ -24,7 +25,7 @@ export function importIntent(
   makeId = newRequestId,
 ): ImportIntent {
   if (!/^[0-9a-f]{64}$/.test(digest) || !Number.isInteger(bytes) || bytes < 1 || bytes > 67108864)
-    throw new Error('请选择 1 字节至 64 MiB 的 ZIP 题包。')
+    throw new Error(t('请选择 1 字节至 64 MiB 的 ZIP 题包。'))
   if (
     previous &&
     previous.owner === owner &&

@@ -1,3 +1,4 @@
+import { t } from '../i18n/index.ts'
 // No source is stored here. Fingerprints bind an immutable request and owner to a UUID.
 import type { components } from './generated/schema'
 import { newRequestId, sha256Fingerprint } from '../lib/requestCrypto.ts'
@@ -17,7 +18,8 @@ export function submissionIntent(storage: Pick<Storage, 'getItem' | 'setItem'>, 
       const snapshot = { ...input }
       pending = (async () => {
         const bytes = new TextEncoder().encode(snapshot.source)
-        if (!bytes.length || bytes.length > 262144) throw new Error('源码必须为 1 至 262144 字节。')
+        if (!bytes.length || bytes.length > 262144)
+          throw new Error(t('源码必须为 1 至 262144 字节。'))
         const fingerprint = sha256Fingerprint(new TextEncoder().encode(JSON.stringify(snapshot)))
         const location = prefix + snapshot.problem_version_id
         let intent: Intent
@@ -35,7 +37,7 @@ export function submissionIntent(storage: Pick<Storage, 'getItem' | 'setItem'>, 
               : { fingerprint, key: newRequestId() }
           storage.setItem(location, JSON.stringify(intent))
         } catch {
-          throw new Error('浏览器无法保存提交凭据。请恢复本地存储后重试，草稿仍在编辑器中。')
+          throw new Error(t('浏览器无法保存提交凭据。请恢复本地存储后重试，草稿仍在编辑器中。'))
         }
         if (intent.submissionId) return intent.submissionId
         const id = await send(intent.key)

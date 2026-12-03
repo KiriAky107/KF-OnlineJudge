@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useFeedback } from '../i18n/feedback'
+import { t } from '../i18n'
 import { showActionError } from '../lib/actionError'
 import LoginPrompt from '../components/LoginPrompt.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -45,35 +47,35 @@ type History = components['schemas']['AgentHistoryPage']
 type Purpose = components['schemas']['AgentPurpose']
 type ModelTopic = NonNullable<components['schemas']['StartAgentRun']['model_topic']>
 
-const purposes: Record<Purpose, string> = {
-  submission_review: '提交复盘',
-  guided_help: '渐进式答疑',
-  focused_training: '专项训练',
-  periodic_review: '阶段复习',
-}
-const states: Record<Run['state'], string> = {
-  queued: '排队中',
-  running: '执行中',
-  retry_wait: '等待重试',
-  cancel_requested: '正在取消',
-  cancelled: '已取消',
-  succeeded: '已完成',
-  failed: '执行失败',
-}
-const toolNames: Record<string, string> = {
-  submission_history: '读取本人提交记录',
-  source_evidence: '读取本人源码的差异和诊断位置',
-  training_candidates: '查询训练候选题及本人的通过记录',
-}
+const purposes = computed<Record<Purpose, string>>(() => ({
+  submission_review: t('提交复盘'),
+  guided_help: t('渐进式答疑'),
+  focused_training: t('专项训练'),
+  periodic_review: t('阶段复习'),
+}))
+const states = computed<Record<Run['state'], string>>(() => ({
+  queued: t('排队中'),
+  running: t('执行中'),
+  retry_wait: t('等待重试'),
+  cancel_requested: t('正在取消'),
+  cancelled: t('已取消'),
+  succeeded: t('已完成'),
+  failed: t('执行失败'),
+}))
+const toolNames = computed<Record<string, string>>(() => ({
+  submission_history: t('读取本人提交记录'),
+  source_evidence: t('读取本人源码的差异和诊断位置'),
+  training_candidates: t('查询训练候选题及本人的通过记录'),
+}))
 const toolsKey = (tool: Skill['available_tools'][number]) => `${tool.name}:${tool.version}`
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const isUuid = (value: unknown): value is string =>
   typeof value === 'string' && uuidPattern.test(value)
-const difficulties = [
-  { value: 'easy', label: '简单' },
-  { value: 'medium', label: '中等' },
-  { value: 'hard', label: '困难' },
-]
+const difficulties = computed(() => [
+  { value: 'easy', label: t('简单') },
+  { value: 'medium', label: t('中等') },
+  { value: 'hard', label: t('困难') },
+])
 
 const props = defineProps<{
   embedded?: boolean
@@ -94,7 +96,7 @@ const withdrawnMistakeId = ref<string>()
 const practiceResult = ref<components['schemas']['MistakePractice']>()
 const practiceSource = ref<components['schemas']['DiagnosticMistakeEvidence']>()
 const practiceQuestion = ref('')
-const practiceNotice = ref('')
+const practiceNotice = useFeedback()
 const practiceBusy = ref(false)
 const waitingForPracticeTime = ref(false)
 const practicePanel = ref<HTMLElement>()
@@ -225,7 +227,7 @@ const unlockedHintIndex = computed(() => {
 })
 const hintLevel = computed({
   get: () =>
-    hintLevels[
+    hintLevels.value[
       Math.min(
         unlockedHintIndex.value,
         chosenHintLevel.value === null ? lastHintIndex.value : hintIndex(chosenHintLevel.value),
@@ -255,7 +257,7 @@ const includeModelEvidenceFocus = ref(false)
 const includeModelPlanExplanation = ref(false)
 const modelTopic = ref<ModelTopic | ''>('')
 const includeModelVerdict = ref(false)
-const error = ref('')
+const error = useFeedback()
 const runError = ref('')
 const changesSaved = ref(false)
 const pollPaused = ref(false)
@@ -341,8 +343,8 @@ const previousVersion = computed(() => {
 const saveLabel = computed(() => {
   const current = selectedSkill.value
   const previous = previousVersion.value
-  if (!current || !previous) return '保存配置'
-  return current.release > previous.release ? '保存并升级' : '保存并回退'
+  if (!current || !previous) return t('保存配置')
+  return current.release > previous.release ? t('保存并升级') : t('保存并回退')
 })
 const canUseCode = computed(() =>
   selectedSkill.value?.binding?.authorized_tools?.some((tool) => tool.name === 'source_evidence'),
@@ -841,11 +843,11 @@ function start(question?: string, workflow?: 'review' | PeriodicReviewRequest) {
     ? submission.value.trim()
     : ''
   if (props.embedded && !question && !topic && !target) {
-    error.value = '针对本题答疑需要一条本人提交。你也可以在技能设置中选择概念提示。'
+    error.value = () => t('针对本题答疑需要一条本人提交。你也可以在技能设置中选择概念提示。')
     return
   }
   if ((target || useModelVerdict) && !isUuid(target)) {
-    error.value = '请输入有效的提交标识。'
+    error.value = () => t('请输入有效的提交标识。')
     return
   }
   void act(async (signal) => {
@@ -929,7 +931,7 @@ function start(question?: string, workflow?: 'review' | PeriodicReviewRequest) {
       void loadHistory()
       return
     }
-    promptLabel.value = purposes[purpose]
+    promptLabel.value = purposes.value[purpose]
     const query = { ...route.query }
     query.assistantTab = 'agent'
     query[queryRun()] = submitted.run_id
@@ -944,7 +946,7 @@ function start(question?: string, workflow?: 'review' | PeriodicReviewRequest) {
 
 function selectHistory(purpose: Purpose) {
   historyOpen.value = false
-  promptLabel.value = purposes[purpose]
+  promptLabel.value = purposes.value[purpose]
 }
 
 function turnLocation(id: string, training: boolean, currentConversation: boolean) {
@@ -998,7 +1000,7 @@ async function showPractice(question: string, requestId?: string, minutes?: numb
   practiceQuestion.value = question
   const skill = practiceSkill.value
   if (!skill || !practiceEnabled.value) {
-    practiceNotice.value = '启用已授权找题的专项训练技能后，可按错因找题。'
+    practiceNotice.value = () => t('启用已授权找题的专项训练技能后，可按错因找题。')
     await nextTick()
     practicePanel.value?.scrollIntoView({ block: 'nearest' })
     return false
@@ -1035,7 +1037,7 @@ async function showPractice(question: string, requestId?: string, minutes?: numb
 }
 
 function practiceFromRecord(id: string, minutes?: number) {
-  void showPractice(minutes ? `${minutes} 分钟补练` : '找同类题', id, minutes)
+  void showPractice(minutes ? t('{0} 分钟补练', minutes) : t('找同类题'), id, minutes)
 }
 
 watch([() => user.value?.id, contestBlocked, displayedRun, mistakeSubmission], clearPractice)
@@ -1307,13 +1309,13 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <PageHeading v-if="!embedded" class="assistant-heading" title="学习助手">
-    <RouterLink class="el-button" to="/trainings/skill-drafts">技能草稿</RouterLink>
-    <RouterLink class="el-button" to="/trainings/skill-library">技能目录</RouterLink>
-    <RouterLink class="el-button" to="/trainings">返回训练集</RouterLink>
+  <PageHeading v-if="!embedded" class="assistant-heading" :title="t('学习助手')">
+    <RouterLink class="el-button" to="/trainings/skill-drafts">{{ t('技能草稿') }}</RouterLink>
+    <RouterLink class="el-button" to="/trainings/skill-library">{{ t('技能目录') }}</RouterLink>
+    <RouterLink class="el-button" to="/trainings">{{ t('返回训练集') }}</RouterLink>
   </PageHeading>
   <p v-if="contestBlocked" class="agent-error" role="status">
-    比赛进行中，学习助手将在比赛结束后恢复。
+    {{ t('比赛进行中，学习助手将在比赛结束后恢复。') }}
   </p>
   <div
     v-else
@@ -1327,16 +1329,16 @@ onBeforeUnmount(() => {
   >
     <header class="agent-toolbar">
       <span class="agent-modes"
-        ><UiIcon name="assistant" /> {{ contextProblem ? '题目答疑' : '学习对话' }}</span
+        ><UiIcon name="assistant" /> {{ contextProblem ? t('题目答疑') : t('学习对话') }}</span
       >
-      <div v-if="user" class="agent-modes" aria-label="对话选项">
+      <div v-if="user" class="agent-modes" :aria-label="t('对话选项')">
         <RouterLink
           v-if="embedded && !floating"
           :to="fullPage"
           class="text-link"
-          title="在完整页面继续对话"
+          :title="t('在完整页面继续对话')"
         >
-          <UiIcon name="expand" /> 全页
+          <UiIcon name="expand" /> {{ t('全页') }}
         </RouterLink>
         <button
           v-if="runId || trainingId || activeChat === 'training'"
@@ -1344,26 +1346,26 @@ onBeforeUnmount(() => {
           :disabled="conversationBusy"
           @click="newChat"
         >
-          新对话
+          {{ t('新对话') }}
         </button>
         <button type="button" :aria-expanded="historyOpen" @click="historyOpen = !historyOpen">
-          <UiIcon name="clock" /> 历史
+          <UiIcon name="clock" /> {{ t('历史') }}
         </button>
         <button type="button" :aria-expanded="mistakesOpen" @click="mistakesOpen = !mistakesOpen">
-          错因
+          {{ t('错因') }}
         </button>
         <button type="button" :aria-expanded="settingsOpen" @click="settingsOpen = !settingsOpen">
-          <UiIcon name="settings" /> 设置
+          <UiIcon name="settings" /> {{ t('设置') }}
         </button>
       </div>
     </header>
     <div class="agent-conversation">
       <p v-if="error" role="alert" class="agent-error">{{ error }}</p>
-      <LoginPrompt v-if="!user">登录后使用学习助手</LoginPrompt>
+      <LoginPrompt v-if="!user">{{ t('登录后使用学习助手') }}</LoginPrompt>
       <template v-else>
-        <aside v-if="mistakesOpen" class="agent-mistakes" aria-label="个人错因">
+        <aside v-if="mistakesOpen" class="agent-mistakes" :aria-label="t('个人错因')">
           <RouterLink v-if="requestedMistake" class="small text-link" :to="allMistakesLocation">
-            查看全部错因
+            {{ t('查看全部错因') }}
           </RouterLink>
           <LearningPersonalMistakes
             :key="user.id + ':' + (requestedMistake ?? '')"
@@ -1373,21 +1375,25 @@ onBeforeUnmount(() => {
             @practice="practiceFromRecord"
           />
         </aside>
-        <aside v-show="settingsOpen" class="agent-settings" aria-label="技能配置">
+        <aside v-show="settingsOpen" class="agent-settings" :aria-label="t('技能配置')">
           <p v-if="catalogError" role="alert">
             {{ catalogError }}
             <el-button v-if="settingsCatalog.length" text :loading="loading" @click="load">
-              重试读取
+              {{ t('重试读取') }}
             </el-button>
           </p>
-          <p v-if="unavailableSkillVersion" role="status">此技能版本已不可配置，请选择其他版本。</p>
-          <p v-if="loading && !settingsCatalog.length" role="status">正在读取技能…</p>
-          <el-button v-else-if="!settingsCatalog.length" @click="load">重试读取</el-button>
+          <p v-if="unavailableSkillVersion" role="status">
+            {{ t('此技能版本已不可配置，请选择其他版本。') }}
+          </p>
+          <p v-if="loading && !settingsCatalog.length" role="status">{{ t('正在读取技能…') }}</p>
+          <el-button v-else-if="!settingsCatalog.length" @click="load">{{
+            t('重试读取')
+          }}</el-button>
           <template v-else>
             <label class="field">
-              <span>技能与版本</span>
+              <span>{{ t('技能与版本') }}</span>
               <select v-model="selected" :disabled="busy || loading">
-                <option v-if="!selected" value="" disabled>请选择一个版本</option>
+                <option v-if="!selected" value="" disabled>{{ t('请选择一个版本') }}</option>
                 <option
                   v-for="skill in settingsCatalog"
                   :key="skill.version_id"
@@ -1396,11 +1402,11 @@ onBeforeUnmount(() => {
                   {{ skill.title }} ·
                   {{
                     skill.origin === 'trial'
-                      ? '修订 ' + (skill.release - 1) + '（私有试用）'
+                      ? t('修订 {0}（私有试用）', skill.release - 1)
                       : 'v' + skill.release
-                  }}{{ skill.origin === 'published' ? '（社区）' : ''
-                  }}{{ skill.archived_at ? '（已归档）' : ''
-                  }}{{ skill.binding?.enabled ? '（已启用）' : '' }}
+                  }}{{ skill.origin === 'published' ? t('（社区）') : ''
+                  }}{{ skill.archived_at ? t('（已归档）') : ''
+                  }}{{ skill.binding?.enabled ? t('（已启用）') : '' }}
                 </option>
               </select>
             </label>
@@ -1413,12 +1419,13 @@ onBeforeUnmount(() => {
             <form v-if="selectedSkill" class="stack settings" @submit.prevent="saveSkill()">
               <p class="small muted">{{ selectedSkill.description }}</p>
               <p v-if="selectedSkill.origin === 'trial'" class="small muted">
-                私人试用 · 保存参数与工具权限后可运行。
+                {{ t('私人试用 · 保存参数与工具权限后可运行。') }}
               </p>
               <fieldset :disabled="busy">
                 <div v-if="selectedSkill.purpose === 'submission_review'" class="fields">
                   <label class="field"
-                    >最近天数<input
+                    >{{ t('最近天数')
+                    }}<input
                       v-model.number="parameters.days"
                       type="number"
                       min="1"
@@ -1426,45 +1433,47 @@ onBeforeUnmount(() => {
                       required
                   /></label>
                   <label class="field"
-                    >详细程度
+                    >{{ t('详细程度') }}
                     <select v-model="parameters.detail">
-                      <option value="brief">简要</option>
-                      <option value="normal">标准</option>
-                      <option value="detailed">详细</option>
+                      <option value="brief">{{ t('简要') }}</option>
+                      <option value="normal">{{ t('标准') }}</option>
+                      <option value="detailed">{{ t('详细') }}</option>
                     </select>
                   </label>
                   <label class="field wide"
-                    >题目标识（可选，用逗号分隔）<input v-model="problemIds" maxlength="760"
+                    >{{ t('题目标识（可选，用逗号分隔）')
+                    }}<input v-model="problemIds" maxlength="760"
                   /></label>
                 </div>
                 <div v-else-if="selectedSkill.purpose === 'guided_help'" class="fields">
                   <label class="field"
-                    >提示等级<select v-model="parameters.hint_level">
-                      <option value="concept">概念提醒</option>
-                      <option value="location">位置线索</option>
-                      <option value="local_change">局部修改建议</option>
+                    >{{ t('提示等级')
+                    }}<select v-model="parameters.hint_level">
+                      <option value="concept">{{ t('概念提醒') }}</option>
+                      <option value="location">{{ t('位置线索') }}</option>
+                      <option value="local_change">{{ t('局部修改建议') }}</option>
                     </select></label
                   >
                   <label class="check"
-                    ><input
-                      v-model="parameters.allow_code_examples"
-                      type="checkbox"
-                    />可用时允许代码示例</label
+                    ><input v-model="parameters.allow_code_examples" type="checkbox" />{{
+                      t('可用时允许代码示例')
+                    }}</label
                   >
                 </div>
                 <div v-else-if="selectedSkill.purpose === 'focused_training'" class="fields">
                   <label class="field wide"
-                    >目标知识点（用逗号分隔）<input v-model="tags" maxlength="650"
+                    >{{ t('目标知识点（用逗号分隔）') }}<input v-model="tags" maxlength="650"
                   /></label>
                   <label class="check wide">
                     <input v-model="parameters.cover_each_goal" type="checkbox" />
-                    用不同题目覆盖各知识点
+                    {{ t('用不同题目覆盖各知识点') }}
                   </label>
                   <label class="field wide"
-                    >训练目标<input v-model="parameters.goal" maxlength="200"
+                    >{{ t('训练目标') }}<input v-model="parameters.goal" maxlength="200"
                   /></label>
                   <label class="field wide"
-                    >每日分钟数<input
+                    >{{ t('每日分钟数')
+                    }}<input
                       v-model.number="parameters.daily_minutes"
                       type="number"
                       min="5"
@@ -1472,14 +1481,16 @@ onBeforeUnmount(() => {
                       required
                   /></label>
                   <label class="field"
-                    >最低难度<select v-model="parameters.minimum_difficulty">
+                    >{{ t('最低难度')
+                    }}<select v-model="parameters.minimum_difficulty">
                       <option v-for="level in difficulties" :key="level.value" :value="level.value">
                         {{ level.label }}
                       </option>
                     </select></label
                   >
                   <label class="field"
-                    >最高难度<select v-model="parameters.maximum_difficulty">
+                    >{{ t('最高难度')
+                    }}<select v-model="parameters.maximum_difficulty">
                       <option v-for="level in difficulties" :key="level.value" :value="level.value">
                         {{ level.label }}
                       </option>
@@ -1488,7 +1499,8 @@ onBeforeUnmount(() => {
                 </div>
                 <div v-else class="fields">
                   <label class="field"
-                    >复习周期（天）<input
+                    >{{ t('复习周期（天）')
+                    }}<input
                       v-model.number="parameters.cycle_days"
                       type="number"
                       min="7"
@@ -1496,7 +1508,8 @@ onBeforeUnmount(() => {
                       required
                   /></label>
                   <label class="field"
-                    >每周训练次数<input
+                    >{{ t('每周训练次数')
+                    }}<input
                       v-model.number="parameters.sessions_per_week"
                       type="number"
                       min="1"
@@ -1504,13 +1517,13 @@ onBeforeUnmount(() => {
                       required
                   /></label>
                   <label class="field wide"
-                    >阶段目标<input v-model="parameters.stage_goal" maxlength="200"
+                    >{{ t('阶段目标') }}<input v-model="parameters.stage_goal" maxlength="200"
                   /></label>
                 </div>
                 <label v-if="isTrainingSkill" class="field ranking-field">
-                  排序侧重
+                  {{ t('排序侧重') }}
                   <select v-model="parameters.ranking_profile">
-                    <option :value="null">常规排序</option>
+                    <option :value="null">{{ t('常规排序') }}</option>
                     <option
                       v-for="(label, profile) in trainingRankingLabels"
                       :key="profile"
@@ -1522,7 +1535,7 @@ onBeforeUnmount(() => {
                 </label>
               </fieldset>
               <fieldset class="stack" :disabled="busy">
-                <legend>工具授权</legend>
+                <legend>{{ t('工具授权') }}</legend>
                 <label
                   v-for="tool in selectedSkill.available_tools"
                   :key="toolsKey(tool)"
@@ -1531,82 +1544,84 @@ onBeforeUnmount(() => {
                   <input v-model="allowedTools" type="checkbox" :value="toolsKey(tool)" />
                   {{ toolNames[tool.name] ?? tool.name }}
                 </label>
-                <label class="check"><input v-model="enabled" type="checkbox" /> 启用此版本</label>
+                <label class="check"
+                  ><input v-model="enabled" type="checkbox" /> {{ t('启用此版本') }}</label
+                >
               </fieldset>
               <div class="controls">
                 <el-button native-type="submit" :disabled="busy">{{ saveLabel }}</el-button>
-                <span v-if="changesSaved" role="status" class="small muted">已保存</span>
+                <span v-if="changesSaved" role="status" class="small muted">{{ t('已保存') }}</span>
               </div>
             </form>
             <div v-if="selectedSkill?.binding?.enabled && !hintTraining" class="stack launch">
               <template v-if="selectedSkill.purpose === 'submission_review' && !modelSourceExcerpt">
                 <label class="check">
                   <input v-model="includeModelReview" type="checkbox" :disabled="busy" />
-                  本次生成模型复盘建议
+                  {{ t('本次生成模型复盘建议') }}
                 </label>
-                <small v-if="includeModelReview" class="muted"
-                  >模型会收到评测计数和同题版本的结果变化次数。</small
-                >
+                <small v-if="includeModelReview" class="muted">{{
+                  t('模型会收到评测计数和同题版本的结果变化次数。')
+                }}</small>
                 <label v-if="includeModelReview" class="check">
                   <input v-model="includeModelEvidenceFocus" type="checkbox" :disabled="busy" />
-                  让模型选择一类线索供本次复核
+                  {{ t('让模型选择一类线索供本次复核') }}
                 </label>
                 <small v-if="includeModelEvidenceFocus" class="muted">
-                  模型会收到可选类别名称，学习助手据此核对一条本人评测。
+                  {{ t('模型会收到可选类别名称，学习助手据此核对一条本人评测。') }}
                 </small>
               </template>
               <template v-if="isTrainingSkill">
                 <label class="check">
                   <input v-model="includeModelPlanExplanation" type="checkbox" :disabled="busy" />
-                  本次生成模型训练说明
+                  {{ t('本次生成模型训练说明') }}
                 </label>
                 <small v-if="includeModelPlanExplanation" class="muted">
-                  模型只会收到题量、难度分布、已设训练时间和目标覆盖数量。
+                  {{ t('模型只会收到题量、难度分布、已设训练时间和目标覆盖数量。') }}
                 </small>
               </template>
               <label v-if="selectedSkill.purpose === 'guided_help'" class="field">
-                模型概念提示
+                {{ t('模型概念提示') }}
                 <select v-model="modelTopic" :disabled="busy">
-                  <option value="">仅使用规则提示</option>
-                  <option value="binary_search">二分查找</option>
-                  <option value="graph_traversal">图遍历</option>
-                  <option value="dynamic_programming">动态规划</option>
+                  <option value="">{{ t('仅使用规则提示') }}</option>
+                  <option value="binary_search">{{ t('二分查找') }}</option>
+                  <option value="graph_traversal">{{ t('图遍历') }}</option>
+                  <option value="dynamic_programming">{{ t('动态规划') }}</option>
                 </select>
-                <small v-if="modelTopic && !includeModelVerdict" class="muted"
-                  >本次只将所选主题发送给模型服务。</small
-                >
+                <small v-if="modelTopic && !includeModelVerdict" class="muted">{{
+                  t('本次只将所选主题发送给模型服务。')
+                }}</small>
               </label>
               <label v-if="canUseModelVerdict" class="check">
                 <input v-model="includeModelVerdict" type="checkbox" :disabled="busy" />
-                同时发送指定本人提交的评测类别
+                {{ t('同时发送指定本人提交的评测类别') }}
               </label>
               <small v-if="includeModelVerdict" class="muted">
-                模型会收到所选主题和一次已完成的评测类别，例如答案错误。
+                {{ t('模型会收到所选主题和一次已完成的评测类别，例如答案错误。') }}
               </small>
               <label v-if="canUseCode && !modelTopic" class="check">
                 <input v-model="includeCode" type="checkbox" :disabled="busy" />
-                本次使用本人代码证据
+                {{ t('本次使用本人代码证据') }}
               </label>
               <label v-if="canUseModelCodeContext && !modelSourceExcerpt" class="check">
                 <input v-model="includeModelCodeContext" type="checkbox" :disabled="busy" />
-                发送代码改动计数和编译问题类别
+                {{ t('发送代码改动计数和编译问题类别') }}
               </label>
               <label
                 v-if="canUseModelCodeContext && includeModelCodeContext && !modelSourceExcerpt"
                 class="check"
               >
                 <input v-model="includeModelControlFlow" type="checkbox" :disabled="busy" />
-                同时发送修改区段的分支、循环和返回关键字计数
+                {{ t('同时发送修改区段的分支、循环和返回关键字计数') }}
               </label>
               <label
                 v-if="canUseModelCodeContext && includeModelCodeContext && !modelSourceExcerpt"
                 class="check"
               >
                 <input v-model="includeModelComparisonCases" type="checkbox" :disabled="busy" />
-                同时发送比较条件变化的计数
+                {{ t('同时发送比较条件变化的计数') }}
               </label>
               <small v-if="includeModelComparisonCases && !modelSourceExcerpt" class="muted">
-                比较条件只发送小于、等于、大于三种关系受影响的次数。
+                {{ t('比较条件只发送小于、等于、大于三种关系受影响的次数。') }}
               </small>
               <label
                 v-if="
@@ -1617,15 +1632,15 @@ onBeforeUnmount(() => {
                 "
                 class="field"
               >
-                {{ includeModelVerdict ? '本人提交标识' : '提交标识（可选）' }}
+                {{ includeModelVerdict ? t('本人提交标识') : t('提交标识（可选）') }}
                 <input
                   v-model="submission"
                   :placeholder="
                     selectedSkill.purpose === 'submission_review'
-                      ? '留空复盘配置范围内的记录'
+                      ? t('留空复盘配置范围内的记录')
                       : includeModelVerdict
-                        ? '填写要引用的本人提交标识'
-                        : '留空使用最近一次提交'
+                        ? t('填写要引用的本人提交标识')
+                        : t('留空使用最近一次提交')
                   "
                   maxlength="36"
                   :disabled="busy"
@@ -1643,20 +1658,22 @@ onBeforeUnmount(() => {
               <el-button :disabled="busy" @click="start()">
                 {{
                   selectedSkill.purpose === 'guided_help'
-                    ? '获取单次提示'
-                    : '开始' + purposes[selectedSkill.purpose]
+                    ? t('获取单次提示')
+                    : t('开始{0}', purposes[selectedSkill.purpose])
                 }}
               </el-button>
             </div>
           </template>
         </aside>
-        <aside v-show="historyOpen" class="agent-history" aria-label="最近对话与学习任务">
-          <p v-if="historyLoading" role="status">正在读取历史…</p>
+        <aside v-show="historyOpen" class="agent-history" :aria-label="t('最近对话与学习任务')">
+          <p v-if="historyLoading" role="status">{{ t('正在读取历史…') }}</p>
           <p v-else-if="historyError" role="alert">
             {{ historyError }}
-            <el-button text size="small" @click="loadHistory">重试读取</el-button>
+            <el-button text size="small" @click="loadHistory">{{ t('重试读取') }}</el-button>
           </p>
-          <p v-else-if="history && !history.items.length" class="small muted">暂无历史记录。</p>
+          <p v-else-if="history && !history.items.length" class="small muted">
+            {{ t('暂无历史记录。') }}
+          </p>
           <ul v-else class="run-list">
             <li v-for="item in history?.items" :key="item.conversation_id ?? item.run_id">
               <RouterLink
@@ -1679,17 +1696,18 @@ onBeforeUnmount(() => {
             </li>
           </ul>
           <p v-if="history?.truncated && !historyLoading && !historyError" class="small muted">
-            显示最近 30 个对话。
+            {{ t('显示最近 30 个对话。') }}
           </p>
         </aside>
         <div class="conversation-feed">
           <section
             v-if="timelineParts.before.length || earlier || timelineError"
             class="timeline"
-            aria-label="当前对话的历史消息"
+            :aria-label="t('当前对话的历史消息')"
           >
             <p v-if="timelineError" role="alert">
-              {{ timelineError }} <el-button text @click="loadTimeline()">重试读取</el-button>
+              {{ timelineError }}
+              <el-button text @click="loadTimeline()">{{ t('重试读取') }}</el-button>
             </p>
             <el-button
               v-else-if="earlier"
@@ -1697,7 +1715,7 @@ onBeforeUnmount(() => {
               :loading="loadingTimeline"
               @click="loadTimeline(earlier)"
             >
-              加载更早的对话
+              {{ t('加载更早的对话') }}
             </el-button>
             <AgentTimelineTurn
               v-for="turn in timelineParts.before"
@@ -1724,22 +1742,25 @@ onBeforeUnmount(() => {
             v-if="activeChat === 'agent' && (!practiceQuestion || run || runId || sendingQuestion)"
             class="conversation"
             :class="{ 'conversation--with-practice': practiceQuestion }"
-            aria-label="学习对话"
+            :aria-label="t('学习对话')"
           >
             <p v-if="runError" role="alert">
-              {{ runError }} <button type="button" @click="refreshRun">重试读取</button>
+              {{ runError }} <button type="button" @click="refreshRun">{{ t('重试读取') }}</button>
             </p>
             <p v-if="pollPaused" role="status">
-              已暂停自动刷新。<button type="button" @click="refreshRun">继续查看</button>
+              {{ t('已暂停自动刷新。')
+              }}<button type="button" @click="refreshRun">{{ t('继续查看') }}</button>
             </p>
             <div
               v-if="!run && !runId && !sendingQuestion && !practiceQuestion"
               class="agent-welcome"
             >
               <UiIcon name="assistant-face" />
-              <h2>{{ contextProblem ? '需要一点解题提示？' : '今天想练什么？' }}</h2>
+              <h2>{{ contextProblem ? t('需要一点解题提示？') : t('今天想练什么？') }}</h2>
             </div>
-            <p v-else-if="!run && runId && !sendingQuestion" role="status">正在读取对话…</p>
+            <p v-else-if="!run && runId && !sendingQuestion" role="status">
+              {{ t('正在读取对话…') }}
+            </p>
             <template v-else-if="run">
               <p
                 :key="run.run_id"
@@ -1751,7 +1772,7 @@ onBeforeUnmount(() => {
                   run.review_question ||
                   run.periodic_review?.question ||
                   promptLabel ||
-                  (currentPurpose ? purposes[currentPurpose] : '已发起的学习任务')
+                  (currentPurpose ? purposes[currentPurpose] : t('已发起的学习任务'))
                 }}
               </p>
               <LearningRunResult
@@ -1784,7 +1805,7 @@ onBeforeUnmount(() => {
             </template>
             <span ref="conversationEnd" aria-hidden="true" class="conversation-end" />
           </section>
-          <section v-if="timelineParts.after.length" class="timeline" aria-label="后续消息">
+          <section v-if="timelineParts.after.length" class="timeline" :aria-label="t('后续消息')">
             <AgentTimelineTurn
               v-for="turn in timelineParts.after"
               :key="turn.run_id"
@@ -1796,10 +1817,10 @@ onBeforeUnmount(() => {
           </section>
           <div v-if="practiceQuestion" ref="practicePanel" class="agent-practice-result">
             <p class="agent-request">{{ practiceQuestion }}</p>
-            <p v-if="practiceBusy" role="status">正在按已确认的错因找题…</p>
+            <p v-if="practiceBusy" role="status">{{ t('正在按已确认的错因找题…') }}</p>
             <p v-if="practiceNotice" class="small" role="status">{{ practiceNotice }}</p>
             <el-button v-if="practiceSkill && !practiceEnabled" text @click="saveSkill('practice')">
-              启用专项训练
+              {{ t('启用专项训练') }}
             </el-button>
             <LearningMistakePractice v-if="practiceResult" :result="practiceResult" />
           </div>
@@ -1836,11 +1857,11 @@ onBeforeUnmount(() => {
             <label class="field">
               <textarea
                 v-model="composer"
-                aria-label="输入你的问题"
+                :aria-label="t('输入你的问题')"
                 rows="2"
                 :maxlength="questionLimit"
                 :placeholder="
-                  contextProblem ? '关于这道题，你想问什么？' : '提问，或说说你想练什么…'
+                  contextProblem ? t('关于这道题，你想问什么？') : t('提问，或说说你想练什么…')
                 "
                 :disabled="busy || switchingComposer"
                 @keydown.enter="composerEnter"
@@ -1851,18 +1872,18 @@ onBeforeUnmount(() => {
               class="small muted"
               role="status"
             >
-              暂时无法读取技能目录。
-              <button type="button" :disabled="loading" @click="load">重试</button>
+              {{ t('暂时无法读取技能目录。') }}
+              <button type="button" :disabled="loading" @click="load">{{ t('重试') }}</button>
             </p>
             <p v-else-if="toReview && !reviewSkill" class="small muted" role="status">
-              当前没有可用的提交复盘技能。
+              {{ t('当前没有可用的提交复盘技能。') }}
             </p>
             <p v-else-if="toPeriodic && !periodicSkill" class="small muted" role="status">
-              当前没有可用的阶段复习技能。
+              {{ t('当前没有可用的阶段复习技能。') }}
             </p>
             <p v-if="periodicNotice" class="small muted" role="status">{{ periodicNotice }}</p>
             <label v-if="hintProblem && !toReview && !toTraining && !toPeriodic" class="hint-level">
-              <span>提示等级</span>
+              <span>{{ t('提示等级') }}</span>
               <select v-model="hintLevel" :disabled="conversationBusy || hintCeiling === null">
                 <option
                   v-for="({ value, label }, index) in hintLevels"
@@ -1874,29 +1895,36 @@ onBeforeUnmount(() => {
                 </option>
               </select>
               <small v-if="hintCeilingError" role="status">
-                无法读取提示上限。
-                <button type="button" @click="hintCeilingRefresh++">重试</button>
+                {{ t('无法读取提示上限。') }}
+                <button type="button" @click="hintCeilingRefresh++">{{ t('重试') }}</button>
               </small>
-              <small v-else-if="hintCeiling && hintCeiling !== 'L3'">最高 {{ hintCeiling }}</small>
+              <small v-else-if="hintCeiling && hintCeiling !== 'L3'">{{
+                t('最高 {0}', hintCeiling)
+              }}</small>
             </label>
             <label v-if="chatCanUseDetails && !toTraining" class="check small">
               <input v-model="chatIncludeDetails" type="checkbox" :disabled="busy || chatPending" />
-              本轮附上所选本人提交的评测类别
+              {{ t('本轮附上所选本人提交的评测类别') }}
             </label>
             <small v-if="chatIncludeDetails || chatSourceExcerpt" class="muted">
-              附件仅供本轮使用。
+              {{ t('附件仅供本轮使用。') }}
             </small>
-            <small v-if="mistakeTurn" class="muted"> 使用本人已确认的错因与题库知识点。 </small>
+            <small v-if="mistakeTurn" class="muted">
+              {{ t('使用本人已确认的错因与题库知识点。') }}
+            </small>
             <small v-else-if="toReview && reviewEnabled" class="muted">
-              复盘会读取所选提交的评测和可用代码证据。远端模型可查阅公开题面、评测统计及获准的代码摘要。源码片段经单独确认后由本机模型分析。
+              {{
+                t(
+                  '复盘会读取所选提交的评测和可用代码证据。远端模型可查阅公开题面、评测统计及获准的代码摘要。源码片段经单独确认后由本机模型分析。',
+                )
+              }}
             </small>
             <small v-else-if="toPeriodic && periodicEnabled" class="muted">
-              根据本次可用时间和你的练习进度给出复习题单。
+              {{ t('根据本次可用时间和你的练习进度给出复习题单。') }}
             </small>
             <small v-else-if="!toTraining && !toReview && !toPeriodic" class="muted">
-              {{
-                contextProblem ? '问题、近期对话和公开题面' : '问题和近期对话'
-              }}会发送给已配置的模型。
+              {{ contextProblem ? t('问题、近期对话和公开题面') : t('问题和近期对话') }}
+              {{ t('会发送给已配置的模型。') }}
             </small>
           </div>
           <el-button
@@ -1905,7 +1933,7 @@ onBeforeUnmount(() => {
             :disabled="conversationBusy"
             @click="saveSkill('periodic')"
           >
-            启用阶段复习
+            {{ t('启用阶段复习') }}
           </el-button>
           <el-button
             v-if="toReview && reviewSkill && !reviewEnabled"
@@ -1913,7 +1941,7 @@ onBeforeUnmount(() => {
             :disabled="conversationBusy"
             @click="saveSkill('review')"
           >
-            启用提交复盘
+            {{ t('启用提交复盘') }}
           </el-button>
           <el-button
             native-type="submit"
@@ -1930,7 +1958,7 @@ onBeforeUnmount(() => {
             "
             :loading="busy || switchingComposer"
           >
-            <UiIcon name="send" /> 发送
+            <UiIcon name="send" /> {{ t('发送') }}
           </el-button>
         </form>
       </template>

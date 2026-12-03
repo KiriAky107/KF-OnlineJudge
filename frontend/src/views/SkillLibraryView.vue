@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useFeedback } from '../i18n/feedback'
+import { t } from '../i18n'
 import { showActionError } from '../lib/actionError'
 import LoginPrompt from '../components/LoginPrompt.vue'
 import DisclosureHeading from '../components/DisclosureHeading.vue'
@@ -27,7 +29,7 @@ const purpose = ref<Purpose | ''>('')
 const favoritesOnly = ref(false)
 const expanded = ref(new Set<string>())
 const page = ref<components['schemas']['PublishedSkillPage'] | null>(null)
-const error = ref('')
+const error = useFeedback()
 const loading = ref(false)
 const copying = ref('')
 const favoritePending = ref('')
@@ -60,7 +62,7 @@ async function load() {
     )
     if (!signal.aborted) page.value = result
   } catch (cause) {
-    if (!signal.aborted) error.value = errorText(cause)
+    if (!signal.aborted) error.value = () => errorText(cause)
   } finally {
     if (!signal.aborted) loading.value = false
   }
@@ -144,31 +146,31 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <PageHeading title="技能目录">
-    <RouterLink class="el-button" to="/trainings/assistant">学习助手</RouterLink>
-    <RouterLink class="el-button" to="/trainings/skill-drafts">我的草稿</RouterLink>
+  <PageHeading :title="t('技能目录')">
+    <RouterLink class="el-button" to="/trainings/assistant">{{ t('学习助手') }}</RouterLink>
+    <RouterLink class="el-button" to="/trainings/skill-drafts">{{ t('我的草稿') }}</RouterLink>
   </PageHeading>
   <p v-if="error" role="alert">{{ error }}</p>
-  <LoginPrompt v-if="!user">登录后查看已发布版本</LoginPrompt>
-  <PanelCard v-else title="已发布技能" icon="trainings">
+  <LoginPrompt v-if="!user">{{ t('登录后查看已发布版本') }}</LoginPrompt>
+  <PanelCard v-else :title="t('已发布技能')" icon="trainings">
     <form class="filters native-form" @submit.prevent="load">
-      <label>名称 <input v-model="search" type="search" maxlength="80" /></label>
+      <label>{{ t('名称') }} <input v-model="search" type="search" maxlength="80" /></label>
       <label
-        >用途
+        >{{ t('用途') }}
         <select v-model="purpose">
-          <option value="">全部用途</option>
+          <option value="">{{ t('全部用途') }}</option>
           <option v-for="(label, value) in skillPurposes" :key="value" :value="value">
             {{ label }}
           </option>
         </select>
       </label>
       <label class="favorite-filter"
-        ><input v-model="favoritesOnly" type="checkbox" @change="load" /> 仅收藏</label
+        ><input v-model="favoritesOnly" type="checkbox" @change="load" /> {{ t('仅收藏') }}</label
       >
-      <el-button native-type="submit" :loading="loading">搜索</el-button>
+      <el-button native-type="submit" :loading="loading">{{ t('搜索') }}</el-button>
     </form>
-    <p v-if="loading" role="status">正在读取目录…</p>
-    <p v-else-if="page && !page.items.length">没有符合条件的版本。</p>
+    <p v-if="loading" role="status">{{ t('正在读取目录…') }}</p>
+    <p v-else-if="page && !page.items.length">{{ t('没有符合条件的版本。') }}</p>
     <details
       v-for="item in page?.items ?? []"
       :key="item.version_id"
@@ -187,14 +189,14 @@ onUnmounted(() => {
         class="el-button"
         :to="{ path: '/trainings/assistant', query: { skill: item.version_id } }"
       >
-        配置此版本
+        {{ t('配置此版本') }}
       </RouterLink>
       <el-button
         :disabled="!!copying"
         :loading="copying === item.version_id"
         @click="copy(item.version_id)"
       >
-        复制为私有草稿
+        {{ t('复制为私有草稿') }}
       </el-button>
       <el-button
         :icon="item.favorited ? StarFilled : Star"
@@ -205,14 +207,14 @@ onUnmounted(() => {
         :aria-pressed="item.favorited"
         @click="toggleFavorite(item)"
       >
-        {{ item.favorited ? '已收藏' : '收藏' }}
+        {{ item.favorited ? t('已收藏') : t('收藏') }}
       </el-button>
       <template v-if="expanded.has(item.version_id)">
         <SkillRating :version-id="item.version_id" />
         <SkillReporting :version-id="item.version_id" />
       </template>
     </details>
-    <p v-if="page?.truncated" class="small muted">仅显示最近发布的 50 个版本。</p>
+    <p v-if="page?.truncated" class="small muted">{{ t('仅显示最近发布的 50 个版本。') }}</p>
   </PanelCard>
 </template>
 

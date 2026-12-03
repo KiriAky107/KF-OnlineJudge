@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import AccountAvatar from '../components/AccountAvatar.vue'
 import AccountName from '../components/AccountName.vue'
 import { computed, onBeforeUnmount, onMounted, ref, shallowReactive } from 'vue'
@@ -21,12 +22,12 @@ const { signal } = request
 onBeforeUnmount(() => request.abort())
 
 function useSection<T>(load: () => Promise<T>) {
-  const section = shallowReactive<{ data?: T; error: string }>({ error: '' })
+  const section = shallowReactive<{ data?: T; error?: unknown }>({})
   onMounted(async () => {
     try {
       section.data = await load()
     } catch (cause) {
-      if (!signal.aborted) section.error = errorText(cause)
+      if (!signal.aborted) section.error = cause
     }
   })
   return section
@@ -67,19 +68,19 @@ function focusNoticeControl(panel: Element) {
 <template>
   <div class="practice-home">
     <HomeCarousel :slides="carousel.data ?? []" :overview="overview.data" />
-    <p v-if="carousel.error" role="alert">{{ carousel.error }}</p>
-    <section class="practice-announcements panel" aria-label="站内公告">
+    <p v-if="carousel.error" role="alert">{{ errorText(carousel.error) }}</p>
+    <section class="practice-announcements panel" :aria-label="t('站内公告')">
       <header class="panel-heading">
-        <h2><UiIcon name="bell" />站内公告</h2>
+        <h2><UiIcon name="bell" />{{ t('站内公告') }}</h2>
       </header>
       <div class="notice-content">
-        <p v-if="notices.error" role="alert">{{ notices.error }}</p>
-        <p v-else-if="!notices.data" role="status">正在读取公告…</p>
-        <p v-else-if="!notices.data.length" class="muted">暂无公告</p>
+        <p v-if="notices.error" role="alert">{{ errorText(notices.error) }}</p>
+        <p v-else-if="!notices.data" role="status">{{ t('正在读取公告…') }}</p>
+        <p v-else-if="!notices.data.length" class="muted">{{ t('暂无公告') }}</p>
         <Transition v-else name="notice" mode="out-in" @after-enter="focusNoticeControl">
           <article v-if="selectedNotice" class="notice-detail">
             <button class="notice-back" @click="selectedNotice = undefined">
-              <UiIcon name="arrow" />返回列表
+              <UiIcon name="arrow" />{{ t('返回列表') }}
             </button>
             <h3>{{ selectedNotice.title }}</h3>
             <p class="notice-meta">
@@ -105,51 +106,53 @@ function focusNoticeControl(panel: Element) {
       </div>
     </section>
     <div class="practice-row">
-      <PanelCard title="近七天活跃">
+      <PanelCard :title="t('近七天活跃')">
         <template #actions
-          ><RouterLink to="/submissions">查看评测 <UiIcon name="arrow" /></RouterLink
+          ><RouterLink to="/submissions">{{ t('查看评测') }} <UiIcon name="arrow" /></RouterLink
         ></template>
-        <p v-if="activity.error" role="alert">{{ activity.error }}</p>
+        <p v-if="activity.error" role="alert">{{ errorText(activity.error) }}</p>
         <template v-else-if="activity.data && totals">
           <div class="activity-totals">
             <div>
-              <span>总提交</span><strong>{{ totals.total }}</strong>
+              <span>{{ t('总提交') }}</span
+              ><strong>{{ totals.total }}</strong>
             </div>
             <div>
-              <span>通过提交</span><strong>{{ totals.accepted }}</strong>
+              <span>{{ t('通过提交') }}</span
+              ><strong>{{ totals.accepted }}</strong>
             </div>
-            <small>{{ activity.data[0]?.day }} 至 {{ activity.data.at(-1)?.day }}</small>
+            <small>{{ t('{0} 至 {1}', activity.data[0]?.day, activity.data.at(-1)?.day) }}</small>
           </div>
           <SubmissionChart :points="activity.data" />
         </template>
-        <p v-else role="status">正在读取提交统计…</p>
+        <p v-else role="status">{{ t('正在读取提交统计…') }}</p>
       </PanelCard>
-      <PanelCard id="tags" title="题目标签">
-        <p v-if="overview.error" role="alert">{{ overview.error }}</p>
+      <PanelCard id="tags" :title="t('题目标签')">
+        <p v-if="overview.error" role="alert">{{ errorText(overview.error) }}</p>
         <TagSphere
           v-else-if="overview.data"
           :tags="overview.data.tag_counts"
           @select="(tag) => router.push({ path: '/problems', query: { tag } })"
         />
-        <p v-else role="status">正在读取标签…</p>
+        <p v-else role="status">{{ t('正在读取标签…') }}</p>
       </PanelCard>
     </div>
     <div class="practice-row">
-      <PanelCard title="最新题目">
+      <PanelCard :title="t('最新题目')">
         <template #actions
-          ><RouterLink to="/problems">完整题库 <UiIcon name="arrow" /></RouterLink
+          ><RouterLink to="/problems">{{ t('完整题库') }} <UiIcon name="arrow" /></RouterLink
         ></template>
-        <p v-if="overview.error" role="alert">{{ overview.error }}</p>
+        <p v-if="overview.error" role="alert">{{ errorText(overview.error) }}</p>
         <ProblemTable v-else-if="overview.data" :items="overview.data.latest" />
-        <p v-else role="status">正在读取题目…</p>
+        <p v-else role="status">{{ t('正在读取题目…') }}</p>
       </PanelCard>
-      <PanelCard title="过题榜">
+      <PanelCard :title="t('过题榜')">
         <template #actions
-          ><RouterLink to="/rankings">总排名 <UiIcon name="arrow" /></RouterLink
+          ><RouterLink to="/rankings">{{ t('总排名') }} <UiIcon name="arrow" /></RouterLink
         ></template>
-        <p v-if="rankings.error" role="alert">{{ rankings.error }}</p>
-        <p v-else-if="!rankings.data" role="status">正在读取排名…</p>
-        <p v-else-if="!rankings.data.items.length" class="muted">暂无排名</p>
+        <p v-if="rankings.error" role="alert">{{ errorText(rankings.error) }}</p>
+        <p v-else-if="!rankings.data" role="status">{{ t('正在读取排名…') }}</p>
+        <p v-else-if="!rankings.data.items.length" class="muted">{{ t('暂无排名') }}</p>
         <ol v-else class="practice-ranks">
           <li v-for="user in rankings.data.items" :key="user.username">
             <RouterLink :to="'/users/' + user.username">
@@ -159,19 +162,19 @@ function focusNoticeControl(panel: Element) {
                 :nickname="user.nickname"
                 :avatar-id="user.avatar_id"
               /><strong><AccountName :username="user.username" :nickname="user.nickname" /></strong
-              ><span class="rank-solved">{{ user.solved }} 题</span>
+              ><span class="rank-solved">{{ t('{0} 题', user.solved) }}</span>
             </RouterLink>
           </li>
         </ol>
       </PanelCard>
     </div>
-    <PanelCard title="近期比赛">
+    <PanelCard :title="t('近期比赛')">
       <template #actions
-        ><RouterLink to="/contests">比赛日历 <UiIcon name="arrow" /></RouterLink
+        ><RouterLink to="/contests">{{ t('比赛日历') }} <UiIcon name="arrow" /></RouterLink
       ></template>
-      <p v-if="upcoming.error" role="alert">{{ upcoming.error }}</p>
-      <p v-else-if="!upcoming.data" role="status">正在读取赛程…</p>
-      <p v-else-if="!upcoming.data.length" class="muted">暂无近期比赛</p>
+      <p v-if="upcoming.error" role="alert">{{ errorText(upcoming.error) }}</p>
+      <p v-else-if="!upcoming.data" role="status">{{ t('正在读取赛程…') }}</p>
+      <p v-else-if="!upcoming.data.length" class="muted">{{ t('暂无近期比赛') }}</p>
       <div v-else class="practice-contests">
         <RouterLink
           v-for="contest in upcoming.data"
@@ -179,7 +182,7 @@ function focusNoticeControl(panel: Element) {
           :to="'/contests/' + contest.key"
         >
           <span class="tag">{{
-            Date.parse(contest.starts_at) <= Date.now() ? '进行中' : '即将开始'
+            Date.parse(contest.starts_at) <= Date.now() ? t('进行中') : t('即将开始')
           }}</span>
           <strong>{{ contest.title }}</strong>
           <time :datetime="contest.starts_at"
@@ -188,10 +191,10 @@ function focusNoticeControl(panel: Element) {
         </RouterLink>
       </div>
     </PanelCard>
-    <nav class="practice-links" aria-label="更多入口">
-      <RouterLink to="/discussions"><UiIcon name="discussions" />讨论交流</RouterLink>
-      <RouterLink to="/teams/create"><UiIcon name="teams" />创建团队</RouterLink>
-      <RouterLink to="/about"><UiIcon name="about" />关于 KF OJ</RouterLink>
+    <nav class="practice-links" :aria-label="t('更多入口')">
+      <RouterLink to="/discussions"><UiIcon name="discussions" />{{ t('讨论交流') }}</RouterLink>
+      <RouterLink to="/teams/create"><UiIcon name="teams" />{{ t('创建团队') }}</RouterLink>
+      <RouterLink to="/about"><UiIcon name="about" />{{ t('关于 KF OJ') }}</RouterLink>
     </nav>
   </div>
 </template>

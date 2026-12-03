@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import * as monaco from 'monaco-editor/editor/editor.api'
 import EditorWorker from 'monaco-editor/editor/editor.worker?worker'
@@ -21,7 +22,7 @@ onMounted(() => {
     renderSideBySide: true,
     minimap: { enabled: false },
     ignoreTrimWhitespace: false,
-    ariaLabel: '左侧为对比提交，右侧为当前提交',
+    ariaLabel: t('左侧为对比提交，右侧为当前提交'),
   })
   editor.setModel({ original, modified })
 })

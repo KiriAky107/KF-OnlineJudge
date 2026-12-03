@@ -1,3 +1,4 @@
+import { t } from '../i18n/index.ts'
 import MarkdownIt from 'markdown-it'
 import { katex } from '@mdit/plugin-katex'
 
@@ -28,9 +29,9 @@ for (const parser of [markdown, conversationMarkdown]) {
   parser.renderer.rules.fence = (tokens, index, options, env, renderer) => {
     const code = fence(tokens, index, options, env, renderer)
     if (!env?.codeToolbar || !code.startsWith('<pre')) return code
-    const language = tokens[index]!.info.trim().split(/\s+/)[0] || '纯文本'
+    const language = tokens[index]!.info.trim().split(/\s+/)[0] || t('纯文本')
     const label = parser.utils.escapeHtml(language)
-    return `<div class="markdown-code"><div class="markdown-code-toolbar"><span>${label}</span><button type="button" data-copy-code>复制</button></div>${code}</div>\n`
+    return `<div class="markdown-code"><div class="markdown-code-toolbar"><span>${label}</span><button type="button" data-copy-code>${t('复制')}</button></div>${code}</div>\n`
   }
 }
 

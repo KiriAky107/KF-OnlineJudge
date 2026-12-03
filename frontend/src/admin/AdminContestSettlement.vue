@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useFeedback } from '../i18n/feedback'
+import { t } from '../i18n'
 import { displayTime } from '../lib/presentation'
 import { showActionError } from '../lib/actionError'
 import { onBeforeUnmount, ref, watch } from 'vue'
@@ -15,7 +17,7 @@ const busy = ref(false)
 const status = ref<'' | 'upcoming' | 'running' | 'ended'>('')
 const contests = ref<components['schemas']['ContestSchedule'][]>([])
 const loading = ref(false),
-  error = ref('')
+  error = useFeedback()
 watch(
   status,
   async (value, _, cleanup) => {
@@ -31,7 +33,7 @@ watch(
         }),
       )
     } catch (cause) {
-      if (!req.signal.aborted) error.value = errorText(cause)
+      if (!req.signal.aborted) error.value = () => errorText(cause)
     } finally {
       if (!req.signal.aborted) loading.value = false
     }
@@ -52,7 +54,7 @@ async function settle() {
       .filter((line) => line.trim())
     const entrants = rows.map((line) => {
       const match = /^\s*([a-z0-9_]{3,24})\s*[,，\t ]\s*([1-9]\d{0,2})\s*$/.exec(line)
-      if (!match) throw new Error('每行填写本站用户名和最终名次，例如 team_member, 1。')
+      if (!match) throw new Error(t('每行填写本站用户名和最终名次，例如 team_member, 1。'))
       return { username: match[1]!, rank: Number(match[2]) }
     })
     result.value = unwrap(
@@ -77,31 +79,34 @@ async function settle() {
 
 <template>
   <div class="admin-management">
-    <header class="admin-page-heading"><h1>比赛管理</h1></header>
+    <header class="admin-page-heading">
+      <h1>{{ t('比赛管理') }}</h1>
+    </header>
     <section class="admin-real-panel">
       <div class="panel-title">
-        <h2>比赛列表</h2>
-        <RouterLink class="admin-link-button" to="/contests/new">新建比赛</RouterLink>
+        <h2>{{ t('比赛列表') }}</h2>
+        <RouterLink class="admin-link-button" to="/contests/new">{{ t('新建比赛') }}</RouterLink>
       </div>
       <label
-        >比赛状态<select v-model="status">
-          <option value="">全部状态</option>
-          <option value="upcoming">未开始</option>
-          <option value="running">进行中</option>
-          <option value="ended">已结束</option>
+        >{{ t('比赛状态')
+        }}<select v-model="status">
+          <option value="">{{ t('全部状态') }}</option>
+          <option value="upcoming">{{ t('未开始') }}</option>
+          <option value="running">{{ t('进行中') }}</option>
+          <option value="ended">{{ t('已结束') }}</option>
         </select></label
       >
       <p v-if="error" role="alert">{{ error }}</p>
-      <p v-else-if="loading">正在读取赛程…</p>
+      <p v-else-if="loading">{{ t('正在读取赛程…') }}</p>
       <div v-else-if="contests.length" class="admin-table-scroll">
         <table>
           <thead>
             <tr>
-              <th>比赛</th>
-              <th>赛制</th>
-              <th>开始时间</th>
-              <th>结束时间</th>
-              <th>操作</th>
+              <th>{{ t('比赛') }}</th>
+              <th>{{ t('赛制') }}</th>
+              <th>{{ t('开始时间') }}</th>
+              <th>{{ t('结束时间') }}</th>
+              <th>{{ t('操作') }}</th>
             </tr>
           </thead>
           <tbody>
@@ -112,34 +117,37 @@ async function settle() {
               <td>{{ row.contest_format }}</td>
               <td>{{ displayTime(row.starts_at) }}</td>
               <td>{{ displayTime(row.ends_at) }}</td>
-              <td><RouterLink :to="'/contests/' + row.key + '/edit'">管理比赛</RouterLink></td>
+              <td>
+                <RouterLink :to="'/contests/' + row.key + '/edit'">{{ t('管理比赛') }}</RouterLink>
+              </td>
             </tr>
           </tbody>
         </table>
       </div>
-      <p v-else>该状态下暂无比赛。</p>
+      <p v-else>{{ t('该状态下暂无比赛。') }}</p>
     </section>
     <form class="admin-real-panel native-form stack" @submit.prevent="settle">
-      <h2>比赛评分结算</h2>
-      <p>录入本站已结束正式计分赛的最终名次。并列名次使用 1、2、2、4 的格式。</p>
+      <h2>{{ t('比赛评分结算') }}</h2>
+      <p>{{ t('录入本站已结束正式计分赛的最终名次。并列名次使用 1、2、2、4 的格式。') }}</p>
       <label
-        >赛事编号 <input v-model="key" required maxlength="80" pattern="[a-z0-9][a-z0-9_-]{0,79}"
+        >{{ t('赛事编号') }}
+        <input v-model="key" required maxlength="80" pattern="[a-z0-9][a-z0-9_-]{0,79}"
       /></label>
-      <label>比赛名称 <input v-model="title" required maxlength="120" /></label>
-      <label>结束时间（设备时区）<input v-model="ended" type="datetime-local" required /></label>
+      <label>{{ t('比赛名称') }} <input v-model="title" required maxlength="120" /></label>
       <label
-        >最终名次（每行「用户名, 名次」）<textarea
-          v-model="standings"
-          required
-          rows="7"
-          maxlength="20000"
-        />
+        >{{ t('结束时间（设备时区）') }}<input v-model="ended" type="datetime-local" required
+      /></label>
+      <label
+        >{{ t('最终名次（每行「用户名, 名次」）')
+        }}<textarea v-model="standings" required rows="7" maxlength="20000" />
       </label>
       <div>
-        <el-button type="primary" native-type="submit" :loading="busy">结算比赛评分</el-button>
+        <el-button type="primary" native-type="submit" :loading="busy">{{
+          t('结算比赛评分')
+        }}</el-button>
       </div>
       <p v-if="result" role="status">
-        「{{ result.title }}」已结算 {{ result.participants }} 位选手。
+        {{ t('「{0}」已结算 {1} 位选手。', result.title, result.participants) }}
       </p>
     </form>
   </div>

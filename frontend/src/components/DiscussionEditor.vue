@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { ref } from 'vue'
 import { Check, Position } from '@element-plus/icons-vue'
 import { useDiscussionSubmit } from '../composables/useDiscussionSubmit'
@@ -31,10 +32,10 @@ async function submit() {
 <template>
   <el-form label-position="top" :disabled="busy" @submit.prevent="submit">
     <slot />
-    <el-form-item v-if="initialTitle !== undefined" label="标题">
+    <el-form-item v-if="initialTitle !== undefined" :label="t('标题')">
       <el-input v-model="title" maxlength="120" />
     </el-form-item>
-    <el-form-item :label="bodyLabel ?? (initialTitle !== undefined ? '正文' : '评论内容')">
+    <el-form-item :label="bodyLabel ?? (initialTitle !== undefined ? t('正文') : t('评论内容'))">
       <el-input
         v-model="body"
         type="textarea"
@@ -51,6 +52,6 @@ async function submit() {
       :disabled="disabled || !body.trim() || (initialTitle !== undefined && !title.trim())"
       >{{ submitLabel }}</el-button
     >
-    <el-button v-if="cancelable" @click="$emit('cancel')">取消</el-button>
+    <el-button v-if="cancelable" @click="$emit('cancel')">{{ t('取消') }}</el-button>
   </el-form>
 </template>

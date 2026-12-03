@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { showActionError } from '../lib/actionError'
 import { ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -29,20 +30,23 @@ async function login() {
 </script>
 <template>
   <section class="admin-real-panel admin-login-panel">
-    <h1>管理员登录</h1>
+    <h1>{{ t('管理员登录') }}</h1>
     <form class="admin-login-form" @submit.prevent="login">
       <label
-        >用户名<input v-model="username" autocomplete="username" required maxlength="24"
+        >{{ t('用户名') }}<input v-model="username" autocomplete="username" required maxlength="24"
       /></label>
       <label
-        >密码<input
+        >{{ t('密码')
+        }}<input
           v-model="password"
           type="password"
           autocomplete="current-password"
           required
           maxlength="256"
       /></label>
-      <button class="admin-primary" :disabled="busy">{{ busy ? '正在登录…' : '登录' }}</button>
+      <button class="admin-primary" :disabled="busy">
+        {{ busy ? t('正在登录…') : t('登录') }}
+      </button>
     </form>
   </section>
 </template>

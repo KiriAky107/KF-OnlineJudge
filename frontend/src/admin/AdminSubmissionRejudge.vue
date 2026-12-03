@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useFeedback } from '../i18n/feedback'
+import { t } from '../i18n'
 import { showActionError } from '../lib/actionError'
 import { onBeforeUnmount, ref, watch } from 'vue'
 import { api } from '../api/client'
@@ -11,7 +13,7 @@ import { loadIntent, mutationIntent, saveIntent, type MutationIntent } from './i
 const { user } = useSession()
 const submissionId = ref('')
 const queued = ref<components['schemas']['SubmissionCreated'] | null>(null)
-const error = ref('')
+const error = useFeedback()
 const busy = ref(false)
 let request = new AbortController()
 let intent = loadIntent<MutationIntent>('rejudge')
@@ -37,7 +39,7 @@ async function rejudge() {
   error.value = ''
   queued.value = null
   if (!uuid.test(id)) {
-    error.value = '请输入有效的提交 ID。'
+    error.value = () => t('请输入有效的提交 ID。')
     return
   }
   const { signal } = request
@@ -67,9 +69,9 @@ async function rejudge() {
 </script>
 
 <template>
-  <PanelCard title="提交重评" subtitle="使用原始源码和题目版本重新评测，保留已有结果。">
+  <PanelCard :title="t('提交重评')" :subtitle="t('使用原始源码和题目版本重新评测，保留已有结果。')">
     <form class="rejudge-form" @submit.prevent="rejudge">
-      <label for="rejudge-submission-id">提交 ID</label>
+      <label for="rejudge-submission-id">{{ t('提交 ID') }}</label>
       <el-input
         id="rejudge-submission-id"
         v-model="submissionId"
@@ -77,16 +79,16 @@ async function rejudge() {
         :maxlength="36"
         spellcheck="false"
       />
-      <el-button type="primary" native-type="submit" :loading="busy">发起重评</el-button>
+      <el-button type="primary" native-type="submit" :loading="busy">{{ t('发起重评') }}</el-button>
     </form>
     <p v-if="error" class="field-error" role="alert">{{ error }}</p>
     <div v-if="queued" role="status">
-      <p>重评请求已受理。</p>
+      <p>{{ t('重评请求已受理。') }}</p>
       <p>
-        提交 ID <code>{{ queued.submission_id }}</code>
+        {{ t('提交 ID') }} <code>{{ queued.submission_id }}</code>
       </p>
       <p>
-        新评测 ID <code>{{ queued.evaluation_id }}</code>
+        {{ t('新评测 ID') }} <code>{{ queued.evaluation_id }}</code>
       </p>
     </div>
   </PanelCard>

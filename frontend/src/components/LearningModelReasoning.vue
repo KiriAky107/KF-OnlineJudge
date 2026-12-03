@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import type { components } from '../api/generated/schema'
 import DisclosureHeading from './DisclosureHeading.vue'
 
@@ -12,7 +13,9 @@ defineProps<{
 <template>
   <details v-if="kind === 'text' && text.trim()" class="model-reasoning">
     <DisclosureHeading icon="assistant" tone="muted">
-      <span>已思考<span v-if="thinking"> · 接收中</span></span>
+      <span
+        >{{ t('已思考') }}<span v-if="thinking"> {{ t('· 接收中') }}</span></span
+      >
     </DisclosureHeading>
     <pre class="reasoning-content">{{ text }}</pre>
   </details>

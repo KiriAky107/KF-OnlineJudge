@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { computed, shallowRef, watch } from 'vue'
 import { prepareStatement, type PreparedStatement } from '../lib/statementMarkdown'
 import type { markdownHighlighter } from '../lib/markdownHighlighting'
@@ -42,7 +43,7 @@ async function copyCode(event: MouseEvent) {
   if (!button || !code) return
   try {
     await navigator.clipboard.writeText(code.textContent ?? '')
-    button.textContent = '已复制'
+    button.textContent = t('已复制')
   } catch {
     const selection = window.getSelection()
     if (!selection) return
@@ -50,7 +51,7 @@ async function copyCode(event: MouseEvent) {
     range.selectNodeContents(code)
     selection.removeAllRanges()
     selection.addRange(range)
-    button.textContent = '已选中'
+    button.textContent = t('已选中')
   }
 }
 </script>

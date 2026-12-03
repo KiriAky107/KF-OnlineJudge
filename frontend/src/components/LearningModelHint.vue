@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { t } from '../i18n'
+import { computed } from 'vue'
 import type { components } from '../api/generated/schema'
 import LearningModelReasoning from './LearningModelReasoning.vue'
 import StatementMarkdown from './StatementMarkdown.vue'
@@ -12,24 +14,28 @@ withDefaults(
   { hint: null, status: null, context: 'concept' },
 )
 
-const labels = {
-  concept: { title: '模型提示', fallback: '规则提示', insufficient: '缺少可用的提示依据。' },
+const labels = computed(() => ({
+  concept: {
+    title: t('模型提示'),
+    fallback: t('规则提示'),
+    insufficient: t('缺少可用的提示依据。'),
+  },
   review: {
-    title: '模型回复',
-    fallback: '规则复盘',
-    insufficient: '当前没有足够的评测记录生成模型建议。',
+    title: t('模型回复'),
+    fallback: t('规则复盘'),
+    insufficient: t('当前没有足够的评测记录生成模型建议。'),
   },
   source: {
-    title: '本机模型分析 · 待核对',
-    fallback: '规则复盘',
-    insufficient: '缺少可用的本人源码片段。',
+    title: t('本机模型分析 · 待核对'),
+    fallback: t('规则复盘'),
+    insufficient: t('缺少可用的本人源码片段。'),
   },
   plan: {
-    title: '模型训练说明',
-    fallback: '规则训练草案',
-    insufficient: '当前没有可安排的题目供模型解释。',
+    title: t('模型训练说明'),
+    fallback: t('规则训练草案'),
+    insufficient: t('当前没有可安排的题目供模型解释。'),
   },
-}
+}))
 </script>
 
 <template>
@@ -45,7 +51,9 @@ const labels = {
     <p class="small muted">
       {{ hint.model }}
       <template v-if="hint.usage">
-        · 输入 {{ hint.usage.input_tokens }} token · 输出 {{ hint.usage.output_tokens }} token
+        {{
+          t('· 输入 {0} token · 输出 {1} token', hint.usage.input_tokens, hint.usage.output_tokens)
+        }}
       </template>
     </p>
   </section>
@@ -53,22 +61,22 @@ const labels = {
     {{ labels[context].insufficient }}
   </p>
   <p v-else-if="status === 'source_model_unavailable'" class="small muted">
-    片段分析需要配置本机模型。已保留规则复盘。
+    {{ t('片段分析需要配置本机模型。已保留规则复盘。') }}
   </p>
   <p v-else-if="status === 'unavailable'" class="small muted">
-    模型服务未返回可用内容，已保留{{ labels[context].fallback }}。
+    {{ t('模型服务未返回可用内容，已保留{0}。', labels[context].fallback) }}
   </p>
   <p v-else-if="status === 'budget_exhausted'" class="small muted">
-    本次模型调用额度已满，已保留{{ labels[context].fallback }}。
+    {{ t('本次模型调用额度已满，已保留{0}。', labels[context].fallback) }}
   </p>
   <p v-else-if="status === 'context_limit'" class="small muted">
-    本次问题和必要证据超出上下文预算，已保留{{ labels[context].fallback }}。
+    {{ t('本次问题和必要证据超出上下文预算，已保留{0}。', labels[context].fallback) }}
   </p>
   <p v-else-if="status === 'output_limit'" class="small muted">
-    模型服务达到自身的输出上限，已保留{{ labels[context].fallback }}。
+    {{ t('模型服务达到自身的输出上限，已保留{0}。', labels[context].fallback) }}
   </p>
   <p v-else-if="status === 'uncertain'" class="small muted">
-    上次模型响应未能确认，已保留{{ labels[context].fallback }}。
+    {{ t('上次模型响应未能确认，已保留{0}。', labels[context].fallback) }}
   </p>
 </template>
 

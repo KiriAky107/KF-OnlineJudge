@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useFeedback } from '../i18n/feedback'
+import { t } from '../i18n'
 import { showActionError } from '../lib/actionError'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { api } from '../api/client'
@@ -23,7 +25,7 @@ const props = defineProps<{
 const lifetime = new AbortController()
 const options = ref<Batch[]>([])
 const loadingOptions = ref(false)
-const optionsError = ref('')
+const optionsError = useFeedback()
 const version = ref('')
 const selected = ref('')
 const requestId = ref('')
@@ -32,7 +34,7 @@ const receipt = ref<Receipt>()
 const expanded = ref(false)
 const sending = ref(false)
 const monitoring = ref(false)
-const message = ref('')
+const message = useFeedback()
 const key = `kf-oj:batch-diagnostic:${props.accountId}:${props.reviewSessionId}:${props.submissionId}`
 watch(
   () => props.suggested,
@@ -46,28 +48,28 @@ const active = computed(() => receipt.value && !terminal(receipt.value))
 const selectedOffer = computed(() =>
   options.value.some((option) => option.manifest_sha256 === selected.value),
 )
-const states: Record<Receipt['state'], string> = {
-  queued: '等待诊断',
-  running: '正在诊断',
-  cancel_pending: '正在取消，等待清理',
-  cancelled: '已取消',
-  expired: '诊断已超时',
-  unavailable: '此批次暂不可用',
-  observed: '诊断完成',
-  failed: '诊断运行失败',
-}
-const outcomes: Record<Outcome, string> = {
-  reference_pending: '参考解及其给出的预期输出待核对',
-  input_not_verified: '输入校验未通过',
-  reduction_verified: '较小输入稳定复现差异',
-  reduction_unverified: '较小输入未稳定复现差异',
-  accepted: '对拍结果一致',
-  completed: '边界测量运行完成',
-  compilation_error: '编译错误',
-  wrong_answer: '对拍结果不一致',
-  runtime_error: '运行错误',
-  resource_limit: '达到资源上限',
-}
+const states = computed<Record<Receipt['state'], string>>(() => ({
+  queued: t('等待诊断'),
+  running: t('正在诊断'),
+  cancel_pending: t('正在取消，等待清理'),
+  cancelled: t('已取消'),
+  expired: t('诊断已超时'),
+  unavailable: t('此批次暂不可用'),
+  observed: t('诊断完成'),
+  failed: t('诊断运行失败'),
+}))
+const outcomes = computed<Record<Outcome, string>>(() => ({
+  reference_pending: t('参考解及其给出的预期输出待核对'),
+  input_not_verified: t('输入校验未通过'),
+  reduction_verified: t('较小输入稳定复现差异'),
+  reduction_unverified: t('较小输入未稳定复现差异'),
+  accepted: t('对拍结果一致'),
+  completed: t('边界测量运行完成'),
+  compilation_error: t('编译错误'),
+  wrong_answer: t('对拍结果不一致'),
+  runtime_error: t('运行错误'),
+  resource_limit: t('达到资源上限'),
+}))
 
 function remember(id: string) {
   requestId.value = id
@@ -104,11 +106,11 @@ const poll = boundedPoll({
       receipt.value = undefined
       if (cause.status === 404) remember('')
     }
-    message.value = errorText(cause)
+    message.value = () => errorText(cause)
   },
   exhausted: () => {
     monitoring.value = false
-    message.value = '等待时间已到，可以手动刷新状态。'
+    message.value = () => t('等待时间已到，可以手动刷新状态。')
   },
   interval: 2000,
   maxTime: 200_000,
@@ -220,7 +222,7 @@ async function loadOptions() {
     selected.value = result.options[0]?.manifest_sha256 ?? ''
     optionsError.value = ''
   } catch (cause) {
-    if (!signal.aborted) optionsError.value = errorText(cause)
+    if (!signal.aborted) optionsError.value = () => errorText(cause)
     return
   } finally {
     loadingOptions.value = false
@@ -263,34 +265,34 @@ onBeforeUnmount(() => {
     class="public-diagnostic"
     :open="expanded || undefined"
   >
-    <DisclosureHeading icon="monitor" tone="accent">批次诊断</DisclosureHeading>
+    <DisclosureHeading icon="monitor" tone="accent">{{ t('批次诊断') }}</DisclosureHeading>
     <div class="diagnostic-body">
-      <p v-if="loadingOptions" class="small muted" role="status">正在读取诊断批次…</p>
+      <p v-if="loadingOptions" class="small muted" role="status">{{ t('正在读取诊断批次…') }}</p>
       <div v-else-if="optionsError">
         <p class="small" role="alert">{{ optionsError }}</p>
-        <el-button text @click="loadOptions">重新读取批次</el-button>
+        <el-button text @click="loadOptions">{{ t('重新读取批次') }}</el-button>
       </div>
       <form v-else-if="!receipt && !monitoring" class="diagnostic-form" @submit.prevent="start">
         <p>
           <RouterLink :to="'/submissions/' + submissionId" :title="submissionId">
-            提交 {{ submissionId.slice(0, 8) }}
+            {{ t('提交 {0}', submissionId.slice(0, 8)) }}
           </RouterLink>
-          <span class="small muted"> · 数据来源为站内登记批次</span>
+          <span class="small muted"> {{ t('· 数据来源为站内登记批次') }}</span>
         </p>
         <label v-if="selectedOffer" class="field">
-          诊断批次
+          {{ t('诊断批次') }}
           <select v-model="selected" :disabled="disabled || sending || Boolean(requestId)">
             <option
               v-for="option in options"
               :key="option.manifest_sha256"
               :value="option.manifest_sha256"
             >
-              {{ option.title }} · {{ option.purpose === 'boundary' ? '边界测量' : '对拍' }}
+              {{ option.title }} · {{ option.purpose === 'boundary' ? t('边界测量') : t('对拍') }}
             </option>
           </select>
         </label>
         <p v-if="selectedOffer" class="small muted">
-          运行会把这份提交的源码交给沙箱，用所选批次诊断。
+          {{ t('运行会把这份提交的源码交给沙箱，用所选批次诊断。') }}
         </p>
         <div class="diagnostic-actions">
           <el-button
@@ -299,17 +301,21 @@ onBeforeUnmount(() => {
             :loading="sending"
             :disabled="disabled"
           >
-            {{ requestId ? '重试请求' : '确认运行' }}
+            {{ requestId ? t('重试请求') : t('确认运行') }}
           </el-button>
-          <el-button v-if="requestId" text :disabled="sending" @click="refresh">刷新状态</el-button>
+          <el-button v-if="requestId" text :disabled="sending" @click="refresh">{{
+            t('刷新状态')
+          }}</el-button>
         </div>
       </form>
-      <p v-if="monitoring && !receipt" class="small muted" role="status">正在读取诊断状态…</p>
+      <p v-if="monitoring && !receipt" class="small muted" role="status">
+        {{ t('正在读取诊断状态…') }}
+      </p>
       <p v-if="receipt" class="small" role="status">
         {{ receipt.failure_code ? judgingFailure(receipt.failure_code) : states[receipt.state] }}
       </p>
-      <section v-if="receipt?.summary" class="diagnostic-card" aria-label="批次诊断结果">
-        <h3>{{ receipt.summary.purpose === 'boundary' ? '边界测量' : '对拍' }}</h3>
+      <section v-if="receipt?.summary" class="diagnostic-card" :aria-label="t('批次诊断结果')">
+        <h3>{{ receipt.summary.purpose === 'boundary' ? t('边界测量') : t('对拍') }}</h3>
         <p>{{ outcomes[receipt.summary.outcome] }}</p>
       </section>
       <div v-if="receipt" class="diagnostic-actions">
@@ -319,10 +325,10 @@ onBeforeUnmount(() => {
           :disabled="sending"
           @click="cancel"
         >
-          取消诊断
+          {{ t('取消诊断') }}
         </el-button>
         <el-button v-if="active && !monitoring" text :disabled="sending" @click="refresh">
-          刷新状态
+          {{ t('刷新状态') }}
         </el-button>
         <el-button
           v-if="!active && options.length"
@@ -330,7 +336,7 @@ onBeforeUnmount(() => {
           :disabled="disabled || sending"
           @click="reset"
         >
-          再次诊断
+          {{ t('再次诊断') }}
         </el-button>
       </div>
       <p v-if="message" class="small muted" role="status">{{ message }}</p>

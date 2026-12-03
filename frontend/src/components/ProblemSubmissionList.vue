@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useFeedback } from '../i18n/feedback'
+import { t } from '../i18n'
 import LoginPrompt from '../components/LoginPrompt.vue'
 import { onBeforeUnmount, ref, watch } from 'vue'
 import { api } from '../api/client'
@@ -13,7 +15,7 @@ const emit = defineEmits<{ select: [id: string] }>()
 const session = useSession()
 const language = ref<components['schemas']['SubmissionSummary']['language'] | ''>('')
 const page = ref<components['schemas']['SubmissionPage'] | null>(null)
-const error = ref('')
+const error = useFeedback()
 const busy = ref(false)
 const cursors = ref<(string | undefined)[]>([undefined])
 let request: AbortController | undefined
@@ -46,7 +48,7 @@ async function load() {
     )
     if (current === generation) page.value = value
   } catch (cause) {
-    if (current === generation) error.value = errorText(cause)
+    if (current === generation) error.value = () => errorText(cause)
   } finally {
     if (current === generation) busy.value = false
   }
@@ -77,24 +79,24 @@ onBeforeUnmount(() => {
 })
 </script>
 <template>
-  <section aria-label="本题我的提交" data-testid="problem-my-submissions">
-    <h2>当前版本 · 我的提交</h2>
+  <section :aria-label="t('本题我的提交')" data-testid="problem-my-submissions">
+    <h2>{{ t('当前版本 · 我的提交') }}</h2>
     <div class="submission-list-controls">
       <label
-        >语言
-        <select v-model="language" aria-label="提交语言筛选">
-          <option value="">全部语言</option>
+        >{{ t('语言') }}
+        <select v-model="language" :aria-label="t('提交语言筛选')">
+          <option value="">{{ t('全部语言') }}</option>
           <option value="c17">C17</option>
           <option value="cpp20">C++20</option>
           <option value="python313">Python 3.13</option>
           <option value="java21">Java 21</option>
         </select></label
       >
-      <el-button :loading="busy" @click="load">刷新列表</el-button>
+      <el-button :loading="busy" @click="load">{{ t('刷新列表') }}</el-button>
     </div>
-    <LoginPrompt v-if="!session.user.value">登录后查看本题提交</LoginPrompt>
+    <LoginPrompt v-if="!session.user.value">{{ t('登录后查看本题提交') }}</LoginPrompt>
     <p v-else-if="error" role="alert">{{ error }}</p>
-    <p v-else-if="page && !page.items.length">还没有符合筛选的提交。</p>
+    <p v-else-if="page && !page.items.length">{{ t('还没有符合筛选的提交。') }}</p>
     <ol v-if="page" class="my-submission-list">
       <li v-for="item in page.items" :key="item.submission_id">
         <button
@@ -105,13 +107,15 @@ onBeforeUnmount(() => {
           <JudgementStatus :state="item.state" :verdict="item.verdict" :language="item.language" />
           <span>{{ item.language }}</span
           ><time :datetime="item.created_at">{{ displayTime(item.created_at) }}</time
-          ><span class="submission-row-action">查看详情 →</span>
+          ><span class="submission-row-action">{{ t('查看详情 →') }}</span>
         </button>
       </li>
     </ol>
     <div class="submission-list-controls">
-      <el-button :disabled="busy || cursors.length <= 1" @click="previous">上一页</el-button>
-      <el-button :disabled="busy || !page?.next_after" @click="next">下一页</el-button>
+      <el-button :disabled="busy || cursors.length <= 1" @click="previous">{{
+        t('上一页')
+      }}</el-button>
+      <el-button :disabled="busy || !page?.next_after" @click="next">{{ t('下一页') }}</el-button>
     </div>
   </section>
 </template>

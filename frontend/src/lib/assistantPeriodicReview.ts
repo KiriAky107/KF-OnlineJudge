@@ -1,3 +1,4 @@
+import { t } from '../i18n/index.ts'
 import type { components } from '../api/generated/schema'
 
 export type PeriodicReviewRequest = components['schemas']['PeriodicReviewRequest']
@@ -52,11 +53,11 @@ export function periodicReviewTurn(
     return undefined
 
   const question = timeReply ? `${previousQuestion}，${text}` : text
-  if (!parts.length) return { clarification: '这次想留多少时间复习？可以直接回复「30 分钟」。' }
+  if (!parts.length) return { clarification: t('这次想留多少时间复习？可以直接回复「30 分钟」。') }
   const minutes = totalMinutes(parts)
   if (!Number.isInteger(minutes) || minutes < 5 || minutes > 180)
-    return { clarification: '请给出 5 到 180 分钟的本次复习时间。' }
-  if (question.length > 1200) return { clarification: '复习要求请控制在 1200 字以内。' }
+    return { clarification: t('请给出 5 到 180 分钟的本次复习时间。') }
+  if (question.length > 1200) return { clarification: t('复习要求请控制在 1200 字以内。') }
 
   const withoutTime = question.replace(timePart, '')
   const topic =
@@ -74,6 +75,6 @@ export function periodicReviewTurn(
         ]
       : []
   if (tags.length > 10 || tags.some((tag) => tag.length > 64))
-    return { clarification: '请指定最多 10 个知识点，每个名称不超过 64 字。' }
+    return { clarification: t('请指定最多 10 个知识点，每个名称不超过 64 字。') }
   return { request: { question, available_minutes: minutes, tags } }
 }

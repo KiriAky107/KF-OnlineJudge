@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { computed, onBeforeUnmount, onMounted, ref, watchEffect } from 'vue'
 import type { components } from '../api/generated/schema'
 import UiIcon from './UiIcon.vue'
@@ -37,7 +38,7 @@ watchEffect((cleanup) => {
   <header
     class="carousel"
     :class="{ compact: !slide }"
-    aria-label="首页推荐"
+    :aria-label="t('首页推荐')"
     @mouseenter="hovering = true"
     @mouseleave="hovering = false"
     @focusin="focused = true"
@@ -55,23 +56,28 @@ watchEffect((cleanup) => {
     </Transition>
     <div class="slide-copy">
       <span class="eyebrow">KF ONLINE JUDGE <b>/</b> PRACTICE</span>
-      <h1>{{ slide?.title ?? '练习中心' }}</h1>
+      <h1>{{ slide?.title ?? t('练习中心') }}</h1>
       <p v-if="overview">
-        {{ overview.problem_count }} 道公开题目 ·
-        {{ Object.keys(overview.tag_counts).length }} 个标签
+        {{
+          t(
+            '{0} 道公开题目 · {1} 个标签',
+            overview.problem_count,
+            Object.keys(overview.tag_counts).length,
+          )
+        }}
       </p>
       <div class="links">
         <RouterLink class="el-button el-button--primary" to="/problems"
-          >开始解题 <UiIcon name="arrow"
+          >{{ t('开始解题') }} <UiIcon name="arrow"
         /></RouterLink>
-        <RouterLink to="/trainings">浏览训练题单 <UiIcon name="arrow" /></RouterLink>
+        <RouterLink to="/trainings">{{ t('浏览训练题单') }} <UiIcon name="arrow" /></RouterLink>
       </div>
     </div>
     <template v-if="slides.length > 1">
-      <button class="arrow prev" aria-label="上一张" @click="step(-1)">
+      <button class="arrow prev" :aria-label="t('上一张')" @click="step(-1)">
         <UiIcon name="arrow" />
       </button>
-      <button class="arrow next" aria-label="下一张" @click="step(1)">
+      <button class="arrow next" :aria-label="t('下一张')" @click="step(1)">
         <UiIcon name="arrow" />
       </button>
       <div class="controls">
@@ -79,7 +85,7 @@ watchEffect((cleanup) => {
           v-for="(item, i) in slides"
           :key="item.id"
           class="dot"
-          :aria-label="`第 ${i + 1} 张，${item.title}`"
+          :aria-label="t('第 {0} 张，{1}', i + 1, item.title)"
           :aria-current="i === index ? 'true' : undefined"
           @click="index = i"
         >
@@ -88,7 +94,7 @@ watchEffect((cleanup) => {
         <button
           v-if="!reduced"
           class="pause"
-          :aria-label="paused ? '继续自动轮换' : '暂停自动轮换'"
+          :aria-label="paused ? t('继续自动轮换') : t('暂停自动轮换')"
           @click="paused = !paused"
         >
           {{ paused ? '▶' : 'Ⅱ' }}

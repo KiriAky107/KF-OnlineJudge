@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useFeedback } from '../i18n/feedback'
+import { t } from '../i18n'
 import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api/client'
@@ -24,8 +26,8 @@ const creating = ref(false),
   busy = ref(false),
   loading = ref(Boolean(key)),
   searching = ref(false)
-const error = ref(''),
-  saved = ref('')
+const error = useFeedback(),
+  saved = useFeedback()
 const fixed = computed(() =>
   Boolean(contest.value && Date.parse(contest.value.starts_at) <= Date.now()),
 )
@@ -76,7 +78,7 @@ onMounted(async () => {
       noDiscussion.value = policy.discussion_disabled ?? true
       selected.value = policy.version_ids.map((id) => ({ id, title: policy.titles[id] ?? id }))
     } catch (cause) {
-      if (!signal.aborted) error.value = errorText(cause)
+      if (!signal.aborted) error.value = () => errorText(cause)
     } finally {
       loading.value = false
     }
@@ -98,7 +100,7 @@ function move(i: number, offset: number) {
 function created(item: ManagedProblem) {
   toggle(item)
   creating.value = false
-  saved.value = '已创建仅比赛可见的题目，并加入当前赛题列表。保存比赛后生效。'
+  saved.value = () => t('已创建仅比赛可见的题目，并加入当前赛题列表。保存比赛后生效。')
 }
 async function save() {
   if (busy.value) return
@@ -121,7 +123,7 @@ async function save() {
           signal,
         }),
       )
-      saved.value = '比赛设置已保存。'
+      saved.value = () => t('比赛设置已保存。')
     } else {
       const form = event.value
       const result = unwrap(
@@ -150,73 +152,80 @@ async function save() {
 <template>
   <div class="admin-management">
     <header class="admin-page-heading">
-      <h1>{{ key ? '管理比赛' : '新建比赛' }}</h1>
+      <h1>{{ key ? t('管理比赛') : t('新建比赛') }}</h1>
     </header>
-    <p v-if="loading" role="status">正在读取比赛…</p>
+    <p v-if="loading" role="status">{{ t('正在读取比赛…') }}</p>
     <p v-else-if="error" role="alert">{{ error }}</p>
     <template v-else>
       <form id="contest-form" class="admin-real-panel" @submit.prevent="save">
-        <h2>基本信息与时间赛制</h2>
+        <h2>{{ t('基本信息与时间赛制') }}</h2>
         <template v-if="contest"
           ><strong>{{ contest.title }} · {{ contest.contest_format }}</strong>
           <p>
-            {{ contest.key }} · {{ displayTime(contest.starts_at) }} 至
-            {{ displayTime(contest.ends_at) }}
+            {{
+              t(
+                '{0} · {1} 至 {2}',
+                contest.key,
+                displayTime(contest.starts_at),
+                displayTime(contest.ends_at),
+              )
+            }}
           </p></template
         >
         <div v-else class="admin-fields contest-fields">
           <label
-            >赛事编号<input
+            >{{ t('赛事编号')
+            }}<input
               v-model="event.key"
               required
               maxlength="80"
               pattern="[a-z0-9][a-z0-9_\-]{0,79}"
           /></label>
-          <label>比赛名称<input v-model="event.title" required maxlength="120" /></label>
+          <label>{{ t('比赛名称') }}<input v-model="event.title" required maxlength="120" /></label>
           <label
-            >赛制<select v-model="event.format">
+            >{{ t('赛制')
+            }}<select v-model="event.format">
               <option>ACM</option>
               <option>OI</option>
             </select></label
           >
           <label
-            >开始时间（设备时区）<input v-model="event.starts" type="datetime-local" required
+            >{{ t('开始时间（设备时区）')
+            }}<input v-model="event.starts" type="datetime-local" required
           /></label>
           <label
-            >结束时间（设备时区）<input
-              v-model="event.ends"
-              type="datetime-local"
-              required
-              :min="event.starts"
+            >{{ t('结束时间（设备时区）')
+            }}<input v-model="event.ends" type="datetime-local" required :min="event.starts"
           /></label>
         </div>
       </form>
       <section class="admin-real-panel">
-        <h2>赛时防作弊</h2>
+        <h2>{{ t('赛时防作弊') }}</h2>
         <div class="admin-actions contest-options">
-          <label><input v-model="noSemantic" type="checkbox" />禁用语义补全</label>
-          <label><input v-model="noAgent" type="checkbox" />禁用学习 Agent</label>
-          <label><input v-model="noDiscussion" type="checkbox" />禁用讨论与题解</label>
+          <label><input v-model="noSemantic" type="checkbox" />{{ t('禁用语义补全') }}</label>
+          <label><input v-model="noAgent" type="checkbox" />{{ t('禁用学习 Agent') }}</label>
+          <label><input v-model="noDiscussion" type="checkbox" />{{ t('禁用讨论与题解') }}</label>
         </div>
       </section>
       <section class="admin-real-panel">
         <div class="panel-title">
-          <h2>赛题管理</h2>
+          <h2>{{ t('赛题管理') }}</h2>
           <button
             v-if="!fixed && !creating"
             type="button"
             :disabled="selected.length >= 24"
             @click="creating = true"
           >
-            赛内新建题目
+            {{ t('赛内新建题目') }}
           </button>
         </div>
-        <p v-if="fixed">比赛已开始，赛题及顺序已锁定。</p>
+        <p v-if="fixed">{{ t('比赛已开始，赛题及顺序已锁定。') }}</p>
         <form v-else class="admin-actions" @submit.prevent="search()">
           <label
-            >遴选已有题目<input v-model="query" placeholder="题号或标题" maxlength="80"
+            >{{ t('遴选已有题目')
+            }}<input v-model="query" :placeholder="t('题号或标题')" maxlength="80"
           /></label>
-          <button :disabled="searching">搜索</button>
+          <button :disabled="searching">{{ t('搜索') }}</button>
         </form>
         <div v-if="!fixed" class="contest-candidates">
           <label v-for="p in matches" :key="p.id"
@@ -229,18 +238,21 @@ async function save() {
               @change="toggle(p)"
             />{{ p.title }} <small>{{ p.slug }}</small></label
           >
-          <button v-if="next" :disabled="searching" @click="search(true)">更多题目</button>
-          <p v-if="!searching && !matches.length">本页没有可遴选的题目。</p>
+          <button v-if="next" :disabled="searching" @click="search(true)">
+            {{ t('更多题目') }}
+          </button>
+          <p v-if="!searching && !matches.length">{{ t('本页没有可遴选的题目。') }}</p>
         </div>
-        <h3>已选赛题（{{ selected.length }} / 24）</h3>
+        <h3>{{ t('已选赛题（{0} / 24）', selected.length) }}</h3>
         <ol class="selected-problems">
           <li v-for="(item, i) in selected" :key="item.id">
             <b>{{ String.fromCharCode(65 + i) }}</b
             ><strong>{{ item.title }}</strong>
             <div v-if="!fixed" class="admin-actions">
-              <button :disabled="i === 0" @click="move(i, -1)">上移</button
-              ><button :disabled="i === selected.length - 1" @click="move(i, 1)">下移</button
-              ><button @click="selected.splice(i, 1)">移除</button>
+              <button :disabled="i === 0" @click="move(i, -1)">{{ t('上移') }}</button
+              ><button :disabled="i === selected.length - 1" @click="move(i, 1)">
+                {{ t('下移') }}</button
+              ><button @click="selected.splice(i, 1)">{{ t('移除') }}</button>
             </div>
           </li>
         </ol>
@@ -259,8 +271,8 @@ async function save() {
           form="contest-form"
           :disabled="creating"
           :loading="busy"
-          >{{ key ? '保存比赛设置' : '发布比赛' }}</el-button
-        ><RouterLink to="/contests">返回比赛列表</RouterLink>
+          >{{ key ? t('保存比赛设置') : t('发布比赛') }}</el-button
+        ><RouterLink to="/contests">{{ t('返回比赛列表') }}</RouterLink>
       </div>
     </template>
   </div>

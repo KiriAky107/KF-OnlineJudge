@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { showActionError } from '../lib/actionError'
 import LoginPrompt from '../components/LoginPrompt.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -17,37 +18,42 @@ const router = useRouter()
 const { user, refresh } = useSession()
 const id = computed(() => (typeof route.params.id === 'string' ? route.params.id : ''))
 const teamId = computed(() => (typeof route.params.teamId === 'string' ? route.params.teamId : ''))
-const scopeLabel = computed(() => (teamId.value ? '团队训练' : '官方训练'))
+const scopeLabel = computed(() => (teamId.value ? t('团队训练') : t('官方训练')))
 const training = ref<components['schemas']['TrainingPublicationDetail']>()
 const review = ref<components['schemas']['TeamTrainingReview']>()
 const canReview = ref(false)
 const reviewing = ref(false)
 const reviewError = ref('')
-const teachingTopics = {
-  correctness: {
-    title: '答案正确性',
-    outline: '用公开样例写出预期输出。再选一个小规模边界输入，逐步核对状态变化和输出。',
-  },
-  resource_use: {
-    title: '资源开销',
-    outline: '从题目给定规模推导时间和空间需求。比较常见做法的复杂度，再检查重复操作和输出量。',
-  },
-  runtime: {
-    title: '运行时错误',
-    outline: '先复核下标、整数范围和空输入。用一个能手算的输入走查出错的操作。',
-  },
-  compilation: {
-    title: '编译错误',
-    outline: '核对语言版本和入口。一起读第一条编译报错，再用最小代码验证对应的语法和类型。',
-  },
-  mixed: {
-    title: '解题流程',
-    outline: '从题意和样例开始走一遍。按编译、运行和答案核验三个步骤交流复现方法。',
-  },
-} satisfies Record<
-  components['schemas']['TeamTrainingReviewItem']['topic'],
-  { title: string; outline: string }
->
+const teachingTopics = computed(
+  () =>
+    ({
+      correctness: {
+        title: t('答案正确性'),
+        outline: t('用公开样例写出预期输出。再选一个小规模边界输入，逐步核对状态变化和输出。'),
+      },
+      resource_use: {
+        title: t('资源开销'),
+        outline: t(
+          '从题目给定规模推导时间和空间需求。比较常见做法的复杂度，再检查重复操作和输出量。',
+        ),
+      },
+      runtime: {
+        title: t('运行时错误'),
+        outline: t('先复核下标、整数范围和空输入。用一个能手算的输入走查出错的操作。'),
+      },
+      compilation: {
+        title: t('编译错误'),
+        outline: t('核对语言版本和入口。一起读第一条编译报错，再用最小代码验证对应的语法和类型。'),
+      },
+      mixed: {
+        title: t('解题流程'),
+        outline: t('从题意和样例开始走一遍。按编译、运行和答案核验三个步骤交流复现方法。'),
+      },
+    }) satisfies Record<
+      components['schemas']['TeamTrainingReviewItem']['topic'],
+      { title: string; outline: string }
+    >,
+)
 const loading = ref(false)
 const starting = ref(false)
 const message = ref('')
@@ -130,7 +136,7 @@ async function loadReview() {
 
 function publicationError(cause: unknown) {
   if (cause instanceof ApiError && teamId.value && cause.reason === 'team role required')
-    return '这份题单仅向该团队的正式成员开放。'
+    return t('这份题单仅向该团队的正式成员开放。')
   return errorText(cause)
 }
 
@@ -193,14 +199,14 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="breadcrumbs">
-    <RouterLink v-if="teamId" :to="{ name: 'team-detail', params: { id: teamId } }"
-      >团队</RouterLink
-    >
-    <RouterLink v-else to="/trainings">训练集</RouterLink>
+    <RouterLink v-if="teamId" :to="{ name: 'team-detail', params: { id: teamId } }">{{
+      t('团队')
+    }}</RouterLink>
+    <RouterLink v-else to="/trainings">{{ t('训练集') }}</RouterLink>
     <span>/</span><span>{{ scopeLabel }}</span>
   </div>
-  <LoginPrompt v-if="teamId && !user">登录后查看你所在团队的训练</LoginPrompt>
-  <p v-if="loading" role="status">正在读取{{ scopeLabel }}…</p>
+  <LoginPrompt v-if="teamId && !user">{{ t('登录后查看你所在团队的训练') }}</LoginPrompt>
+  <p v-if="loading" role="status">{{ t('正在读取{0}…', scopeLabel) }}</p>
   <p v-if="message" role="alert">{{ message }}</p>
   <template v-if="training">
     <PageHeading :title="training.title" :eyebrow="scopeLabel">
@@ -211,15 +217,18 @@ onBeforeUnmount(() => {
         :disabled="!allAvailable"
         @click="start"
       >
-        开始训练
+        {{ t('开始训练') }}
       </el-button>
-      <LoginPrompt v-else-if="allAvailable">登录后开始</LoginPrompt>
+      <LoginPrompt v-else-if="allAvailable">{{ t('登录后开始') }}</LoginPrompt>
     </PageHeading>
-    <p v-if="teamId" class="muted">队长可查看本队成员按题汇总的做题卡点及讲评提纲。</p>
-    <section class="panel publication-exercises" :aria-label="teamId ? '团队题单' : '官方题单'">
-      <h2>题目列表</h2>
-      <p class="muted">题单提示上限为 {{ training.max_hint_level ?? 'L3' }}。</p>
-      <p v-if="!allAvailable" class="muted">题单中有题目暂不可用。</p>
+    <p v-if="teamId" class="muted">{{ t('队长可查看本队成员按题汇总的做题卡点及讲评提纲。') }}</p>
+    <section
+      class="panel publication-exercises"
+      :aria-label="teamId ? t('团队题单') : t('官方题单')"
+    >
+      <h2>{{ t('题目列表') }}</h2>
+      <p class="muted">{{ t('题单提示上限为 {0}。', training.max_hint_level ?? 'L3') }}</p>
+      <p v-if="!allAvailable" class="muted">{{ t('题单中有题目暂不可用。') }}</p>
       <ol>
         <li v-for="item in training.items" :key="item.position">
           <RouterLink
@@ -228,7 +237,7 @@ onBeforeUnmount(() => {
           >
             {{ item.title }}
           </RouterLink>
-          <span v-else class="muted">题目暂不可用</span>
+          <span v-else class="muted">{{ t('题目暂不可用') }}</span>
           <DifficultyTag
             v-if="item.difficulty"
             :value="trainingDifficultyLabels[item.difficulty]"
@@ -236,16 +245,18 @@ onBeforeUnmount(() => {
         </li>
       </ol>
     </section>
-    <PanelCard v-if="canReview" title="队内讲评" aria-label="队内讲评">
-      <p>只汇总本队正式成员开始训练后的完成评测。每道题至少有 5 名成员参与才纳入讲评。</p>
+    <PanelCard v-if="canReview" :title="t('队内讲评')" :aria-label="t('队内讲评')">
+      <p>
+        {{ t('只汇总本队正式成员开始训练后的完成评测。每道题至少有 5 名成员参与才纳入讲评。') }}
+      </p>
       <el-button :loading="reviewing" @click="loadReview">
-        {{ review ? '刷新讲评提纲' : '查看讲评提纲' }}
+        {{ review ? t('刷新讲评提纲') : t('查看讲评提纲') }}
       </el-button>
       <p v-if="reviewError" role="alert">{{ reviewError }}</p>
       <p v-else-if="review?.state === 'insufficient_data'" role="status">
-        参与人数还不足，暂时没有团队讲评数据。
+        {{ t('参与人数还不足，暂时没有团队讲评数据。') }}
       </p>
-      <p v-else-if="review && !review.items.length" role="status">暂未发现共同卡点。</p>
+      <p v-else-if="review && !review.items.length" role="status">{{ t('暂未发现共同卡点。') }}</p>
       <ul v-else-if="review" class="teaching-outline">
         <li v-for="item in review.items" :key="item.position">
           <strong>{{ item.title }}</strong>

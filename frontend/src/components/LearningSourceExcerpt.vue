@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { showActionError } from '../lib/actionError'
 import DisclosureHeading from './DisclosureHeading.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
@@ -56,7 +57,7 @@ async function preview() {
     if (signal.aborted) return
     showActionError(
       cause instanceof ApiError && cause.reason === 'source excerpt outside selection limits'
-        ? '请选择源码中的有效行号。一次最多预览 24 行，且不超过 2 KiB。'
+        ? t('请选择源码中的有效行号。一次最多预览 24 行，且不超过 2 KiB。')
         : errorText(cause),
     )
   } finally {
@@ -67,26 +68,28 @@ async function preview() {
 
 <template>
   <details class="source-excerpt">
-    <DisclosureHeading icon="document" tone="muted">预览本人源码片段</DisclosureHeading>
+    <DisclosureHeading icon="document" tone="muted">{{ t('预览本人源码片段') }}</DisclosureHeading>
     <form class="stack" @submit.prevent="preview">
       <div class="excerpt-range">
         <label class="field">
-          起始行
+          {{ t('起始行') }}
           <input v-model.number="first" type="number" min="1" required :disabled="disabled" />
         </label>
         <label class="field">
-          结束行
+          {{ t('结束行') }}
           <input v-model.number="last" type="number" min="1" required :disabled="disabled" />
         </label>
       </div>
       <div>
         <el-button native-type="submit" :loading="loading" :disabled="disabled">
-          读取片段
+          {{ t('读取片段') }}
         </el-button>
       </div>
       <div v-if="excerpt" class="stack">
         <p class="small muted" aria-live="polite">
-          {{ excerpt.source.language }} · 第 {{ excerpt.start_line }}–{{ excerpt.end_line }} 行
+          {{
+            t('{0} · 第 {1}–{2} 行', excerpt.source.language, excerpt.start_line, excerpt.end_line)
+          }}
         </p>
         <pre class="sample-block"><code><span
           v-for="(line, index) in lines"
@@ -100,10 +103,10 @@ async function preview() {
             :disabled="disabled"
             @change="approve"
           />
-          本次由本机模型分析以上片段
+          {{ t('本次由本机模型分析以上片段') }}
         </label>
         <small v-if="selection" class="muted">
-          {{ chat ? '以上片段仅供本轮本机模型分析。' : '模型只会收到以上源码、语言和行号。' }}
+          {{ chat ? t('以上片段仅供本轮本机模型分析。') : t('模型只会收到以上源码、语言和行号。') }}
         </small>
       </div>
     </form>

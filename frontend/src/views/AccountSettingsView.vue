@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { api } from '../api/client'
@@ -39,7 +40,7 @@ function upload(event: Event) {
       file.size > 2 * 1024 * 1024 ||
       !['image/png', 'image/jpeg', 'image/webp'].includes(file.type)
     )
-      throw new Error('请选择 2 MiB 以内的 PNG、JPEG 或 WebP 图片。')
+      throw new Error(t('请选择 2 MiB 以内的 PNG、JPEG 或 WebP 图片。'))
     unwrap(
       await api.PUT('/api/v1/auth/me/avatar', {
         headers: { ...csrfHeaders(), 'Content-Type': file.type },
@@ -47,7 +48,7 @@ function upload(event: Event) {
         bodySerializer: () => file,
       }),
     )
-  }, '头像已更新')
+  }, t('头像已更新'))
 }
 function privacy() {
   return save(async () => {
@@ -57,7 +58,7 @@ function privacy() {
         body: { profile_private: !user.value?.profile_private },
       }),
     )
-  }, '主页可见性已更新')
+  }, t('主页可见性已更新'))
 }
 function password() {
   return save(async () => {
@@ -68,14 +69,14 @@ function password() {
       }),
     )
     oldPassword.value = newPassword.value = ''
-  }, '密码已修改，当前会话已刷新')
+  }, t('密码已修改，当前会话已刷新'))
 }
 </script>
 <template>
-  <PageHeading title="账户设置" />
-  <LoginPrompt v-if="!user">登录后管理账户设置</LoginPrompt>
+  <PageHeading :title="t('账户设置')" />
+  <LoginPrompt v-if="!user">{{ t('登录后管理账户设置') }}</LoginPrompt>
   <div v-else class="settings-grid">
-    <PanelCard title="个人资料">
+    <PanelCard :title="t('个人资料')">
       <div class="identity-line">
         <AccountAvatar :username="user.username" class="settings-avatar" />
         <div>
@@ -84,32 +85,36 @@ function password() {
         </div>
       </div>
       <label class="upload-label"
-        >上传头像<input
+        >{{ t('上传头像')
+        }}<input
           type="file"
           accept="image/png,image/jpeg,image/webp"
           :disabled="busy"
           @change="upload"
       /></label>
-      <small class="muted">PNG、JPEG 或 WebP，最大 2 MiB。</small>
+      <small class="muted">{{ t('PNG、JPEG 或 WebP，最大 2 MiB。') }}</small>
       <div class="setting-row"><NicknameEditor :key="user.id" /></div>
     </PanelCard>
-    <PanelCard title="主页可见性">
+    <PanelCard :title="t('主页可见性')">
       <div class="setting-row">
-        <strong>{{ user.profile_private ? '私密主页' : '公开主页' }}</strong>
+        <strong>{{ user.profile_private ? t('私密主页') : t('公开主页') }}</strong>
         <el-switch
           :model-value="!!user.profile_private"
           :disabled="busy"
-          aria-label="私密主页"
+          :aria-label="t('私密主页')"
           @change="privacy"
         />
       </div>
-      <p class="muted">开启私密主页后，仅你和站点管理员可以查看个人资料。</p>
-      <RouterLink class="text-link" :to="'/users/' + user.username">查看个人主页</RouterLink>
+      <p class="muted">{{ t('开启私密主页后，仅你和站点管理员可以查看个人资料。') }}</p>
+      <RouterLink class="text-link" :to="'/users/' + user.username">{{
+        t('查看个人主页')
+      }}</RouterLink>
     </PanelCard>
-    <PanelCard title="修改密码">
+    <PanelCard :title="t('修改密码')">
       <form class="password-form" @submit.prevent="password">
         <label
-          >当前密码<input
+          >{{ t('当前密码')
+          }}<input
             v-model="oldPassword"
             type="password"
             autocomplete="current-password"
@@ -117,16 +122,19 @@ function password() {
             maxlength="128"
         /></label>
         <label
-          >新密码<input
+          >{{ t('新密码')
+          }}<input
             v-model="newPassword"
             type="password"
             autocomplete="new-password"
             minlength="8"
             maxlength="128"
             required
-            placeholder="8 至 128 个字符"
+            :placeholder="t('8 至 128 个字符')"
         /></label>
-        <el-button type="primary" native-type="submit" :loading="busy">保存新密码</el-button>
+        <el-button type="primary" native-type="submit" :loading="busy">{{
+          t('保存新密码')
+        }}</el-button>
       </form>
     </PanelCard>
   </div>

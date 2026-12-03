@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useFeedback } from '../i18n/feedback'
+import { t } from '../i18n'
 import { visibilityNames, type Visibility } from './problemSettings'
 import { showActionError } from '../lib/actionError'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
@@ -19,7 +21,7 @@ import StatementMarkdown from '../components/StatementMarkdown.vue'
 import ProblemAuthoringReview from './ProblemAuthoringReview.vue'
 import StatementAuthor from './StatementAuthor.vue'
 import { decodeAuthoringSample } from '../lib/problemAuthoringReview'
-import { displayRuntimeVersion, displayTime } from '../lib/presentation'
+import { difficultyName, displayRuntimeVersion, displayTime } from '../lib/presentation'
 import { sha256Fingerprint } from '../lib/requestCrypto'
 import {
   importIntent,
@@ -77,7 +79,7 @@ async function saveMetadata() {
     )
     if (current !== generation) return
     metadata.value = value
-    info.value = '学习元数据已保存；未修改已发布题目或已有训练计划。'
+    info.value = () => t('学习元数据已保存；未修改已发布题目或已有训练计划。')
     await loadAudit()
   })
 }
@@ -95,8 +97,8 @@ const file = ref<File | null>(null),
   fileName = ref(''),
   busy = ref(false),
   loading = ref(true),
-  error = ref(''),
-  info = ref('')
+  error = useFeedback(),
+  info = useFeedback()
 const targetReady = ref(false)
 const uploadAvailable = ref(false),
   importHistoryAvailable = ref(true),
@@ -274,15 +276,15 @@ function startPoll(key: string) {
       task.value = value
       if (value.candidate)
         void targetFor(value, current).catch((e) => {
-          if (current === generation) error.value = errorText(e)
+          if (current === generation) error.value = () => errorText(e)
         })
     },
     error: (e) => {
-      if (current === generation) error.value = errorText(e)
+      if (current === generation) error.value = () => errorText(e)
     },
     exhausted: () => {
       if (current === generation)
-        info.value = '自动查询已停止。可手动核对原操作；不会重复创建导入。'
+        info.value = () => t('自动查询已停止。可手动核对原操作；不会重复创建导入。')
     },
   })
   poll.visible(!document.hidden)
@@ -312,14 +314,15 @@ async function chooseFile(event: Event) {
   if (!picked) return
   await run(async () => {
     const current = generation
-    if (picked.size < 1 || picked.size > 67108864) throw new Error('ZIP 题包限 1 字节至 64 MiB。')
+    if (picked.size < 1 || picked.size > 67108864)
+      throw new Error(t('ZIP 题包限 1 字节至 64 MiB。'))
     const digest = sha256Fingerprint(new Uint8Array(await picked.arrayBuffer()))
     if (current !== generation) return
     intent = importIntent(intent, session.user.value!.id, digest, picked.size)
     saveIntent('import', intent)
     file.value = picked
     fileName.value = picked.name
-    info.value = '文件已核对。重试同一文件会沿用原导入记录。'
+    info.value = () => t('文件已核对。重试同一文件会沿用原导入记录。')
   })
 }
 async function upload() {
@@ -361,7 +364,7 @@ async function discard() {
     task.value = await request((s) => api.import(value.operation_id, s))
     publicationTarget.value = null
     await loadAudit()
-    info.value = '候选已按服务端结果丢弃。'
+    info.value = () => t('候选已按服务端结果丢弃。')
   })
 }
 async function publish() {
@@ -386,7 +389,7 @@ async function publish() {
         api.publish({ ...body, operation_id: mutation!.operation_id }, s),
       )
       if (current !== generation) return
-      info.value = `服务端已发布 revision ${result.problem.revision}。`
+      info.value = () => t('服务端已发布 revision {0}。', result.problem.revision)
       publicationTarget.value = result.problem
       task.value = await request((s) => api.import(value.operation_id, s))
       await loadProblems()
@@ -423,7 +426,8 @@ async function availability() {
       )
       if (current !== generation) return
       selected.value = result.problem
-      info.value = enabled ? '服务端已恢复新提交。' : '服务端已下架；已受理任务与本人历史保留。'
+      info.value = () =>
+        enabled ? t('服务端已恢复新提交。') : t('服务端已下架；已受理任务与本人历史保留。')
       await loadProblems()
       await loadAudit()
     } catch (e) {
@@ -442,7 +446,8 @@ async function verifyMutation() {
     const current = generation
     const receipt = await request((s) => api.receipt(mutation!.operation_id, s))
     if (current !== generation) return
-    info.value = `服务器已确认维护操作：${receipt.problem.slug} · 版本 ${receipt.problem.revision}。`
+    info.value = () =>
+      t('服务器已确认维护操作：{0} · 版本 {1}。', receipt.problem.slug, receipt.problem.revision)
     await loadProblems()
     await loadAudit()
   })
@@ -461,7 +466,7 @@ function restartImport() {
   task.value = null
   publicationTarget.value = null
   targetReady.value = false
-  info.value = '上次操作已终止；已创建新的本地导入凭据，请重新上传。'
+  info.value = () => t('上次操作已终止；已创建新的本地导入凭据，请重新上传。')
 }
 function visibility() {
   poll?.visible(!document.hidden)
@@ -492,7 +497,7 @@ onMounted(() => {
     await loadImports()
     await loadAudit()
     if (intent && intent.owner === session.user.value?.id)
-      info.value = '已保留上次导入记录；可重新选择原文件或从任务列表核对。'
+      info.value = () => t('已保留上次导入记录；可重新选择原文件或从任务列表核对。')
   }).finally(() => (loading.value = false))
 })
 onUnmounted(() => {
@@ -505,66 +510,60 @@ function sampleText(encoded: string) {
       Uint8Array.from(atob(encoded), (x) => x.charCodeAt(0)),
     )
   } catch {
-    return '公开样例为二进制数据。'
+    return t('公开样例为二进制数据。')
   }
 }
 </script>
 <template>
   <div class="admin-management" data-testid="admin-problems">
     <header class="admin-page-heading">
-      <h1>题目维护</h1>
-      <RouterLink to="/problems/new" class="admin-link-button">新建题目</RouterLink>
-      <p>发布将创建新版本。下架后停止公开访问和新提交，已受理任务继续。</p>
+      <h1>{{ t('题目维护') }}</h1>
+      <RouterLink to="/problems/new" class="admin-link-button">{{ t('新建题目') }}</RouterLink>
+      <p>{{ t('发布将创建新版本。下架后停止公开访问和新提交，已受理任务继续。') }}</p>
     </header>
-    <p v-if="loading" class="admin-feedback" role="status">正在读取维护服务…</p>
+    <p v-if="loading" class="admin-feedback" role="status">{{ t('正在读取维护服务…') }}</p>
     <p v-if="error" class="admin-feedback" role="alert">{{ error }}</p>
     <p v-if="info" class="admin-feedback" role="status">{{ info }}</p>
     <section class="admin-real-panel" aria-labelledby="managed-problems-title">
-      <h2 id="managed-problems-title">已发布题目</h2>
+      <h2 id="managed-problems-title">{{ t('已发布题目') }}</h2>
       <div class="admin-real-toolbar">
         <label
-          >可见性<select
-            v-model="filterVisibility"
-            :disabled="busy"
-            @change="run(() => loadProblems())"
-          >
-            <option value="">全部可见性</option>
+          >{{ t('可见性')
+          }}<select v-model="filterVisibility" :disabled="busy" @change="run(() => loadProblems())">
+            <option value="">{{ t('全部可见性') }}</option>
             <option v-for="(label, key) in visibilityNames" :key="key" :value="key">
               {{ label }}
             </option>
           </select></label
         >
         <label
-          >难度<select
-            v-model="filterDifficulty"
-            :disabled="busy"
-            @change="run(() => loadProblems())"
-          >
-            <option value="">全部难度</option>
+          >{{ t('难度')
+          }}<select v-model="filterDifficulty" :disabled="busy" @change="run(() => loadProblems())">
+            <option value="">{{ t('全部难度') }}</option>
             <option v-for="level in levels" :key="level.key" :value="level.key">
-              {{ level.label }}
+              {{ difficultyName(level) }}
             </option>
           </select></label
         >
         <label
-          >状态
+          >{{ t('状态') }}
           <select v-model="enabledFilter" :disabled="busy" @change="run(() => loadProblems())">
-            <option value="all">全部</option>
-            <option value="enabled">已上架</option>
-            <option value="disabled">已下架</option>
+            <option value="all">{{ t('全部') }}</option>
+            <option value="enabled">{{ t('已上架') }}</option>
+            <option value="disabled">{{ t('已下架') }}</option>
           </select></label
-        ><button :disabled="busy" @click="run(() => loadProblems())">刷新题目</button
-        ><button :disabled="busy" @click="verifyMutation">核对最近维护回执</button>
+        ><button :disabled="busy" @click="run(() => loadProblems())">{{ t('刷新题目') }}</button
+        ><button :disabled="busy" @click="verifyMutation">{{ t('核对最近维护回执') }}</button>
       </div>
-      <div class="admin-table-scroll" role="region" aria-label="已发布题目列表" tabindex="0">
+      <div class="admin-table-scroll" role="region" :aria-label="t('已发布题目列表')" tabindex="0">
         <table>
           <thead>
             <tr>
-              <th>题目</th>
-              <th>当前版本</th>
-              <th>可见性</th>
-              <th>状态</th>
-              <th>操作</th>
+              <th>{{ t('题目') }}</th>
+              <th>{{ t('当前版本') }}</th>
+              <th>{{ t('可见性') }}</th>
+              <th>{{ t('状态') }}</th>
+              <th>{{ t('操作') }}</th>
             </tr>
           </thead>
           <tbody>
@@ -573,10 +572,10 @@ function sampleText(encoded: string) {
                 <strong>{{ p.title ?? p.slug }}</strong
                 ><small>{{ p.slug }}</small>
               </td>
-              <td>版本 {{ p.revision }}</td>
+              <td>{{ t('版本 {0}', p.revision) }}</td>
               <td>
                 <select
-                  :aria-label="p.slug + ' 可见性'"
+                  :aria-label="t('{0} 可见性', p.slug)"
                   :value="p.visibility"
                   :disabled="busy"
                   @change="changeVisibility(p, $event)"
@@ -588,7 +587,7 @@ function sampleText(encoded: string) {
               </td>
               <td>
                 <span class="admin-status" :class="{ 'is-positive': p.enabled }">{{
-                  p.enabled ? '已上架' : '已下架'
+                  p.enabled ? t('已上架') : t('已下架')
                 }}</span>
               </td>
               <td>
@@ -597,88 +596,94 @@ function sampleText(encoded: string) {
                     v-if="p.active_version_id"
                     :to="{ name: 'admin-problem-editor', params: { id: p.id } }"
                     class="text-link"
-                    >编辑题目</RouterLink
+                    >{{ t('编辑题目') }}</RouterLink
                   >
-                  <button :disabled="busy" @click="chooseProblem(p)">版本与状态</button>
+                  <button :disabled="busy" @click="chooseProblem(p)">{{ t('版本与状态') }}</button>
                 </div>
               </td>
             </tr>
           </tbody>
         </table>
       </div>
-      <p v-if="!loading && !problems.length" class="admin-empty">没有符合条件的题目。</p>
+      <p v-if="!loading && !problems.length" class="admin-empty">{{ t('没有符合条件的题目。') }}</p>
       <button v-if="problemAfter" :disabled="busy" @click="run(() => loadProblems(true))">
-        下一页题目
+        {{ t('下一页题目') }}
       </button>
     </section>
     <section v-if="selected" class="admin-real-panel">
-      <h2>{{ selected.slug }} 的版本历史</h2>
-      <p class="admin-muted">当前版本 {{ selected.revision }}</p>
+      <h2>{{ t('{0} 的版本历史', selected.slug) }}</h2>
+      <p class="admin-muted">{{ t('当前版本 {0}', selected.revision) }}</p>
       <button
         :class="selected.enabled ? 'admin-danger' : 'admin-primary'"
         :disabled="busy"
         @click="availability"
       >
-        {{ selected.enabled ? '下架题目' : '恢复题目' }}
+        {{ selected.enabled ? t('下架题目') : t('恢复题目') }}
       </button>
       <ul class="admin-version-list">
         <li v-for="v in versions" :key="v.version_id" :data-version-id="v.version_id">
           <div class="admin-version-heading">
-            <span class="admin-status">版本 {{ v.revision }}</span
+            <span class="admin-status">{{ t('版本 {0}', v.revision) }}</span
             ><strong>{{ v.title }}</strong>
           </div>
-          <p>{{ v.languages.join(' / ') }} · {{ v.case_count }} 个测试</p>
+          <p>{{ t('{0} · {1} 个测试', v.languages.join(' / '), v.case_count) }}</p>
           <time :datetime="v.published_at">{{ displayTime(v.published_at) }}</time>
-          <button :disabled="busy" @click="editMetadata(v)">编辑学习元数据</button>
+          <button :disabled="busy" @click="editMetadata(v)">{{ t('编辑学习元数据') }}</button>
         </li>
       </ul>
       <form v-if="metadata" @submit.prevent="saveMetadata">
-        <h3>学习元数据</h3>
+        <h3>{{ t('学习元数据') }}</h3>
         <p class="admin-muted">
-          题目版本 {{ metadataVersion }} · 修订 {{ metadata.revision
-          }}{{ metadata.revision === 0 ? '（尚未标注）' : '' }}。不改变题目版本与历史计划。
+          {{ t('题目版本') }} {{ metadataVersion }} {{ t('· 修订') }} {{ metadata.revision
+          }}{{ metadata.revision === 0 ? t('（尚未标注）') : '' }}
+          {{ t('。不改变题目版本与历史计划。') }}
         </p>
         <label
-          >知识点（逗号分隔，最多 16 个，每个最多 40 字）<input
-            v-model="metadataTags"
-            :disabled="busy"
+          >{{ t('知识点（逗号分隔，最多 16 个，每个最多 40 字）')
+          }}<input v-model="metadataTags" :disabled="busy"
         /></label>
         <label
-          >先修知识点（逗号分隔，最多 8 个）<input v-model="prerequisiteTags" :disabled="busy"
+          >{{ t('先修知识点（逗号分隔，最多 8 个）')
+          }}<input v-model="prerequisiteTags" :disabled="busy"
         /></label>
-        <p class="admin-muted">训练推荐会检查学员本人是否有这些知识点的通过记录。</p>
+        <p class="admin-muted">{{ t('训练推荐会检查学员本人是否有这些知识点的通过记录。') }}</p>
         <label
-          >难度<select v-model="metadataDifficulty" :disabled="busy">
-            <option value="">未标注</option>
-            <option value="easy">简单</option>
-            <option value="medium">中等</option>
-            <option value="hard">困难</option>
+          >{{ t('难度')
+          }}<select v-model="metadataDifficulty" :disabled="busy">
+            <option value="">{{ t('未标注') }}</option>
+            <option value="easy">{{ t('简单') }}</option>
+            <option value="medium">{{ t('中等') }}</option>
+            <option value="hard">{{ t('困难') }}</option>
           </select></label
         >
-        <button type="submit" :disabled="busy">保存学习元数据</button>
-        <button type="button" :disabled="busy" @click="metadata = null">关闭</button>
+        <button type="submit" :disabled="busy">{{ t('保存学习元数据') }}</button>
+        <button type="button" :disabled="busy" @click="metadata = null">{{ t('关闭') }}</button>
       </form>
-      <button v-if="versionBefore" :disabled="busy" @click="moreVersions">下一页历史版本</button>
+      <button v-if="versionBefore" :disabled="busy" @click="moreVersions">
+        {{ t('下一页历史版本') }}
+      </button>
     </section>
     <section class="admin-real-panel">
-      <h2>导入新候选</h2>
-      <p>单层 ZIP，problem.json 清单；最大 64 MiB；不运行上传内容。修改题目请上传新包。</p>
+      <h2>{{ t('导入新候选') }}</h2>
+      <p>
+        {{ t('单层 ZIP，problem.json 清单；最大 64 MiB；不运行上传内容。修改题目请上传新包。') }}
+      </p>
       <StatementAuthor />
-      <p v-if="!importHistoryAvailable">当前站点未启用题包导入。</p>
-      <p v-else-if="!uploadAvailable">上传或校验服务尚未就绪。可查询已有任务。</p>
+      <p v-if="!importHistoryAvailable">{{ t('当前站点未启用题包导入。') }}</p>
+      <p v-else-if="!uploadAvailable">{{ t('上传或校验服务尚未就绪。可查询已有任务。') }}</p>
       <input
         class="admin-file-input"
-        aria-label="选择 ZIP 题包"
+        :aria-label="t('选择 ZIP 题包')"
         type="file"
         accept=".zip,application/zip"
         :disabled="busy || !uploadAvailable"
         @change="chooseFile"
       />
-      <p v-if="fileName" class="admin-muted">已选择：{{ fileName }}</p>
+      <p v-if="fileName" class="admin-muted">{{ t('已选择：{0}', fileName) }}</p>
       <div class="admin-actions">
         <button class="admin-primary" :disabled="busy || !file || !uploadAvailable" @click="upload">
-          上传并校验</button
-        ><button :disabled="busy" @click="run(() => loadImports())">刷新我的导入</button>
+          {{ t('上传并校验') }}</button
+        ><button :disabled="busy" @click="run(() => loadImports())">{{ t('刷新我的导入') }}</button>
       </div>
       <ul class="admin-import-list">
         <li v-for="item in imports" :key="item.operation_id">
@@ -695,59 +700,75 @@ function sampleText(encoded: string) {
         </li>
       </ul>
       <p v-if="!loading && importHistoryAvailable && !imports.length" class="admin-empty">
-        暂无导入记录。
+        {{ t('暂无导入记录。') }}
       </p>
       <button v-if="importAfter" :disabled="busy" @click="run(() => loadImports(true))">
-        下一页导入
+        {{ t('下一页导入') }}
       </button>
     </section>
     <section v-if="task" class="admin-real-panel">
-      <h2>导入状态：{{ importStateLabels[task.state] }}</h2>
+      <h2>{{ t('导入状态：{0}', importStateLabels[task.state]) }}</h2>
       <p class="admin-muted">
-        创建于 {{ displayTime(task.created_at) }} · 到期 {{ displayTime(task.expires_at) }}
+        {{ t('创建于 {0} · 到期 {1}', displayTime(task.created_at), displayTime(task.expires_at)) }}
       </p>
       <p v-if="task.failure_code" role="alert">{{ importFailureLabels[task.failure_code] }}</p>
       <div class="admin-actions">
-        <button :disabled="busy" @click="chooseTask(task.operation_id)">核对导入状态</button
+        <button :disabled="busy" @click="chooseTask(task.operation_id)">
+          {{ t('核对导入状态') }}</button
         ><button
           v-if="['ready', 'failed', 'uploading', 'uploaded'].includes(task.state)"
           class="admin-danger"
           :disabled="busy"
           @click="discard"
         >
-          丢弃候选
+          {{ t('丢弃候选') }}
         </button>
         <button
           v-if="file && ['failed', 'discarded', 'expired'].includes(task.state)"
           :disabled="busy"
           @click="restartImport"
         >
-          用新凭据重新导入
+          {{ t('用新凭据重新导入') }}
         </button>
       </div>
       <article v-if="candidate" class="admin-candidate">
         <h3>{{ candidate.title }} / {{ candidate.slug }}</h3>
         <StatementMarkdown :source="candidate.statement" />
-        <p>{{ candidate.languages.join(' / ') }} · {{ candidate.case_count }} 个隐藏测试</p>
         <p>
-          当前版本：{{
+          {{ t('{0} · {1} 个隐藏测试', candidate.languages.join(' / '), candidate.case_count) }}
+        </p>
+        <p>
+          {{ t('当前版本：') }}
+          {{
             publicationTarget
               ? `revision ${publicationTarget.revision} · ${publicationTarget.title}`
-              : '尚未发布'
+              : t('尚未发布')
           }}
         </p>
         <ul>
           <li v-for="c in candidate.language_configurations" :key="c.language">
-            {{ c.language }} / {{ displayRuntimeVersion(c.runtime_version) }} / CPU
-            {{ c.run_limits.cpu_time_us }} μs / 总内存 {{ c.run_limits.memory_bytes }} B
+            {{
+              t(
+                '{0} / {1} / CPU {2} μs / 总内存 {3} B',
+                c.language,
+                displayRuntimeVersion(c.runtime_version),
+                c.run_limits.cpu_time_us,
+                c.run_limits.memory_bytes,
+              )
+            }}
           </li>
         </ul>
         <p v-if="candidate.legacy_budget">
-          C/C++ CPU {{ candidate.legacy_budget.run_limits.cpu_time_us }} μs / 总内存
-          {{ candidate.legacy_budget.run_limits.memory_bytes }} B
+          {{
+            t(
+              'C/C++ CPU {0} μs / 总内存 {1} B',
+              candidate.legacy_budget.run_limits.cpu_time_us,
+              candidate.legacy_budget.run_limits.memory_bytes,
+            )
+          }}
         </p>
         <div v-for="(s, i) in candidate.samples" :key="i">
-          <h4>公开样例 {{ i + 1 }}</h4>
+          <h4>{{ t('公开样例 {0}', i + 1) }}</h4>
           <pre>{{ sampleText(s.input) }}</pre>
           <pre>{{ sampleText(s.output) }}</pre>
         </div>
@@ -760,10 +781,10 @@ function sampleText(encoded: string) {
           "
           @click="publish"
         >
-          发布新版本
+          {{ t('发布新版本') }}
         </button>
         <p v-if="task.state === 'published'" class="admin-feedback" role="status">
-          此候选已发布，可在题目的版本历史中查看。
+          {{ t('此候选已发布，可在题目的版本历史中查看。') }}
         </p>
       </article>
     </section>
@@ -772,15 +793,15 @@ function sampleText(encoded: string) {
       class="admin-real-panel"
       aria-labelledby="maintenance-audit-title"
     >
-      <h2 id="maintenance-audit-title">维护审计</h2>
-      <button :disabled="busy" @click="run(() => loadAudit())">刷新审计</button>
-      <div class="admin-table-scroll" role="region" aria-label="维护审计列表" tabindex="0">
+      <h2 id="maintenance-audit-title">{{ t('维护审计') }}</h2>
+      <button :disabled="busy" @click="run(() => loadAudit())">{{ t('刷新审计') }}</button>
+      <div class="admin-table-scroll" role="region" :aria-label="t('维护审计列表')" tabindex="0">
         <table>
           <thead>
             <tr>
-              <th>时间</th>
-              <th>主体</th>
-              <th>动作与结果</th>
+              <th>{{ t('时间') }}</th>
+              <th>{{ t('主体') }}</th>
+              <th>{{ t('动作与结果') }}</th>
             </tr>
           </thead>
           <tbody>
@@ -789,19 +810,21 @@ function sampleText(encoded: string) {
                 <time :datetime="a.created_at">{{ displayTime(a.created_at) }}</time>
               </td>
               <td>
-                {{ a.operator_name ?? (a.actor_kind === 'account' ? '维护账号' : '运维操作员') }}
+                {{
+                  a.operator_name ?? (a.actor_kind === 'account' ? t('维护账号') : t('运维操作员'))
+                }}
               </td>
               <td>
                 {{ auditActionLabels[a.action] }}
-                <span class="admin-status is-positive">已完成</span>
+                <span class="admin-status is-positive">{{ t('已完成') }}</span>
               </td>
             </tr>
           </tbody>
         </table>
       </div>
-      <p v-if="!loading && !audits.length" class="admin-empty">暂无维护审计记录。</p>
+      <p v-if="!loading && !audits.length" class="admin-empty">{{ t('暂无维护审计记录。') }}</p>
       <button v-if="auditBefore" :disabled="busy" @click="run(() => loadAudit(true))">
-        下一页审计
+        {{ t('下一页审计') }}
       </button>
     </section>
   </div>

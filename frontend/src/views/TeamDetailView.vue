@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useFeedback } from '../i18n/feedback'
+import { t } from '../i18n'
 import { showActionError } from '../lib/actionError'
 import LoginPrompt from '../components/LoginPrompt.vue'
 import AccountName from '../components/AccountName.vue'
@@ -26,7 +28,7 @@ const trainingPage = ref<components['schemas']['TrainingPublicationPage']>()
 const offsets = ref({ pending: 0, member: 0 })
 const loading = ref(false)
 const changing = ref(false)
-const error = ref('')
+const error = useFeedback()
 const path = computed(() => ({ team_id: teamId.value }))
 let request = new AbortController()
 
@@ -83,7 +85,7 @@ async function load() {
   try {
     if (teamId.value) await read(signal)
   } catch (cause) {
-    if (!signal.aborted) error.value = errorText(cause)
+    if (!signal.aborted) error.value = () => errorText(cause)
   } finally {
     if (!signal.aborted) loading.value = false
   }
@@ -152,47 +154,48 @@ onBeforeUnmount(() => request.abort())
 
 <template>
   <div class="breadcrumbs">
-    <RouterLink to="/teams">团队</RouterLink><span>/</span><span>团队详情</span>
+    <RouterLink to="/teams">{{ t('团队') }}</RouterLink
+    ><span>/</span><span>{{ t('团队详情') }}</span>
   </div>
-  <p v-if="loading && !team" role="status">正在读取团队…</p>
+  <p v-if="loading && !team" role="status">{{ t('正在读取团队…') }}</p>
   <p v-if="error" role="alert">{{ error }}</p>
   <template v-if="team">
-    <PageHeading :title="team.name" :description="team.member_count + ' 名成员'">
-      <LoginPrompt v-if="!user">登录后申请加入</LoginPrompt>
+    <PageHeading :title="team.name" :description="t('{0} 名成员', team.member_count)">
+      <LoginPrompt v-if="!user">{{ t('登录后申请加入') }}</LoginPrompt>
       <el-button v-else-if="role === null" type="primary" :loading="changing" @click="apply">
-        申请加入
+        {{ t('申请加入') }}
       </el-button>
       <el-button v-else-if="role === 'pending'" :loading="changing" @click="leave">
-        撤回申请
+        {{ t('撤回申请') }}
       </el-button>
       <el-button v-else-if="role === 'member'" :loading="changing" @click="leave">
-        退出团队
+        {{ t('退出团队') }}
       </el-button>
     </PageHeading>
 
-    <PanelCard title="团队介绍">
+    <PanelCard :title="t('团队介绍')">
       <p class="team-description">{{ team.description }}</p>
-      <el-tag v-if="role === 'pending'" type="warning" role="status">待队长审核</el-tag>
-      <el-tag v-else-if="role === 'member'" type="success">团队成员</el-tag>
-      <el-tag v-else-if="role === 'captain'">队长</el-tag>
+      <el-tag v-if="role === 'pending'" type="warning" role="status">{{ t('待队长审核') }}</el-tag>
+      <el-tag v-else-if="role === 'member'" type="success">{{ t('团队成员') }}</el-tag>
+      <el-tag v-else-if="role === 'captain'">{{ t('队长') }}</el-tag>
     </PanelCard>
 
-    <PanelCard v-if="trainingPage" title="团队训练">
-      <p v-if="!trainingPage.items.length" class="muted">暂无已发布的团队训练</p>
+    <PanelCard v-if="trainingPage" :title="t('团队训练')">
+      <p v-if="!trainingPage.items.length" class="muted">{{ t('暂无已发布的团队训练') }}</p>
       <ul v-else class="roster">
         <li v-for="training in trainingPage.items" :key="training.id">
           <RouterLink :to="{ name: 'team-training-detail', params: { teamId, id: training.id } }">
             {{ training.title }}
           </RouterLink>
-          <span class="muted">{{ training.item_count }} 道题</span>
+          <span class="muted">{{ t('{0} 道题', training.item_count) }}</span>
         </li>
       </ul>
-      <p v-if="trainingPage.truncated" class="muted">当前显示最近发布的 50 份训练。</p>
+      <p v-if="trainingPage.truncated" class="muted">{{ t('当前显示最近发布的 50 份训练。') }}</p>
     </PanelCard>
 
     <template v-if="role === 'captain'">
-      <PanelCard v-if="pending" title="加入申请">
-        <p v-if="!pending.items.length" class="muted">暂无待审核申请</p>
+      <PanelCard v-if="pending" :title="t('加入申请')">
+        <p v-if="!pending.items.length" class="muted">{{ t('暂无待审核申请') }}</p>
         <ul v-else class="roster">
           <li v-for="applicant in pending.items" :key="applicant.account_id">
             <span
@@ -204,7 +207,7 @@ onBeforeUnmount(() => request.abort())
                 :disabled="changing"
                 @click="moderate(applicant.account_id, 'remove')"
               >
-                拒绝
+                {{ t('拒绝') }}
               </el-button>
               <el-button
                 size="small"
@@ -212,7 +215,7 @@ onBeforeUnmount(() => request.abort())
                 :disabled="changing"
                 @click="moderate(applicant.account_id, 'approve')"
               >
-                通过
+                {{ t('通过') }}
               </el-button>
             </div>
           </li>
@@ -223,7 +226,7 @@ onBeforeUnmount(() => request.abort())
             :disabled="!offsets.pending || changing"
             @click="showPage('pending', offsets.pending - 50)"
           >
-            上一页
+            {{ t('上一页') }}
           </el-button>
           <el-button
             v-if="pending.next_offset !== null"
@@ -231,12 +234,12 @@ onBeforeUnmount(() => request.abort())
             :disabled="changing"
             @click="showPage('pending', pending.next_offset)"
           >
-            下一页
+            {{ t('下一页') }}
           </el-button>
         </div>
       </PanelCard>
-      <PanelCard v-if="members" title="成员管理">
-        <p v-if="!members.items.length" class="muted">暂无其他成员</p>
+      <PanelCard v-if="members" :title="t('成员管理')">
+        <p v-if="!members.items.length" class="muted">{{ t('暂无其他成员') }}</p>
         <ul v-else class="roster">
           <li v-for="member in members.items" :key="member.account_id">
             <span><AccountName :username="member.username" :nickname="member.nickname" /></span>
@@ -245,7 +248,7 @@ onBeforeUnmount(() => request.abort())
               :disabled="changing"
               @click="moderate(member.account_id, 'remove')"
             >
-              移除成员
+              {{ t('移除成员') }}
             </el-button>
           </li>
         </ul>
@@ -255,7 +258,7 @@ onBeforeUnmount(() => request.abort())
             :disabled="!offsets.member || changing"
             @click="showPage('member', offsets.member - 50)"
           >
-            上一页
+            {{ t('上一页') }}
           </el-button>
           <el-button
             v-if="members.next_offset !== null"
@@ -263,7 +266,7 @@ onBeforeUnmount(() => request.abort())
             :disabled="changing"
             @click="showPage('member', members.next_offset)"
           >
-            下一页
+            {{ t('下一页') }}
           </el-button>
         </div>
       </PanelCard>

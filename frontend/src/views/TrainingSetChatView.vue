@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useFeedback } from '../i18n/feedback'
+import { t } from '../i18n'
 import { showActionError } from '../lib/actionError'
 import LoginPrompt from '../components/LoginPrompt.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
@@ -70,13 +72,13 @@ watch(run, (value) => emit('run-change', value))
 const active = ref<string>()
 const confirmationConflict = ref<string>()
 const busy = ref(false)
-const error = ref('')
-const notice = ref('')
+const error = useFeedback()
+const notice = useFeedback()
 const recentId = useId()
 const recentOpen = ref(false)
 const recent = ref<History>()
 const recentLoading = ref(false)
-const recentError = ref('')
+const recentError = useFeedback()
 let recentRequest: AbortController | undefined
 let request = new AbortController()
 let loadedComposerKey: string | undefined
@@ -161,13 +163,13 @@ const searchFilters = computed(() => {
   const { minimum_score: min, maximum_score: max, only_unsolved: unsolved } = search
   const score =
     min != null && max != null
-      ? `${min}–${max} 分`
+      ? t('{0}–{1} 分', min, max)
       : min != null
-        ? `${min} 分以上`
+        ? t('{0} 分以上', min)
         : max != null
-          ? `${max} 分以下`
+          ? t('{0} 分以下', max)
           : ''
-  return [score, unsolved ? '仅未通过' : ''].filter(Boolean).join(' · ')
+  return [score, unsolved ? t('仅未通过') : ''].filter(Boolean).join(' · ')
 })
 const { earlierMessages, earlierCursor, earlierLoading, earlierError, loadEarlier } =
   useConversationHistory(
@@ -211,7 +213,7 @@ const rebuildSkill = computed(() =>
 const rebuildAuthorized = computed(
   () => !!rebuildSkill.value && hasTrainingCandidateAccess(rebuildSkill.value),
 )
-const difficulty = trainingDifficultyLabels
+const difficulty = trainingDifficultyLabels.value
 async function readRun(id: string, signal: AbortSignal) {
   return unwrap(
     await api.GET('/api/v1/learning/agent/runs/{run_id}', {
@@ -229,9 +231,9 @@ const monitor = boundedPoll<Run>({
   },
   error: (cause) => {
     if (cause instanceof ApiError && cause.status === 403) void recheck()
-    error.value = errorText(cause)
+    error.value = () => errorText(cause)
   },
-  exhausted: () => (notice.value = '已暂停自动刷新，可继续查看草案状态。'),
+  exhausted: () => (notice.value = () => t('已暂停自动刷新，可继续查看草案状态。')),
   maxRequests: 90,
   maxTime: 180_000,
 })
@@ -278,7 +280,7 @@ async function loadRecent() {
   } catch (cause) {
     if (!signal.aborted) {
       if (cause instanceof ApiError && cause.status === 403) void recheck()
-      recentError.value = errorText(cause)
+      recentError.value = () => errorText(cause)
     }
   } finally {
     if (!signal.aborted) recentLoading.value = false
@@ -297,11 +299,11 @@ function openRecent(id: string) {
 }
 
 function recentStatus(item: History['items'][number]) {
-  if (item.training_id) return '已创建'
-  if (item.state === 'succeeded') return '未创建'
-  if (item.state === 'failed') return '生成失败'
-  if (item.state === 'cancelled') return '已取消'
-  return item.state === 'cancel_requested' ? '正在取消' : '生成中'
+  if (item.training_id) return t('已创建')
+  if (item.state === 'succeeded') return t('未创建')
+  if (item.state === 'failed') return t('生成失败')
+  if (item.state === 'cancelled') return t('已取消')
+  return item.state === 'cancel_requested' ? t('正在取消') : t('生成中')
 }
 
 function selectRun(id: string | undefined) {
@@ -348,7 +350,7 @@ watch(contestBlocked, (blocked) => {
   }
 })
 onMounted(() => {
-  if (!user.value) void refresh().catch((cause) => (error.value = errorText(cause)))
+  if (!user.value) void refresh().catch((cause) => (error.value = () => errorText(cause)))
 })
 onBeforeUnmount(() => {
   request.abort()
@@ -400,7 +402,7 @@ async function sendText(value: string) {
   )
     return false
   if (text.length > 500) {
-    error.value = '训练要求请控制在 500 字以内。'
+    error.value = () => t('训练要求请控制在 500 字以内。')
     return false
   }
   const options = draft.value?.training_set
@@ -450,7 +452,7 @@ function rebuild() {
     difficulty: previous.difficulty,
     cover_each_goal: previous.cover_each_goal,
     ranking_profile: previous.ranking_profile,
-    message: '按原筛选条件重新生成',
+    message: t('按原筛选条件重新生成'),
   })
 }
 
@@ -618,7 +620,7 @@ function save() {
     }
     if (trainingId && !signal.aborted && run.value?.run_id === id) {
       run.value = { ...run.value, training_id: trainingId }
-      notice.value = '训练集已创建。'
+      notice.value = () => t('训练集已创建。')
       const entry = recent.value?.items.find((item) => item.run_id === id)
       if (entry) entry.training_id = trainingId
     }
@@ -627,18 +629,20 @@ function save() {
 </script>
 
 <template>
-  <PageHeading v-if="!embedded" title="聊天创建训练集">
-    <el-button v-if="canStartOver && !pending && !contestBlocked" @click="newTraining"
-      >新建训练集</el-button
-    >
-    <RouterLink class="el-button" to="/trainings">返回训练集</RouterLink>
+  <PageHeading v-if="!embedded" :title="t('聊天创建训练集')">
+    <el-button v-if="canStartOver && !pending && !contestBlocked" @click="newTraining">{{
+      t('新建训练集')
+    }}</el-button>
+    <RouterLink class="el-button" to="/trainings">{{ t('返回训练集') }}</RouterLink>
   </PageHeading>
-  <p v-if="contestBlocked" role="status">比赛进行中，学习助手将在比赛结束后恢复。</p>
+  <p v-if="contestBlocked" role="status">{{ t('比赛进行中，学习助手将在比赛结束后恢复。') }}</p>
   <p v-else-if="error" role="alert">
     {{ error }}
-    <el-button v-if="active && pending" size="small" @click="monitor.start()">重试读取</el-button>
+    <el-button v-if="active && pending" size="small" @click="monitor.start()">{{
+      t('重试读取')
+    }}</el-button>
   </p>
-  <LoginPrompt v-if="!user">登录后可创建训练集</LoginPrompt>
+  <LoginPrompt v-if="!user">{{ t('登录后可创建训练集') }}</LoginPrompt>
   <div
     v-else-if="!contestBlocked"
     class="training-chat"
@@ -649,7 +653,7 @@ function save() {
     }"
   >
     <header v-if="!sharedComposer" class="chat-header">
-      <span><UiIcon name="chat" /> 训练对话</span>
+      <span><UiIcon name="chat" /> {{ t('训练对话') }}</span>
       <div class="chat-header-actions">
         <el-button
           text
@@ -658,21 +662,22 @@ function save() {
           :aria-controls="recentId"
           @click="recentOpen = !recentOpen"
         >
-          <UiIcon name="clock" /> 最近草案
+          <UiIcon name="clock" /> {{ t('最近草案') }}
         </el-button>
         <el-button
           v-if="embedded && canStartOver && !pending"
           text
           size="small"
           @click="newTraining"
-          >新建训练集</el-button
+          >{{ t('新建训练集') }}</el-button
         >
       </div>
     </header>
-    <aside v-if="recentOpen" :id="recentId" class="recent-drafts" aria-label="最近草案">
-      <p v-if="recentLoading" role="status">正在读取最近草案…</p>
+    <aside v-if="recentOpen" :id="recentId" class="recent-drafts" :aria-label="t('最近草案')">
+      <p v-if="recentLoading" role="status">{{ t('正在读取最近草案…') }}</p>
       <p v-else-if="recentError" role="alert">
-        {{ recentError }} <el-button text size="small" @click="loadRecent">重试读取</el-button>
+        {{ recentError }}
+        <el-button text size="small" @click="loadRecent">{{ t('重试读取') }}</el-button>
       </p>
       <ul v-else-if="recent?.items.length">
         <li v-for="item in recent.items" :key="item.session_id">
@@ -683,7 +688,7 @@ function save() {
             :disabled="busy"
             @click="openRecent(item.run_id)"
           >
-            <strong>{{ item.conversation_title ?? '训练集草案' }}</strong>
+            <strong>{{ item.conversation_title ?? t('训练集草案') }}</strong>
             <span class="tag" :class="{ 'draft-created': item.training_id }">
               {{ recentStatus(item) }}
             </span>
@@ -692,52 +697,52 @@ function save() {
             v-if="item.training_id"
             class="text-link small"
             :to="'/trainings/' + item.training_id"
-            >查看训练集</RouterLink
+            >{{ t('查看训练集') }}</RouterLink
           >
         </li>
       </ul>
-      <p v-else class="muted">暂无训练集草案。</p>
+      <p v-else class="muted">{{ t('暂无训练集草案。') }}</p>
       <p v-if="recent?.truncated && !recentLoading && !recentError" class="small muted">
-        显示最近 30 个训练对话。
+        {{ t('显示最近 30 个训练对话。') }}
       </p>
     </aside>
     <p v-if="!canRebuild && !pending && skill && !authorized">
-      创建训练集需要启用专项训练的题库查询。
-      <el-button :disabled="busy" @click="enable()">启用题库查询</el-button>
+      {{ t('创建训练集需要启用专项训练的题库查询。') }}
+      <el-button :disabled="busy" @click="enable()">{{ t('启用题库查询') }}</el-button>
     </p>
     <p v-else-if="!canRebuild && run && !pending && !skill && !run.training_id">
-      继续修改这份草案需要原技能版本。
-      <RouterLink to="/trainings/assistant">管理学习技能</RouterLink>
+      {{ t('继续修改这份草案需要原技能版本。') }}
+      <RouterLink to="/trainings/assistant">{{ t('管理学习技能') }}</RouterLink>
     </p>
-    <div ref="messagesPane" class="message-list" aria-label="训练集对话">
+    <div ref="messagesPane" class="message-list" :aria-label="t('训练集对话')">
       <div v-if="!messages.length && !run && !pending" class="chat-empty">
         <UiIcon name="trainings" />
-        <h2>训练目标</h2>
-        <p>输入知识点、难度和题数，或选择巩固薄弱知识点。</p>
+        <h2>{{ t('训练目标') }}</h2>
+        <p>{{ t('输入知识点、难度和题数，或选择巩固薄弱知识点。') }}</p>
         <button
           v-if="!sharedComposer"
           type="button"
           :disabled="!authorized || busy"
           @click="startEasyTraining"
         >
-          选 5 道简单题
+          {{ t('选 5 道简单题') }}
         </button>
       </div>
       <div v-if="earlierCursor || earlierError" class="older-training-turns">
         <p v-if="earlierError" role="alert">{{ earlierError }}</p>
         <el-button :loading="earlierLoading" @click="loadEarlier">
-          {{ earlierError ? '重试读取' : '加载更早的建集记录' }}
+          {{ earlierError ? t('重试读取') : t('加载更早的建集记录') }}
         </el-button>
       </div>
       <template v-for="turn in earlierMessages" :key="turn.run_id">
         <div v-if="turn.question" class="chat-message" data-from="你">
-          <strong>你</strong>
+          <strong>{{ t('你') }}</strong>
           <p>{{ turn.question }}</p>
         </div>
         <div v-if="turn.training_request" class="chat-message">
           <strong>{{ turn.training_request.title }}</strong>
           <p class="small muted">
-            {{ turn.training_request.count }} 道题
+            {{ t('{0} 道题', turn.training_request.count) }}
             <template v-if="turn.training_request.tags.length">
               · {{ turn.training_request.tags.join('、') }}
             </template>
@@ -749,30 +754,32 @@ function save() {
             :to="{ query: { ...route.query, [runQuery()]: turn.run_id } }"
             class="text-link"
           >
-            {{ turn.training_request.search ? '查看找题结果' : '查看这份草案' }}
+            {{ turn.training_request.search ? t('查看找题结果') : t('查看这份草案') }}
           </RouterLink>
         </div>
       </template>
       <div v-if="trainingRequest?.message" class="chat-message" data-from="你">
-        <strong>你</strong>
+        <strong>{{ t('你') }}</strong>
         <p>{{ trainingRequest.message }}</p>
       </div>
       <p v-if="pending" role="status">
-        {{ searchActive ? '正在查找题目…' : '正在生成草案…' }}
-        <el-button size="small" :disabled="busy" @click="cancel">取消</el-button>
+        {{ searchActive ? t('正在查找题目…') : t('正在生成草案…') }}
+        <el-button size="small" :disabled="busy" @click="cancel">{{ t('取消') }}</el-button>
       </p>
       <p v-if="run?.state === 'failed'" role="alert">{{ learningFailure(run.failure_code) }}</p>
       <p v-if="run?.state === 'cancelled'" role="status">
-        {{ searchActive ? '已取消找题。' : '已取消生成草案。' }}
+        {{ searchActive ? t('已取消找题。') : t('已取消生成草案。') }}
       </p>
       <p v-if="notice" role="status">
         {{ notice }}
-        <el-button v-if="pending" size="small" @click="monitor.start()">刷新状态</el-button>
+        <el-button v-if="pending" size="small" @click="monitor.start()">{{
+          t('刷新状态')
+        }}</el-button>
       </p>
       <section
         v-if="draft?.training_set"
         class="draft-card"
-        :aria-label="searchActive ? '找题结果' : '训练集草案'"
+        :aria-label="searchActive ? t('找题结果') : t('训练集草案')"
       >
         <header>
           <div>
@@ -780,8 +787,8 @@ function save() {
             <p>
               {{
                 searchActive
-                  ? `找到 ${draft.items.length} 道题`
-                  : `${draft.items.length} / ${draft.training_set.count} 道题`
+                  ? t('找到 {0} 道题', draft.items.length)
+                  : t('{0} / {1} 道题', draft.items.length, draft.training_set.count)
               }}
             </p>
           </div>
@@ -789,7 +796,7 @@ function save() {
             v-if="run?.training_id"
             class="el-button el-button--primary"
             :to="'/trainings/' + run.training_id"
-            >打开训练集</RouterLink
+            >{{ t('打开训练集') }}</RouterLink
           >
           <el-button
             v-else-if="!searchActive"
@@ -802,7 +809,7 @@ function save() {
               !draft.items.length
             "
             @click="save"
-            >确认创建</el-button
+            >{{ t('确认创建') }}</el-button
           >
         </header>
         <p
@@ -831,32 +838,38 @@ function save() {
             <RouterLink :to="'/problems/' + item.problem_version_id">{{ item.title }}</RouterLink>
             <span v-if="item.difficulty" class="muted"> · {{ difficulty[item.difficulty] }}</span>
             <span v-if="searchActive && item.difficulty_score != null" class="muted">
-              · {{ item.difficulty_score }} 分</span
+              {{ t('· {0} 分', item.difficulty_score) }}</span
             >
             <span v-if="searchActive" class="muted">
-              · {{ item.previously_accepted ? '已通过' : '未通过' }}</span
+              · {{ item.previously_accepted ? t('已通过') : t('未通过') }}</span
             >
             <span
               v-if="draft.replacement && item.position === draft.replacement.position"
               class="draft-replacement"
             >
-              <span class="tag">已替换</span>
-              <span class="small muted">原题：{{ draft.replacement.previous_title }}</span>
+              <span class="tag">{{ t('已替换') }}</span>
+              <span class="small muted">{{
+                t('原题：{0}', draft.replacement.previous_title)
+              }}</span>
             </span>
           </li>
         </ol>
         <p v-for="gap in draft.gaps" :key="gap" class="small muted">{{ gap }}</p>
       </section>
-      <section v-if="canRebuild" class="draft-card" aria-label="重建草案">
-        <p v-if="!authorized">原草案的技能当前不可用。可以用现有技能，按原条件另建草案。</p>
-        <p v-else>沿用原有的题数、知识点和难度，从当前题库重新选题。</p>
+      <section v-if="canRebuild" class="draft-card" :aria-label="t('重建草案')">
+        <p v-if="!authorized">
+          {{ t('原草案的技能当前不可用。可以用现有技能，按原条件另建草案。') }}
+        </p>
+        <p v-else>{{ t('沿用原有的题数、知识点和难度，从当前题库重新选题。') }}</p>
         <el-button v-if="rebuildAuthorized" :disabled="busy" @click="rebuild">
-          按原条件重建
+          {{ t('按原条件重建') }}
         </el-button>
         <el-button v-else-if="rebuildSkill" :disabled="busy" @click="enable(rebuildSkill)">
-          启用题库查询
+          {{ t('启用题库查询') }}
         </el-button>
-        <RouterLink v-else class="text-link" to="/trainings/assistant">管理学习技能</RouterLink>
+        <RouterLink v-else class="text-link" to="/trainings/assistant">{{
+          t('管理学习技能')
+        }}</RouterLink>
       </section>
       <div
         v-for="(message, index) in messages"
@@ -864,7 +877,7 @@ function save() {
         class="chat-message"
         :data-from="message.from"
       >
-        <strong>{{ message.from }}</strong>
+        <strong>{{ t(message.from) }}</strong>
         <p>{{ message.text }}</p>
       </div>
     </div>
@@ -874,8 +887,8 @@ function save() {
         maxlength="500"
         type="textarea"
         :rows="2"
-        aria-label="训练集要求"
-        placeholder="建一套二分查找训练集，4 道入门题"
+        :aria-label="t('训练集要求')"
+        :placeholder="t('建一套二分查找训练集，4 道入门题')"
         :disabled="!authorized || pending || busy"
         @keydown.enter.exact="submitOnEnter"
       />
@@ -883,7 +896,7 @@ function save() {
         native-type="submit"
         type="primary"
         :disabled="!authorized || pending || busy || !input.trim()"
-        ><UiIcon name="send" /> 发送</el-button
+        ><UiIcon name="send" /> {{ t('发送') }}</el-button
       >
     </form>
   </div>

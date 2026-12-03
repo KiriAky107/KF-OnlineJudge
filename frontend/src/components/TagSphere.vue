@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { TagCanvas } from '@misskey-dev/tagcanvas-es'
 import { useSiteTheme } from '../composables/useSiteTheme'
@@ -136,20 +137,25 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="tag-sphere">
-    <div ref="stage" class="tag-sphere-stage" role="group" aria-label="球形题目标签">
+    <div ref="stage" class="tag-sphere-stage" role="group" :aria-label="t('球形题目标签')">
       <canvas
         v-show="ready"
         ref="canvas"
         class="sphere-canvas"
         :class="{ draggable: interaction === 'drag' }"
         role="img"
-        :aria-label="`球形标签云，${interaction === 'drag' ? '拖动旋转' : '跟随鼠标旋转'}，点击标签筛选题目。键盘可选择下方标签链接。`"
+        :aria-label="
+          t(
+            '球形标签云，{0}，点击标签筛选题目。键盘可选择下方标签链接。',
+            interaction === 'drag' ? t('拖动旋转') : t('跟随鼠标旋转'),
+          )
+        "
       />
       <div
         ref="source"
         class="sphere-source"
         :class="{ 'source-hidden': ready }"
-        aria-label="题目标签"
+        :aria-label="t('题目标签')"
       >
         <a
           v-for="(count, tag, index) in tags"
@@ -161,19 +167,19 @@ onBeforeUnmount(() => {
           >{{ tag }} · {{ count }}</a
         >
       </div>
-      <p v-if="!Object.keys(tags).length" class="sphere-empty">暂无题目标签</p>
+      <p v-if="!Object.keys(tags).length" class="sphere-empty">{{ t('暂无题目标签') }}</p>
     </div>
     <div v-if="ready" class="sphere-controls">
       <div class="sphere-control-buttons">
         <button
           :aria-pressed="interaction === 'drag'"
-          aria-label="切换标签球交互方式"
+          :aria-label="t('切换标签球交互方式')"
           @click="interaction = interaction === 'follow' ? 'drag' : 'follow'"
         >
-          {{ interaction === 'follow' ? '鼠标跟随' : '拖动旋转' }}
+          {{ interaction === 'follow' ? t('鼠标跟随') : t('拖动旋转') }}
         </button>
         <button :aria-pressed="rotationEnabled" @click="rotationEnabled = !rotationEnabled">
-          {{ rotationEnabled ? '暂停旋转' : '开始旋转' }}
+          {{ rotationEnabled ? t('暂停旋转') : t('开始旋转') }}
         </button>
       </div>
     </div>

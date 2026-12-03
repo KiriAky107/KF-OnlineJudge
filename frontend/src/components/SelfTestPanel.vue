@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useFeedback } from '../i18n/feedback'
+import { locale, t } from '../i18n'
 import { ElMessage } from 'element-plus'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -41,8 +43,8 @@ const expected = computed(() =>
 )
 const result = ref<components['schemas']['SelfTestDetail'] | null>(null)
 const running = ref(false)
-const error = ref('')
-const notice = ref('')
+const error = useFeedback()
+const notice = useFeedback()
 const snapshot = ref<{
   source: string
   stdin: string
@@ -92,7 +94,7 @@ function selectSample(index: number) {
     tab.value = 'input'
     return true
   } catch {
-    error.value = '该样例不是文本，请自行填写自测输入。'
+    error.value = () => t('该样例不是文本，请自行填写自测输入。')
     return false
   }
 }
@@ -133,13 +135,13 @@ function follow(id: string, current: number) {
     },
     error: (cause) => {
       if (current === generation) {
-        error.value = errorText(cause)
+        error.value = () => errorText(cause)
         running.value = false
       }
     },
     exhausted: () => {
       if (current === generation) {
-        notice.value = '自动刷新已暂停。'
+        notice.value = () => t('自动刷新已暂停。')
         running.value = false
       }
     },
@@ -249,11 +251,11 @@ onBeforeUnmount(() => {
 })
 </script>
 <template>
-  <section class="self-test-panel" aria-label="在线自测">
+  <section class="self-test-panel" :aria-label="t('在线自测')">
     <header class="test-toolbar">
-      <el-radio-group v-model="tab" size="small" aria-label="自测面板">
-        <el-radio-button value="input">测试用例</el-radio-button>
-        <el-radio-button value="result">运行结果</el-radio-button>
+      <el-radio-group v-model="tab" size="small" :aria-label="t('自测面板')">
+        <el-radio-button value="input">{{ t('测试用例') }}</el-radio-button>
+        <el-radio-button value="result">{{ t('运行结果') }}</el-radio-button>
       </el-radio-group>
       <el-button
         size="small"
@@ -263,7 +265,7 @@ onBeforeUnmount(() => {
         :disabled="!language || inputBytes > byteLimit"
         @click="run"
       >
-        运行自测
+        {{ t('运行自测') }}
       </el-button>
     </header>
 
@@ -276,7 +278,7 @@ onBeforeUnmount(() => {
           :type="sampleIndex === index ? 'primary' : 'default'"
           :aria-pressed="sampleIndex === index"
           @click="selectSample(index)"
-          >样例 {{ index + 1 }}</el-button
+          >{{ t('样例 {0}', index + 1) }}</el-button
         >
       </div>
       <el-input
@@ -284,19 +286,23 @@ onBeforeUnmount(() => {
         type="textarea"
         :rows="5"
         resize="vertical"
-        aria-label="自测输入"
-        placeholder="输入自测数据（可留空）"
+        :aria-label="t('自测输入')"
+        :placeholder="t('输入自测数据（可留空）')"
         @input="clearSample"
       />
       <p class="input-budget" :class="{ 'field-error': inputBytes > byteLimit }">
-        {{ inputBytes.toLocaleString() }} / {{ byteLimit.toLocaleString() }} 字节
+        {{
+          t('{0} / {1} 字节', inputBytes.toLocaleString(locale), byteLimit.toLocaleString(locale))
+        }}
       </p>
       <details v-if="expected != null && sampleIndex != null" class="public-expectation">
         <DisclosureHeading icon="document" tone="muted">
-          预期输出 · 题面公开样例 {{ sampleIndex + 1 }}
+          {{ t('预期输出 · 题面公开样例 {0}', sampleIndex + 1) }}
         </DisclosureHeading>
-        <p class="small muted">题面给定，运行后与实际输出核对。自测使用工作台当前代码。</p>
-        <pre tabindex="0">{{ sample(expected) || '（空）' }}</pre>
+        <p class="small muted">
+          {{ t('题面给定，运行后与实际输出核对。自测使用工作台当前代码。') }}
+        </p>
+        <pre tabindex="0">{{ sample(expected) || t('（空）') }}</pre>
       </details>
       <p v-if="error" role="alert">{{ error }}</p>
     </div>
@@ -325,11 +331,11 @@ onBeforeUnmount(() => {
                   ? 'Wrong Answer'
                   : 'Completed'
             }}</span>
-            <span v-if="comparison === 'match' && snapshot?.sampleIndex != null"
-              >样例 {{ snapshot.sampleIndex + 1 }} 通过</span
-            >
-            <span v-if="comparison === 'different'">实际输出与预期不同</span>
-            <span v-if="comparison === 'unavailable'">输出无法逐字节核对</span>
+            <span v-if="comparison === 'match' && snapshot?.sampleIndex != null">{{
+              t('样例 {0} 通过', snapshot.sampleIndex + 1)
+            }}</span>
+            <span v-if="comparison === 'different'">{{ t('实际输出与预期不同') }}</span>
+            <span v-if="comparison === 'unavailable'">{{ t('输出无法逐字节核对') }}</span>
           </template>
           <JudgementStatus
             v-else
@@ -347,56 +353,56 @@ onBeforeUnmount(() => {
             ><UiIcon name="clock" /> CPU {{ result.cpu_time_us / 1000 }} ms</span
           >
           <span v-if="result.memory_peak_bytes != null"
-            ><UiIcon name="monitor" /> 内存
-            {{ (result.memory_peak_bytes / 1048576).toFixed(2) }} MiB</span
+            ><UiIcon name="monitor" />
+            {{ t('内存 {0} MiB', (result.memory_peak_bytes / 1048576).toFixed(2)) }}</span
           >
         </div>
       </div>
       <p v-if="error" role="alert">{{ error }}</p>
       <p v-if="notice" role="status">{{ notice }}</p>
-      <p v-if="!result && !running && !error" class="muted">暂无自测结果</p>
-      <p v-if="changed" class="muted">代码或用例已修改，以下为上次自测的结果。</p>
+      <p v-if="!result && !running && !error" class="muted">{{ t('暂无自测结果') }}</p>
+      <p v-if="changed" class="muted">{{ t('代码或用例已修改，以下为上次自测的结果。') }}</p>
       <template v-if="result && terminal(result)">
         <p v-if="result.failure_code" role="alert">{{ judgingFailure(result.failure_code) }}</p>
         <dl v-if="snapshot" class="test-output">
           <div>
-            <dt>自测输入</dt>
+            <dt>{{ t('自测输入') }}</dt>
             <dd>
-              <pre tabindex="0">{{ snapshot.stdin || '（无输入）' }}</pre>
+              <pre tabindex="0">{{ snapshot.stdin || t('（无输入）') }}</pre>
             </dd>
           </div>
           <div v-if="snapshot.expected !== null">
-            <dt>预期输出 · 题面公开样例 {{ (snapshot.sampleIndex ?? 0) + 1 }}</dt>
+            <dt>{{ t('预期输出 · 题面公开样例 {0}', (snapshot.sampleIndex ?? 0) + 1) }}</dt>
             <dd>
-              <pre tabindex="0">{{ sample(snapshot.expected) || '（空）' }}</pre>
+              <pre tabindex="0">{{ sample(snapshot.expected) || t('（空）') }}</pre>
             </dd>
           </div>
           <div v-if="result.stdout != null">
-            <dt>实际输出</dt>
+            <dt>{{ t('实际输出') }}</dt>
             <dd>
-              <pre tabindex="0">{{ result.stdout || '（空）' }}</pre>
-              <small v-if="result.stdout_truncated">输出已截断</small>
+              <pre tabindex="0">{{ result.stdout || t('（空）') }}</pre>
+              <small v-if="result.stdout_truncated">{{ t('输出已截断') }}</small>
             </dd>
           </div>
           <div v-if="result.compile_diagnostics">
-            <dt>编译器返回</dt>
+            <dt>{{ t('编译器返回') }}</dt>
             <dd>
               <pre tabindex="0">{{ result.compile_diagnostics }}</pre>
-              <small v-if="result.compile_diagnostics_truncated">诊断已截断</small>
+              <small v-if="result.compile_diagnostics_truncated">{{ t('诊断已截断') }}</small>
             </dd>
           </div>
           <div v-if="result.stderr">
-            <dt>错误输出</dt>
+            <dt>{{ t('错误输出') }}</dt>
             <dd>
               <pre tabindex="0">{{ result.stderr }}</pre>
-              <small v-if="result.stderr_truncated">输出已截断</small>
+              <small v-if="result.stderr_truncated">{{ t('输出已截断') }}</small>
             </dd>
           </div>
         </dl>
       </template>
-      <el-button v-if="result && !running && !terminal(result)" size="small" @click="refresh"
-        >刷新结果</el-button
-      >
+      <el-button v-if="result && !running && !terminal(result)" size="small" @click="refresh">{{
+        t('刷新结果')
+      }}</el-button>
     </div>
   </section>
 </template>

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useFeedback } from '../i18n/feedback'
+import { t } from '../i18n'
 import { ElCollapse, ElCollapseItem } from 'element-plus'
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
@@ -28,7 +30,7 @@ const search = ref('')
 const items = ref<Note[]>([])
 const after = ref<string | null>(null)
 const pending = ref(false)
-const error = ref('')
+const error = useFeedback()
 const expanded = ref<string[]>([])
 const editingArchived = ref('')
 const requestedMistakes = new Set<string>()
@@ -74,7 +76,7 @@ async function load(cursor: string | null = null) {
       }
     })
   } catch (cause) {
-    if (!signal.aborted) error.value = errorText(cause)
+    if (!signal.aborted) error.value = () => errorText(cause)
   } finally {
     if (!signal.aborted) pending.value = false
   }
@@ -112,37 +114,37 @@ watch(
 
 <template>
   <template v-if="owner">
-    <PageHeading title="我的笔记">
-      <RouterLink :to="profile" class="el-button">返回个人主页</RouterLink>
+    <PageHeading :title="t('我的笔记')">
+      <RouterLink :to="profile" class="el-button">{{ t('返回个人主页') }}</RouterLink>
     </PageHeading>
     <form class="filters note-search" @submit.prevent="submitSearch">
       <el-input
         v-model="query"
-        aria-label="搜索题目名称"
-        placeholder="按题目名称搜索"
+        :aria-label="t('搜索题目名称')"
+        :placeholder="t('按题目名称搜索')"
         maxlength="80"
         clearable
         @clear="submitSearch"
       />
-      <el-button native-type="submit">搜索</el-button>
+      <el-button native-type="submit">{{ t('搜索') }}</el-button>
     </form>
-    <p v-if="pending" role="status" class="muted">正在读取笔记…</p>
+    <p v-if="pending" role="status" class="muted">{{ t('正在读取笔记…') }}</p>
     <p v-if="error" role="alert">
       {{ error }}
-      <el-button text @click="load(after)">重试读取</el-button>
+      <el-button text @click="load(after)">{{ t('重试读取') }}</el-button>
     </p>
     <EmptyState
       v-if="!items.length && !after && !error && !pending"
-      :title="search ? '没有匹配的笔记' : '还没有笔记'"
-      :description="search ? undefined : '在题目或训练中保存笔记后，可在这里查看。'"
+      :title="search ? t('没有匹配的笔记') : t('还没有笔记')"
+      :description="search ? undefined : t('在题目或训练中保存笔记后，可在这里查看。')"
     >
-      <RouterLink v-if="!search" to="/problems" class="el-button">前往题库</RouterLink>
+      <RouterLink v-if="!search" to="/problems" class="el-button">{{ t('前往题库') }}</RouterLink>
     </EmptyState>
     <el-collapse
       v-if="items.length"
       v-model="expanded"
       class="panel note-list"
-      aria-label="笔记列表"
+      :aria-label="t('笔记列表')"
     >
       <el-collapse-item
         v-for="note in items"
@@ -153,7 +155,7 @@ watch(
           <span class="note-label">
             <span class="note-title">{{ note.problem_title }}</span>
             <span class="small muted">
-              {{ note.source === 'problem' ? '题目笔记' : note.training_title }}
+              {{ note.source === 'problem' ? t('题目笔记') : note.training_title }}
             </span>
           </span>
         </template>
@@ -177,7 +179,7 @@ watch(
               query: { tab: 'notes', note: note.id },
             }"
           >
-            打开训练笔记
+            {{ t('打开训练笔记') }}
           </RouterLink>
           <RouterLink
             v-if="note.problem_available"
@@ -188,31 +190,31 @@ watch(
               query: note.source === 'problem' ? { panel: 'notes' } : {},
             }"
           >
-            {{ note.source === 'problem' ? '打开题目笔记' : '查看原题' }}
+            {{ note.source === 'problem' ? t('打开题目笔记') : t('查看原题') }}
           </RouterLink>
-          <span v-else class="small muted">原题暂不可用</span>
+          <span v-else class="small muted">{{ t('原题暂不可用') }}</span>
           <el-button
             v-if="note.source === 'problem' && !note.problem_available"
             @click="editingArchived = editingArchived === note.id ? '' : note.id"
           >
-            {{ editingArchived === note.id ? '返回预览' : '编辑笔记' }}
+            {{ editingArchived === note.id ? t('返回预览') : t('编辑笔记') }}
           </el-button>
           <RouterLink
             v-if="versionMistakes[note.problem_version_id]"
             :to="confirmedMistakeReview(versionMistakes[note.problem_version_id]!)"
             class="el-button"
           >
-            按错因复盘
+            {{ t('按错因复盘') }}
           </RouterLink>
         </div>
       </el-collapse-item>
     </el-collapse>
     <el-button v-if="after && !error" class="note-more" :loading="pending" @click="load(after)">
-      加载更多
+      {{ t('加载更多') }}
     </el-button>
   </template>
-  <EmptyState v-else title="笔记仅本人可见">
-    <RouterLink v-if="user" :to="profile" class="el-button">返回我的主页</RouterLink>
+  <EmptyState v-else :title="t('笔记仅本人可见')">
+    <RouterLink v-if="user" :to="profile" class="el-button">{{ t('返回我的主页') }}</RouterLink>
   </EmptyState>
 </template>
 

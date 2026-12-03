@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useFeedback } from '../i18n/feedback'
+import { t } from '../i18n'
 import { sample } from '../lib/publicSample'
 import { displayRuntimeVersion } from '../lib/presentation'
 import {
@@ -140,7 +142,7 @@ watch([themePreset, appearance], ([preset, mode]) => {
 })
 const fontSize = ref(savedEditorFontSize())
 watch(fontSize, saveEditorFontSize, { flush: 'sync' })
-const error = ref('')
+const error = useFeedback()
 const judgeReady = ref<boolean>()
 const busy = ref(false)
 type Submission = components['schemas']['SubmissionDetail']
@@ -150,7 +152,7 @@ const solved = ref(false)
 const submissionFinished = (value: RecentSubmission) =>
   ['finished', 'failed', 'cancelled'].includes(value.state)
 const followingSubmission = ref(false)
-const submissionNotice = ref('')
+const submissionNotice = useFeedback()
 let submissionPoll: ReturnType<typeof boundedPoll<Submission>> | undefined
 let statusRequest: AbortController | undefined
 const loading = ref(true)
@@ -194,7 +196,7 @@ watch(
         semanticAvailable.value = result.data.enabled
         if (result.data.reason) completionAccessIssue.value = completionReason(result.data.reason)
       } else {
-        completionAccessIssue.value = '补全响应格式错误。'
+        completionAccessIssue.value = t('补全响应格式错误。')
       }
     } catch (error) {
       if (!controller.signal.aborted) completionAccessIssue.value = completionTransportError(error)
@@ -245,10 +247,10 @@ const runLimits = computed(() => capability.value?.runLimits)
 const draftText = computed(
   () =>
     ({
-      initial: '本地草稿',
-      saved: '草稿已保存',
-      changed: '正在保存…',
-      unavailable: '浏览器无法保存草稿',
+      initial: t('本地草稿'),
+      saved: t('草稿已保存'),
+      changed: t('正在保存…'),
+      unavailable: t('浏览器无法保存草稿'),
     })[state.value],
 )
 async function load() {
@@ -263,18 +265,18 @@ async function load() {
     )
     if (alive) problem.value = data
   } catch (cause) {
-    if (alive) error.value = errorText(cause)
+    if (alive) error.value = () => errorText(cause)
   } finally {
     if (alive) loading.value = false
   }
 }
 async function resetCode() {
   try {
-    await ElMessageBox.confirm('将当前语言的草稿恢复为初始模板？', '重置代码', {
-      confirmButtonText: '重置',
-      cancelButtonText: '保留草稿',
+    await ElMessageBox.confirm(t('将当前语言的草稿恢复为初始模板？'), t('重置代码'), {
+      confirmButtonText: t('重置'),
+      cancelButtonText: t('保留草稿'),
     })
-    code.value = codeTemplates[language.value]
+    code.value = codeTemplates.value[language.value]
   } catch {
     /* kept */
   }
@@ -295,9 +297,9 @@ function downloadCode() {
 async function copySample(value: string) {
   try {
     await navigator.clipboard.writeText(sample(value))
-    ElMessage.success('已复制样例')
+    ElMessage.success(t('已复制样例'))
   } catch {
-    ElMessage.info('请选中样例文本复制')
+    ElMessage.info(t('请选中样例文本复制'))
   }
 }
 function submissionVisibility() {
@@ -323,7 +325,7 @@ async function restoreSubmissionStatus(versionId: string) {
     }
   } catch (cause) {
     if (!controller.signal.aborted && !recentSubmission.value) {
-      submissionNotice.value = errorText(cause)
+      submissionNotice.value = () => errorText(cause)
     }
   }
 }
@@ -348,11 +350,11 @@ function followSubmission(submissionId: string) {
     },
     error: (cause) => {
       followingSubmission.value = false
-      submissionNotice.value = errorText(cause)
+      submissionNotice.value = () => errorText(cause)
     },
     exhausted: () => {
       followingSubmission.value = false
-      submissionNotice.value = '自动查询已停止，可手动刷新。'
+      submissionNotice.value = () => t('自动查询已停止，可手动刷新。')
     },
   })
   submissionVisibility()
@@ -456,16 +458,18 @@ onBeforeUnmount(() => {
   >
     <template #toolbar>
       <div class="workspace-identity">
-        <RouterLink v-if="!versionId" class="text-link" to="/problems">题库</RouterLink>
+        <RouterLink v-if="!versionId" class="text-link" to="/problems">{{ t('题库') }}</RouterLink>
         <span v-if="!versionId" aria-hidden="true">/</span>
         <span>{{ problem.title }}</span>
       </div>
     </template>
     <template #statement>
-      <section class="statement-content" aria-label="题目描述与样例">
+      <section class="statement-content" :aria-label="t('题目描述与样例')">
         <div class="problem-title-row">
           <div>
-            <p class="small muted mono">{{ problem.slug }} · 版本 {{ problem.revision }}</p>
+            <p class="small muted mono">
+              {{ t('{0} · 版本 {1}', problem.slug, problem.revision) }}
+            </p>
             <h1>{{ problem.title }}</h1>
             <DifficultyTag
               v-if="problem.difficulty_level"
@@ -475,25 +479,30 @@ onBeforeUnmount(() => {
           </div>
         </div>
         <div class="problem-limits">
-          <span>CPU 限制：{{ runLimits ? runLimits.cpu_time_us / 1000 + ' ms' : '未提供' }}</span
-          ><span>墙钟限制：{{ runLimits ? runLimits.wall_time_us / 1000 + ' ms' : '未提供' }}</span
-          ><span
-            >内存限制：{{ runLimits ? runLimits.memory_bytes / 1048576 + ' MiB' : '未提供' }}</span
-          ><span>精确字节比较</span>
+          <span>
+            {{ t('CPU 限制：') }}
+            {{ runLimits ? runLimits.cpu_time_us / 1000 + ' ms' : t('未提供') }}</span
+          ><span>
+            {{ t('墙钟限制：') }}
+            {{ runLimits ? runLimits.wall_time_us / 1000 + ' ms' : t('未提供') }}</span
+          ><span>
+            {{ t('内存限制：') }}
+            {{ runLimits ? runLimits.memory_bytes / 1048576 + ' MiB' : t('未提供') }}</span
+          ><span>{{ t('精确字节比较') }}</span>
         </div>
         <div class="detail-prose">
-          <h2>题目描述</h2>
+          <h2>{{ t('题目描述') }}</h2>
           <StatementMarkdown :source="problem.statement" />
           <div v-for="(item, index) in problem.samples" :key="index" class="sample-grid">
             <div>
               <h2>
-                样例输入 {{ index + 1 }}
+                {{ t('样例输入 {0}', index + 1) }}
                 <el-button
                   text
                   size="small"
                   :icon="CopyDocument"
-                  :aria-label="`复制样例输入 ${index + 1}`"
-                  title="复制样例输入"
+                  :aria-label="t('复制样例输入 {0}', index + 1)"
+                  :title="t('复制样例输入')"
                   @click="copySample(item.input)"
                 />
               </h2>
@@ -501,31 +510,34 @@ onBeforeUnmount(() => {
             </div>
             <div>
               <h2>
-                样例输出 {{ index + 1 }}
+                {{ t('样例输出 {0}', index + 1) }}
                 <el-button
                   text
                   size="small"
                   :icon="CopyDocument"
-                  :aria-label="`复制样例输出 ${index + 1}`"
-                  title="复制样例输出"
+                  :aria-label="t('复制样例输出 {0}', index + 1)"
+                  :title="t('复制样例输出')"
                   @click="copySample(item.output)"
                 />
               </h2>
               <pre class="sample-block">{{ sample(item.output) }}</pre>
             </div>
           </div>
-          <h2>提交说明</h2>
+          <h2>{{ t('提交说明') }}</h2>
           <p>
-            使用标准输入 / 标准输出。支持语言：{{
-              problem.languages.join(' / ')
-            }}。隐藏测试数据不会公开。
+            {{
+              t(
+                '使用标准输入 / 标准输出。支持语言：{0}。隐藏测试数据不会公开。',
+                problem.languages.join(' / '),
+              )
+            }}
           </p>
           <div class="problem-related-links">
-            <RouterLink to="/submissions" class="text-link">查看个人提交记录</RouterLink>
+            <RouterLink to="/submissions" class="text-link">{{ t('查看个人提交记录') }}</RouterLink>
             <RouterLink
               :to="problemDiscussions(problem.version_id, problem.slug, problem.title)"
               class="text-link"
-              >题目讨论与题解</RouterLink
+              >{{ t('题目讨论与题解') }}</RouterLink
             >
           </div>
         </div>
@@ -549,8 +561,8 @@ onBeforeUnmount(() => {
     <template #editor>
       <div class="editor-panel">
         <header class="editor-toolbar">
-          <span class="small muted">语言</span
-          ><el-select v-model="language" aria-label="编程语言" size="small"
+          <span class="small muted">{{ t('语言') }}</span
+          ><el-select v-model="language" :aria-label="t('编程语言')" size="small"
             ><el-option
               v-for="value in availableLanguages"
               :key="value"
@@ -559,24 +571,29 @@ onBeforeUnmount(() => {
           ><el-button
             size="small"
             :icon="Refresh"
-            aria-label="重置代码模板"
-            title="重置代码模板"
+            :aria-label="t('重置代码模板')"
+            :title="t('重置代码模板')"
             @click="resetCode"
           /><span class="draft-label" aria-live="polite">{{ draftText }}</span
           ><el-button
             size="small"
             :icon="Download"
-            aria-label="下载代码"
-            title="下载代码"
+            :aria-label="t('下载代码')"
+            :title="t('下载代码')"
             @click="downloadCode"
           />
           <el-popover v-model:visible="settingsOpen" trigger="click" width="264">
             <template #reference>
-              <el-button size="small" :icon="Setting" aria-label="编辑器设置" title="编辑器设置" />
+              <el-button
+                size="small"
+                :icon="Setting"
+                :aria-label="t('编辑器设置')"
+                :title="t('编辑器设置')"
+              />
             </template>
             <div class="editor-settings">
-              <label>主题预设</label>
-              <el-select v-model="themePreset" aria-label="主题预设">
+              <label>{{ t('主题预设') }}</label>
+              <el-select v-model="themePreset" :aria-label="t('主题预设')">
                 <el-option
                   v-for="(preset, value) in editorThemePresets"
                   :key="value"
@@ -584,13 +601,13 @@ onBeforeUnmount(() => {
                   :value="value"
                 />
               </el-select>
-              <label>主题外观</label>
-              <el-select v-model="appearance" aria-label="主题外观">
-                <el-option label="跟随站点" value="site" />
-                <el-option label="亮色" value="light" />
-                <el-option label="暗色" value="dark" />
+              <label>{{ t('主题外观') }}</label>
+              <el-select v-model="appearance" :aria-label="t('主题外观')">
+                <el-option :label="t('跟随站点')" value="site" />
+                <el-option :label="t('亮色')" value="light" />
+                <el-option :label="t('暗色')" value="dark" />
               </el-select>
-              <label>字号</label>
+              <label>{{ t('字号') }}</label>
               <el-slider
                 v-model="fontSize"
                 :min="editorFontSize.min"
@@ -598,12 +615,12 @@ onBeforeUnmount(() => {
                 show-input
               />
               <label v-if="semanticAvailable" class="small">
-                <input v-model="semanticEnabled" type="checkbox" /> 语义补全
+                <input v-model="semanticEnabled" type="checkbox" /> {{ t('语义补全') }}
               </label>
               <small v-else class="muted">{{
-                completionAccessIssue ?? '当前仅提供基础补全。'
+                completionAccessIssue ?? t('当前仅提供基础补全。')
               }}</small>
-              <small class="muted">按 Tab 接受补全候选。</small>
+              <small class="muted">{{ t('按 Tab 接受补全候选。') }}</small>
             </div>
           </el-popover>
         </header>
@@ -625,35 +642,40 @@ onBeforeUnmount(() => {
           class="workbench-notes"
         >
           <p v-if="executionUnavailable" class="notice-strip" role="status">
-            当前未配置可用判题机，暂无法提交评测。草稿仍可编辑和保存。
+            {{ t('当前未配置可用判题机，暂无法提交评测。草稿仍可编辑和保存。') }}
           </p>
           <p v-if="!supported" class="notice-strip">
-            当前题目版本不支持此语言，草稿仍会保存。请选择题目公布的可用语言。
+            {{ t('当前题目版本不支持此语言，草稿仍会保存。请选择题目公布的可用语言。') }}
           </p>
           <p
             v-else-if="!executionUnavailable && capability?.configuration"
             class="notice-strip"
             data-testid="language-capability"
           >
-            {{ languageLabels[language] }} ·
-            {{ displayRuntimeVersion(capability.configuration.runtime_version) }} ·
-            {{ preparationName(capability.wire) }}后逐点运行。
+            {{
+              t(
+                '{0} · {1} · {2}后逐点运行。',
+                languageLabels[language],
+                displayRuntimeVersion(capability.configuration.runtime_version),
+                preparationName(capability.wire),
+              )
+            }}
             <template v-if="capability.wire === 'java21'">
-              默认包 Main.java，入口为 public static void main(String[])。
+              {{ t('默认包 Main.java，入口为 public static void main(String[])。') }}
             </template>
             <template v-else-if="capability.wire === 'python313'">
-              单文件 main.py，仅标准库。
+              {{ t('单文件 main.py，仅标准库。') }}
             </template>
           </p>
         </div>
-        <footer class="editor-buttons" aria-label="评测状态与操作">
+        <footer class="editor-buttons" :aria-label="t('评测状态与操作')">
           <div class="workbench-status">
             <span v-if="recentSubmission" class="status-label" role="status">
-              状态
+              {{ t('状态') }}
               <button
                 type="button"
                 class="status-tag"
-                title="查看提交详情和编译器输出"
+                :title="t('查看提交详情和编译器输出')"
                 @click="selectSubmission(recentSubmission.submission_id)"
               >
                 <JudgementStatus
@@ -668,13 +690,13 @@ onBeforeUnmount(() => {
               class="solved-badge verdict-ac"
               role="status"
             >
-              <span aria-hidden="true">✓</span> 你已通过本题
+              <span aria-hidden="true">✓</span> {{ t('你已通过本题') }}
             </span>
-            <LoginPrompt v-if="!session.user.value">登录后可提交代码</LoginPrompt>
+            <LoginPrompt v-if="!session.user.value">{{ t('登录后可提交代码') }}</LoginPrompt>
             <span
               v-else-if="!recentSubmission && !solved && !submissionNotice"
               class="small muted"
-              >{{ executionUnavailable ? '仅保存草稿' : '提交后评测隐藏测试' }}</span
+              >{{ executionUnavailable ? t('仅保存草稿') : t('提交后评测隐藏测试') }}</span
             >
             <el-button
               v-if="recentSubmission || submissionNotice"
@@ -687,26 +709,26 @@ onBeforeUnmount(() => {
                   : restoreSubmissionStatus(problem.version_id)
               "
             >
-              刷新状态
+              {{ t('刷新状态') }}
             </el-button>
             <span v-if="submissionNotice" class="status-notice" role="status">{{
               submissionNotice
             }}</span>
           </div>
-          <el-button size="small" :icon="Checked" @click="save">保存草稿</el-button>
-          <el-button size="small" :icon="VideoPlay" @click="dock?.open('selftest', true)"
-            >在线自测</el-button
-          >
+          <el-button size="small" :icon="Checked" @click="save">{{ t('保存草稿') }}</el-button>
+          <el-button size="small" :icon="VideoPlay" @click="dock?.open('selftest', true)">{{
+            t('在线自测')
+          }}</el-button>
           <el-button
             size="small"
             type="primary"
             :icon="Position"
             :loading="busy"
             :disabled="!supported || followingSubmission"
-            title="提交代码（Ctrl+Enter）"
+            :title="t('提交代码（Ctrl+Enter）')"
             aria-keyshortcuts="Control+Enter"
             @click="submit"
-            >提交代码</el-button
+            >{{ t('提交代码') }}</el-button
           >
         </footer>
       </div>
@@ -715,7 +737,7 @@ onBeforeUnmount(() => {
       <div
         ref="detailPane"
         class="workbench-detail"
-        aria-label="提交详情"
+        :aria-label="t('提交详情')"
         role="region"
         tabindex="-1"
         data-testid="workbench-detail"
@@ -726,7 +748,7 @@ onBeforeUnmount(() => {
           :theme="theme"
           embedded
         />
-        <p v-else>从提交记录选择一条查看。</p>
+        <p v-else>{{ t('从提交记录选择一条查看。') }}</p>
       </div>
     </template>
     <template #selftest>
@@ -759,9 +781,14 @@ onBeforeUnmount(() => {
       />
     </template>
   </ProblemDock>
-  <EmptyState v-else :title="loading ? '正在加载题目…' : '题目暂时无法读取'" :description="error"
-    ><el-button v-if="!loading" @click="load">重试</el-button
-    ><RouterLink to="/problems"><el-button>返回题库</el-button></RouterLink></EmptyState
+  <EmptyState
+    v-else
+    :title="loading ? t('正在加载题目…') : t('题目暂时无法读取')"
+    :description="error"
+    ><el-button v-if="!loading" @click="load">{{ t('重试') }}</el-button
+    ><RouterLink to="/problems"
+      ><el-button>{{ t('返回题库') }}</el-button></RouterLink
+    ></EmptyState
   >
 </template>
 <style>

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useFeedback } from '../i18n/feedback'
+import { t } from '../i18n'
 import { showActionError } from '../lib/actionError'
 import LoginPrompt from '../components/LoginPrompt.vue'
 import { ref, watch } from 'vue'
@@ -15,7 +17,7 @@ const saved = ref('')
 const loading = ref(false)
 const ready = ref(false)
 const saving = ref(false)
-const error = ref('')
+const error = useFeedback()
 let request: AbortController | undefined
 
 async function load() {
@@ -35,7 +37,7 @@ async function load() {
       ready.value = true
     }
   } catch (cause) {
-    if (!signal.aborted) error.value = errorText(cause)
+    if (!signal.aborted) error.value = () => errorText(cause)
   } finally {
     if (!signal.aborted) loading.value = false
   }
@@ -82,11 +84,11 @@ watch(
 
 <template>
   <div class="problem-note">
-    <LoginPrompt v-if="!user">登录后可保存本人笔记</LoginPrompt>
-    <p v-else-if="loading" class="note-status" role="status">正在读取笔记…</p>
+    <LoginPrompt v-if="!user">{{ t('登录后可保存本人笔记') }}</LoginPrompt>
+    <p v-else-if="loading" class="note-status" role="status">{{ t('正在读取笔记…') }}</p>
     <p v-if="error" class="note-status" role="alert">
       {{ error }}
-      <el-button v-if="!ready" text size="small" @click="load">重试读取</el-button>
+      <el-button v-if="!ready" text size="small" @click="load">{{ t('重试读取') }}</el-button>
     </p>
     <TrainingNoteEditor
       v-if="ready"

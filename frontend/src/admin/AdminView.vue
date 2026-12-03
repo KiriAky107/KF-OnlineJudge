@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useFeedback } from '../i18n/feedback'
+import { t } from '../i18n'
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { api } from '../api/client'
@@ -11,26 +13,29 @@ const { user } = useSession()
 const route = useRoute()
 const stats = ref<components['schemas']['AdminOverview']>()
 const judge = ref<components['schemas']['JudgeStatus']>()
-const error = ref(''),
-  judgeError = ref('')
+const error = useFeedback(),
+  judgeError = useFeedback()
 const isOverview = computed(() => ['/', '/overview'].includes(route.path))
 const cards = computed(
   () =>
     [
-      ['用户数', stats.value?.users, 'teams'],
-      ['公开题目', stats.value?.public_problems, 'problems'],
-      ['今日提交', stats.value?.today_submissions, 'submissions'],
-      ['今日通过', stats.value?.today_accepted, 'rankings'],
+      [t('用户数'), stats.value?.users, 'teams'],
+      [t('公开题目'), stats.value?.public_problems, 'problems'],
+      [t('今日提交'), stats.value?.today_submissions, 'submissions'],
+      [t('今日通过'), stats.value?.today_accepted, 'rankings'],
     ] as const,
 )
-const shortcuts = [
-  ['skill-reviews', '待审技能', '/skill-reviews', 'trainings'],
-  ['skill-reports', '待处理举报', '/skill-reports', 'discussions'],
-  ['contests', '新建比赛', '/contests/new', 'contests'],
-  ['problems', '新建题目', '/problems/new', 'problems'],
-  ['notices', '新建公告', '/notices?new=1', 'bell'],
-] as const
-const links = computed(() => shortcuts.filter(([id]) => canOpenSection(user.value?.role, id)))
+const shortcuts = computed(
+  () =>
+    [
+      ['skill-reviews', t('待审技能'), '/skill-reviews', 'trainings'],
+      ['skill-reports', t('待处理举报'), '/skill-reports', 'discussions'],
+      ['contests', t('新建比赛'), '/contests/new', 'contests'],
+      ['problems', t('新建题目'), '/problems/new', 'problems'],
+      ['notices', t('新建公告'), '/notices?new=1', 'bell'],
+    ] as const,
+)
+const links = computed(() => shortcuts.value.filter(([id]) => canOpenSection(user.value?.role, id)))
 watch(
   [isOverview, () => user.value?.role],
   async ([overview, role], _, cleanup) => {
@@ -48,7 +53,7 @@ watch(
           stats.value = value
         })
         .catch((cause) => {
-          if (!signal.aborted) error.value = errorText(cause)
+          if (!signal.aborted) error.value = () => errorText(cause)
         }),
       canOpenSection(role, 'judges') &&
         api
@@ -59,10 +64,10 @@ watch(
           })
           .catch((cause) => {
             if (!signal.aborted)
-              judgeError.value =
+              judgeError.value = () =>
                 cause instanceof ApiError && cause.reason === 'judge_status_not_configured'
-                  ? '未配置协调器'
-                  : '暂时无法读取'
+                  ? t('未配置协调器')
+                  : t('暂时无法读取')
           }),
     ])
   },
@@ -72,8 +77,8 @@ watch(
 <template>
   <div v-if="isOverview" class="admin-management">
     <header class="admin-page-heading">
-      <h1>后台概览</h1>
-      <p>今日数据按北京时间统计</p>
+      <h1>{{ t('后台概览') }}</h1>
+      <p>{{ t('今日数据按北京时间统计') }}</p>
     </header>
     <p v-if="error" role="alert">{{ error }}</p>
     <div class="metric-grid">
@@ -89,24 +94,24 @@ watch(
     <div class="dashboard-panels">
       <section v-if="canOpenSection(user?.role, 'judges')" class="admin-real-panel">
         <div class="panel-title">
-          <h2>判题运行状态</h2>
-          <RouterLink to="/judges">节点详情 ›</RouterLink>
+          <h2>{{ t('判题运行状态') }}</h2>
+          <RouterLink to="/judges">{{ t('节点详情 ›') }}</RouterLink>
         </div>
         <dl class="judge-summary">
           <div>
-            <dt>判题节点</dt>
+            <dt>{{ t('判题节点') }}</dt>
             <dd>
               {{
                 judge
                   ? judge.consumer_ready
-                    ? '有节点在线就绪'
-                    : '暂无就绪节点'
-                  : judgeError || '读取中'
+                    ? t('有节点在线就绪')
+                    : t('暂无就绪节点')
+                  : judgeError || t('读取中')
               }}
             </dd>
           </div>
           <div>
-            <dt>排队中</dt>
+            <dt>{{ t('排队中') }}</dt>
             <dd>
               {{
                 judge
@@ -117,7 +122,7 @@ watch(
             </dd>
           </div>
           <div>
-            <dt>执行中</dt>
+            <dt>{{ t('执行中') }}</dt>
             <dd>
               {{
                 judge
@@ -130,7 +135,7 @@ watch(
         </dl>
       </section>
       <section class="admin-real-panel">
-        <h2>待办与快捷入口</h2>
+        <h2>{{ t('待办与快捷入口') }}</h2>
         <div class="shortcut-grid">
           <RouterLink v-for="[id, label, path, icon] in links" :key="id" :to="path"
             ><UiIcon :name="icon" />{{ label }}<span aria-hidden="true">›</span></RouterLink
@@ -140,7 +145,7 @@ watch(
     </div>
   </div>
   <section v-else class="admin-real-panel">
-    <h1>页面不存在</h1>
-    <RouterLink to="/">返回后台概览</RouterLink>
+    <h1>{{ t('页面不存在') }}</h1>
+    <RouterLink to="/">{{ t('返回后台概览') }}</RouterLink>
   </section>
 </template>

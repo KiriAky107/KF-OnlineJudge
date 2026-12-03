@@ -1,15 +1,17 @@
 <script setup lang="ts">
+import { t } from '../i18n'
+import { computed } from 'vue'
 import type { components } from '../api/generated/schema'
 
 type Phase = components['schemas']['AgentRunView']['state'] | 'sending'
 defineProps<{ phase: Phase }>()
-const labels: Partial<Record<Phase, string>> = {
-  sending: '正在发送',
-  queued: '等待助手处理',
-  running: '正在处理问题',
-  retry_wait: '等待重试',
-  cancel_requested: '正在停止',
-}
+const labels = computed<Partial<Record<Phase, string>>>(() => ({
+  sending: t('正在发送'),
+  queued: t('等待助手处理'),
+  running: t('正在处理问题'),
+  retry_wait: t('等待重试'),
+  cancel_requested: t('正在停止'),
+}))
 </script>
 
 <template>

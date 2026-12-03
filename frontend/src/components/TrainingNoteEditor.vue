@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { computed, nextTick, ref, watch, type ComponentPublicInstance } from 'vue'
 import { prepareNoteBlocks } from '../lib/statementMarkdown'
 import StatementMarkdown from './StatementMarkdown.vue'
@@ -42,25 +43,31 @@ const blocks = computed(() => {
   ]
 })
 
-const tools = [
-  { label: '标题', glyph: 'H', before: '## ', after: '', placeholder: '标题' },
-  { label: '粗体', glyph: 'B', before: '**', after: '**', placeholder: '重点' },
-  { label: '斜体', glyph: 'I', before: '*', after: '*', placeholder: '说明' },
-  { label: '无序列表', glyph: '•≡', before: '- ', after: '', placeholder: '列表项' },
-  { label: '有序列表', glyph: '1≡', before: '1. ', after: '', placeholder: '列表项' },
-  { label: '引用', glyph: '❞', before: '> ', after: '', placeholder: '引用' },
-  { label: '代码块', glyph: '{}', before: '```cpp\n', after: '\n```', placeholder: '代码' },
-  { label: 'LaTeX 公式', glyph: 'ƒx', before: '$', after: '$', placeholder: 'x^2' },
-  { label: '链接', icon: 'connection', before: '[', after: '](https://)', placeholder: '链接文字' },
+const tools = computed(() => [
+  { label: t('标题'), glyph: 'H', before: '## ', after: '', placeholder: t('标题') },
+  { label: t('粗体'), glyph: 'B', before: '**', after: '**', placeholder: t('重点') },
+  { label: t('斜体'), glyph: 'I', before: '*', after: '*', placeholder: t('说明') },
+  { label: t('无序列表'), glyph: '•≡', before: '- ', after: '', placeholder: t('列表项') },
+  { label: t('有序列表'), glyph: '1≡', before: '1. ', after: '', placeholder: t('列表项') },
+  { label: t('引用'), glyph: '❞', before: '> ', after: '', placeholder: t('引用') },
+  { label: t('代码块'), glyph: '{}', before: '```cpp\n', after: '\n```', placeholder: t('代码') },
+  { label: t('LaTeX 公式'), glyph: 'ƒx', before: '$', after: '$', placeholder: 'x^2' },
   {
-    label: '图片链接',
+    label: t('链接'),
+    icon: 'connection',
+    before: '[',
+    after: '](https://)',
+    placeholder: t('链接文字'),
+  },
+  {
+    label: t('图片链接'),
     icon: 'picture',
     before: '![',
     after: '](https://)',
-    placeholder: '图片说明',
+    placeholder: t('图片说明'),
   },
-]
-type Format = (typeof tools)[number]
+])
+type Format = (typeof tools.value)[number]
 
 async function begin(range?: Range) {
   if (props.disabled) return
@@ -130,10 +137,10 @@ watch(
 </script>
 
 <template>
-  <section class="training-note-editor" :aria-label="title + '的笔记'">
+  <section class="training-note-editor" :aria-label="t('{0}的笔记', title)">
     <header class="note-heading">
       <h3>{{ title }}</h3>
-      <div ref="toolbar" class="note-toolbar" role="group" aria-label="笔记格式">
+      <div ref="toolbar" class="note-toolbar" role="group" :aria-label="t('笔记格式')">
         <button
           v-for="tool in tools"
           :key="tool.label"
@@ -153,7 +160,7 @@ watch(
           :disabled="disabled"
           @click="begin({ start: 0, end: note.length })"
         >
-          编辑原文
+          {{ t('编辑原文') }}
         </button>
       </div>
     </header>
@@ -165,8 +172,8 @@ watch(
             v-if="!disabled"
             class="note-edit-block"
             type="button"
-            aria-label="编辑此段"
-            title="编辑此段"
+            :aria-label="t('编辑此段')"
+            :title="t('编辑此段')"
             @click="begin(block)"
           >
             <UiIcon name="document" />
@@ -180,8 +187,8 @@ watch(
           :maxlength="available"
           :rows="Math.min(10, Math.max(3, source.split('\n').length + 1))"
           :disabled="disabled"
-          aria-label="编辑 Markdown 笔记段落"
-          placeholder="输入 Markdown，可直接写公式和代码块"
+          :aria-label="t('编辑 Markdown 笔记段落')"
+          :placeholder="t('输入 Markdown，可直接写公式和代码块')"
           @input="setSource(($event.target as HTMLTextAreaElement).value)"
           @blur="finish"
           @keydown.esc.stop="closeBlock"
@@ -195,18 +202,18 @@ watch(
         :disabled="disabled || note.length >= limit"
         @click="begin()"
       >
-        {{ note.trim() ? '添加一段' : '写下你的思路…' }}
+        {{ note.trim() ? t('添加一段') : t('写下你的思路…') }}
       </button>
     </div>
     <footer class="note-actions">
-      <span class="small muted">仅本人可见 · {{ note.length }} / {{ limit }}</span>
+      <span class="small muted">{{ t('仅本人可见 · {0} / {1}', note.length, limit) }}</span>
       <el-button
         type="primary"
         :loading="saving"
         :disabled="disabled || note === saved"
         @click="save"
       >
-        保存笔记
+        {{ t('保存笔记') }}
       </el-button>
     </footer>
   </section>

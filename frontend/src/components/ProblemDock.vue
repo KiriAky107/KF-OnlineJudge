@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { computed, nextTick, onMounted, reactive, ref, useId, useSlots } from 'vue'
 import UiIcon from './UiIcon.vue'
 
@@ -15,7 +16,7 @@ const tabs = {
   result: { label: '提交详情', icon: 'view', zone: 'main', closable: true },
   selftest: { label: '自测', icon: 'monitor', zone: 'bottom', closable: false },
   assistant: { label: '学习助手', icon: 'assistant', zone: 'assistant', closable: true },
-} satisfies Record<string, { label: string; icon: string; zone: Zone; closable: boolean }>
+} as const satisfies Record<string, { label: string; icon: string; zone: Zone; closable: boolean }>
 type Tab = keyof typeof tabs
 const slots = useSlots()
 const tabIds = (Object.keys(tabs) as Tab[]).filter((tab) => tab !== 'notes' || slots.notes)
@@ -213,14 +214,14 @@ defineExpose({ open })
           :aria-pressed="opened.has('selftest')"
           @click="toggle('selftest')"
         >
-          <UiIcon name="monitor" /> 自测
+          <UiIcon name="monitor" /> {{ t('自测') }}
         </button>
         <button
           type="button"
           class="dock-action"
           :aria-expanded="opened.has('assistant')"
-          aria-label="学习助手"
-          title="学习助手"
+          :aria-label="t('学习助手')"
+          :title="t('学习助手')"
           @click="toggle('assistant')"
         >
           <UiIcon name="assistant" />
@@ -230,21 +231,26 @@ defineExpose({ open })
           type="button"
           class="dock-action"
           :aria-expanded="opened.has('notes')"
-          aria-label="笔记"
-          title="笔记"
+          :aria-label="t('笔记')"
+          :title="t('笔记')"
           @click="toggle('notes')"
         >
           <UiIcon name="document" />
         </button>
         <el-popover trigger="click" width="165">
           <template #reference>
-            <button type="button" class="dock-action" title="打开标签" aria-label="打开标签">
-              <UiIcon name="dock" /> 布局
+            <button
+              type="button"
+              class="dock-action"
+              :title="t('打开标签')"
+              :aria-label="t('打开标签')"
+            >
+              <UiIcon name="dock" /> {{ t('布局') }}
             </button>
           </template>
           <div class="dock-menu">
             <button v-for="tab in tabIds" :key="tab" type="button" @click="open(tab)">
-              <UiIcon :name="tabs[tab].icon" /> {{ tabs[tab].label }}
+              <UiIcon :name="tabs[tab].icon" /> {{ t(tabs[tab].label) }}
             </button>
           </div>
         </el-popover>
@@ -280,7 +286,7 @@ defineExpose({ open })
         type="button"
         class="dock-splitter dock-splitter--left"
         role="separator"
-        aria-label="调整左侧区域宽度"
+        :aria-label="t('调整左侧区域宽度')"
         aria-orientation="vertical"
         aria-valuemin="24"
         :aria-valuemax="visible('assistant') ? 72 - rightWidth : 68"
@@ -296,10 +302,10 @@ defineExpose({ open })
         type="button"
         class="dock-splitter dock-splitter--row"
         role="separator"
-        aria-label="调整代码编辑器与自测高度"
+        :aria-label="t('调整代码编辑器与自测高度')"
         aria-orientation="horizontal"
         :aria-controls="id + '-content-editor ' + id + '-content-selftest'"
-        title="上下拖动调整代码编辑器与自测高度"
+        :title="t('上下拖动调整代码编辑器与自测高度')"
         @pointerdown="startSplitResize"
         @keydown.up.prevent="resizeSplitByKey(-32)"
         @keydown.down.prevent="resizeSplitByKey(32)"
@@ -310,7 +316,7 @@ defineExpose({ open })
         class="dock-splitter dock-splitter--right"
         role="separator"
         aria-orientation="vertical"
-        aria-label="调整右侧区域宽度"
+        :aria-label="t('调整右侧区域宽度')"
         aria-valuemin="22"
         aria-valuemax="34"
         :aria-valuenow="Math.round(rightWidth)"
@@ -324,13 +330,13 @@ defineExpose({ open })
         :key="zone"
         class="dock-zone"
         :class="['dock-zone--' + zone, { 'drop-target': over === zone }]"
-        :aria-label="zones[zone]"
+        :aria-label="t(zones[zone])"
         @dragover="allowDrop($event, zone)"
         @dragenter="allowDrop($event, zone)"
         @drop="drop($event, zone)"
       >
         <div v-if="visibleTabs(zone).length" class="dock-tab-bar">
-          <div class="dock-tabs" role="tablist" :aria-label="zones[zone] + '标签'">
+          <div class="dock-tabs" role="tablist" :aria-label="t('{0}标签', t(zones[zone]))">
             <div
               v-for="tab in visibleTabs(zone)"
               :key="tab"
@@ -345,7 +351,7 @@ defineExpose({ open })
                 :id="id + '-tab-' + tab"
                 type="button"
                 role="tab"
-                :title="tabs[tab].label"
+                :title="t(tabs[tab].label)"
                 :tabindex="selected[zone] === tab ? 0 : -1"
                 :aria-selected="selected[zone] === tab"
                 :aria-controls="id + '-content-' + tab"
@@ -355,14 +361,14 @@ defineExpose({ open })
                 @keydown.home.prevent="navigateTabs($event, zone)"
                 @keydown.end.prevent="navigateTabs($event, zone)"
               >
-                <UiIcon :name="tabs[tab].icon" /> {{ tabs[tab].label }}
+                <UiIcon :name="tabs[tab].icon" /> {{ t(tabs[tab].label) }}
               </button>
               <button
                 v-if="tabs[tab].closable"
                 type="button"
                 class="tab-close"
-                :title="'关闭' + tabs[tab].label"
-                :aria-label="'关闭' + tabs[tab].label"
+                :title="t('关闭{0}', t(tabs[tab].label))"
+                :aria-label="t('关闭{0}', t(tabs[tab].label))"
                 @click="close(tab)"
               >
                 ×
@@ -373,8 +379,8 @@ defineExpose({ open })
             v-if="selected[zone] === 'assistant' || selected[zone] === 'selftest'"
             type="button"
             class="dock-icon"
-            :title="'折叠' + tabs[selected[zone]!].label"
-            :aria-label="'折叠' + tabs[selected[zone]!].label"
+            :title="t('折叠{0}', t(tabs[selected[zone]!].label))"
+            :aria-label="t('折叠{0}', t(tabs[selected[zone]!].label))"
             @click="close(selected[zone]!)"
           >
             <UiIcon name="collapse" />
@@ -384,8 +390,8 @@ defineExpose({ open })
             type="button"
             class="dock-icon"
             :aria-expanded="moving === selected[zone]"
-            :aria-label="'移动' + tabs[selected[zone]!].label"
-            :title="'移动' + tabs[selected[zone]!].label"
+            :aria-label="t('移动{0}', t(tabs[selected[zone]!].label))"
+            :title="t('移动{0}', t(tabs[selected[zone]!].label))"
             @click="moving = moving === selected[zone] ? undefined : selected[zone]"
           >
             <UiIcon name="dock" />
@@ -398,10 +404,12 @@ defineExpose({ open })
             type="button"
             @click="move(moving!, target)"
           >
-            移到{{ zones[target] }}
+            {{ t('移到{0}', t(zones[target])) }}
           </button>
         </div>
-        <div v-if="!visibleTabs(zone).length" class="drop-empty">拖放到{{ zones[zone] }}</div>
+        <div v-if="!visibleTabs(zone).length" class="drop-empty">
+          {{ t('拖放到{0}', t(zones[zone])) }}
+        </div>
         <div :id="targets(zone)" class="dock-content" />
       </section>
       <template v-if="mounted">

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useFeedback } from '../i18n/feedback'
+import { t } from '../i18n'
 import { showActionError } from '../lib/actionError'
 import LoginPrompt from '../components/LoginPrompt.vue'
 import DisclosureHeading from '../components/DisclosureHeading.vue'
@@ -29,7 +31,9 @@ const officialError = ref('')
 const officialRequest = new AbortController()
 const search = ref('')
 const progressFilter = ref<'all' | 'active' | 'completed'>('all')
-const progressFilters = { all: '全部', active: '待完成', completed: '已完成' } as const
+const progressFilters = computed(
+  () => ({ all: t('全部'), active: t('待完成'), completed: t('已完成') }) as const,
+)
 watch(
   () => route.query.progress,
   (progress) => {
@@ -51,7 +55,7 @@ const visiblePlans = computed(() => {
   )
 })
 const recommendations = ref<components['schemas']['LearningRecommendations'] | null>(null)
-const title = ref('个人训练计划')
+const title = ref(t('个人训练计划'))
 const tags = ref('')
 const coverEachGoal = ref(false)
 const difficulty = ref<'' | 'easy' | 'medium' | 'hard'>('')
@@ -71,7 +75,7 @@ const parameters = computed(() => ({
   cover_each_goal: coverEachGoal.value,
   ranking_profile: rankingProfile.value || null,
 }))
-const error = ref('')
+const error = useFeedback()
 const loading = ref(false)
 const busy = ref(false)
 let controller = new AbortController()
@@ -102,7 +106,7 @@ async function load() {
       page.value = plans
     }
   } catch (cause) {
-    if (!signal.aborted) error.value = errorText(cause)
+    if (!signal.aborted) error.value = () => errorText(cause)
   } finally {
     if (!signal.aborted) loading.value = false
   }
@@ -166,7 +170,7 @@ watch(
     coverEachGoal.value = false
     difficulty.value = ''
     rankingProfile.value = ''
-    title.value = '个人训练计划'
+    title.value = t('个人训练计划')
     search.value = ''
     progressFilter.value = route.query.progress === 'active' ? 'active' : 'all'
     void load()
@@ -197,33 +201,35 @@ onBeforeUnmount(() => {
 })
 </script>
 <template>
-  <PageHeading title="训练集">
+  <PageHeading :title="t('训练集')">
     <RouterLink
       v-if="user"
       class="el-button el-button--primary"
       :to="{ name: 'learning-assistant', query: { assistantTab: 'training' } }"
     >
-      <UiIcon name="assistant" /> 让助手建训练集
+      <UiIcon name="assistant" /> {{ t('让助手建训练集') }}
     </RouterLink>
     <RouterLink class="el-button" to="/trainings/assistant"
-      ><UiIcon name="assistant" /> 学习助手</RouterLink
+      ><UiIcon name="assistant" /> {{ t('学习助手') }}</RouterLink
     >
   </PageHeading>
   <p v-if="error" role="alert">{{ error }}</p>
   <section
     v-if="official || officialError"
     class="panel training-catalog official-catalog"
-    aria-label="官方训练"
+    :aria-label="t('官方训练')"
   >
-    <header><h2>官方训练</h2></header>
+    <header>
+      <h2>{{ t('官方训练') }}</h2>
+    </header>
     <p v-if="officialError" role="alert">{{ officialError }}</p>
     <div v-else-if="official?.items.length" class="training-table">
       <table>
         <thead>
           <tr>
-            <th scope="col">训练名称</th>
-            <th scope="col">题数</th>
-            <th scope="col">发布时间</th>
+            <th scope="col">{{ t('训练名称') }}</th>
+            <th scope="col">{{ t('题数') }}</th>
+            <th scope="col">{{ t('发布时间') }}</th>
           </tr>
         </thead>
         <tbody>
@@ -241,20 +247,25 @@ onBeforeUnmount(() => {
         </tbody>
       </table>
     </div>
-    <p v-else class="muted">暂无官方训练。</p>
+    <p v-else class="muted">{{ t('暂无官方训练。') }}</p>
     <p v-if="official?.truncated" class="small muted catalog-limit" role="status">
-      显示最近 50 个官方训练。
+      {{ t('显示最近 50 个官方训练。') }}
     </p>
   </section>
-  <LoginPrompt v-if="!user">登录后查看本人的学习记录与训练计划</LoginPrompt>
+  <LoginPrompt v-if="!user">{{ t('登录后查看本人的学习记录与训练计划') }}</LoginPrompt>
   <div v-else v-loading="loading" class="stack">
-    <section class="panel training-filters" aria-label="筛选我的训练集">
+    <section class="panel training-filters" :aria-label="t('筛选我的训练集')">
       <label class="filter-row">
-        <span><UiIcon name="search" /> 搜索</span>
-        <el-input v-model="search" clearable aria-label="搜索训练集" placeholder="按名称搜索" />
+        <span><UiIcon name="search" /> {{ t('搜索') }}</span>
+        <el-input
+          v-model="search"
+          clearable
+          :aria-label="t('搜索训练集')"
+          :placeholder="t('按名称搜索')"
+        />
       </label>
       <div class="filter-row">
-        <span>进度</span>
+        <span>{{ t('进度') }}</span>
         <div class="filter-options">
           <button
             v-for="(label, key) in progressFilters"
@@ -268,20 +279,20 @@ onBeforeUnmount(() => {
         </div>
       </div>
     </section>
-    <section class="panel training-catalog" aria-label="我的训练集">
+    <section class="panel training-catalog" :aria-label="t('我的训练集')">
       <header>
-        <h2>我的训练集</h2>
-        <span aria-live="polite">{{ visiblePlans.length }} 个</span>
+        <h2>{{ t('我的训练集') }}</h2>
+        <span aria-live="polite">{{ t('{0} 个', visiblePlans.length) }}</span>
       </header>
       <div v-if="visiblePlans.length" class="training-table">
         <table>
           <thead>
             <tr>
-              <th scope="col">训练名称</th>
-              <th scope="col">权限</th>
-              <th scope="col">进度</th>
-              <th scope="col">题数</th>
-              <th scope="col">创建时间</th>
+              <th scope="col">{{ t('训练名称') }}</th>
+              <th scope="col">{{ t('权限') }}</th>
+              <th scope="col">{{ t('进度') }}</th>
+              <th scope="col">{{ t('题数') }}</th>
+              <th scope="col">{{ t('创建时间') }}</th>
             </tr>
           </thead>
           <tbody>
@@ -289,13 +300,15 @@ onBeforeUnmount(() => {
               <th scope="row">
                 <RouterLink :to="'/trainings/' + plan.id">{{ plan.title }}</RouterLink>
               </th>
-              <td><span class="tag">私有</span></td>
+              <td>
+                <span class="tag">{{ t('私有') }}</span>
+              </td>
               <td>
                 <div class="training-list-progress">
                   <progress
                     :value="plan.completed_count"
                     :max="plan.item_count || 1"
-                    aria-label="完成进度"
+                    :aria-label="t('完成进度')"
                   />
                   <span>{{ plan.completed_count }} / {{ plan.item_count }}</span>
                 </div>
@@ -310,36 +323,38 @@ onBeforeUnmount(() => {
       </div>
       <el-empty
         v-else-if="page"
-        :description="page.items.length ? '没有匹配的训练集' : '还没有训练集'"
+        :description="page.items.length ? t('没有匹配的训练集') : t('还没有训练集')"
       />
       <p v-if="page?.truncated" class="small muted catalog-limit" role="status">
-        显示最近 {{ page.limit }} 个训练集。
+        {{ t('显示最近 {0} 个训练集。', page.limit) }}
       </p>
     </section>
     <details class="training-extra">
-      <DisclosureHeading icon="settings" tone="accent">按条件创建</DisclosureHeading>
-      <PanelCard title="按目标生成计划" icon="trainings" subtitle="规则推荐">
+      <DisclosureHeading icon="settings" tone="accent">{{ t('按条件创建') }}</DisclosureHeading>
+      <PanelCard :title="t('按目标生成计划')" icon="trainings" :subtitle="t('规则推荐')">
         <el-form label-position="top" :disabled="busy">
-          <el-form-item label="计划名称"><el-input v-model="title" maxlength="120" /></el-form-item>
-          <el-form-item label="目标知识点（逗号分隔，最多 10 个；可留空）"
+          <el-form-item :label="t('计划名称')"
+            ><el-input v-model="title" maxlength="120"
+          /></el-form-item>
+          <el-form-item :label="t('目标知识点（逗号分隔，最多 10 个；可留空）')"
             ><el-input v-model="tags"
           /></el-form-item>
           <label class="small">
             <input v-model="coverEachGoal" type="checkbox" :disabled="busy" />
-            用不同题目覆盖各知识点
+            {{ t('用不同题目覆盖各知识点') }}
           </label>
           <div class="filters">
-            <el-select v-model="difficulty" aria-label="目标难度"
-              ><el-option label="不限难度" value="" /><el-option
-                label="简单"
-                value="easy" /><el-option label="中等" value="medium" /><el-option
-                label="困难"
+            <el-select v-model="difficulty" :aria-label="t('目标难度')"
+              ><el-option :label="t('不限难度')" value="" /><el-option
+                :label="t('简单')"
+                value="easy" /><el-option :label="t('中等')" value="medium" /><el-option
+                :label="t('困难')"
                 value="hard" /></el-select
-            ><el-input-number v-model="count" :min="1" :max="10" aria-label="题目数量" />
+            ><el-input-number v-model="count" :min="1" :max="10" :aria-label="t('题目数量')" />
           </div>
-          <el-form-item label="排序侧重">
-            <el-select v-model="rankingProfile" aria-label="排序侧重">
-              <el-option label="常规排序" value="" />
+          <el-form-item :label="t('排序侧重')">
+            <el-select v-model="rankingProfile" :aria-label="t('排序侧重')">
+              <el-option :label="t('常规排序')" value="" />
               <el-option
                 v-for="(label, profile) in trainingRankingLabels"
                 :key="profile"
@@ -348,20 +363,22 @@ onBeforeUnmount(() => {
               />
             </el-select>
           </el-form-item>
-          <el-button :loading="busy" @click="recommend">查看推荐候选</el-button>
+          <el-button :loading="busy" @click="recommend">{{ t('查看推荐候选') }}</el-button>
         </el-form>
         <template v-if="recommendations">
           <p class="small muted">
-            候选范围最多 {{ recommendations.candidate_limit }} 题。{{
-              recommendations.candidates_truncated ? '已截断，可缩小目标范围。' : ''
-            }}
+            {{ t('候选范围最多') }} {{ recommendations.candidate_limit }} {{ t('题。') }}
+            {{ recommendations.candidates_truncated ? t('已截断，可缩小目标范围。') : '' }}
           </p>
           <TrainingGoalCoverage
             v-if="recommendations.goal_coverage"
             :coverage="recommendations.goal_coverage"
           />
           <p v-for="gap in recommendations.gaps" :key="gap" role="status">{{ gap }}</p>
-          <el-empty v-if="!recommendations.items.length" description="暂无匹配题目，可调整目标。" />
+          <el-empty
+            v-if="!recommendations.items.length"
+            :description="t('暂无匹配题目，可调整目标。')"
+          />
           <ol>
             <li v-for="item in recommendations.items" :key="item.problem_version_id">
               <RouterLink :to="'/problems/' + item.problem_version_id">{{ item.title }}</RouterLink>
@@ -377,68 +394,87 @@ onBeforeUnmount(() => {
                 compact
               />
               <span class="small muted"
-                >{{ item.tags.join(' / ') || '未标注知识点' }} ·
-                {{ item.difficulty || '未标注难度' }}</span
+                >{{ item.tags.join(' / ') || t('未标注知识点') }} ·
+                {{ item.difficulty || t('未标注难度') }}</span
               >
             </li>
           </ol>
-          <p class="small muted">保存时重新选题 · 规则版本 {{ recommendations.rule_version }}</p>
+          <p class="small muted">
+            {{ t('保存时重新选题 · 规则版本 {0}', recommendations.rule_version) }}
+          </p>
           <el-button
             type="primary"
             :loading="busy"
             :disabled="!recommendations.items.length || !title.trim()"
             @click="create"
-            >按当前条件生成并保存</el-button
+            >{{ t('按当前条件生成并保存') }}</el-button
           >
         </template>
       </PanelCard>
     </details>
     <details class="training-extra">
-      <DisclosureHeading icon="rankings">本人学习概况</DisclosureHeading>
-      <PanelCard title="本人学习概况" icon="submissions">
+      <DisclosureHeading icon="rankings">{{ t('本人学习概况') }}</DisclosureHeading>
+      <PanelCard :title="t('本人学习概况')" icon="submissions">
         <template #actions
-          ><el-button :disabled="loading || busy" @click="load">刷新</el-button></template
+          ><el-button :disabled="loading || busy" @click="load">{{
+            t('刷新')
+          }}</el-button></template
         >
         <template v-if="overview">
           <p class="small muted">
-            统计范围：{{ displayTime(overview.since) }} 至
-            {{ displayTime(overview.generated_at) }}，最多 {{ overview.limit }} 次提交。{{
-              overview.truncated ? '已截断，仅展示该范围最近记录。' : ''
-            }}
+            {{ t('统计范围：') }} {{ displayTime(overview.since) }} {{ t('至') }}
+            {{ displayTime(overview.generated_at) }} {{ t('，最多') }} {{ overview.limit }}
+            {{ t('次提交。') }} {{ overview.truncated ? t('已截断，仅展示该范围最近记录。') : '' }}
           </p>
           <p v-if="overview.earliest_record_at" class="small muted">
-            本次样本最早记录：{{ displayTime(overview.earliest_record_at) }}
+            {{ t('本次样本最早记录：{0}', displayTime(overview.earliest_record_at)) }}
           </p>
-          <p v-if="!overview.submission_count">此范围内暂无学习记录。</p>
+          <p v-if="!overview.submission_count">{{ t('此范围内暂无学习记录。') }}</p>
           <template v-else>
             <div class="tag-list">
-              <span class="tag">{{ overview.submission_count }} 次提交</span
-              ><span class="tag">{{ overview.ordinary_sample_count }} 次普通判定</span
-              ><span class="tag">{{ overview.distinct_problem_count }} 道独立题目</span
-              ><span class="tag">{{ overview.accepted_problem_count }} 道题至少一个版本 AC</span>
+              <span class="tag">{{ t('{0} 次提交', overview.submission_count) }}</span
+              ><span class="tag">{{ t('{0} 次普通判定', overview.ordinary_sample_count) }}</span
+              ><span class="tag">{{ t('{0} 道独立题目', overview.distinct_problem_count) }}</span
+              ><span class="tag">{{
+                t('{0} 道题至少一个版本 AC', overview.accepted_problem_count)
+              }}</span>
             </div>
-            <p class="small muted">AC 仅对应通过的版本。知识点统计仅记录评测表现。</p>
+            <p class="small muted">{{ t('AC 仅对应通过的版本。知识点统计仅记录评测表现。') }}</p>
             <div class="tag-list">
               <span v-for="(value, verdict) in overview.verdict_counts" :key="verdict" class="tag"
                 >{{ verdict }}：{{ value }}</span
               >
             </div>
             <p v-for="tag in overview.tags" :key="tag.tag">
-              {{ tag.tag }}：{{ tag.sample_count }} 个有效样本，AC
-              {{ tag.accepted_count }} 次，普通非 AC {{ tag.non_accepted_count }} 次
+              {{
+                t(
+                  '{0}：{1} 个有效样本，AC {2} 次，普通非 AC {3} 次',
+                  tag.tag,
+                  tag.sample_count,
+                  tag.accepted_count,
+                  tag.non_accepted_count,
+                )
+              }}
             </p>
             <p v-if="overview.missing_metadata_count" class="small muted">
-              {{ overview.missing_metadata_count }} 条记录缺少学习元数据，未推测知识点或难度。
+              {{
+                t('{0} 条记录缺少学习元数据，未推测知识点或难度。', overview.missing_metadata_count)
+              }}
             </p>
             <details>
-              <DisclosureHeading icon="submissions" tone="muted">最近提交与证据</DisclosureHeading>
+              <DisclosureHeading icon="submissions" tone="muted">{{
+                t('最近提交与证据')
+              }}</DisclosureHeading>
               <ul>
                 <li v-for="record in overview.recent" :key="record.submission_id">
                   <RouterLink :to="'/submissions/' + record.submission_id"
                     >{{ displayTime(record.submitted_at) }} ·
                     {{ record.verdict || record.state }}</RouterLink
                   >
-                  · <RouterLink :to="'/problems/' + record.problem_version_id">题目版本</RouterLink>
+                  ·
+                  <RouterLink :to="'/problems/' + record.problem_version_id">{{
+                    t('题目版本')
+                  }}</RouterLink>
                 </li>
               </ul>
             </details>

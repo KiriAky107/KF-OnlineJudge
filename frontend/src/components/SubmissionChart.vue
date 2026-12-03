@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { computed, ref } from 'vue'
 import type { components } from '../api/generated/schema'
 
@@ -10,7 +11,7 @@ const step = computed(() =>
 )
 const ticks = computed(() => [0, 1, 2, 3, 4].map((n) => n * step.value))
 const summary = computed(() =>
-  props.points.map((p) => p.day + '：总提交 ' + p.total + '，通过 ' + p.accepted).join('；'),
+  props.points.map((p) => t('{0}：总提交 {1}，通过 {2}', p.day, p.total, p.accepted)).join(' · '),
 )
 const active = ref<number | null>(null)
 const x = (index: number) => 55 + index * 111
@@ -23,10 +24,10 @@ const selected = computed(() => (active.value === null ? undefined : props.point
   <div class="submission-chart">
     <div class="chart-legend">
       <button :aria-pressed="showAccepted" @click="showAccepted = !showAccepted">
-        <span class="chart-dot accepted" />通过</button
+        <span class="chart-dot accepted" />{{ t('通过') }}</button
       ><button :aria-pressed="showTotal" @click="showTotal = !showTotal">
-        <span class="chart-dot total" />总提交</button
-      ><span class="muted">单位：次</span>
+        <span class="chart-dot total" />{{ t('总提交') }}</button
+      ><span class="muted">{{ t('单位：次') }}</span>
     </div>
     <svg viewBox="0 0 770 240" role="img" :aria-label="summary">
       <g v-for="tick in ticks" :key="tick">
@@ -78,14 +79,16 @@ const selected = computed(() => (active.value === null ? undefined : props.point
           @mouseenter="active = index"
           @mouseleave="active = null"
         >
-          <title>{{ point.day }}：总提交 {{ point.total }}，通过 {{ point.accepted }}</title>
+          <title>
+            {{ t('{0}：总提交 {1}，通过 {2}', point.day, point.total, point.accepted) }}
+          </title>
         </rect>
       </g>
     </svg>
     <p class="chart-detail" aria-live="polite">
       {{
         selected
-          ? selected.day + ' · 总提交 ' + selected.total + ' 次 · 通过 ' + selected.accepted + ' 次'
+          ? t('{0}：总提交 {1}，通过 {2}', selected.day, selected.total, selected.accepted)
           : ''
       }}
     </p>

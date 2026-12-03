@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useFeedback } from '../i18n/feedback'
+import { t } from '../i18n'
 import { showActionError } from '../lib/actionError'
 import DisclosureHeading from '../components/DisclosureHeading.vue'
 import { computed, nextTick, ref } from 'vue'
@@ -12,7 +14,7 @@ const source = defineModel<string>({ default: '' })
 const imageUrl = ref('')
 const imageAlt = ref('')
 const textarea = ref<HTMLTextAreaElement>()
-const error = ref('')
+const error = useFeedback()
 const reading = ref(false)
 const size = computed(() => encoder.encode(source.value).byteLength)
 
@@ -27,7 +29,7 @@ async function insertImage(url: string, description: string) {
   const syntax = '\n![' + alt + '](<' + url + '>)\n'
   const next = source.value.slice(0, start) + syntax + source.value.slice(end)
   if (encoder.encode(next).byteLength > limit) {
-    throw new Error('含图片的题面最多 256 KiB。请压缩图片或使用图片网址。')
+    throw new Error(t('含图片的题面最多 256 KiB。请压缩图片或使用图片网址。'))
   }
   source.value = next
   imageAlt.value = ''
@@ -46,7 +48,7 @@ async function insertUrl() {
       throw new Error()
     }
   } catch {
-    error.value = '请输入有效的 HTTP 或 HTTPS 图片网址。'
+    error.value = () => t('请输入有效的 HTTP 或 HTTPS 图片网址。')
     return
   }
   try {
@@ -60,7 +62,7 @@ function asDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader()
     reader.addEventListener('load', () => resolve(String(reader.result)), { once: true })
-    reader.addEventListener('error', () => reject(new Error('无法读取图片。')), { once: true })
+    reader.addEventListener('error', () => reject(new Error(t('无法读取图片。'))), { once: true })
     reader.readAsDataURL(file)
   })
 }
@@ -72,11 +74,11 @@ async function insertFile(event: Event) {
   if (!file || reading.value) return
   error.value = ''
   if (!rasterTypes.includes(file.type)) {
-    error.value = '请选择 PNG、JPEG、GIF 或 WebP 图片。'
+    error.value = () => t('请选择 PNG、JPEG、GIF 或 WebP 图片。')
     return
   }
   if (Math.ceil(file.size / 3) * 4 >= limit) {
-    error.value = '图片超出题面容量。请压缩图片或使用图片网址。'
+    error.value = () => t('图片超出题面容量。请压缩图片或使用图片网址。')
     return
   }
   reading.value = true
@@ -87,7 +89,7 @@ async function insertFile(event: Event) {
     try {
       await image.decode()
     } catch {
-      throw new Error('图片格式无效或文件已损坏。')
+      throw new Error(t('图片格式无效或文件已损坏。'))
     }
     await insertImage(url, imageAlt.value || file.name)
   } catch (cause) {
@@ -110,15 +112,22 @@ function download() {
 
 <template>
   <details class="statement-author" :open="publishing || undefined">
-    <DisclosureHeading icon="document" tone="accent">编辑题面和插入图片</DisclosureHeading>
+    <DisclosureHeading icon="document" tone="accent">{{
+      t('编辑题面和插入图片')
+    }}</DisclosureHeading>
     <div class="author-body">
-      <p v-if="!publishing" class="admin-muted">编写并预览题面，下载后放入题目导入包。</p>
-      <label for="statement-source">Markdown 题面</label>
+      <p v-if="!publishing" class="admin-muted">
+        {{ t('编写并预览题面，下载后放入题目导入包。') }}
+      </p>
+      <label for="statement-source">{{ t('Markdown 题面') }}</label>
       <textarea id="statement-source" ref="textarea" v-model="source" rows="9" />
       <div class="author-fields">
-        <label>图片说明<input v-model="imageAlt" placeholder="例如：样例流程图" /> </label>
         <label
-          >图片网址<input
+          >{{ t('图片说明') }}<input v-model="imageAlt" :placeholder="t('例如：样例流程图')" />
+        </label>
+        <label
+          >{{ t('图片网址')
+          }}<input
             v-model="imageUrl"
             inputmode="url"
             placeholder="https://"
@@ -126,10 +135,11 @@ function download() {
           />
         </label>
         <button type="button" :disabled="!imageUrl.trim() || reading" @click="insertUrl">
-          插入网址图片
+          {{ t('插入网址图片') }}
         </button>
         <label
-          >插入本地图片<input
+          >{{ t('插入本地图片')
+          }}<input
             type="file"
             :accept="rasterTypes.join(',')"
             :disabled="reading"
@@ -147,11 +157,11 @@ function download() {
           :disabled="!source.trim() || size > limit"
           @click="download"
         >
-          下载 statement.md
+          {{ t('下载 statement.md') }}
         </button>
       </div>
-      <section v-if="source.trim()" class="author-preview" aria-label="题面预览">
-        <h3>题面预览</h3>
+      <section v-if="source.trim()" class="author-preview" :aria-label="t('题面预览')">
+        <h3>{{ t('题面预览') }}</h3>
         <StatementMarkdown :source="source" />
       </section>
     </div>

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useFeedback } from '../i18n/feedback'
+import { t } from '../i18n'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { api } from '../api/client'
 import { errorText, unwrap } from '../api/transport'
@@ -12,7 +14,7 @@ const props = defineProps<{ submissionId: string }>()
 const session = useSession()
 const data = ref<components['schemas']['SubmissionPerformance'] | null>(null)
 const busy = ref(false)
-const error = ref('')
+const error = useFeedback()
 const metric = ref<'cpu' | 'memory'>('cpu')
 const active = ref<number | null>(null)
 let request: AbortController | undefined
@@ -23,10 +25,13 @@ const selected = computed(() =>
   active.value === null ? undefined : summary.value?.buckets[active.value],
 )
 const end = computed(() => summary.value?.buckets.at(-1)?.end ?? '1')
-const metrics = {
-  cpu: { label: '运行 CPU 时间', icon: 'clock', unit: 'ms', rawUnit: 'cpu_microseconds' },
-  memory: { label: '运行内存峰值', icon: 'monitor', unit: 'MiB', rawUnit: 'bytes' },
-} as const
+const metrics = computed(
+  () =>
+    ({
+      cpu: { label: t('运行 CPU 时间'), icon: 'clock', unit: 'ms', rawUnit: 'cpu_microseconds' },
+      memory: { label: t('运行内存峰值'), icon: 'monitor', unit: 'MiB', rawUnit: 'bytes' },
+    }) as const,
+)
 type PerformanceMetric = components['schemas']['PerformanceMetric']
 const ceiling = computed(() => {
   const value = summary.value
@@ -39,14 +44,14 @@ const horizontalTicks = computed(() => [
   ...new Set([0n, 1n, 2n, 3n, 4n].map((point) => String((BigInt(end.value) * point) / 4n))),
 ])
 const marker = computed(() => 54 + chartPosition(summary.value?.current ?? '0', end.value) * 548)
-const reasons = {
-  not_accepted: '本次没有最终通过成绩，无法比较。',
-  measurement_missing: '本次缺少该指标的可信测量。',
-  environment_unverified: '这条历史成绩未绑定可验证的测量环境。',
-  insufficient_samples: '同组其他有效通过记录不足 5 条。',
-}
+const reasons = computed(() => ({
+  not_accepted: t('本次没有最终通过成绩，无法比较。'),
+  measurement_missing: t('本次缺少该指标的可信测量。'),
+  environment_unverified: t('这条历史成绩未绑定可验证的测量环境。'),
+  insufficient_samples: t('同组其他有效通过记录不足 5 条。'),
+}))
 function format(value: string | null, key = metric.value) {
-  return formatMeasurement(value, metrics[key].rawUnit)
+  return formatMeasurement(value, metrics.value[key].rawUnit)
 }
 function betterThan(value: PerformanceMetric) {
   return ((value.strictly_slower_count! / value.sample_count) * 100).toFixed(1)
@@ -72,7 +77,7 @@ async function load() {
     )
     if (generation === current) data.value = value
   } catch (cause) {
-    if (generation === current) error.value = errorText(cause)
+    if (generation === current) error.value = () => errorText(cause)
   } finally {
     if (generation === current) busy.value = false
   }
@@ -99,20 +104,20 @@ onBeforeUnmount(() => {
 <template>
   <section
     class="performance-distribution"
-    aria-label="运行表现排行"
+    :aria-label="t('运行表现排行')"
     data-testid="submission-performance"
   >
     <header class="performance-heading">
       <div>
-        <h2><UiIcon name="rankings" />运行表现排行</h2>
-        <p>与同题目版本、语言、工具链和测量环境的有效通过记录比较</p>
+        <h2><UiIcon name="rankings" />{{ t('运行表现排行') }}</h2>
+        <p>{{ t('与同题目版本、语言、工具链和测量环境的有效通过记录比较') }}</p>
       </div>
-      <el-button size="small" :loading="busy" @click="load">刷新排行</el-button>
+      <el-button size="small" :loading="busy" @click="load">{{ t('刷新排行') }}</el-button>
     </header>
     <p v-if="error" role="alert">{{ error }}</p>
-    <p v-else-if="busy" role="status">正在读取评测统计…</p>
+    <p v-else-if="busy" role="status">{{ t('正在读取评测统计…') }}</p>
     <template v-if="data && summary">
-      <div class="performance-metrics" role="group" aria-label="选择分布指标">
+      <div class="performance-metrics" role="group" :aria-label="t('选择分布指标')">
         <button
           v-for="(item, key) in metrics"
           :key="key"
@@ -136,9 +141,9 @@ onBeforeUnmount(() => {
             :data-greater="data[key].strictly_slower_count"
             :data-tied="data[key].tied_count"
           >
-            优于 {{ betterThan(data[key]) }}% 的记录
+            {{ t('优于 {0}% 的记录', betterThan(data[key])) }}
           </span>
-          <span v-else class="metric-unavailable">暂无可比排行</span>
+          <span v-else class="metric-unavailable">{{ t('暂无可比排行') }}</span>
         </button>
       </div>
       <p v-if="!summary.available" class="performance-unavailable" role="status">
@@ -146,7 +151,7 @@ onBeforeUnmount(() => {
       </p>
       <template v-else>
         <div class="performance-chart">
-          <svg viewBox="0 0 640 216" role="group" :aria-label="metrics[metric].label + '分布'">
+          <svg viewBox="0 0 640 216" role="group" :aria-label="t('{0}分布', metrics[metric].label)">
             <g v-for="(tick, index) in verticalTicks" :key="tick" aria-hidden="true">
               <line
                 x1="54"
@@ -176,8 +181,15 @@ onBeforeUnmount(() => {
                 @focus="active = index"
               >
                 <title>
-                  {{ format(bucket.start) }}–{{ format(bucket.end) }} {{ unit }}，{{ bucket.count }}
-                  条
+                  {{
+                    t(
+                      '{0}–{1} {2}，{3} 条',
+                      format(bucket.start),
+                      format(bucket.end),
+                      unit,
+                      bucket.count,
+                    )
+                  }}
                 </title>
               </rect>
             </template>
@@ -195,23 +207,25 @@ onBeforeUnmount(() => {
           </svg>
           <p class="chart-caption" role="status">
             <template v-if="selected">
-              {{ format(selected.start) }}–{{ format(selected.end) }} {{ unit }}（上界{{
-                selected.upper_inclusive ? '包含' : '不含'
-              }}） · {{ selected.count }} 条 ·
-              {{ ((selected.count / summary.sample_count) * 100).toFixed(1) }}%
+              {{ format(selected.start) }}–{{ format(selected.end) }} {{ unit }} {{ t('（上界') }}
+              {{ selected.upper_inclusive ? t('包含') : t('不含') }}） · {{ selected.count }}
+              {{ t('条 ·') }} {{ ((selected.count / summary.sample_count) * 100).toFixed(1) }}%
             </template>
             <template v-else
-              ><span class="current-dot"></span> 本次提交 · {{ format(summary.current) }}
-              {{ unit }}</template
+              ><span class="current-dot"></span>
+              {{ t('本次提交 · {0} {1}', format(summary.current), unit) }}</template
             >
           </p>
         </div>
       </template>
       <p class="small muted comparison-note">
-        参与比较 {{ summary.sample_count }} 条记录<template v-if="summary.available"
-          >，其中 {{ summary.tied_count }} 条与本次相同</template
-        >。 最近最多 {{ data.window_limit }} 条{{ summary.window_truncated ? '（已截断）' : '' }}。
-        快照 {{ displayTime(data.as_of) }}。
+        {{ t('参与比较 {0} 条记录', summary.sample_count)
+        }}<template v-if="summary.available">{{
+          t('，其中 {0} 条与本次相同', summary.tied_count)
+        }}</template>
+        {{ t('。 最近最多') }} {{ data.window_limit }} {{ t('条') }}
+        {{ summary.window_truncated ? t('（已截断）') : '' }} {{ t('。 快照') }}
+        {{ displayTime(data.as_of) }}。
       </p>
     </template>
   </section>

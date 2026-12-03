@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { useRoute } from 'vue-router'
 import { Lock } from '@element-plus/icons-vue'
 const route = useRoute()
@@ -6,11 +7,13 @@ const route = useRoute()
 <template>
   <span class="login-prompt"
     ><el-icon aria-hidden="true"><Lock /></el-icon>
-    <span><slot>此操作需要登录</slot></span>
+    <span
+      ><slot>{{ t('此操作需要登录') }}</slot></span
+    >
     <RouterLink
       class="el-button el-button--primary el-button--small is-plain"
       :to="{ path: '/login', query: { next: route.fullPath } }"
-      >去登录</RouterLink
+      >{{ t('去登录') }}</RouterLink
     >
   </span>
 </template>

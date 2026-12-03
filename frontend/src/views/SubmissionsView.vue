@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useFeedback } from '../i18n/feedback'
+import { t } from '../i18n'
 import LoginPrompt from '../components/LoginPrompt.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { api } from '../api/client'
@@ -13,8 +15,8 @@ import { displayTime } from '../lib/presentation'
 const page = ref<components['schemas']['SubmissionPage'] | null>(null)
 const current = ref<string | undefined>()
 const previous = ref<(string | undefined)[]>([])
-const error = ref('')
-const notice = ref('')
+const error = useFeedback()
+const notice = useFeedback()
 const loadingPage = ref(false)
 const session = useSession()
 const allAccounts = ref(false)
@@ -47,12 +49,12 @@ function load(after?: string) {
     },
     error: (cause) => {
       loadingPage.value = false
-      error.value = errorText(cause)
+      error.value = () => errorText(cause)
       if (cause instanceof ApiError && cause.status === 401) page.value = null
     },
     exhausted: () => {
       loadingPage.value = false
-      notice.value = '自动查询已停止，请手动刷新查看最新状态。'
+      notice.value = () => t('自动查询已停止，请手动刷新查看最新状态。')
     },
   })
   visibility()
@@ -96,50 +98,55 @@ onBeforeUnmount(() => {
 })
 </script>
 <template>
-  <PageHeading :title="administrator && allAccounts ? '全站提交' : '个人提交'" />
+  <PageHeading :title="administrator && allAccounts ? t('全站提交') : t('个人提交')" />
   <label v-if="administrator" class="scope-switch"
-    ><el-switch v-model="allAccounts" @change="changeScope" /> 查看全站提交</label
+    ><el-switch v-model="allAccounts" @change="changeScope" /> {{ t('查看全站提交') }}</label
   >
-  <PanelCard title="提交记录" icon="submissions"
-    ><LoginPrompt v-if="!session.user.value">登录后查看个人提交</LoginPrompt>
+  <PanelCard :title="t('提交记录')" icon="submissions"
+    ><LoginPrompt v-if="!session.user.value">{{ t('登录后查看个人提交') }}</LoginPrompt>
     <p v-else-if="error" role="alert">{{ error }}</p>
     <p v-if="notice" role="status">{{ notice }}</p>
     <el-table
       :data="page?.items ?? []"
-      :empty-text="loadingPage ? '正在加载提交…' : '当前页没有提交'"
+      :empty-text="loadingPage ? t('正在加载提交…') : t('当前页没有提交')"
     >
       <el-table-column
         v-if="administrator && allAccounts"
         prop="submitter"
-        label="提交账号"
+        :label="t('提交账号')"
         min-width="130"
       />
-      <el-table-column label="提交" width="110"
+      <el-table-column :label="t('提交')" width="110"
         ><template #default="{ row }"
-          ><RouterLink :to="'/submissions/' + row.submission_id" class="text-link"
-            >查看详情</RouterLink
-          ></template
+          ><RouterLink :to="'/submissions/' + row.submission_id" class="text-link">{{
+            t('查看详情')
+          }}</RouterLink></template
         ></el-table-column
       >
-      <el-table-column prop="language" label="语言" width="100" /><el-table-column
-        label="状态"
+      <el-table-column prop="language" :label="t('语言')" width="100" /><el-table-column
+        :label="t('状态')"
         min-width="130"
         ><template #default="{ row }"
           ><JudgementStatus
             :state="row.state"
             :verdict="row.verdict"
             :language="row.language" /></template></el-table-column
-      ><el-table-column label="提交时间" min-width="180"
+      ><el-table-column :label="t('提交时间')" min-width="180"
         ><template #default="{ row }"
           ><time :datetime="row.created_at">{{ displayTime(row.created_at) }}</time></template
         ></el-table-column
       >
     </el-table>
     <div class="pagination-row">
-      <el-button :disabled="loadingPage || !session.user.value" @click="load(current)"
-        >刷新列表</el-button
-      ><el-button :disabled="loadingPage || !previous.length" @click="back">上一页</el-button
-      ><el-button :disabled="loadingPage || !page?.next_after" @click="forward">下一页</el-button>
+      <el-button :disabled="loadingPage || !session.user.value" @click="load(current)">{{
+        t('刷新列表')
+      }}</el-button
+      ><el-button :disabled="loadingPage || !previous.length" @click="back">{{
+        t('上一页')
+      }}</el-button
+      ><el-button :disabled="loadingPage || !page?.next_after" @click="forward">{{
+        t('下一页')
+      }}</el-button>
     </div>
   </PanelCard>
 </template>

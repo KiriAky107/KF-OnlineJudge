@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useFeedback } from '../i18n/feedback'
+import { t } from '../i18n'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { api } from '../api/client'
@@ -17,7 +19,7 @@ const revisions = ref<components['schemas']['SubmissionEvaluationRevision'][]>([
 const nextAfter = ref<string | null>(null)
 const loaded = ref(false)
 const busy = ref(false)
-const error = ref('')
+const error = useFeedback()
 let request = new AbortController()
 
 watch([id, () => user.value?.id], () => {
@@ -48,7 +50,7 @@ async function load(after?: string) {
     nextAfter.value = page.next_after
     loaded.value = true
   } catch (cause) {
-    if (!signal.aborted) error.value = errorText(cause)
+    if (!signal.aborted) error.value = () => errorText(cause)
   } finally {
     if (!signal.aborted) busy.value = false
   }
@@ -61,9 +63,11 @@ function toggle(event: Event) {
 
 <template>
   <details v-if="user" :key="id + ':' + user.id" class="evaluation-history" @toggle="toggle">
-    <summary>评测版本<span v-if="selected"> · 正在查看历史评测</span></summary>
+    <summary>
+      {{ t('评测版本') }}<span v-if="selected"> {{ t('· 正在查看历史评测') }}</span>
+    </summary>
     <p v-if="error" role="alert">{{ error }}</p>
-    <p v-if="busy && !loaded" role="status">正在读取评测版本…</p>
+    <p v-if="busy && !loaded" role="status">{{ t('正在读取评测版本…') }}</p>
     <ul v-if="loaded">
       <li v-for="revision in revisions" :key="revision.evaluation_id">
         <el-button
@@ -71,15 +75,15 @@ function toggle(event: Event) {
           :aria-pressed="selected === (revision.is_current ? undefined : revision.evaluation_id)"
           @click="selected = revision.is_current ? undefined : revision.evaluation_id"
         >
-          {{ revision.is_current ? '当前评测' : '查看历史评测' }}
+          {{ revision.is_current ? t('当前评测') : t('查看历史评测') }}
         </el-button>
         <time :datetime="revision.created_at">{{ displayTime(revision.created_at) }}</time>
         <JudgementStatus :state="revision.state" :verdict="revision.verdict" />
       </li>
     </ul>
-    <el-button v-if="error && !loaded" size="small" @click="load()">重试</el-button>
+    <el-button v-if="error && !loaded" size="small" @click="load()">{{ t('重试') }}</el-button>
     <el-button v-if="nextAfter" size="small" :loading="busy" @click="load(nextAfter)">
-      加载更早的评测
+      {{ t('加载更早的评测') }}
     </el-button>
   </details>
   <SubmissionInspector :submission-id="id" :evaluation-id="selected" />

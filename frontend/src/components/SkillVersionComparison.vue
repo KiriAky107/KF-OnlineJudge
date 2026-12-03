@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { showActionError } from '../lib/actionError'
 import { computed, onUnmounted, ref } from 'vue'
 import { api } from '../api/client'
@@ -13,23 +14,23 @@ const declarations = ref<[Declaration, Declaration] | null>(null)
 const loading = ref(false)
 let controller: AbortController | undefined
 
-const fields: ReadonlyArray<[string, (input: Declaration) => string]> = [
-  ['名称', (doc) => doc.title],
-  ['用途', (doc) => skillPurposes[doc.purpose]],
-  ['简介', (doc) => doc.description],
-  ['教学方法', (doc) => doc.method],
-  ['许可', (doc) => doc.license ?? ''],
-  ['署名', (doc) => doc.attribution ?? ''],
-  ['默认参数', (doc) => JSON.stringify(doc.parameters ?? {}, null, 2)],
+const fields = computed<ReadonlyArray<[string, (input: Declaration) => string]>>(() => [
+  [t('名称'), (doc) => doc.title],
+  [t('用途'), (doc) => skillPurposes.value[doc.purpose]],
+  [t('简介'), (doc) => doc.description],
+  [t('教学方法'), (doc) => doc.method],
+  [t('许可'), (doc) => doc.license ?? ''],
+  [t('署名'), (doc) => doc.attribution ?? ''],
+  [t('默认参数'), (doc) => JSON.stringify(doc.parameters ?? {}, null, 2)],
   [
-    '申请的工具',
+    t('申请的工具'),
     (doc) => (doc.requested_tools ?? []).map((tool) => tool.name + ' v' + tool.version).join('\n'),
   ],
-]
+])
 const changes = computed(() => {
   if (!declarations.value) return []
   const [saved, selected] = declarations.value
-  return fields
+  return fields.value
     .map(([name, value]) => ({ name, before: value(saved), after: value(selected) }))
     .filter(({ before, after }) => before !== after)
 })
@@ -62,20 +63,22 @@ onUnmounted(() => controller?.abort())
 
 <template>
   <section class="comparison">
-    <p>已保存 v{{ saved.release }} · 当前选择 v{{ selected.release }}</p>
-    <el-button v-if="!declarations" :loading="loading" @click="compare">查看版本差异</el-button>
-    <p v-if="declarations && !changes.length">两版的声明内容相同。</p>
+    <p>{{ t('已保存 v{0} · 当前选择 v{1}', saved.release, selected.release) }}</p>
+    <el-button v-if="!declarations" :loading="loading" @click="compare">{{
+      t('查看版本差异')
+    }}</el-button>
+    <p v-if="declarations && !changes.length">{{ t('两版的声明内容相同。') }}</p>
     <dl v-if="changes.length">
       <template v-for="change in changes" :key="change.name">
         <dt>{{ change.name }}</dt>
         <dd>
           <div>
             <strong>v{{ saved.release }}</strong>
-            <pre>{{ change.before || '未填写' }}</pre>
+            <pre>{{ change.before || t('未填写') }}</pre>
           </div>
           <div>
             <strong>v{{ selected.release }}</strong>
-            <pre>{{ change.after || '未填写' }}</pre>
+            <pre>{{ change.after || t('未填写') }}</pre>
           </div>
         </dd>
       </template>

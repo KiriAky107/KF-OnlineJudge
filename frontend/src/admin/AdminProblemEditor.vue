@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useFeedback } from '../i18n/feedback'
+import { difficultyName } from '../lib/presentation'
+import { t } from '../i18n'
 import { showActionError } from '../lib/actionError'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
@@ -23,7 +26,7 @@ const editor = ref<components['schemas']['ProblemEditor']>()
 const loading = ref(false)
 const busy = ref(false)
 const conflict = ref(false)
-const error = ref('')
+const error = useFeedback()
 const receipt = ref<components['schemas']['MaintenanceReceipt']>()
 const title = ref('')
 const statement = ref('')
@@ -72,7 +75,7 @@ function readSample(value: string): SampleField {
 function encodeSample(field: SampleField) {
   if (field.binary !== undefined) return field.binary
   const bytes = encoder.encode(field.text)
-  if (bytes.length > 65536) throw new Error('单个样例输入或输出最多 64 KiB。')
+  if (bytes.length > 65536) throw new Error(t('单个样例输入或输出最多 64 KiB。'))
   let binary = ''
   for (const byte of bytes) binary += String.fromCharCode(byte)
   return btoa(binary)
@@ -116,7 +119,7 @@ async function load() {
     }))
     conflict.value = false
   } catch (cause) {
-    if (!controller.signal.aborted) error.value = errorText(cause)
+    if (!controller.signal.aborted) error.value = () => errorText(cause)
   } finally {
     loading.value = false
   }
@@ -135,7 +138,7 @@ async function publish() {
       !statement.value.trim() ||
       encoder.encode(statement.value).length > 262144
     ) {
-      throw new Error('请输入标题和题面，题面最多 256 KiB。')
+      throw new Error(t('请输入标题和题面，题面最多 256 KiB。'))
     }
     const body = {
       schema_version: 1 as const,
@@ -175,7 +178,7 @@ async function publish() {
     if (controller.signal.aborted) return
     if (cause instanceof ApiError && cause.reason === 'maintenance precondition conflict') {
       conflict.value = true
-      showActionError('当前版本或学习元数据已变更。请先复制需要保留的修改，再载入最新版本。')
+      showActionError(t('当前版本或学习元数据已变更。请先复制需要保留的修改，再载入最新版本。'))
     } else {
       showActionError(cause)
     }
@@ -191,20 +194,20 @@ onUnmounted(() => controller.abort())
 <template>
   <div class="admin-management">
     <header class="admin-page-heading">
-      <RouterLink to="/problems" class="text-link">返回题目维护</RouterLink>
-      <h1>编辑题目</h1>
-      <p v-if="editor">{{ editor.detail.slug }} · 当前版本 {{ editor.detail.revision }}</p>
+      <RouterLink to="/problems" class="text-link">{{ t('返回题目维护') }}</RouterLink>
+      <h1>{{ t('编辑题目') }}</h1>
+      <p v-if="editor">{{ t('{0} · 当前版本 {1}', editor.detail.slug, editor.detail.revision) }}</p>
     </header>
-    <p v-if="loading" role="status">正在读取题目…</p>
+    <p v-if="loading" role="status">{{ t('正在读取题目…') }}</p>
     <p v-if="error" class="admin-feedback" role="alert">{{ error }}</p>
     <p v-if="receipt" class="admin-feedback" role="status">
-      已发布版本 {{ receipt.problem.revision }}。
+      {{ t('已发布版本 {0}。', receipt.problem.revision) }}
       <a
         v-if="receipt.published_version_id"
         :href="'/problems/' + receipt.published_version_id"
         class="text-link"
       >
-        查看新题面
+        {{ t('查看新题面') }}
       </a>
     </p>
     <button
@@ -213,21 +216,23 @@ onUnmounted(() => controller.abort())
       :disabled="loading || busy"
       @click="load"
     >
-      载入最新版本
+      {{ t('载入最新版本') }}
     </button>
-    <p v-if="editor && !editor.enabled" class="admin-feedback">请先恢复题目，再发布新版本。</p>
+    <p v-if="editor && !editor.enabled" class="admin-feedback">
+      {{ t('请先恢复题目，再发布新版本。') }}
+    </p>
     <form v-if="editor" class="revision-form" @submit.prevent="publish">
       <fieldset :disabled="busy || !editor.enabled">
         <section class="admin-real-panel">
-          <h2>基本信息</h2>
-          <label>标题<input v-model="title" maxlength="160" required /></label>
+          <h2>{{ t('基本信息') }}</h2>
+          <label>{{ t('标题') }}<input v-model="title" maxlength="160" required /></label>
           <div class="revision-grid">
             <label
-              >难度
+              >{{ t('难度') }}
               <select v-model="difficulty">
-                <option value="">未标注</option>
+                <option value="">{{ t('未标注') }}</option>
                 <option v-for="level in levels" :key="level.key" :value="level.key">
-                  {{ level.label }} · {{ level.score }}
+                  {{ difficultyName(level) }} · {{ level.score }}
                 </option>
               </select>
             </label>
@@ -235,64 +240,70 @@ onUnmounted(() => controller.abort())
               v-if="session.user.value?.role !== 'problem_admin'"
               class="text-link"
               to="/problem-difficulties"
-              >管理难度档位</RouterLink
+              >{{ t('管理难度档位') }}</RouterLink
             >
-            <label>知识点（逗号分隔）<input v-model="tags" /></label>
-            <label>先修知识点（逗号分隔）<input v-model="prerequisites" /></label>
+            <label>{{ t('知识点（逗号分隔）') }}<input v-model="tags" /></label>
+            <label>{{ t('先修知识点（逗号分隔）') }}<input v-model="prerequisites" /></label>
           </div>
         </section>
         <section class="admin-real-panel">
-          <h2>题目描述</h2>
+          <h2>{{ t('题目描述') }}</h2>
           <StatementAuthor v-model="statement" publishing />
         </section>
         <section class="admin-real-panel">
-          <h2>公开样例</h2>
+          <h2>{{ t('公开样例') }}</h2>
           <div v-for="(sample, index) in samples" :key="sample.key" class="revision-sample">
             <div class="admin-actions">
-              <strong>样例 {{ index + 1 }}</strong>
-              <button type="button" @click="samples.splice(index, 1)">移除此样例</button>
+              <strong>{{ t('样例 {0}', index + 1) }}</strong>
+              <button type="button" @click="samples.splice(index, 1)">{{ t('移除此样例') }}</button>
             </div>
             <div class="sample-grid">
               <label
-                >样例输入
+                >{{ t('样例输入') }}
                 <textarea
                   v-model="sample.input.text"
                   :readonly="sample.input.binary !== undefined"
-                  :placeholder="sample.input.binary !== undefined ? '二进制数据' : ''"
+                  :placeholder="sample.input.binary !== undefined ? t('二进制数据') : ''"
                   rows="4"
                 />
               </label>
               <label
-                >样例输出
+                >{{ t('样例输出') }}
                 <textarea
                   v-model="sample.output.text"
                   :readonly="sample.output.binary !== undefined"
-                  :placeholder="sample.output.binary !== undefined ? '二进制数据' : ''"
+                  :placeholder="sample.output.binary !== undefined ? t('二进制数据') : ''"
                   rows="4"
                 />
               </label>
             </div>
           </div>
           <button type="button" :disabled="samples.length >= 10" @click="addSample">
-            添加样例
+            {{ t('添加样例') }}
           </button>
         </section>
       </fieldset>
       <ProblemAuthoringReview :statement="statement" :samples="reviewSamples" />
       <section class="admin-real-panel">
-        <h2>判题配置</h2>
-        <p>{{ editor.case_count }} 个隐藏测试点。当前版本的运行限额如下。</p>
+        <h2>{{ t('判题配置') }}</h2>
+        <p>{{ t('{0} 个隐藏测试点。当前版本的运行限额如下。', editor.case_count) }}</p>
         <ProblemJudgingSettings v-model="languages" :disabled="!editable" />
         <ul>
           <li v-for="{ language, run } in limits" :key="language">
-            {{ language }} · CPU {{ run.cpu_time_us / 1000 }} ms · 内存
-            {{ run.memory_bytes / 1048576 }} MiB
+            {{
+              t(
+                '{0} · CPU {1} ms · 内存 {2} MiB',
+                language,
+                run.cpu_time_us / 1000,
+                run.memory_bytes / 1048576,
+              )
+            }}
           </li>
         </ul>
       </section>
       <div class="admin-actions revision-submit">
         <button class="admin-primary" type="submit" :disabled="!editable || !languages.length">
-          {{ busy ? '正在发布…' : '发布新版本' }}
+          {{ busy ? t('正在发布…') : t('发布新版本') }}
         </button>
       </div>
     </form>

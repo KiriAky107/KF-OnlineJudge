@@ -1,12 +1,14 @@
+import { t } from '../i18n/index.ts'
+import { computed } from 'vue'
 import type { components } from '../api/generated/schema'
 
 export type AccountRole = NonNullable<components['schemas']['CurrentUser']['role']>
-export const roleLabels: Record<AccountRole, string> = {
-  user: '普通用户',
-  problem_admin: '出题管理员',
-  admin: '普通管理员',
-  super_admin: '最高管理员',
-}
+export const roleLabels = computed<Record<AccountRole, string>>(() => ({
+  user: t('普通用户'),
+  problem_admin: t('出题管理员'),
+  admin: t('普通管理员'),
+  super_admin: t('最高管理员'),
+}))
 
 export function canOpenSection(role: AccountRole | undefined, section: string) {
   if (!role || role === 'user') return false

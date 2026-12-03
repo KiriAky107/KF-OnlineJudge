@@ -1,3 +1,5 @@
+import { t } from '../i18n/index.ts'
+import { computed } from 'vue'
 export type ReviewCandidate = {
   submission_id: string
   created_at: string
@@ -20,15 +22,18 @@ export function defaultReviewCandidate(items: ReviewCandidate[], current: Review
 }
 export function reviewNotice(sameVersion: boolean, sameLanguage: boolean): string {
   return [
-    !sameVersion ? '题目版本不同，测试数据和限制可能变化。' : '',
-    !sameLanguage ? '语言不同，运行环境可能变化。' : '',
-    '以下仅展示记录与源码差异；判定和耗时变化不证明某处修改导致通过或性能提升。',
+    !sameVersion ? t('题目版本不同，测试数据和限制可能变化。') : '',
+    !sameLanguage ? t('语言不同，运行环境可能变化。') : '',
+    t('以下仅展示记录与源码差异；判定和耗时变化不证明某处修改导致通过或性能提升。'),
   ]
     .filter(Boolean)
     .join(' ')
 }
-export const comparisonCaseLabels = {
-  less: '左侧小于右侧',
-  equal: '左右相等',
-  greater: '左侧大于右侧',
-} as const
+export const comparisonCaseLabels = computed(
+  () =>
+    ({
+      less: t('左侧小于右侧'),
+      equal: t('左右相等'),
+      greater: t('左侧大于右侧'),
+    }) as const,
+)

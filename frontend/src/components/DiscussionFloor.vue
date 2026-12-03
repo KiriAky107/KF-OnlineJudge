@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useFeedback } from '../i18n/feedback'
+import { t } from '../i18n'
 import { ref, watch } from 'vue'
 import { ArrowDown, ArrowUp } from '@element-plus/icons-vue'
 import {
@@ -21,7 +23,7 @@ const target = ref<DiscussionComment>()
 const replies = ref<CommentsPage>()
 const offset = ref(0)
 const reload = ref(0)
-const error = ref('')
+const error = useFeedback()
 
 watch([expanded, offset, reload], async ([open, start], _, cleanup) => {
   const request = new AbortController()
@@ -33,7 +35,7 @@ watch([expanded, offset, reload], async ([open, start], _, cleanup) => {
     const data = await listComments(props.postId, start, request.signal, props.floor.id)
     if (!request.signal.aborted) replies.value = data
   } catch (cause) {
-    if (!request.signal.aborted) error.value = errorText(cause)
+    if (!request.signal.aborted) error.value = () => errorText(cause)
   }
 })
 
@@ -82,19 +84,19 @@ function hiddenReply() {
         size="small"
         :icon="expanded ? ArrowUp : ArrowDown"
         :aria-expanded="expanded"
-        :aria-label="`${expanded ? '收起' : '展开'} ${floor.reply_count} 条回复`"
+        :aria-label="t('{0} {1} 条回复', expanded ? t('收起') : t('展开'), floor.reply_count)"
         @click="toggle"
       >
-        {{ floor.reply_count }} 条回复
+        {{ t('{0} 条回复', floor.reply_count) }}
       </el-button>
     </DiscussionCommentEntry>
-    <section v-if="expanded || target" class="floor-replies" aria-label="楼内回复">
+    <section v-if="expanded || target" class="floor-replies" :aria-label="t('楼内回复')">
       <template v-if="expanded">
-        <h3>楼内回复</h3>
+        <h3>{{ t('楼内回复') }}</h3>
         <p v-if="error" role="alert">
-          {{ error }} <el-button link @click="reload++">重试</el-button>
+          {{ error }} <el-button link @click="reload++">{{ t('重试') }}</el-button>
         </p>
-        <p v-else-if="!replies" role="status">正在加载回复…</p>
+        <p v-else-if="!replies" role="status">{{ t('正在加载回复…') }}</p>
         <template v-else>
           <DiscussionCommentEntry
             v-for="(item, index) in replies.items"
@@ -113,9 +115,9 @@ function hiddenReply() {
         v-if="target && user"
         :key="target.id"
         :creation-scope="JSON.stringify([user.id, postId, target.id])"
-        :body-label="'回复 @' + (target.author_nickname ?? target.author_name)"
+        :body-label="t('回复 @') + (target.author_nickname ?? target.author_name)"
         :save="reply"
-        submit-label="发布回复"
+        :submit-label="t('发布回复')"
         cancelable
         @cancel="target = undefined"
       />

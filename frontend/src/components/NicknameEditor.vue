@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { showActionError } from '../lib/actionError'
 import { ref } from 'vue'
 import { useSession } from '../composables/useSession'
@@ -23,17 +24,20 @@ async function save() {
 }
 </script>
 <template>
-  <button v-if="!editing" class="text-link edit-name" @click="edit">修改昵称</button>
+  <button v-if="!editing" class="text-link edit-name" @click="edit">{{ t('修改昵称') }}</button>
   <form v-else class="nickname-form" @submit.prevent="save">
     <label
-      >展示昵称<input
+      >{{ t('展示昵称')
+      }}<input
         v-model="draft"
         maxlength="40"
         autocomplete="nickname"
-        placeholder="留空时展示账号"
+        :placeholder="t('留空时展示账号')"
     /></label>
-    <el-button native-type="submit" size="small" type="primary" :loading="busy">保存昵称</el-button>
-    <el-button size="small" :disabled="busy" @click="editing = false">取消</el-button>
+    <el-button native-type="submit" size="small" type="primary" :loading="busy">{{
+      t('保存昵称')
+    }}</el-button>
+    <el-button size="small" :disabled="busy" @click="editing = false">{{ t('取消') }}</el-button>
   </form>
 </template>
 <style scoped>

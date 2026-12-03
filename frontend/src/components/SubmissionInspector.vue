@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useFeedback } from '../i18n/feedback'
+import { t } from '../i18n'
 import { showActionError } from '../lib/actionError'
 import LoginPrompt from '../components/LoginPrompt.vue'
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -34,21 +36,23 @@ const sourceTheme = computed(
       choices.appearance === 'site' ? siteTheme.value : choices.appearance
     ],
 )
-const compilationLabels: Record<components['schemas']['CompilationStatus'], string> = {
-  succeeded: '成功',
-  compilation_error: '失败',
-  compilation_limit: '资源超限',
-  cancelled: '已取消',
-  system_error: '系统错误',
-}
+const compilationLabels = computed<Record<components['schemas']['CompilationStatus'], string>>(
+  () => ({
+    succeeded: t('成功'),
+    compilation_error: t('失败'),
+    compilation_limit: t('资源超限'),
+    cancelled: t('已取消'),
+    system_error: t('系统错误'),
+  }),
+)
 const id = computed(() => props.submissionId)
 const session = useSession()
 const submission = ref<components['schemas']['SubmissionDetail'] | null>(null)
-const error = ref('')
-const notice = ref('')
+const error = useFeedback()
+const notice = useFeedback()
 const source = ref<string | null>(null)
 const sourceError = ref('')
-const copyStatus = ref('')
+const copyStatus = useFeedback()
 const cancelling = ref(false)
 const sourceBusy = ref(false)
 let request = new AbortController()
@@ -84,7 +88,7 @@ function reset() {
   copyStatus.value = ''
   cancelling.value = sourceBusy.value = false
   if (!session.user.value) {
-    error.value = '请登录后读取个人提交。'
+    error.value = () => t('请登录后读取个人提交。')
     return
   }
   const submissionId = props.submissionId
@@ -115,11 +119,11 @@ function reset() {
           request = new AbortController()
         }
         source.value = null
-        error.value = errorText(cause)
+        error.value = () => errorText(cause)
       }
     },
     exhausted: () => {
-      if (current === generation) notice.value = '自动刷新已暂停，可手动刷新状态。'
+      if (current === generation) notice.value = () => t('自动刷新已暂停，可手动刷新状态。')
     },
   })
   visibility()
@@ -144,7 +148,7 @@ async function cancel() {
       }),
     )
     if (current === generation) {
-      notice.value = '取消已受理，等待执行停止与清理确认。'
+      notice.value = () => t('取消已受理，等待执行停止与清理确认。')
       poll?.start()
     }
   } catch (cause) {
@@ -178,9 +182,9 @@ async function copySource() {
   const current = generation
   try {
     await navigator.clipboard.writeText(source.value)
-    if (current === generation) copyStatus.value = '已复制源码。'
+    if (current === generation) copyStatus.value = () => t('已复制源码。')
   } catch {
-    if (current === generation) copyStatus.value = '请在源码区域选中并复制。'
+    if (current === generation) copyStatus.value = () => t('请在源码区域选中并复制。')
   }
 }
 watch([() => props.submissionId, () => props.evaluationId, () => session.user.value?.id], reset, {
@@ -196,11 +200,11 @@ onBeforeUnmount(() => {
 })
 </script>
 <template>
-  <article class="submission-layout" aria-label="提交详情">
-    <LoginPrompt v-if="!session.user.value">登录后查看提交详情</LoginPrompt>
+  <article class="submission-layout" :aria-label="t('提交详情')">
+    <LoginPrompt v-if="!session.user.value">{{ t('登录后查看提交详情') }}</LoginPrompt>
     <p v-else-if="error" class="submission-feedback" role="alert">
       {{ error }}
-      <el-button size="small" @click="refresh">重试</el-button>
+      <el-button size="small" @click="refresh">{{ t('重试') }}</el-button>
     </p>
     <p v-if="notice" class="submission-feedback" role="status">{{ notice }}</p>
 
@@ -217,45 +221,47 @@ onBeforeUnmount(() => {
                 :language="submission.language"
               />
             </component>
-            <p v-if="cases.length">{{ passedCases }} / {{ cases.length }} 个已执行测试点通过</p>
+            <p v-if="cases.length">
+              {{ t('{0} / {1} 个已执行测试点通过', passedCases, cases.length) }}
+            </p>
           </div>
           <div class="submission-actions">
-            <el-button size="small" @click="refresh">刷新状态</el-button>
+            <el-button size="small" @click="refresh">{{ t('刷新状态') }}</el-button>
             <el-button
               v-if="submission.owned && !evaluationId && !terminal"
               size="small"
               :loading="cancelling"
               @click="cancel"
-              >取消评测</el-button
+              >{{ t('取消评测') }}</el-button
             >
             <RouterLink
               v-if="embedded"
               class="el-button el-button--small"
               :to="'/submissions/' + id"
             >
-              打开完整详情
+              {{ t('打开完整详情') }}
             </RouterLink>
           </div>
         </div>
         <dl class="submission-facts">
           <div v-if="!submission.owned">
-            <dt>提交账号</dt>
+            <dt>{{ t('提交账号') }}</dt>
             <dd>{{ submission.submitter }}</dd>
           </div>
           <div>
-            <dt>语言</dt>
+            <dt>{{ t('语言') }}</dt>
             <dd>{{ languageLabels[editorLanguages[submission.language]] }}</dd>
           </div>
           <div>
-            <dt>运行 CPU 时间</dt>
+            <dt>{{ t('运行 CPU 时间') }}</dt>
             <dd>{{ cpuTime(submission.result?.cpu_time_us) }}</dd>
           </div>
           <div>
-            <dt>运行内存峰值</dt>
+            <dt>{{ t('运行内存峰值') }}</dt>
             <dd>{{ memory(submission.result?.memory_peak_bytes) }}</dd>
           </div>
           <div>
-            <dt>提交时间</dt>
+            <dt>{{ t('提交时间') }}</dt>
             <dd>
               <time :datetime="submission.created_at">{{
                 displayTime(submission.created_at)
@@ -264,13 +270,15 @@ onBeforeUnmount(() => {
           </div>
         </dl>
         <div class="submission-links">
-          <RouterLink :to="'/problems/' + submission.problem_version_id">返回题目版本</RouterLink>
-          <RouterLink v-if="!embedded" to="/submissions">个人提交</RouterLink>
+          <RouterLink :to="'/problems/' + submission.problem_version_id">{{
+            t('返回题目版本')
+          }}</RouterLink>
+          <RouterLink v-if="!embedded" to="/submissions">{{ t('个人提交') }}</RouterLink>
           <RouterLink
             v-if="submission.owned && !embedded && !evaluationId"
             :to="{ path: '/trainings/assistant', query: { submission: id } }"
           >
-            针对这次提交答疑
+            {{ t('针对这次提交答疑') }}
           </RouterLink>
           <RouterLink
             v-if="submission.owned && !embedded && !evaluationId"
@@ -279,7 +287,7 @@ onBeforeUnmount(() => {
               query: { submission: id, purpose: 'submission_review' },
             }"
           >
-            复盘这次提交
+            {{ t('复盘这次提交') }}
           </RouterLink>
         </div>
       </section>
@@ -289,10 +297,14 @@ onBeforeUnmount(() => {
         class="submission-compiler"
       >
         <header>
-          <h2>编译器返回</h2>
+          <h2>{{ t('编译器返回') }}</h2>
           <span v-if="submission.result">
-            {{ preparationName(submission.language) }}状态：{{
-              compilationLabels[submission.result.compilation_status]
+            {{
+              t(
+                '{0}状态：{1}',
+                preparationName(submission.language),
+                compilationLabels[submission.result.compilation_status],
+              )
             }}
           </span>
         </header>
@@ -306,14 +318,14 @@ onBeforeUnmount(() => {
             data-testid="compiler-diagnostics"
             >{{ submission.result.diagnostics }}</pre>
           <p v-if="submission.result.diagnostics_truncated">
-            {{ preparationName(submission.language) }}诊断已截断。
+            {{ t('{0}诊断已截断。', preparationName(submission.language)) }}
           </p>
           <p v-if="!submission.result.cleanup_complete" role="alert">
-            资源清理未确认，服务保留该任务并隔离容量。
+            {{ t('资源清理未确认，服务保留该任务并隔离容量。') }}
           </p>
         </template>
       </section>
-      <p v-else-if="terminal" class="submission-feedback">本次提交没有执行报告。</p>
+      <p v-else-if="terminal" class="submission-feedback">{{ t('本次提交没有执行报告。') }}</p>
 
       <SubmissionPerformance
         v-if="!evaluationId && terminal && submission.verdict === 'accepted'"
@@ -323,8 +335,8 @@ onBeforeUnmount(() => {
       <PanelCard
         v-if="cases.length"
         class="submission-section"
-        title="测试点详情"
-        :subtitle="'已通过 ' + passedCases + ' / ' + cases.length"
+        :title="t('测试点详情')"
+        :subtitle="t('已通过 {0} / {1}', passedCases, cases.length)"
       >
         <ol class="submission-cases" data-testid="submission-cases">
           <li
@@ -333,7 +345,7 @@ onBeforeUnmount(() => {
             class="case-tile"
             :data-verdict="row.verdict"
           >
-            <span class="case-number">测试点 {{ row.position + 1 }}</span>
+            <span class="case-number">{{ t('测试点 {0}', row.position + 1) }}</span>
             <JudgementStatus state="finished" :verdict="row.verdict" plain />
             <dl class="case-facts">
               <div>
@@ -341,7 +353,7 @@ onBeforeUnmount(() => {
                 <dd>{{ cpuTime(row.cpu_time_us) }}</dd>
               </div>
               <div>
-                <dt>内存</dt>
+                <dt>{{ t('内存') }}</dt>
                 <dd>{{ memory(row.memory_peak_bytes) }}</dd>
               </div>
             </dl>
@@ -351,17 +363,19 @@ onBeforeUnmount(() => {
 
       <PanelCard
         class="submission-section"
-        title="提交源码"
+        :title="t('提交源码')"
         :subtitle="languageLabels[editorLanguages[submission.language]]"
         data-testid="submission-source"
       >
         <template #actions>
-          <el-button v-if="source !== null" size="small" @click="copySource">复制源码</el-button>
+          <el-button v-if="source !== null" size="small" @click="copySource">{{
+            t('复制源码')
+          }}</el-button>
         </template>
         <p v-if="copyStatus" role="status">{{ copyStatus }}</p>
-        <p v-if="sourceBusy" role="status">正在读取源码…</p>
+        <p v-if="sourceBusy" role="status">{{ t('正在读取源码…') }}</p>
         <p v-if="sourceError" role="alert">
-          {{ sourceError }} <el-button size="small" @click="readSource">重试</el-button>
+          {{ sourceError }} <el-button size="small" @click="readSource">{{ t('重试') }}</el-button>
         </p>
         <SubmissionReview
           v-if="submission.owned && !evaluationId"
@@ -383,7 +397,7 @@ onBeforeUnmount(() => {
         </div>
       </PanelCard>
     </template>
-    <p v-else-if="!error" class="submission-feedback" role="status">正在读取提交…</p>
+    <p v-else-if="!error" class="submission-feedback" role="status">{{ t('正在读取提交…') }}</p>
   </article>
 </template>
 

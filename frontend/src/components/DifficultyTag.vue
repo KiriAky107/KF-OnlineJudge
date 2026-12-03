@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { difficultyName } from '../lib/presentation'
+import { t } from '../i18n'
 import type { components } from '../api/generated/schema'
 defineProps<{
   value: string
@@ -11,11 +13,11 @@ defineProps<{
     :style="level ? { '--difficulty-color': level.color } : undefined"
     :data-custom="level ? true : undefined"
     :class="{
-      'difficulty-easy': value === '入门' || value === '简单',
-      'difficulty-medium': value === '中等',
-      'difficulty-hard': value === '困难',
+      'difficulty-easy': value === t('入门') || value === t('简单'),
+      'difficulty-medium': value === t('中等'),
+      'difficulty-hard': value === t('困难'),
     }"
-    >{{ level?.label ?? value }}</span
+    >{{ level ? difficultyName(level) : value }}</span
   >
 </template>
 

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useFeedback } from '../i18n/feedback'
+import { t } from '../i18n'
 import AccountAvatar from '../components/AccountAvatar.vue'
 import AccountName from '../components/AccountName.vue'
 import { ref, watch } from 'vue'
@@ -13,7 +15,7 @@ const search = ref('')
 const order = ref<'solved' | 'rating'>('solved')
 const offset = ref(0)
 const page = ref<components['schemas']['RankingPage']>()
-const error = ref('')
+const error = useFeedback()
 
 watch(
   [order, search],
@@ -36,7 +38,7 @@ watch(
         )
         if (!controller.signal.aborted) page.value = result
       } catch (cause) {
-        if (!controller.signal.aborted) error.value = errorText(cause)
+        if (!controller.signal.aborted) error.value = () => errorText(cause)
       }
     }
     const timer = setTimeout(load, previous.length && search !== previous[1] ? 200 : 0)
@@ -49,17 +51,17 @@ watch(
 )
 </script>
 <template>
-  <PageHeading title="总排名" />
-  <section class="panel panel-body" aria-label="排行榜">
+  <PageHeading :title="t('总排名')" />
+  <section class="panel panel-body" :aria-label="t('排行榜')">
     <div class="filters">
-      <el-radio-group v-model="order" aria-label="榜单排序">
-        <el-radio-button value="solved">过题数</el-radio-button>
-        <el-radio-button value="rating">竞赛积分</el-radio-button>
+      <el-radio-group v-model="order" :aria-label="t('榜单排序')">
+        <el-radio-button value="solved">{{ t('过题数') }}</el-radio-button>
+        <el-radio-button value="rating">{{ t('竞赛积分') }}</el-radio-button>
       </el-radio-group>
       <el-input
         v-model="search"
-        placeholder="搜索用户"
-        aria-label="搜索排名用户"
+        :placeholder="t('搜索用户')"
+        :aria-label="t('搜索排名用户')"
         :maxlength="24"
         clearable
       >
@@ -67,15 +69,15 @@ watch(
       </el-input>
     </div>
     <p v-if="error" role="alert">{{ error }}</p>
-    <p v-else-if="!page" role="status">正在读取排名…</p>
+    <p v-else-if="!page" role="status">{{ t('正在读取排名…') }}</p>
     <template v-else>
-      <el-table :data="page.items" stripe empty-text="没有找到用户">
-        <el-table-column label="排名" width="80" align="center">
+      <el-table :data="page.items" stripe :empty-text="t('没有找到用户')">
+        <el-table-column :label="t('排名')" width="80" align="center">
           <template #default="{ row }"
             ><span class="number-medal" :class="'top-' + row.rank">{{ row.rank }}</span></template
           >
         </el-table-column>
-        <el-table-column label="用户" min-width="160">
+        <el-table-column :label="t('用户')" min-width="160">
           <template #default="{ row }">
             <RouterLink :to="'/users/' + row.username" class="user-inline table-link">
               <AccountAvatar
@@ -86,10 +88,10 @@ watch(
             </RouterLink>
           </template>
         </el-table-column>
-        <el-table-column label="通过题目" prop="solved" width="110" align="right" />
-        <el-table-column label="总提交" prop="submissions" width="100" align="right" />
-        <el-table-column label="竞赛积分" width="110" align="right">
-          <template #default="{ row }">{{ row.rating ?? '未定级' }}</template>
+        <el-table-column :label="t('通过题目')" prop="solved" width="110" align="right" />
+        <el-table-column :label="t('总提交')" prop="submissions" width="100" align="right" />
+        <el-table-column :label="t('竞赛积分')" width="110" align="right">
+          <template #default="{ row }">{{ row.rating ?? t('未定级') }}</template>
         </el-table-column>
       </el-table>
       <DiscussionPager :offset="offset" :next="page.next_offset" @change="offset = $event" />

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useFeedback } from '../i18n/feedback'
+import { t } from '../i18n'
 import AccountAvatar from '../components/AccountAvatar.vue'
 import { ref, watch } from 'vue'
 import { api } from '../api/client'
@@ -8,7 +10,7 @@ import { useSession } from '../composables/useSession'
 const { user } = useSession()
 const props = defineProps<{ username: string }>()
 const profile = ref<components['schemas']['PublicProfile']>()
-const error = ref('')
+const error = useFeedback()
 watch(
   [() => props.username, () => user.value?.id],
   async ([username], _, cleanup) => {
@@ -26,9 +28,9 @@ watch(
       if (!controller.signal.aborted) profile.value = result
     } catch (cause) {
       if (!controller.signal.aborted)
-        error.value =
+        error.value = () =>
           cause instanceof ApiError && cause.status === 404
-            ? '该用户的公开资料不可用。'
+            ? t('该用户的公开资料不可用。')
             : errorText(cause)
     }
   },
@@ -37,7 +39,7 @@ watch(
 </script>
 <template>
   <section class="panel public-profile">
-    <p v-if="profile" class="muted">个人资料</p>
+    <p v-if="profile" class="muted">{{ t('个人资料') }}</p>
     <template v-if="profile"
       ><AccountAvatar
         :username="profile.username"
@@ -48,7 +50,7 @@ watch(
       <p>@{{ profile.username }}</p></template
     >
     <p v-else-if="error" role="alert">{{ error }}</p>
-    <p v-else role="status">正在读取个人资料…</p>
+    <p v-else role="status">{{ t('正在读取个人资料…') }}</p>
   </section>
 </template>
 <style scoped>

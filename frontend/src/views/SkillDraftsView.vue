@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useFeedback } from '../i18n/feedback'
+import { t } from '../i18n'
 import { showActionError } from '../lib/actionError'
 import LoginPrompt from '../components/LoginPrompt.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -20,11 +22,11 @@ type DraftPage = components['schemas']['SkillDraftPage']
 type Skill = components['schemas']['SkillVersionView']
 const MAX_DECLARATION_BYTES = 16_384
 
-const toolNames: Record<string, string> = {
-  submission_history: '读取本人提交记录',
-  source_evidence: '读取本人代码证据',
-  training_candidates: '查询训练候选题',
-}
+const toolNames = computed<Record<string, string>>(() => ({
+  submission_history: t('读取本人提交记录'),
+  source_evidence: t('读取本人代码证据'),
+  training_candidates: t('查询训练候选题'),
+}))
 const key = (tool: Skill['available_tools'][number]) => `${tool.name}:${tool.version}`
 const { user, refresh } = useSession()
 const route = useRoute()
@@ -53,14 +55,14 @@ const selectedTools = computed(() => {
 })
 const busy = ref(false)
 const loading = ref(false)
-const notice = ref('')
+const notice = useFeedback()
 const error = ref('')
 let pageController: AbortController | undefined
 let actionController: AbortController | undefined
 
 function message(cause: unknown) {
   if (cause instanceof ApiError && cause.reason === 'invalid skill declaration')
-    return '请检查声明、参考资料路径及摘要、参数和工具范围。'
+    return t('请检查声明、参考资料路径及摘要、参数和工具范围。')
   return errorText(cause)
 }
 function show(value: Draft) {
@@ -155,7 +157,7 @@ async function create(body: CreateSkillDraft, signal: AbortSignal, owner: string
   const result = await createSkillDraft(body, owner, signal)
   if (signal.aborted) return
   show(result)
-  notice.value = '草稿已创建。'
+  notice.value = () => t('草稿已创建。')
   void load()
 }
 function copy() {
@@ -169,15 +171,15 @@ function importFile(event: Event) {
   element.value = ''
   if (!file) return
   void act(async (signal, owner) => {
-    if (file.size > MAX_DECLARATION_BYTES) throw new Error('请选择不超过 16 KiB 的 JSON 声明。')
+    if (file.size > MAX_DECLARATION_BYTES) throw new Error(t('请选择不超过 16 KiB 的 JSON 声明。'))
     let declaration: unknown
     try {
       declaration = JSON.parse(await file.text())
     } catch {
-      throw new Error('文件不是有效的 JSON。')
+      throw new Error(t('文件不是有效的 JSON。'))
     }
     if (!declaration || typeof declaration !== 'object' || Array.isArray(declaration))
-      throw new Error('JSON 文件须包含一个技能声明对象。')
+      throw new Error(t('JSON 文件须包含一个技能声明对象。'))
     if (signal.aborted) return
     await create({ document: declaration as Document }, signal, owner)
   })
@@ -191,10 +193,10 @@ function save() {
     try {
       settings = JSON.parse(parameters.value)
     } catch {
-      throw new Error('默认参数需使用有效的 JSON。')
+      throw new Error(t('默认参数需使用有效的 JSON。'))
     }
     if (!settings || typeof settings !== 'object' || Array.isArray(settings))
-      throw new Error('默认参数需使用 JSON 对象。')
+      throw new Error(t('默认参数需使用 JSON 对象。'))
     const declaration = {
       ...editor,
       parameters: settings as Record<string, unknown>,
@@ -212,7 +214,7 @@ function save() {
     )
     if (signal.aborted) return
     show(saved)
-    notice.value = '草稿已保存。'
+    notice.value = () => t('草稿已保存。')
     void load()
   })
 }
@@ -290,21 +292,21 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <PageHeading title="技能草稿">
-    <RouterLink class="el-button" to="/trainings/assistant">返回学习助手</RouterLink>
-    <RouterLink class="el-button" to="/trainings/skill-library">技能目录</RouterLink>
+  <PageHeading :title="t('技能草稿')">
+    <RouterLink class="el-button" to="/trainings/assistant">{{ t('返回学习助手') }}</RouterLink>
+    <RouterLink class="el-button" to="/trainings/skill-library">{{ t('技能目录') }}</RouterLink>
   </PageHeading>
   <p v-if="error" role="alert">{{ error }}</p>
   <p v-if="notice" role="status">{{ notice }}</p>
-  <LoginPrompt v-if="!user">登录后编辑自己的草稿</LoginPrompt>
+  <LoginPrompt v-if="!user">{{ t('登录后编辑自己的草稿') }}</LoginPrompt>
   <div v-else class="draft-layout native-form">
-    <PanelCard title="我的草稿" icon="trainings">
+    <PanelCard :title="t('我的草稿')" icon="trainings">
       <template #actions>
-        <el-button type="primary" :disabled="busy" @click="newDraft">新建草稿</el-button>
+        <el-button type="primary" :disabled="busy" @click="newDraft">{{ t('新建草稿') }}</el-button>
       </template>
       <div class="stack">
-        <p v-if="loading" role="status">正在读取草稿…</p>
-        <p v-else-if="!drafts?.items.length" class="small muted">暂无草稿。</p>
+        <p v-if="loading" role="status">{{ t('正在读取草稿…') }}</p>
+        <p v-else-if="!drafts?.items.length" class="small muted">{{ t('暂无草稿。') }}</p>
         <ul v-else class="draft-list">
           <li v-for="item in drafts.items" :key="item.draft_id">
             <button type="button" :disabled="busy" @click="open(item.draft_id)">
@@ -315,10 +317,10 @@ onBeforeUnmount(() => {
             </button>
           </li>
         </ul>
-        <p v-if="drafts?.truncated" class="small muted">显示最近 50 份草稿。</p>
+        <p v-if="drafts?.truncated" class="small muted">{{ t('显示最近 50 份草稿。') }}</p>
         <div v-if="catalog.length" class="stack">
           <label class="field"
-            >官方版本
+            >{{ t('官方版本') }}
             <select v-model="sourceId" :disabled="busy">
               <option v-for="skill in catalog" :key="skill.version_id" :value="skill.version_id">
                 {{ skill.title }} · v{{ skill.release }}
@@ -326,11 +328,13 @@ onBeforeUnmount(() => {
             </select>
           </label>
           <div>
-            <el-button :disabled="busy || !sourceId" @click="copy">复制为私有草稿</el-button>
+            <el-button :disabled="busy || !sourceId" @click="copy">{{
+              t('复制为私有草稿')
+            }}</el-button>
           </div>
         </div>
         <label class="field"
-          >导入技能声明（JSON，最多 16 KiB）
+          >{{ t('导入技能声明（JSON，最多 16 KiB）') }}
           <input
             type="file"
             accept=".json,application/json"
@@ -340,20 +344,22 @@ onBeforeUnmount(() => {
         </label>
       </div>
     </PanelCard>
-    <PanelCard v-if="document" :title="current ? '编辑草稿' : '新建草稿'">
+    <PanelCard v-if="document" :title="current ? t('编辑草稿') : t('新建草稿')">
       <template #actions>
-        <el-button v-if="current" :disabled="busy || unsaved" @click="startTrial"
-          >试用已保存修订</el-button
-        >
-        <el-button v-if="current" :disabled="busy" @click="download">导出已保存 JSON</el-button>
+        <el-button v-if="current" :disabled="busy || unsaved" @click="startTrial">{{
+          t('试用已保存修订')
+        }}</el-button>
+        <el-button v-if="current" :disabled="busy" @click="download">{{
+          t('导出已保存 JSON')
+        }}</el-button>
       </template>
       <form class="stack" @submit.prevent="save">
         <p v-if="current?.source_version_id" class="small muted">
-          复制来源 · {{ current.source_version_id }}
+          {{ t('复制来源 · {0}', current.source_version_id) }}
         </p>
         <fieldset class="stack" :disabled="busy">
           <label class="field"
-            >用途
+            >{{ t('用途') }}
             <select v-model="document.purpose" @change="changePurpose">
               <option v-for="(label, value) in purposes" :key="value" :value="value">
                 {{ label }}
@@ -361,18 +367,24 @@ onBeforeUnmount(() => {
             </select>
           </label>
           <label class="field"
-            >名称<input v-model="document.title" maxlength="80" required
+            >{{ t('名称') }}<input v-model="document.title" maxlength="80" required
           /></label>
           <label class="field"
-            >说明<textarea v-model="document.description" rows="2" maxlength="500" required />
+            >{{ t('说明')
+            }}<textarea v-model="document.description" rows="2" maxlength="500" required />
           </label>
           <label class="field"
-            >教学方法<textarea v-model="document.method" rows="5" maxlength="4000" required />
+            >{{ t('教学方法')
+            }}<textarea v-model="document.method" rows="5" maxlength="4000" required />
           </label>
           <fieldset class="stack reference-editor">
-            <legend>参考资料</legend>
+            <legend>{{ t('参考资料') }}</legend>
             <p class="small muted">
-              最多 4 份。使用 references/名称.md 或 .txt，名称用小写字母、数字、下划线或连字符。
+              {{
+                t(
+                  '最多 4 份。使用 references/名称.md 或 .txt，名称用小写字母、数字、下划线或连字符。',
+                )
+              }}
             </p>
             <div
               v-for="(reference, index) in document.references ?? []"
@@ -380,14 +392,15 @@ onBeforeUnmount(() => {
               class="stack reference-fields"
             >
               <label class="field">
-                资料路径<input v-model="reference.path" maxlength="75" required />
+                {{ t('资料路径') }}<input v-model="reference.path" maxlength="75" required />
               </label>
               <label class="field">
-                资料正文<textarea v-model="reference.content" rows="4" maxlength="3000" required />
+                {{ t('资料正文')
+                }}<textarea v-model="reference.content" rows="4" maxlength="3000" required />
               </label>
               <div>
                 <button type="button" class="el-button" @click="removeReference(index)">
-                  移除资料
+                  {{ t('移除资料') }}
                 </button>
               </div>
             </div>
@@ -398,19 +411,22 @@ onBeforeUnmount(() => {
                 :disabled="(document.references?.length ?? 0) >= 4"
                 @click="addReference"
               >
-                添加参考资料
+                {{ t('添加参考资料') }}
               </button>
             </div>
           </fieldset>
-          <label class="field">许可<input v-model="document.license" maxlength="80" /></label>
           <label class="field"
-            >来源与署名<input v-model="document.attribution" maxlength="256"
+            >{{ t('许可') }}<input v-model="document.license" maxlength="80"
           /></label>
           <label class="field"
-            >默认参数（JSON 对象）<textarea v-model="parameters" rows="4" spellcheck="false" />
+            >{{ t('来源与署名') }}<input v-model="document.attribution" maxlength="256"
+          /></label>
+          <label class="field"
+            >{{ t('默认参数（JSON 对象）')
+            }}<textarea v-model="parameters" rows="4" spellcheck="false" />
           </label>
           <fieldset v-if="selectedTools.length" class="stack">
-            <legend>申请的工具范围</legend>
+            <legend>{{ t('申请的工具范围') }}</legend>
             <label v-for="tool in selectedTools" :key="key(tool)" class="check">
               <input v-model="requested" type="checkbox" :value="key(tool)" />
               {{ toolNames[tool.name] ?? tool.name }}
@@ -418,8 +434,10 @@ onBeforeUnmount(() => {
           </fieldset>
         </fieldset>
         <div>
-          <el-button native-type="submit" type="primary" :loading="busy">保存草稿</el-button>
-          <span v-if="unsaved" class="small muted">保存修改后可试用这次修订。</span>
+          <el-button native-type="submit" type="primary" :loading="busy">{{
+            t('保存草稿')
+          }}</el-button>
+          <span v-if="unsaved" class="small muted">{{ t('保存修改后可试用这次修订。') }}</span>
         </div>
       </form>
       <SkillDraftPublication

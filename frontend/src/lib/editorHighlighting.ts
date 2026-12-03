@@ -1,5 +1,13 @@
+import { t } from '../i18n/index.ts'
+
 export const editorThemePresets = {
-  'github-classic': { label: 'GitHub 经典', light: 'github-light', dark: 'github-dark' },
+  'github-classic': {
+    get label() {
+      return t('GitHub 经典')
+    },
+    light: 'github-light',
+    dark: 'github-dark',
+  },
   vscode: { label: 'VS Code', light: 'light-plus', dark: 'dark-plus' },
   github: { label: 'GitHub Default', light: 'github-light-default', dark: 'github-dark-default' },
   'atom-one': { label: 'Atom One', light: 'one-light', dark: 'one-dark-pro' },

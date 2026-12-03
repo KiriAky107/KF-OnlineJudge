@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import { useFeedback } from '../i18n/feedback'
+import { locale, t } from '../i18n'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { difficultyLabels, passRate } from '../lib/presentation'
+import { difficultyName, difficultyLabels, passRate } from '../lib/presentation'
 import { api } from '../api/client'
 import type { components } from '../api/generated/schema'
 import { errorText, unwrap } from '../api/transport'
@@ -11,7 +13,9 @@ import PanelCard from '../components/PanelCard.vue'
 
 type Problem = components['schemas']['CatalogProblem']
 type Difficulty = NonNullable<Problem['difficulty']>
-const difficultyOptions = Object.entries(difficultyLabels) as [Difficulty, string][]
+const difficultyOptions = computed(
+  () => Object.entries(difficultyLabels.value) as [Difficulty, string][],
+)
 const items = ref<Problem[]>([])
 const search = ref('')
 const difficulty = ref<string>()
@@ -38,7 +42,7 @@ const scoreLevels = computed(() => {
   }
   return [...published.values()].sort((a, b) => a.score - b.score)
 })
-const error = ref('')
+const error = useFeedback()
 const busy = ref(false)
 const next = ref<string | null>(null)
 const current = ref<string | undefined>()
@@ -48,15 +52,15 @@ let generation = 0
 
 const tags = computed(() =>
   [...new Set(items.value.flatMap((problem) => problem.tags ?? []))].sort((a, b) =>
-    a.localeCompare(b, 'zh-CN'),
+    a.localeCompare(b, locale.value),
   ),
 )
 const distribution = computed(() => {
   const counts = { easy: 0, medium: 0, hard: 0, unrated: 0 }
   for (const item of items.value) counts[item.difficulty ?? 'unrated']++
   return [
-    ...difficultyOptions.map(([key, label]) => ({ label, count: counts[key], color: key })),
-    { label: '未标注', count: counts.unrated, color: 'unrated' },
+    ...difficultyOptions.value.map(([key, label]) => ({ label, count: counts[key], color: key })),
+    { label: t('未标注'), count: counts.unrated, color: 'unrated' },
   ]
 })
 
@@ -89,7 +93,7 @@ async function load(after?: string) {
     next.value = page.next_after
   } catch (cause) {
     if (epoch === generation) {
-      error.value = errorText(cause)
+      error.value = () => errorText(cause)
       items.value = []
       next.value = null
     }
@@ -109,15 +113,18 @@ function back() {
 function chooseTag(value: string) {
   tag.value = tag.value === value ? undefined : value
 }
-const verdictLabels = [
-  ['accepted', 'AC', 'Accepted', 'success'],
-  ['wrong_answer', 'WA', 'Wrong Answer', 'danger'],
-  ['compilation_error', 'CE', 'Compilation Error', 'warning'],
-  ['runtime_error', 'RE', 'Runtime Error', 'danger'],
-  ['time_limit_exceeded', 'TLE', 'Time Limit Exceeded', 'warning'],
-  ['memory_limit_exceeded', 'MLE', 'Memory Limit Exceeded', 'warning'],
-  ['output_limit_exceeded', 'OLE', 'Output Limit Exceeded', 'warning'],
-] as const
+const verdictLabels = computed(
+  () =>
+    [
+      ['accepted', 'AC', t('通过'), 'success'],
+      ['wrong_answer', 'WA', t('答案错误'), 'danger'],
+      ['compilation_error', 'CE', t('编译错误'), 'warning'],
+      ['runtime_error', 'RE', t('运行错误'), 'danger'],
+      ['time_limit_exceeded', 'TLE', t('运行超时'), 'warning'],
+      ['memory_limit_exceeded', 'MLE', t('内存超限'), 'warning'],
+      ['output_limit_exceeded', 'OLE', t('输出超限'), 'warning'],
+    ] as const,
+)
 
 function pointAt(row: Problem) {
   pointedVersion.value = row.version_id
@@ -165,58 +172,58 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <PageHeading title="题库" />
+  <PageHeading :title="t('题库')" />
   <div class="catalog">
-    <PanelCard title="题目列表" icon="problems">
+    <PanelCard :title="t('题目列表')" icon="problems">
       <div class="catalog-search">
         <el-input
           v-model="search"
-          placeholder="搜索题号或题目"
-          aria-label="搜索题目"
+          :placeholder="t('搜索题号或题目')"
+          :aria-label="t('搜索题目')"
           :maxlength="80"
           clearable
         />
         <label class="catalog-tag-toggle"
-          ><input v-model="showTags" type="checkbox" />显示标签</label
+          ><input v-model="showTags" type="checkbox" />{{ t('显示标签') }}</label
         >
       </div>
-      <div class="catalog-filters" role="group" aria-label="按难度筛选">
-        <span class="muted">难度</span>
+      <div class="catalog-filters" role="group" :aria-label="t('按难度筛选')">
+        <span class="muted">{{ t('难度') }}</span>
         <el-button
           size="small"
           :type="difficulty === undefined ? 'primary' : 'default'"
           :aria-pressed="difficulty === undefined"
           @click="difficulty = undefined"
-          >全部</el-button
+          >{{ t('全部') }}</el-button
         >
         <el-button
-          v-for="{ key, label } in levels"
-          :key="key"
+          v-for="level in levels"
+          :key="level.key"
           size="small"
-          :type="difficulty === key ? 'primary' : 'default'"
-          :aria-pressed="difficulty === key"
-          @click="difficulty = key"
-          >{{ label }}</el-button
+          :type="difficulty === level.key ? 'primary' : 'default'"
+          :aria-pressed="difficulty === level.key"
+          @click="difficulty = level.key"
+          >{{ difficultyName(level) }}</el-button
         >
         <el-tag v-if="tag" closable @close="tag = undefined">{{ tag }}</el-tag>
       </div>
       <p v-if="error" role="alert">
-        {{ error }} <el-button size="small" @click="load(current)">重试</el-button>
+        {{ error }} <el-button size="small" @click="load(current)">{{ t('重试') }}</el-button>
       </p>
       <el-table
         :data="items"
         stripe
-        :empty-text="busy ? '正在加载…' : '没有符合条件的题目'"
+        :empty-text="busy ? t('正在加载…') : t('没有符合条件的题目')"
         @cell-mouse-enter="pointAt"
         @cell-mouse-leave="leaveCell"
         @mouseleave="pointedVersion = undefined"
       >
-        <el-table-column prop="slug" label="题号" min-width="156">
+        <el-table-column prop="slug" :label="t('题号')" min-width="156">
           <template #default="{ row }"
             ><span class="mono muted">{{ row.slug }}</span></template
           >
         </el-table-column>
-        <el-table-column label="题目" min-width="160">
+        <el-table-column :label="t('题目')" min-width="160">
           <template #default="{ row }">
             <RouterLink
               :to="'/problems/' + row.version_id"
@@ -228,17 +235,17 @@ onBeforeUnmount(() => {
             </RouterLink>
           </template>
         </el-table-column>
-        <el-table-column label="难度" min-width="125">
+        <el-table-column :label="t('难度')" min-width="125">
           <template #default="{ row }">
             <DifficultyTag
               v-if="row.difficulty"
               :value="difficultyLabels[row.difficulty as Difficulty]"
               :level="row.difficulty_level"
             />
-            <span v-else class="muted">未标注</span>
+            <span v-else class="muted">{{ t('未标注') }}</span>
           </template>
         </el-table-column>
-        <el-table-column v-if="showTags" label="标签" min-width="164">
+        <el-table-column v-if="showTags" :label="t('标签')" min-width="164">
           <template #default="{ row }">
             <div class="catalog-tags">
               <el-button
@@ -253,22 +260,27 @@ onBeforeUnmount(() => {
             </div>
           </template>
         </el-table-column>
-        <el-table-column prop="total_submissions" label="提交总数" width="96" align="right">
+        <el-table-column
+          prop="total_submissions"
+          :label="t('提交总数')"
+          min-width="115"
+          align="right"
+        >
           <template #default="{ row }">
             <span class="tabular">{{ row.total_submissions ?? '—' }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="通过率" min-width="156">
+        <el-table-column :label="t('通过率')" min-width="156">
           <template #default="{ row }">
             <div
               class="pass-rate"
               tabindex="0"
               :aria-label="
                 row.title +
-                '通过率，' +
+                t('通过率，') +
                 (row.judged_submissions > 0
                   ? passRate(row.accepted_submissions, row.judged_submissions).toFixed(1) + '%'
-                  : '暂无评测')
+                  : t('暂无评测'))
               "
               @focus="focusedVersion = row.version_id"
               @blur="focusedVersion = undefined"
@@ -285,24 +297,29 @@ onBeforeUnmount(() => {
                   {{ passRate(row.accepted_submissions, row.judged_submissions).toFixed(1) }}%
                 </span>
               </template>
-              <span v-else class="pass-rate-label muted">暂无评测</span>
+              <span v-else class="pass-rate-label muted">{{ t('暂无评测') }}</span>
             </div>
           </template>
         </el-table-column>
       </el-table>
       <div class="pagination-row">
-        <span aria-live="polite">第 {{ previous.length + 1 }} 页 · {{ items.length }} 道题</span>
-        <el-button :disabled="busy || !previous.length" @click="back">上一页</el-button>
-        <el-button :disabled="busy || !next" @click="forward">下一页</el-button>
+        <span aria-live="polite">{{
+          t('第 {0} 页 · {1} 道题', previous.length + 1, items.length)
+        }}</span>
+        <el-button :disabled="busy || !previous.length" @click="back">{{ t('上一页') }}</el-button>
+        <el-button :disabled="busy || !next" @click="forward">{{ t('下一页') }}</el-button>
       </div>
     </PanelCard>
 
-    <aside class="catalog-side" aria-label="题库概览">
-      <PanelCard :title="activeProblem ? '题目判定分布' : '本页难度'" class="catalog-distribution">
+    <aside class="catalog-side" :aria-label="t('题库概览')">
+      <PanelCard
+        :title="activeProblem ? t('题目判定分布') : t('本页难度')"
+        class="catalog-distribution"
+      >
         <template v-if="activeProblem">
           <p class="distribution-title">{{ activeProblem.title }}</p>
           <template v-if="activeProblem.judged_submissions">
-            <p class="small muted">{{ activeProblem.judged_submissions }} 次有效评测</p>
+            <p class="small muted">{{ t('{0} 次有效评测', activeProblem.judged_submissions) }}</p>
             <div
               v-for="[verdict, label, fullLabel, tone] in verdictLabels"
               :key="verdict"
@@ -332,7 +349,7 @@ onBeforeUnmount(() => {
               </span>
             </div>
           </template>
-          <p v-else class="muted">暂无有效评测</p>
+          <p v-else class="muted">{{ t('暂无有效评测') }}</p>
         </template>
         <template v-else>
           <div
@@ -349,7 +366,7 @@ onBeforeUnmount(() => {
           </div>
         </template>
       </PanelCard>
-      <PanelCard title="本页标签">
+      <PanelCard :title="t('本页标签')">
         <div v-if="tags.length" class="catalog-tags">
           <el-button
             v-for="label in tags"
@@ -361,15 +378,15 @@ onBeforeUnmount(() => {
             >{{ label }}</el-button
           >
         </div>
-        <span v-else class="muted">本页暂无标签</span>
+        <span v-else class="muted">{{ t('本页暂无标签') }}</span>
       </PanelCard>
-      <PanelCard title="难度分">
+      <PanelCard :title="t('难度分')">
         <div v-if="activeProblem" class="score-selection">
           <span>{{ activeProblem.title }}</span>
           <strong v-if="activeProblem.difficulty_level" class="tabular">
             {{ activeProblem.difficulty_level.score }}
           </strong>
-          <span v-else class="muted">未标注</span>
+          <span v-else class="muted">{{ t('未标注') }}</span>
         </div>
         <dl v-if="scoreLevels.length" class="details-list score-list">
           <div v-for="level in scoreLevels" :key="level.key">
@@ -377,7 +394,7 @@ onBeforeUnmount(() => {
             <dd class="tabular">{{ level.score }}</dd>
           </div>
         </dl>
-        <p v-else-if="!activeProblem" class="muted">暂无难度分</p>
+        <p v-else-if="!activeProblem" class="muted">{{ t('暂无难度分') }}</p>
       </PanelCard>
     </aside>
   </div>

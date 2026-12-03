@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useFeedback } from '../i18n/feedback'
+import { t } from '../i18n'
 import { showActionError } from '../lib/actionError'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
@@ -39,32 +41,32 @@ const mode = ref<Diagnostic['mode']>('optimization')
 const requestId = ref('')
 const receiptReview = ref<string>()
 const diagnostic = ref<Diagnostic>()
-const message = ref('')
+const message = useFeedback()
 const lifetime = new AbortController()
 const receiptKey = `kf-oj:public-diagnostic:${props.accountId}:${props.submissionId}`
 const terminal = (item: Diagnostic) => !['queued', 'running', 'cancel_pending'].includes(item.state)
 const active = computed(() => diagnostic.value && !terminal(diagnostic.value))
-const states: Record<Diagnostic['state'], string> = {
-  queued: '等待诊断',
-  running: '正在诊断',
-  cancel_pending: '正在取消，等待清理',
-  cancelled: '已取消',
-  expired: '诊断已超时',
-  unavailable: '诊断不可用',
-  observed: '诊断完成',
-  failed: '诊断运行失败',
-}
-const verdicts: Record<Verdict, string> = {
-  accepted: '通过',
-  wrong_answer: '答案错误',
-  compilation_error: '编译错误',
-  runtime_error: '运行错误',
-  time_limit_exceeded: '运行超时',
-  memory_limit_exceeded: '内存超限',
-  output_limit_exceeded: '输出超限',
-  cancelled: '已取消',
-  system_error: '系统错误',
-}
+const states = computed<Record<Diagnostic['state'], string>>(() => ({
+  queued: t('等待诊断'),
+  running: t('正在诊断'),
+  cancel_pending: t('正在取消，等待清理'),
+  cancelled: t('已取消'),
+  expired: t('诊断已超时'),
+  unavailable: t('诊断不可用'),
+  observed: t('诊断完成'),
+  failed: t('诊断运行失败'),
+}))
+const verdicts = computed<Record<Verdict, string>>(() => ({
+  accepted: t('通过'),
+  wrong_answer: t('答案错误'),
+  compilation_error: t('编译错误'),
+  runtime_error: t('运行错误'),
+  time_limit_exceeded: t('运行超时'),
+  memory_limit_exceeded: t('内存超限'),
+  output_limit_exceeded: t('输出超限'),
+  cancelled: t('已取消'),
+  system_error: t('系统错误'),
+}))
 
 const reviewedEvaluation = computed(() =>
   props.review?.anchor_submission_id === props.submissionId
@@ -140,11 +142,11 @@ const poll = boundedPoll({
       diagnostic.value = undefined
       if (cause.status === 404) remember('')
     }
-    message.value = errorText(cause)
+    message.value = () => errorText(cause)
   },
   exhausted: () => {
     monitoring.value = false
-    message.value = '等待时间已到，可以手动刷新状态。'
+    message.value = () => t('等待时间已到，可以手动刷新状态。')
   },
   interval: 2000,
   maxTime: 200_000,
@@ -170,7 +172,7 @@ async function open(event: Event) {
       }),
     )
     if (!['c17', 'cpp20'].includes(submission.language)) {
-      message.value = '公开样例诊断支持 C17 和 C++20 提交。'
+      message.value = () => t('公开样例诊断支持 C17 和 C++20 提交。')
       return
     }
     const problem = unwrap(
@@ -183,7 +185,7 @@ async function open(event: Event) {
     version.value = submission.problem_version_id
     sampleCount.value = problem.samples.length
   } catch (cause) {
-    if (!signal.aborted) message.value = errorText(cause)
+    if (!signal.aborted) message.value = () => errorText(cause)
   } finally {
     loading.value = false
   }
@@ -299,40 +301,40 @@ onBeforeUnmount(() => {
 
 <template>
   <details v-if="available" class="public-diagnostic" :open="expanded || undefined" @toggle="open">
-    <DisclosureHeading icon="monitor" tone="accent">公开样例诊断</DisclosureHeading>
+    <DisclosureHeading icon="monitor" tone="accent">{{ t('公开样例诊断') }}</DisclosureHeading>
     <div class="diagnostic-body">
-      <p v-if="loading" class="small muted" role="status">正在读取公开样例…</p>
-      <p v-else-if="version && !sampleCount" class="small muted">此版本没有公开样例。</p>
+      <p v-if="loading" class="small muted" role="status">{{ t('正在读取公开样例…') }}</p>
+      <p v-else-if="version && !sampleCount" class="small muted">{{ t('此版本没有公开样例。') }}</p>
       <form
         v-if="sampleCount && !diagnostic && !loading && !monitoring"
         class="diagnostic-form"
         @submit.prevent="start"
       >
         <label class="field">
-          公开样例
+          {{ t('公开样例') }}
           <select v-model.number="ordinal" :disabled="disabled || sending || Boolean(requestId)">
             <option v-for="number in sampleCount" :key="number" :value="number - 1">
-              样例 {{ number }}
+              {{ t('样例 {0}', number) }}
             </option>
           </select>
         </label>
         <label v-if="ubsanAvailable" class="field">
-          诊断方式
+          {{ t('诊断方式') }}
           <select v-model="mode" :disabled="disabled || sending || Boolean(requestId)">
-            <option value="optimization">比较编译优化</option>
-            <option value="ubsan">检查未定义行为（UBSan）</option>
+            <option value="optimization">{{ t('比较编译优化') }}</option>
+            <option value="ubsan">{{ t('检查未定义行为（UBSan）') }}</option>
           </select>
         </label>
         <label class="diagnostic-consent">
           <input v-model="confirmed" type="checkbox" :disabled="disabled || sending" />
-          同意在沙箱中用所选公开样例运行这份提交的源码
+          {{ t('同意在沙箱中用所选公开样例运行这份提交的源码') }}
         </label>
         <div class="diagnostic-actions">
           <el-button native-type="submit" :loading="sending" :disabled="disabled || !confirmed">
-            {{ requestId ? '重试请求' : '运行诊断' }}
+            {{ requestId ? t('重试请求') : t('运行诊断') }}
           </el-button>
           <el-button v-if="requestId && !monitoring" text :disabled="sending" @click="refresh">
-            刷新状态
+            {{ t('刷新状态') }}
           </el-button>
         </div>
       </form>
@@ -343,12 +345,16 @@ onBeforeUnmount(() => {
             : states[diagnostic.state]
         }}
       </p>
-      <section v-if="diagnostic?.state === 'observed'" class="diagnostic-card" aria-label="诊断卡">
-        <h3>诊断卡 · 公开样例 {{ diagnostic.sample_ordinal + 1 }}</h3>
+      <section
+        v-if="diagnostic?.state === 'observed'"
+        class="diagnostic-card"
+        :aria-label="t('诊断卡')"
+      >
+        <h3>{{ t('诊断卡 · 公开样例 {0}', diagnostic.sample_ordinal + 1) }}</h3>
         <div>
-          <h4>已观察</h4>
+          <h4>{{ t('已观察') }}</h4>
           <p v-if="reviewedEvaluation" class="small">
-            原提交评测
+            {{ t('原提交评测') }}
             <JudgementStatus
               :state="reviewedEvaluation.state"
               :verdict="reviewedEvaluation.verdict"
@@ -365,17 +371,23 @@ onBeforeUnmount(() => {
             </div>
           </dl>
           <p v-if="diagnostic.ubsan" class="small">
-            UBSan 运行结果 · {{ verdicts[diagnostic.ubsan.verdict] }}
+            {{ t('UBSan 运行结果 · {0}', verdicts[diagnostic.ubsan.verdict]) }}
           </p>
         </div>
         <div>
-          <h4>待验证线索</h4>
+          <h4>{{ t('待验证线索') }}</h4>
           <p v-if="diagnostic.ubsan?.finding" class="small">
-            {{ diagnosticCategories[diagnostic.ubsan.finding.category] }} · 第
-            {{ diagnostic.ubsan.finding.line }} 行，第 {{ diagnostic.ubsan.finding.column }} 列
+            {{
+              t(
+                '{0} · 第 {1} 行，第 {2} 列',
+                diagnosticCategories[diagnostic.ubsan.finding.category],
+                diagnostic.ubsan.finding.line,
+                diagnostic.ubsan.finding.column,
+              )
+            }}
           </p>
           <p v-if="diagnostic.ubsan?.finding" class="small muted">
-            线索来自程序的标准错误输出，请对照原提交核查。
+            {{ t('线索来自程序的标准错误输出，请对照原提交核查。') }}
           </p>
           <p
             v-else-if="
@@ -383,22 +395,24 @@ onBeforeUnmount(() => {
             "
             class="small"
           >
-            两种优化设置在这个样例上的结果不同。具体原因需要对照源码验证。
+            {{ t('两种优化设置在这个样例上的结果不同。具体原因需要对照源码验证。') }}
           </p>
-          <p v-else class="small muted">本次诊断未定位到具体原因。</p>
+          <p v-else class="small muted">{{ t('本次诊断未定位到具体原因。') }}</p>
         </div>
         <div>
-          <h4>自查办法</h4>
+          <h4>{{ t('自查办法') }}</h4>
           <p v-if="diagnostic.ubsan?.finding" class="small">
-            用该样例手算到报告行，记录运算前的值，核对类型范围和下标边界。
+            {{ t('用该样例手算到报告行，记录运算前的值，核对类型范围和下标边界。') }}
           </p>
-          <p v-else class="small">用该样例手算关键分支，记录中间值并核对题面给出的输出。</p>
+          <p v-else class="small">
+            {{ t('用该样例手算关键分支，记录中间值并核对题面给出的输出。') }}
+          </p>
           <div class="diagnostic-actions">
             <RouterLink v-if="sampleHandoff" :to="sampleHandoff" class="text-link">
-              将样例填入自测
+              {{ t('将样例填入自测') }}
             </RouterLink>
             <RouterLink :to="'/submissions/' + submissionId" class="text-link">
-              查看原提交
+              {{ t('查看原提交') }}
             </RouterLink>
           </div>
         </div>
@@ -419,10 +433,10 @@ onBeforeUnmount(() => {
           :disabled="sending"
           @click="cancel"
         >
-          取消诊断
+          {{ t('取消诊断') }}
         </el-button>
         <el-button v-if="active && !monitoring" text :disabled="sending" @click="refresh">
-          刷新状态
+          {{ t('刷新状态') }}
         </el-button>
         <el-button
           v-if="!active && sampleCount"
@@ -430,7 +444,7 @@ onBeforeUnmount(() => {
           :disabled="disabled || sending"
           @click="reset"
         >
-          再次诊断
+          {{ t('再次诊断') }}
         </el-button>
       </div>
       <p v-if="message" class="small muted" role="status">{{ message }}</p>

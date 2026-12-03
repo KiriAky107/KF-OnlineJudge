@@ -1,6 +1,8 @@
+import type { Message } from '../i18n/messages.ts'
+import { t } from '../i18n/index.ts'
 import { ApiError, RequestTimeoutError, ResponseReadError } from '../api/transport'
 
-const completionReasons = new Map([
+const completionReasons = new Map<string, Message>([
   ['not_configured', '本站未启用语义补全。'],
   ['service_unavailable', '补全服务未就绪。'],
   ['identity service unavailable', '登录服务未就绪。'],
@@ -28,10 +30,10 @@ const completionReasons = new Map([
 
 export function completionReason(reason: string | undefined, status?: number) {
   const message = reason === undefined ? undefined : completionReasons.get(reason)
-  if (message) return message
-  if (status === 401) return '语义补全需要登录。'
-  if (status !== undefined) return `补全请求失败（HTTP ${status}）。`
-  return '补全服务未返回原因。'
+  if (message) return t(message)
+  if (status === 401) return t('语义补全需要登录。')
+  if (status !== undefined) return t('补全请求失败（HTTP {0}）。', status)
+  return t('补全服务未返回原因。')
 }
 
 export function completionHttpError(response: Response, error: unknown) {
@@ -40,15 +42,15 @@ export function completionHttpError(response: Response, error: unknown) {
 }
 
 export function completionTransportError(error: unknown) {
-  if (error instanceof ApiError && error.status === 401) return '缺少有效的补全请求令牌。'
-  if (error instanceof ResponseReadError) return '读取补全响应中断。'
+  if (error instanceof ApiError && error.status === 401) return t('缺少有效的补全请求令牌。')
+  if (error instanceof ResponseReadError) return t('读取补全响应中断。')
   if (
     error instanceof RequestTimeoutError ||
     (error instanceof Error && error.name === 'TimeoutError')
   )
-    return '补全请求超时。'
-  if (error instanceof SyntaxError) return '补全响应格式错误。'
+    return t('补全请求超时。')
+  if (error instanceof SyntaxError) return t('补全响应格式错误。')
   const cause = error instanceof Error ? error.cause : undefined
-  if (cause instanceof TypeError) return '无法连接补全服务。'
-  return '补全请求出错。'
+  if (cause instanceof TypeError) return t('无法连接补全服务。')
+  return t('补全请求出错。')
 }

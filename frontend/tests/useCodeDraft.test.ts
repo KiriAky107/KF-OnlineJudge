@@ -139,11 +139,11 @@ test('pagehide preserves the selected language and keeps problem drafts separate
     version: 1,
     language: 'python',
     drafts: {
-      c: codeTemplates.c,
+      c: codeTemplates.value.c,
       cpp: '// C++ draft',
       python: '# Python draft',
-      java: codeTemplates.java,
-      rust: codeTemplates.rust,
+      java: codeTemplates.value.java,
+      rust: codeTemplates.value.rust,
     },
   })
   assert.equal(env.read('1002')?.drafts.cpp, '// another problem')
@@ -205,7 +205,7 @@ test('old drafts acquire Java without replacing their contents; four languages s
   const draft = env.open('version-a')
   assert.equal(draft.code.value, '# old Python')
   draft.language.value = 'java'
-  assert.equal(draft.code.value, codeTemplates.java)
+  assert.equal(draft.code.value, codeTemplates.value.java)
   draft.code.value = '// Java draft'
   draft.language.value = 'c'
   draft.code.value = '// C draft'
@@ -226,7 +226,7 @@ test('old drafts acquire Java without replacing their contents; four languages s
   }
   const other = env.open('version-b')
   other.language.value = 'java'
-  assert.equal(other.code.value, codeTemplates.java)
+  assert.equal(other.code.value, codeTemplates.value.java)
   other.code.value = '// other version Java'
   other.save()
   assert.equal(env.read('version-a')?.drafts.java, '// Java draft')

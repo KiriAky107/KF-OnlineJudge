@@ -1,6 +1,10 @@
+<script setup lang="ts">
+import { t } from '../i18n'
+</script>
+
 <template>
-  <div class="editor-skeleton" role="status" aria-label="正在加载代码编辑器">
-    <span>正在加载编辑器…</span>
+  <div class="editor-skeleton" role="status" :aria-label="t('正在加载代码编辑器')">
+    <span>{{ t('正在加载编辑器…') }}</span>
     <i v-for="width in [42, 24, 56, 38, 18]" :key="width" :style="{ width: width + '%' }" />
   </div>
 </template>

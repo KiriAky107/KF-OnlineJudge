@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useFeedback } from '../i18n/feedback'
+import { t } from '../i18n'
 import { showActionError } from '../lib/actionError'
 import DisclosureHeading from '../components/DisclosureHeading.vue'
 import { onUnmounted, ref, watch } from 'vue'
@@ -20,8 +22,8 @@ const page = ref<components['schemas']['SkillReportReviewPage'] | null>(null)
 const notes = ref<Record<string, string>>({})
 const loading = ref(false)
 const saving = ref(false)
-const error = ref('')
-const status = ref('')
+const error = useFeedback()
+const status = useFeedback()
 let controller: AbortController | undefined
 
 async function load() {
@@ -44,7 +46,7 @@ async function load() {
     )
     if (!signal.aborted) page.value = result
   } catch (cause) {
-    if (!signal.aborted) error.value = errorText(cause)
+    if (!signal.aborted) error.value = () => errorText(cause)
   } finally {
     if (!signal.aborted) loading.value = false
   }
@@ -66,7 +68,7 @@ async function decide(item: Review, action: Action) {
       }),
     )
     if (signal.aborted) return
-    status.value = result.state === 'confirmed' ? '已确认举报。' : '已记录未采纳。'
+    status.value = () => (result.state === 'confirmed' ? t('已确认举报。') : t('已记录未采纳。'))
     await load()
   } catch (cause) {
     if (!signal.aborted) showActionError(cause)
@@ -86,33 +88,37 @@ onUnmounted(() => controller?.abort())
 </script>
 
 <template>
-  <header class="admin-page-heading"><h1>技能举报</h1></header>
-  <PanelCard title="举报队列" class="native-form">
+  <header class="admin-page-heading">
+    <h1>{{ t('技能举报') }}</h1>
+  </header>
+  <PanelCard :title="t('举报队列')" class="native-form">
     <template #actions>
       <label
-        >状态
+        >{{ t('状态') }}
         <select v-model="state" :disabled="saving">
           <option v-for="(label, value) in skillReportStates" :key="value" :value="value">
             {{ label }}
           </option>
         </select>
       </label>
-      <el-button :disabled="saving" :loading="loading" @click="load">刷新队列</el-button>
+      <el-button :disabled="saving" :loading="loading" @click="load">{{ t('刷新队列') }}</el-button>
     </template>
     <p v-if="error" role="alert">{{ error }}</p>
     <p v-if="status" role="status">{{ status }}</p>
-    <p v-if="loading" role="status">正在读取举报…</p>
-    <p v-else-if="page && !page.items.length">此状态暂无举报。</p>
+    <p v-if="loading" role="status">{{ t('正在读取举报…') }}</p>
+    <p v-else-if="page && !page.items.length">{{ t('此状态暂无举报。') }}</p>
     <details v-for="item in page?.items ?? []" :key="item.report_id" class="report">
       <DisclosureHeading icon="bell" tone="warning">
         {{ item.release_title }} · v{{ item.version }} · {{ skillReportReasons[item.reason] }}
       </DisclosureHeading>
-      <p>提交于 {{ displayTime(item.submitted_at) }}</p>
+      <p>{{ t('提交于 {0}', displayTime(item.submitted_at)) }}</p>
       <p class="report-text">{{ item.details }}</p>
-      <p v-if="item.decision_note" class="report-text">处理说明 · {{ item.decision_note }}</p>
+      <p v-if="item.decision_note" class="report-text">
+        {{ t('处理说明 · {0}', item.decision_note) }}
+      </p>
       <div v-if="item.state === 'pending'" class="stack">
         <label
-          >处理说明
+          >{{ t('处理说明') }}
           <textarea v-model="notes[item.report_id]" :disabled="saving" rows="2" maxlength="500" />
         </label>
         <div>
@@ -120,17 +126,17 @@ onUnmounted(() => controller?.abort())
             type="primary"
             :disabled="saving || !notes[item.report_id]?.trim()"
             @click="decide(item, 'confirm')"
-            >确认举报</el-button
+            >{{ t('确认举报') }}</el-button
           >
           <el-button
             :disabled="saving || !notes[item.report_id]?.trim()"
             @click="decide(item, 'dismiss')"
-            >不采纳</el-button
+            >{{ t('不采纳') }}</el-button
           >
         </div>
       </div>
     </details>
-    <p v-if="page?.truncated">当前队列仅显示 50 条。</p>
+    <p v-if="page?.truncated">{{ t('当前队列仅显示 50 条。') }}</p>
   </PanelCard>
 </template>
 

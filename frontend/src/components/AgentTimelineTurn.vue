@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import type { RouteLocationRaw } from 'vue-router'
 import type { components } from '../api/generated/schema'
 import LearningModelReasoning from './LearningModelReasoning.vue'
@@ -32,12 +33,14 @@ defineProps<{
       :to="'/trainings/' + turn.training_id"
       class="text-link"
     >
-      {{ turn.training_request?.title ?? '打开训练集' }}
+      {{ turn.training_request?.title ?? t('打开训练集') }}
     </RouterLink>
     <RouterLink v-else :to="location" class="text-link">
       {{
         turn.training_request?.title ??
-        (turn.purpose === 'periodic_review' && turn.state === 'succeeded' ? '查看复习题单' : status)
+        (turn.purpose === 'periodic_review' && turn.state === 'succeeded'
+          ? t('查看复习题单')
+          : status)
       }}
     </RouterLink>
     <RouterLink
@@ -45,7 +48,7 @@ defineProps<{
       :to="location"
       class="text-link small"
     >
-      查看复盘依据
+      {{ t('查看复盘依据') }}
     </RouterLink>
   </div>
 </template>

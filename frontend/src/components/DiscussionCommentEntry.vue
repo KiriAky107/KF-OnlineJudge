@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import AccountAvatar from '../components/AccountAvatar.vue'
 import AccountName from '../components/AccountName.vue'
 import { ref } from 'vue'
@@ -56,19 +57,19 @@ async function save(_title: string, body: string, _key: string, signal: AbortSig
           ><AccountName :username="item.author_name" :nickname="item.author_nickname"
         /></RouterLink>
         <span v-if="item.reply_to_name"
-          >回复
+          >{{ t('回复') }}
           <RouterLink :to="'/users/' + item.reply_to_name"
             >@{{ item.reply_to_nickname ?? item.reply_to_name }}</RouterLink
           ></span
         >
         <time :datetime="item.created_at">{{ displayTime(item.created_at) }}</time>
-        <span v-if="item.revision > 1">已编辑</span>
+        <span v-if="item.revision > 1">{{ t('已编辑') }}</span>
       </header>
       <DiscussionEditor
         v-if="editing"
         :initial-body="editing.body"
         :save="save"
-        submit-label="保存评论"
+        :submit-label="t('保存评论')"
         cancelable
         @cancel="editing = undefined"
       />
@@ -77,32 +78,39 @@ async function save(_title: string, body: string, _key: string, signal: AbortSig
         <button
           type="button"
           class="comment-like"
-          :aria-label="`给 ${item.author_nickname ?? item.author_name} 的${item.reply_to_name ? '回复' : '评论'}点赞，当前 ${item.like_count} 个赞`"
+          :aria-label="
+            t(
+              '给 {0} 的{1}点赞，当前 {2} 个赞',
+              item.author_nickname ?? item.author_name,
+              item.reply_to_name ? t('回复') : t('评论'),
+              item.like_count,
+            )
+          "
           :aria-pressed="item.liked"
-          :title="!user ? '登录后点赞' : item.liked ? '取消点赞' : '点赞'"
+          :title="!user ? t('登录后点赞') : item.liked ? t('取消点赞') : t('点赞')"
           :disabled="!user || busy"
           @click="like"
         >
           <UiIcon :name="item.liked ? 'heart-filled' : 'heart'" />{{ item.like_count }}
         </button>
-        <el-button v-if="user" text size="small" :icon="ChatLineRound" @click="emit('reply')"
-          >回复</el-button
-        >
+        <el-button v-if="user" text size="small" :icon="ChatLineRound" @click="emit('reply')">{{
+          t('回复')
+        }}</el-button>
         <slot />
         <el-button
           v-if="user?.id === item.author_id && !editing"
           text
           size="small"
           :icon="EditPen"
-          title="编辑评论"
-          aria-label="编辑评论"
+          :title="t('编辑评论')"
+          :aria-label="t('编辑评论')"
           @click="editing = item"
         />
         <el-popconfirm
           v-if="moderator"
-          :title="item.reply_count ? '隐藏这条主评及其楼内回复？' : '隐藏这条评论？'"
-          confirm-button-text="隐藏"
-          cancel-button-text="取消"
+          :title="item.reply_count ? t('隐藏这条主评及其楼内回复？') : t('隐藏这条评论？')"
+          :confirm-button-text="t('隐藏')"
+          :cancel-button-text="t('取消')"
           @confirm="hide"
         >
           <template #reference
@@ -110,8 +118,8 @@ async function save(_title: string, body: string, _key: string, signal: AbortSig
               text
               size="small"
               :icon="Hide"
-              title="隐藏评论"
-              aria-label="隐藏评论"
+              :title="t('隐藏评论')"
+              :aria-label="t('隐藏评论')"
               :disabled="busy"
           /></template>
         </el-popconfirm>

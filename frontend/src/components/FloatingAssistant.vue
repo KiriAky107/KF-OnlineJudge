@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import {
   computed,
   defineAsyncComponent,
@@ -115,7 +116,7 @@ async function toggle() {
         class="assistant-panel"
         :class="{ 'assistant-panel--positioned': position, dragging }"
         :style="panelStyle"
-        aria-label="学习助手快捷对话"
+        :aria-label="t('学习助手快捷对话')"
         role="dialog"
         tabindex="-1"
         @keydown.esc.stop.prevent="toggle"
@@ -124,8 +125,8 @@ async function toggle() {
           <button
             type="button"
             class="assistant-panel-grip"
-            aria-label="移动学习助手，可使用方向键"
-            title="拖动以移动"
+            :aria-label="t('移动学习助手，可使用方向键')"
+            :title="t('拖动以移动')"
             @pointerdown="startDrag"
             @pointermove="drag"
             @pointerup="stopDrag"
@@ -133,13 +134,22 @@ async function toggle() {
             @lostpointercapture="stopDrag"
             @keydown="moveWithKey"
           >
-            <UiIcon name="assistant" /> 学习助手
+            <UiIcon name="assistant" /> {{ t('学习助手') }}
           </button>
           <div class="assistant-panel-actions">
-            <RouterLink :to="fullPage" aria-label="在完整页面继续对话" title="在完整页面继续对话">
+            <RouterLink
+              :to="fullPage"
+              :aria-label="t('在完整页面继续对话')"
+              :title="t('在完整页面继续对话')"
+            >
               <UiIcon name="expand" />
             </RouterLink>
-            <button type="button" aria-label="收起学习助手" title="收起学习助手" @click="toggle">
+            <button
+              type="button"
+              :aria-label="t('收起学习助手')"
+              :title="t('收起学习助手')"
+              @click="toggle"
+            >
               <UiIcon name="close" />
             </button>
           </div>
@@ -152,10 +162,10 @@ async function toggle() {
         ref="launcher"
         class="assistant-launcher-button"
         type="button"
-        :aria-label="open ? '收起学习助手' : '打开学习助手'"
+        :aria-label="open ? t('收起学习助手') : t('打开学习助手')"
         :aria-expanded="open"
         :aria-controls="open ? dialogId : undefined"
-        :title="open ? '收起学习助手' : '打开学习助手'"
+        :title="open ? t('收起学习助手') : t('打开学习助手')"
         @click="toggle"
       >
         <UiIcon name="assistant" />

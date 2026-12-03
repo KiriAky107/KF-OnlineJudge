@@ -1,16 +1,18 @@
+import { t } from '../i18n/index.ts'
+import { computed } from 'vue'
 import type { components } from './generated/schema'
 
 export type TrainingRankingProfile = NonNullable<
   components['schemas']['LearningParameters']['ranking_profile']
 >
 
-export const trainingRankingLabels: Record<TrainingRankingProfile, string> = {
-  feedback_first: '难度自评优先',
-  unresolved_first: '待巩固知识点优先',
-}
+export const trainingRankingLabels = computed<Record<TrainingRankingProfile, string>>(() => ({
+  feedback_first: t('难度自评优先'),
+  unresolved_first: t('待巩固知识点优先'),
+}))
 
-export const trainingFeedbackRatingLabels = {
-  too_easy: '偏简单',
-  appropriate: '合适',
-  too_hard: '偏难',
-}
+export const trainingFeedbackRatingLabels = computed(() => ({
+  too_easy: t('偏简单'),
+  appropriate: t('合适'),
+  too_hard: t('偏难'),
+}))

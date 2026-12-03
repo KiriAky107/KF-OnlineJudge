@@ -1,3 +1,4 @@
+import { t } from '../i18n/index.ts'
 import type { components } from '../api/generated/schema'
 import type { Language } from './useCodeDraft'
 
@@ -50,9 +51,9 @@ export function languageCapability(problem: ProblemCapability | null, language: 
 }
 
 export function preparationName(language?: WireLanguage) {
-  return language === 'python313' ? '语法检查' : '编译'
+  return language === 'python313' ? t('语法检查') : t('编译')
 }
 
 export function preparingStatus(language?: WireLanguage) {
-  return language === 'python313' ? 'Checking Syntax' : 'Compiling'
+  return t(language === 'python313' ? '语法检查中' : '编译中')
 }

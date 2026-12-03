@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { t } from '../i18n'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import * as monaco from 'monaco-editor/editor/editor.api'
 import 'monaco-editor/editor/contrib/suggest/browser/suggestController'
 import 'monaco-editor/features/bracketMatching/register'
@@ -39,6 +40,8 @@ let scheduleCompletionWarmup: (() => void) | undefined
 ;(
   globalThis as typeof globalThis & { MonacoEnvironment?: { getWorker: () => Worker } }
 ).MonacoEnvironment = { getWorker: () => new EditorWorker() }
+const ariaLabel = computed(() => (props.readOnly ? t('提交源码') : t('代码编辑器')))
+watch(ariaLabel, (value) => editor?.updateOptions({ ariaLabel: value }))
 onMounted(async () => {
   if (!container.value) return
   model = monaco.editor.createModel(props.modelValue, editorLanguage(props.language))
@@ -51,7 +54,7 @@ onMounted(async () => {
     scrollBeyondLastLine: false,
     padding: { top: 18 },
     tabSize: 4,
-    ariaLabel: props.readOnly ? '提交源码' : '代码编辑器',
+    ariaLabel: ariaLabel.value,
     readOnly: props.readOnly,
     domReadOnly: props.readOnly,
     lineNumbersMinChars: 3,
@@ -70,8 +73,9 @@ onMounted(async () => {
       () => props.semanticVersionId,
       (issue) => emit('completionIssue', issue),
     )
-    subscription = editor.onDidChangeModelContent(() => {
-      emit('update:modelValue', editor!.getValue())
+    subscription = editor.onDidChangeModelContent((event) => {
+      // setValue mirrors a prop change, including a freshly localized starter template.
+      if (!event.isFlush) emit('update:modelValue', editor!.getValue())
     })
   }
   try {
@@ -117,7 +121,9 @@ onBeforeUnmount(() => {
 })
 </script>
 <template>
-  <p v-if="highlightFailed" class="editor-error" role="status">正在使用编辑器内置高亮。</p>
+  <p v-if="highlightFailed" class="editor-error" role="status">
+    {{ t('正在使用编辑器内置高亮。') }}
+  </p>
   <div ref="container" class="monaco-container" />
 </template>
 <style scoped>

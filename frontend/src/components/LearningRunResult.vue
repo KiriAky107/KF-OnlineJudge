@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { t } from '../i18n'
+import { computed } from 'vue'
 import DisclosureHeading from './DisclosureHeading.vue'
 import type { components } from '../api/generated/schema'
 import { trainingRankingLabels } from '../api/trainingRanking'
@@ -22,36 +24,42 @@ type Run = components['schemas']['AgentRunView']
 defineProps<{ run: Run; busy: boolean }>()
 defineEmits<{ save: []; cancel: []; refresh: []; feedback: [run: Run] }>()
 
-const labels: Record<Run['state'], string> = {
-  queued: '排队中',
-  running: '执行中',
-  retry_wait: '等待重试',
-  cancel_requested: '正在取消',
-  cancelled: '已取消',
-  succeeded: '已完成',
-  failed: '执行失败',
-}
-const modelIssues: Record<
-  Exclude<NonNullable<components['schemas']['GuidedHelpResult']['model_status']>, 'generated'>,
-  string
-> = {
-  unavailable: '模型服务未返回可用内容。',
-  uncertain: '未能确认模型上次是否返回。',
-  budget_exhausted: '模型调用额度已满。',
-  context_limit: '当前问题和必要证据超出模型上下文预算。',
-  output_limit: '模型输出达到上限。',
-  insufficient_evidence: '缺少生成模型回复所需的记录。',
-  source_model_unavailable: '源码分析需要可用的本机模型。',
-}
-const focusLabels = {
-  wrong_answer: '答案错误',
-  compilation_error: '编译失败',
-  later_accepted: '同版本后次通过',
-}
+const labels = computed<Record<Run['state'], string>>(() => ({
+  queued: t('排队中'),
+  running: t('执行中'),
+  retry_wait: t('等待重试'),
+  cancel_requested: t('正在取消'),
+  cancelled: t('已取消'),
+  succeeded: t('已完成'),
+  failed: t('执行失败'),
+}))
+const modelIssues = computed<
+  Record<
+    Exclude<NonNullable<components['schemas']['GuidedHelpResult']['model_status']>, 'generated'>,
+    string
+  >
+>(() => ({
+  unavailable: t('模型服务未返回可用内容。'),
+  uncertain: t('未能确认模型上次是否返回。'),
+  budget_exhausted: t('模型调用额度已满。'),
+  context_limit: t('当前问题和必要证据超出模型上下文预算。'),
+  output_limit: t('模型输出达到上限。'),
+  insufficient_evidence: t('缺少生成模型回复所需的记录。'),
+  source_model_unavailable: t('源码分析需要可用的本机模型。'),
+}))
+const focusLabels = computed(() => ({
+  wrong_answer: t('答案错误'),
+  compilation_error: t('编译失败'),
+  later_accepted: t('同版本后次通过'),
+}))
 </script>
 
 <template>
-  <article v-if="run.chat || run.review_question" class="chat-reply" aria-label="学习助手回复">
+  <article
+    v-if="run.chat || run.review_question"
+    class="chat-reply"
+    :aria-label="t('学习助手回复')"
+  >
     <div class="chat-reply-content">
       <LearningModelReasoning
         v-if="run.result?.model_hint?.reasoning || run.partial_reasoning"
@@ -80,7 +88,7 @@ const focusLabels = {
       <p v-else-if="run.state === 'failed'" role="alert">
         {{ learningFailure(run.failure_code) }}
       </p>
-      <p v-else-if="run.state === 'cancelled'" role="status">本次提问已取消。</p>
+      <p v-else-if="run.state === 'cancelled'" role="status">{{ t('本次提问已取消。') }}</p>
       <StatementMarkdown
         v-else-if="run.partial_answer && run.state === 'running'"
         class="chat-answer-text streaming-answer"
@@ -95,7 +103,7 @@ const focusLabels = {
           size="small"
           :disabled="busy"
           @click="$emit('cancel')"
-          >停止</el-button
+          >{{ t('停止') }}</el-button
         >
         <el-button
           v-if="!run.result && run.state !== 'cancelled'"
@@ -103,14 +111,14 @@ const focusLabels = {
           size="small"
           :disabled="busy"
           @click="$emit('refresh')"
-          >刷新状态</el-button
+          >{{ t('刷新状态') }}</el-button
         >
       </div>
       <details
         v-if="run.result?.purpose === 'guided_help' && run.result.model_hint"
         class="chat-feedback"
       >
-        <DisclosureHeading icon="chat" tone="muted">反馈</DisclosureHeading>
+        <DisclosureHeading icon="chat" tone="muted">{{ t('反馈') }}</DisclosureHeading>
         <LearningRunFeedback
           :key="run.run_id"
           :run-id="run.run_id"
@@ -123,11 +131,11 @@ const focusLabels = {
   </article>
   <PanelCard
     v-if="!run.chat && (!run.review_question || run.result?.purpose === 'submission_review')"
-    :title="run.review_question ? '复盘依据' : '运行结果'"
+    :title="run.review_question ? t('复盘依据') : t('运行结果')"
     icon="trainings"
   >
     <template v-if="!run.review_question" #actions
-      ><el-button :disabled="busy" @click="$emit('refresh')">刷新</el-button></template
+      ><el-button :disabled="busy" @click="$emit('refresh')">{{ t('刷新') }}</el-button></template
     >
     <div class="stack">
       <p v-if="!run.review_question" role="status">
@@ -137,23 +145,28 @@ const focusLabels = {
         {{ learningFailure(run.failure_code) }}
       </p>
       <div v-if="['queued', 'running', 'retry_wait'].includes(run.state)">
-        <el-button :disabled="busy" @click="$emit('cancel')">取消运行</el-button>
+        <el-button :disabled="busy" @click="$emit('cancel')">{{ t('取消运行') }}</el-button>
       </div>
       <template v-if="run.result">
         <template v-if="run.result.purpose === 'submission_review'">
           <p>
             <template v-if="run.result.evidence_as_of">
-              评测记录 · {{ displayTime(run.result.since) }} 至
-              {{ displayTime(run.result.evidence_as_of) }}
+              {{
+                t(
+                  '评测记录 · {0} 至 {1}',
+                  displayTime(run.result.since),
+                  displayTime(run.result.evidence_as_of),
+                )
+              }}
             </template>
-            <template v-else>记录起点 {{ displayTime(run.result.since) }}</template>
-            <span v-if="run.result.truncated"> · 仅显示部分记录</span>
+            <template v-else>{{ t('记录起点 {0}', displayTime(run.result.since)) }}</template>
+            <span v-if="run.result.truncated"> {{ t('· 仅显示部分记录') }}</span>
           </p>
           <p v-if="run.result.anchor_submission_id" class="small muted">
             <RouterLink :to="'/submissions/' + run.result.anchor_submission_id">
-              所选提交
+              {{ t('所选提交') }}
             </RouterLink>
-            及同题目版本、同语言的更早提交
+            {{ t('及同题目版本、同语言的更早提交') }}
           </p>
           <ul v-if="run.result.records.length">
             <li v-for="row in run.result.records" :key="row.submission_id">
@@ -165,14 +178,18 @@ const focusLabels = {
           </ul>
           <ul v-if="run.result.comparisons.length">
             <li v-for="pair in run.result.comparisons" :key="pair.later_submission_id">
-              <RouterLink :to="'/submissions/' + pair.earlier_submission_id">前次提交</RouterLink>
+              <RouterLink :to="'/submissions/' + pair.earlier_submission_id">{{
+                t('前次提交')
+              }}</RouterLink>
               →
-              <RouterLink :to="'/submissions/' + pair.later_submission_id">后次提交</RouterLink>
+              <RouterLink :to="'/submissions/' + pair.later_submission_id">{{
+                t('后次提交')
+              }}</RouterLink>
               {{
                 pair.outcome === 'later_accepted'
-                  ? ' · 后次通过'
+                  ? t(' · 后次通过')
                   : pair.outcome === 'later_non_accepted'
-                    ? ' · 后次仍未通过'
+                    ? t(' · 后次仍未通过')
                     : ''
               }}
             </li>
@@ -185,7 +202,7 @@ const focusLabels = {
             "
             class="small muted"
           >
-            模型建议参考了评测统计，具体记录可在上方打开。
+            {{ t('模型建议参考了评测统计，具体记录可在上方打开。') }}
           </p>
           <p
             v-else-if="
@@ -194,7 +211,7 @@ const focusLabels = {
             "
             class="small muted"
           >
-            模型建议参考了评测计数和已授权的代码证据统计。
+            {{ t('模型建议参考了评测计数和已授权的代码证据统计。') }}
           </p>
           <p
             v-else-if="
@@ -203,7 +220,7 @@ const focusLabels = {
             "
             class="small muted"
           >
-            模型建议参考了评测统计及已授权的修改区段关键字计数。
+            {{ t('模型建议参考了评测统计及已授权的修改区段关键字计数。') }}
           </p>
           <p
             v-else-if="
@@ -212,7 +229,7 @@ const focusLabels = {
             "
             class="small muted"
           >
-            模型建议参考了评测统计及已授权的比较条件计数。
+            {{ t('模型建议参考了评测统计及已授权的比较条件计数。') }}
           </p>
           <LearningModelHint
             v-if="!run.review_question"
@@ -228,44 +245,48 @@ const focusLabels = {
             "
             class="small review-focus"
           >
-            模型引用 · 第 {{ run.result.model_hint.source_line }} 行
+            {{ t('模型引用 · 第 {0} 行', run.result.model_hint.source_line) }}
             <RouterLink
               :to="
                 '/submissions/' +
                 (run.result.code?.source.submission_id ?? run.result.anchor_submission_id)
               "
             >
-              查看原提交
+              {{ t('查看原提交') }}
             </RouterLink>
           </p>
           <p v-if="run.result.model_hint?.review_comparison_case" class="small review-focus">
-            模型建议优先核对 ·
-            {{ comparisonCaseLabels[run.result.model_hint.review_comparison_case] }}
+            {{
+              t(
+                '模型建议优先核对 · {0}',
+                comparisonCaseLabels[run.result.model_hint.review_comparison_case],
+              )
+            }}
           </p>
           <p v-if="run.result.model_focus" class="small review-focus">
-            已复核的评测 · {{ focusLabels[run.result.model_focus.category] }}
+            {{ t('已复核的评测 · {0}', focusLabels[run.result.model_focus.category]) }}
             <RouterLink :to="'/submissions/' + run.result.model_focus.evidence.submission_id">
-              查看评测
+              {{ t('查看评测') }}
             </RouterLink>
           </p>
           <p v-else-if="run.result.model_hint?.review_focus" class="small muted">
-            评测线索待核对 · {{ focusLabels[run.result.model_hint.review_focus] }}
+            {{ t('评测线索待核对 · {0}', focusLabels[run.result.model_hint.review_focus]) }}
           </p>
         </template>
         <template v-else-if="run.result.purpose === 'guided_help'">
           <h3>
             {{
               {
-                concept: '概念提示',
-                location: '位置线索',
-                local_change: '局部修改建议',
+                concept: t('概念提示'),
+                location: t('位置线索'),
+                local_change: t('局部修改建议'),
               }[run.result.delivered_level ?? 'concept']
             }}
           </h3>
           <p>{{ run.result.hint }}</p>
           <pre v-if="run.result.hint_example"><code>{{ run.result.hint_example }}</code></pre>
           <p v-if="run.result.model_hint_basis === 'topic_and_verdict'" class="small muted">
-            模型提示参考了所选主题及下方本人评测的判定类别。
+            {{ t('模型提示参考了所选主题及下方本人评测的判定类别。') }}
           </p>
           <LearningModelHint :hint="run.result.model_hint" :status="run.result.model_status" />
           <RouterLink
@@ -273,26 +294,26 @@ const focusLabels = {
             class="evidence-link"
             :to="'/submissions/' + run.result.evidence.submission_id"
           >
-            查看提示依据
+            {{ t('查看提示依据') }}
             <JudgementStatus
               :state="run.result.evidence.state"
               :verdict="run.result.evidence.verdict"
             />
           </RouterLink>
           <p v-if="run.result.evidence && run.result.evidence_as_of" class="small muted">
-            评测依据截至 {{ displayTime(run.result.evidence_as_of) }}
+            {{ t('评测依据截至 {0}', displayTime(run.result.evidence_as_of)) }}
           </p>
         </template>
         <template v-else>
-          <p v-if="run.result.goal">目标 · {{ run.result.goal }}</p>
+          <p v-if="run.result.goal">{{ t('目标 · {0}', run.result.goal) }}</p>
           <p v-if="run.result.evidence_as_of" class="small muted">
-            学习记录截至 {{ displayTime(run.result.evidence_as_of) }}
+            {{ t('学习记录截至 {0}', displayTime(run.result.evidence_as_of)) }}
           </p>
           <p v-if="run.result.ranking_profile" class="small muted">
-            排序侧重 · {{ trainingRankingLabels[run.result.ranking_profile] }}
+            {{ t('排序侧重 · {0}', trainingRankingLabels[run.result.ranking_profile]) }}
           </p>
           <template v-if="run.result.purpose === 'focused_training'">
-            <p>每日 {{ run.result.daily_minutes }} 分钟</p>
+            <p>{{ t('每日 {0} 分钟', run.result.daily_minutes) }}</p>
             <TrainingGoalCoverage
               v-if="run.result.goal_coverage"
               :coverage="run.result.goal_coverage"
@@ -300,14 +321,20 @@ const focusLabels = {
           </template>
           <template v-else>
             <p v-if="run.result.available_minutes != null">
-              本次 {{ run.result.available_minutes }} 分钟 · {{ run.result.items.length }} 道题
+              {{
+                t('本次 {0} 分钟 · {1} 道题', run.result.available_minutes, run.result.items.length)
+              }}
             </p>
             <p v-if="run.result.tags?.length" class="small muted">
               {{ run.result.tags.join(' · ') }}
             </p>
-            <p>周期 {{ run.result.cycle_days }} 天 · 每周 {{ run.result.sessions_per_week }} 次</p>
+            <p>
+              {{
+                t('周期 {0} 天 · 每周 {1} 次', run.result.cycle_days, run.result.sessions_per_week)
+              }}
+            </p>
             <details v-if="run.result.evidence.length">
-              <DisclosureHeading icon="reading">复习依据</DisclosureHeading>
+              <DisclosureHeading icon="reading">{{ t('复习依据') }}</DisclosureHeading>
               <ul>
                 <li v-for="row in run.result.evidence" :key="row.submission_id">
                   <RouterLink :to="'/submissions/' + row.submission_id">
@@ -322,7 +349,7 @@ const focusLabels = {
               <RouterLink :to="'/problems/' + item.problem_version_id">{{ item.title }}</RouterLink>
               <p class="small muted">
                 {{ item.objective
-                }}{{ item.estimated_minutes ? ' · 约 ' + item.estimated_minutes + ' 分钟' : '' }}
+                }}{{ item.estimated_minutes ? t(' · 约 {0} 分钟', item.estimated_minutes) : '' }}
               </p>
               <p
                 v-if="run.result.purpose === 'focused_training' && run.result.goal_coverage"
@@ -347,9 +374,9 @@ const focusLabels = {
             context="plan"
           />
           <div v-if="run.result.items.length">
-            <el-button type="primary" :disabled="busy" @click="$emit('save')"
-              >确认保存训练计划</el-button
-            >
+            <el-button type="primary" :disabled="busy" @click="$emit('save')">{{
+              t('确认保存训练计划')
+            }}</el-button>
           </div>
         </template>
         <LearningCodeEvidence

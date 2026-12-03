@@ -1,3 +1,5 @@
+import { t } from '../i18n/index.ts'
+import { computed } from 'vue'
 import type { components } from '../api/generated/schema'
 import { trainingFeedbackRatingLabels } from '../api/trainingRanking.ts'
 
@@ -56,7 +58,9 @@ function number(text: string) {
   return Number(text)
 }
 const countPattern = /([0-9]+|[零一二两三四五六七八九十]+)\s*(?:道|题|个题目)/
-export const trainingDifficultyLabels = { easy: '简单', medium: '中等', hard: '困难' } as const
+export const trainingDifficultyLabels = computed(
+  () => ({ easy: t('简单'), medium: t('中等'), hard: t('困难') }) as const,
+)
 const selectionQuestion =
   /(?:为什么|为何|为啥)\s*(?:会|要)?\s*(?:选择|选|推荐|安排)|(?:选题|推荐)(?:的)?(?:理由|依据)/
 const positionPattern = /第\s*([0-9]+|[零一二两三四五六七八九十]+)\s*(?:道|题)/
@@ -143,13 +147,13 @@ export function trainingSearchTurn(message: string, previous?: TrainingSetDraft)
     [min, max].some((n) => n !== null && (!Number.isInteger(n) || n < 1 || n > 10000)) ||
     (min !== null && max !== null && min > max)
   )
-    return { reply: '请给出 1 到 10000 之间的有效难度分范围，例如「难度分 800 到 1200」。' }
+    return { reply: t('请给出 1 到 10000 之间的有效难度分范围，例如「难度分 800 到 1200」。') }
   if (!hasNumericFilter && !clearScore.test(text) && /难度分|评分/.test(text))
-    return { reply: '你想找哪个难度分范围？例如「难度分 800 到 1200」。' }
+    return { reply: t('你想找哪个难度分范围？例如「难度分 800 到 1200」。') }
 
   const countMatch = countPattern.exec(text)
   const count = countMatch ? number(countMatch[1]!) : (previous?.count ?? 5)
-  if (!validCount(count)) return { reply: '一次可以找 1 到 10 道题。' }
+  if (!validCount(count)) return { reply: t('一次可以找 1 到 10 道题。') }
   const explicit =
     /(?:知识点|标签)\s*[：:]\s*(.+?)(?=[，,]\s*(?:难度|评分|只|不限|包括)|[。；;\n]|$)/.exec(
       text,
@@ -171,14 +175,14 @@ export function trainingSearchTurn(message: string, previous?: TrainingSetDraft)
       ? splitTags(explicit || topic)
       : (previous?.tags ?? [])
   if (tags.length > 10 || tags.some((tag) => tag.length > 64))
-    return { reply: '请指定最多 10 个知识点，每个名称不超过 64 字。' }
+    return { reply: t('请指定最多 10 个知识点，每个名称不超过 64 字。') }
   const onlyUnsolved = includeSolved.test(text)
     ? false
     : unsolvedOnly.test(text) || (filter?.only_unsolved ?? false)
   const tier = difficultyOf(text)
   return {
     draft: {
-      title: '站内找题',
+      title: t('站内找题'),
       count,
       tags,
       cover_each_goal: false,
@@ -217,25 +221,30 @@ export function trainingTurn(
   const input = message.trim()
   const position = positionPattern.exec(input)
   if (selectionQuestion.test(input)) {
-    if (!current?.items?.length) return { reply: '先生成一份草案，再问我某道题的选题依据。' }
-    if (!position) return { reply: '你想了解第几题？可以问「为什么选第 2 题？」' }
+    if (!current?.items?.length) return { reply: t('先生成一份草案，再问我某道题的选题依据。') }
+    if (!position) return { reply: t('你想了解第几题？可以问「为什么选第 2 题？」') }
     const exercise = current.items.find((item) => item.position === number(position[1]!))
-    if (!exercise) return { reply: '当前草案没有这个题号。请按草案里的顺序指定一道题。' }
-    const facts = [`第 ${exercise.position} 题「${exercise.title}」`]
-    if (exercise.difficulty) facts.push(trainingDifficultyLabels[exercise.difficulty])
-    if (exercise.tags.length) facts.push(`知识点为${exercise.tags.join('、')}`)
+    if (!exercise) return { reply: t('当前草案没有这个题号。请按草案里的顺序指定一道题。') }
+    const facts = [t('第 {0} 题「{1}」', exercise.position, exercise.title)]
+    if (exercise.difficulty) facts.push(trainingDifficultyLabels.value[exercise.difficulty])
+    if (exercise.tags.length) facts.push(t('知识点为{0}', exercise.tags.join('、')))
     const matching = current.options.tags.filter((tag) => exercise.tags.includes(tag))
     const reasons = [`${facts.join('，')}。`]
-    if (matching.length) reasons.push(`对应你指定的${matching.join('、')}。`)
+    if (matching.length) reasons.push(t('对应你指定的{0}。', matching.join('、')))
     const feedback = exercise.feedback_evidence
     if (feedback) {
       reasons.push(
-        `参考到你的难度自评「${trainingFeedbackRatingLabels[feedback.rating]}」，建议优先练习${trainingDifficultyLabels[feedback.preferred_difficulty]}题。`,
+        t(
+          '参考到你的难度自评「{0}」，建议优先练习{1}题。',
+          trainingFeedbackRatingLabels.value[feedback.rating],
+          trainingDifficultyLabels.value[feedback.preferred_difficulty],
+        ),
       )
     }
     const prerequisites = exercise.prerequisites?.map(({ tag }) => tag) ?? []
-    if (prerequisites.length) reasons.push(`${prerequisites.join('、')}的先修要求已有通过记录。`)
-    reasons.push(`在这份草案中的目标是「${exercise.objective}」。`)
+    if (prerequisites.length)
+      reasons.push(t('{0}的先修要求已有通过记录。', prerequisites.join('、')))
+    reasons.push(t('在这份草案中的目标是「{0}」。', exercise.objective))
     return { reply: reasons.join('') }
   }
   const explicitTitle =
@@ -254,9 +263,9 @@ export function trainingTurn(
     const negated = /(?:不想|不要|不用|不必|别)\s*$/.test(input.slice(0, phrase.index))
     return [{ phrase: phrase[0], profile, negated }]
   })
-  if (preferences.length > 1) return { reply: '你希望按哪一种方式选题？请指定一个选题侧重。' }
+  if (preferences.length > 1) return { reply: t('你希望按哪一种方式选题？请指定一个选题侧重。') }
   const preference = preferences[0]
-  if (preference?.negated) return { reply: '可以说「恢复默认排序」，或告诉我新的选题侧重。' }
+  if (preference?.negated) return { reply: t('可以说「恢复默认排序」，或告诉我新的选题侧重。') }
   const rankingProfile = preference?.profile
   const topicInput = preference
     ? input.replace(preference.phrase, '').replace(/^[，,。；;\s]+|[，,。；;\s]+$/g, '')
@@ -289,15 +298,15 @@ export function trainingTurn(
       : undefined
   const chosenTopic = explicitTags ?? topic ?? shortTopic
   const tags = unrestrictedTopic ? [] : chosenTopic ? splitTags(chosenTopic) : undefined
-  const title = explicitTitle?.trim() || (topic ? topic + '训练集' : undefined)
-  if (title && title.length > 120) return { reply: '训练集名称请控制在 120 字以内。' }
+  const title = explicitTitle?.trim() || (topic ? t('{0}训练集', topic) : undefined)
+  if (title && title.length > 120) return { reply: t('训练集名称请控制在 120 字以内。') }
   if (tags && (tags.length > 10 || tags.some((tag) => tag.length > 64))) {
-    return { reply: '请指定最多 10 个知识点，每个名称不超过 64 字。' }
+    return { reply: t('请指定最多 10 个知识点，每个名称不超过 64 字。') }
   }
 
   const prior = current?.options ?? awaitingTopic
   const previous: TrainingSetConditions = {
-    title: prior?.title ?? '个人训练集',
+    title: prior?.title ?? t('个人训练集'),
     count: prior?.count ?? 5,
     tags: prior?.tags ?? [],
     difficulty: prior?.difficulty ?? null,
@@ -307,13 +316,13 @@ export function trainingTurn(
   if (isReplacement && position) {
     const replacePosition = number(position[1]!)
     if (!current || !validCount(replacePosition)) {
-      return { reply: '请先生成草案，再输入要换的题号，例如「换第 2 题」。' }
+      return { reply: t('请先生成草案，再输入要换的题号，例如「换第 2 题」。') }
     }
     if (difficulty !== undefined && difficulty !== previous.difficulty) {
-      return { reply: '换题会沿用这份题单的难度。要调整整套难度，可以先说「改成简单」。' }
+      return { reply: t('换题会沿用这份题单的难度。要调整整套难度，可以先说「改成简单」。') }
     }
     if (rankingProfile !== undefined && rankingProfile !== previous.ranking_profile) {
-      return { reply: '换题会沿用原排序。要调整整套选题，可以先说「优先巩固薄弱知识点」。' }
+      return { reply: t('换题会沿用原排序。要调整整套选题，可以先说「优先巩固薄弱知识点」。') }
     }
     return {
       draft: {
@@ -323,17 +332,17 @@ export function trainingTurn(
       },
     }
   }
-  if (isReplacement && /题/.test(input)) return { reply: '你想换第几题？例如「换第 2 题」。' }
+  if (isReplacement && /题/.test(input)) return { reply: t('你想换第几题？例如「换第 2 题」。') }
 
   const reselection = Boolean(tags || countMatch || difficulty !== undefined || preference)
   if (current && !title && !reselection) {
-    return { reply: '可以调整名称、知识点、题数、难度和选题侧重，也可以指定要换的题。' }
+    return { reply: t('可以调整名称、知识点、题数、难度和选题侧重，也可以指定要换的题。') }
   }
   if (current && /(?:再加|增加|减少|多选|少选)\s*[0-9零一二两三四五六七八九十]/.test(input)) {
-    return { reply: '请告诉我调整后的总题数，例如「改成 5 道题」。' }
+    return { reply: t('请告诉我调整后的总题数，例如「改成 5 道题」。') }
   }
   const count = countMatch ? number(countMatch[1]!) : previous.count
-  if (!validCount(count)) return { reply: '一套训练集可以选 1 到 10 道题。' }
+  if (!validCount(count)) return { reply: t('一套训练集可以选 1 到 10 道题。') }
   const conditions: TrainingSetConditions = {
     ...previous,
     title: title || previous.title,
@@ -345,7 +354,7 @@ export function trainingTurn(
   }
   if (!current && !tags?.length && !unrestrictedTopic && !preference) {
     return {
-      reply: '这套题想练哪个知识点？可以直接回复「数组」，或说「不限知识点」。',
+      reply: t('这套题想练哪个知识点？可以直接回复「数组」，或说「不限知识点」。'),
       awaitingTopic: conditions,
     }
   }

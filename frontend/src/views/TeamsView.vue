@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useFeedback } from '../i18n/feedback'
+import { t } from '../i18n'
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { api } from '../api/client'
 import type { components } from '../api/generated/schema'
@@ -8,7 +10,7 @@ import PageHeading from '../components/PageHeading.vue'
 const query = ref('')
 const teams = ref<components['schemas']['TeamPage']>()
 const loading = ref(false)
-const error = ref('')
+const error = useFeedback()
 let request = new AbortController()
 
 async function search() {
@@ -26,7 +28,7 @@ async function search() {
     )
     if (!signal.aborted) teams.value = page
   } catch (cause) {
-    if (!signal.aborted) error.value = errorText(cause)
+    if (!signal.aborted) error.value = () => errorText(cause)
   } finally {
     if (!signal.aborted) loading.value = false
   }
@@ -37,22 +39,24 @@ onBeforeUnmount(() => request.abort())
 </script>
 
 <template>
-  <PageHeading title="团队">
-    <RouterLink to="/teams/create" class="el-button el-button--primary">创建团队</RouterLink>
+  <PageHeading :title="t('团队')">
+    <RouterLink to="/teams/create" class="el-button el-button--primary">{{
+      t('创建团队')
+    }}</RouterLink>
   </PageHeading>
   <form class="filters" @submit.prevent="search">
     <el-input
       v-model="query"
-      placeholder="搜索团队名称"
-      aria-label="搜索团队名称"
+      :placeholder="t('搜索团队名称')"
+      :aria-label="t('搜索团队名称')"
       maxlength="30"
       clearable
       @clear="search"
     />
-    <el-button native-type="submit" :loading="loading">搜索</el-button>
+    <el-button native-type="submit" :loading="loading">{{ t('搜索') }}</el-button>
   </form>
   <p v-if="error" role="alert">{{ error }}</p>
-  <p v-else-if="loading" role="status">正在读取团队…</p>
+  <p v-else-if="loading" role="status">{{ t('正在读取团队…') }}</p>
   <template v-else-if="teams">
     <div class="card-grid">
       <article v-for="team in teams.items" :key="team.id" class="panel team-card">
@@ -66,15 +70,15 @@ onBeforeUnmount(() => request.abort())
             </RouterLink>
           </h2>
           <p>{{ team.description }}</p>
-          <span class="muted">{{ team.member_count }} 名成员</span>
+          <span class="muted">{{ t('{0} 名成员', team.member_count) }}</span>
         </div>
       </article>
     </div>
     <el-empty
       v-if="!teams.items.length"
-      :description="query.trim() ? '没有匹配的团队' : '暂无团队'"
+      :description="query.trim() ? t('没有匹配的团队') : t('暂无团队')"
     />
-    <p v-if="teams.truncated" class="muted">还有其他团队，可以按名称搜索。</p>
+    <p v-if="teams.truncated" class="muted">{{ t('还有其他团队，可以按名称搜索。') }}</p>
   </template>
 </template>
 

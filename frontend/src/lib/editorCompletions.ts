@@ -1,3 +1,4 @@
+import { t } from '../i18n/index.ts'
 import * as monaco from 'monaco-editor/editor/editor.api'
 import { api } from '../api/client'
 import { csrfHeaders } from '../api/transport'
@@ -300,7 +301,7 @@ async function semanticCandidates(
       !Array.isArray(data) ||
       data.some((item) => typeof item?.name !== 'string' || typeof item.kind !== 'string')
     ) {
-      owner.reportIssue('补全响应格式错误。')
+      owner.reportIssue(t('补全响应格式错误。'))
       return empty
     }
     return {

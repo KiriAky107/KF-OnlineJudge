@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useFeedback } from '../i18n/feedback'
+import { t } from '../i18n'
 import AccountAvatar from '../components/AccountAvatar.vue'
 import { showActionError } from '../lib/actionError'
 import LoginPrompt from '../components/LoginPrompt.vue'
@@ -37,8 +39,8 @@ const page = ref<CommentsPage>()
 const offset = ref(0)
 const reloadPost = ref(0)
 const reloadComments = ref(0)
-const postError = ref('')
-const commentsError = ref('')
+const postError = useFeedback()
+const commentsError = useFeedback()
 const editingPost = ref<Discussion>()
 const moderating = ref(false)
 const scope = new AbortController()
@@ -56,7 +58,7 @@ watch(
     } catch (cause) {
       if (!request.signal.aborted) {
         post.value = undefined
-        postError.value = errorText(cause)
+        postError.value = () => errorText(cause)
       }
     }
   },
@@ -76,7 +78,7 @@ watch(
       const data = await listComments(topicId, start, request.signal)
       if (!request.signal.aborted) page.value = data
     } catch (cause) {
-      if (!request.signal.aborted) commentsError.value = errorText(cause)
+      if (!request.signal.aborted) commentsError.value = () => errorText(cause)
     }
   },
   { immediate: true },
@@ -137,29 +139,31 @@ async function hide() {
 }
 </script>
 <template>
-  <nav v-if="embedded" class="breadcrumbs" aria-label="返回">
-    <el-button link type="primary" :icon="ArrowLeft" @click="emit('back')">返回本题帖子</el-button>
+  <nav v-if="embedded" class="breadcrumbs" :aria-label="t('返回')">
+    <el-button link type="primary" :icon="ArrowLeft" @click="emit('back')">{{
+      t('返回本题帖子')
+    }}</el-button>
   </nav>
-  <nav v-else class="breadcrumbs" aria-label="返回">
-    <RouterLink to="/discussions">讨论社区</RouterLink>
+  <nav v-else class="breadcrumbs" :aria-label="t('返回')">
+    <RouterLink to="/discussions">{{ t('讨论社区') }}</RouterLink>
     <template v-if="post"
       ><span>/</span
       ><RouterLink
         :to="problemDiscussions(post.problem_version_id, post.problem_code, post.problem_title)"
-        >本题帖子</RouterLink
+        >{{ t('本题帖子') }}</RouterLink
       ></template
     >
   </nav>
   <p v-if="postError" role="alert">
-    {{ postError }} <el-button size="small" @click="reloadPost++">重试</el-button>
+    {{ postError }} <el-button size="small" @click="reloadPost++">{{ t('重试') }}</el-button>
   </p>
-  <p v-else-if="!post" role="status">正在加载帖子…</p>
+  <p v-else-if="!post" role="status">{{ t('正在加载帖子…') }}</p>
   <template v-else>
     <PageHeading v-if="!embedded" :title="post.title"
       ><el-tag effect="plain">{{ kindNames[post.kind] }}</el-tag></PageHeading
     >
     <div class="stack">
-      <PanelCard class="thread-post" :title="embedded ? post.title : '正文'" icon="reading">
+      <PanelCard class="thread-post" :title="embedded ? post.title : t('正文')" icon="reading">
         <template #actions>
           <el-tag v-if="embedded" size="small" effect="plain">{{ kindNames[post.kind] }}</el-tag>
           <el-button
@@ -168,18 +172,18 @@ async function hide() {
             text
             :icon="EditPen"
             @click="editingPost = post"
-            >编辑帖子</el-button
+            >{{ t('编辑帖子') }}</el-button
           >
           <el-popconfirm
             v-if="moderator"
-            title="隐藏这篇帖子及其评论？"
-            confirm-button-text="隐藏"
-            cancel-button-text="取消"
+            :title="t('隐藏这篇帖子及其评论？')"
+            :confirm-button-text="t('隐藏')"
+            :cancel-button-text="t('取消')"
             @confirm="hide()"
             ><template #reference
-              ><el-button size="small" text :icon="Hide" :disabled="moderating"
-                >隐藏帖子</el-button
-              ></template
+              ><el-button size="small" text :icon="Hide" :disabled="moderating">{{
+                t('隐藏帖子')
+              }}</el-button></template
             ></el-popconfirm
           >
         </template>
@@ -192,7 +196,7 @@ async function hide() {
             <AccountName :username="post.author_name" :nickname="post.author_nickname"
           /></RouterLink>
           <time :datetime="post.created_at">{{ displayTime(post.created_at) }}</time>
-          <span v-if="post.revision > 1">编辑于 {{ displayTime(post.updated_at) }}</span>
+          <span v-if="post.revision > 1">{{ t('编辑于 {0}', displayTime(post.updated_at)) }}</span>
           <RouterLink class="text-link" :to="'/problems/' + post.problem_version_id"
             >{{ post.problem_code }} · {{ post.problem_title }}</RouterLink
           >
@@ -202,28 +206,29 @@ async function hide() {
           :initial-title="editingPost.title"
           :initial-body="editingPost.body"
           :save="updatePost"
-          submit-label="保存帖子"
+          :submit-label="t('保存帖子')"
           cancelable
           @cancel="editingPost = undefined"
         />
         <StatementMarkdown v-else :source="post.body" />
       </PanelCard>
-      <PanelCard title="评论区" icon="discussions">
+      <PanelCard :title="t('评论区')" icon="discussions">
         <DiscussionEditor
           v-if="user"
           :key="user.id"
           :creation-scope="JSON.stringify([user.id, id])"
           :save="reply"
-          submit-label="发表评论"
+          :submit-label="t('发表评论')"
         />
-        <LoginPrompt v-else>登录后发表评论</LoginPrompt>
+        <LoginPrompt v-else>{{ t('登录后发表评论') }}</LoginPrompt>
         <h3 class="comments-heading">
-          全部评论 <span>{{ post.comment_count }}</span>
+          {{ t('全部评论') }} <span>{{ post.comment_count }}</span>
         </h3>
         <p v-if="commentsError" role="alert">
-          {{ commentsError }} <el-button size="small" @click="reloadComments++">重试</el-button>
+          {{ commentsError }}
+          <el-button size="small" @click="reloadComments++">{{ t('重试') }}</el-button>
         </p>
-        <p v-else-if="!page" role="status">正在加载评论…</p>
+        <p v-else-if="!page" role="status">{{ t('正在加载评论…') }}</p>
         <template v-else>
           <DiscussionFloor
             v-for="(item, index) in page.items"
@@ -235,7 +240,7 @@ async function hide() {
             @hidden="hiddenFloor"
             @recount="reloadAfterComment"
           />
-          <p v-if="!page.items.length" class="muted">暂无评论。</p>
+          <p v-if="!page.items.length" class="muted">{{ t('暂无评论。') }}</p>
           <DiscussionPager :offset="offset" :next="page.next_offset" @change="offset = $event" />
         </template>
       </PanelCard>

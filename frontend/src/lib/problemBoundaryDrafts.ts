@@ -1,3 +1,4 @@
+import { t } from '../i18n/index.ts'
 const maxDraftElements = 1_000_000n
 const minimumInt64 = -(2n ** 63n)
 const maximumInt64 = 2n ** 63n - 1n
@@ -38,7 +39,7 @@ export function boundaryRange(fields: BoundaryFields): BoundaryRange {
     maximumCount > maxDraftElements ||
     minimumCount > maximumCount
   ) {
-    throw new Error('元素个数须在 0 到 1,000,000 之间，最少不得超过最多。')
+    throw new Error(t('元素个数须在 0 到 1,000,000 之间，最少不得超过最多。'))
   }
   const minimumValue = read(fields.minimumValue)
   const maximumValue = read(fields.maximumValue)
@@ -49,7 +50,7 @@ export function boundaryRange(fields: BoundaryFields): BoundaryRange {
     maximumValue > maximumInt64 ||
     minimumValue > maximumValue
   ) {
-    throw new Error('值须在有符号 64 位整数范围内，下界不得超过上界。')
+    throw new Error(t('值须在有符号 64 位整数范围内，下界不得超过上界。'))
   }
   return {
     minimumCount: Number(minimumCount),
@@ -66,19 +67,19 @@ export function boundaryDrafts(range: BoundaryRange): BoundaryDraft[] {
   const candidates = [
     {
       file: 'minimum-size.in',
-      label: minimumCount ? '最少元素，全部取下界' : '空序列',
+      label: minimumCount ? t('最少元素，全部取下界') : t('空序列'),
       count: minimumCount,
       pattern: [low],
     },
     {
       file: 'maximum-size.in',
-      label: '最多元素，全部取上界',
+      label: t('最多元素，全部取上界'),
       count: maximumCount,
       pattern: [high],
     },
     {
       file: 'alternating-values.in',
-      label: '最多元素，上下界交替',
+      label: t('最多元素，上下界交替'),
       count: maximumCount,
       pattern: [low, high],
     },
@@ -86,7 +87,7 @@ export function boundaryDrafts(range: BoundaryRange): BoundaryDraft[] {
   if (minimumValue <= 0n && maximumValue >= 0n && maximumCount > 0) {
     candidates.push({
       file: 'zero-values.in',
-      label: '最短非空序列，全部取零',
+      label: t('最短非空序列，全部取零'),
       count: Math.max(minimumCount, 1),
       pattern: ['0'],
     })
@@ -110,7 +111,7 @@ export function renderBoundaryInput(draft: BoundaryDraft, limit = draft.count) {
 }
 
 export function checkBoundarySample(input: string | null, range: BoundaryRange) {
-  if (input === null) return '二进制输入，需人工核对'
+  if (input === null) return t('二进制输入，需人工核对')
   const tokens = input.matchAll(/[^ \t\f\v\r\n]+/g)
   const count = integer(tokens.next().value?.[0])
   if (
@@ -118,7 +119,7 @@ export function checkBoundarySample(input: string | null, range: BoundaryRange) 
     count < BigInt(range.minimumCount) ||
     count > BigInt(range.maximumCount)
   ) {
-    return '首个整数不在确认的元素个数范围内'
+    return t('首个整数不在确认的元素个数范围内')
   }
   let elements = 0
   let outside = false
@@ -127,7 +128,7 @@ export function checkBoundarySample(input: string | null, range: BoundaryRange) 
     const item = integer(text)
     if (item === undefined || item < range.minimumValue || item > range.maximumValue) outside = true
   }
-  if (elements !== Number(count)) return '实际元素数与声明个数不同'
-  if (outside) return '有元素不在确认的值范围内'
-  return '满足确认的输入结构和范围'
+  if (elements !== Number(count)) return t('实际元素数与声明个数不同')
+  if (outside) return t('有元素不在确认的值范围内')
+  return t('满足确认的输入结构和范围')
 }

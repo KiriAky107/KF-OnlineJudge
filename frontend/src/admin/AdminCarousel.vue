@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useFeedback } from '../i18n/feedback'
+import { t } from '../i18n'
 import { showActionError } from '../lib/actionError'
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { api } from '../api/client'
@@ -10,7 +12,7 @@ const rows = ref<Slide[]>([])
 const draft = ref<Slide>()
 const busy = ref(false)
 const error = ref('')
-const status = ref('')
+const status = useFeedback()
 const controller = new AbortController()
 const { signal } = controller
 async function load() {
@@ -45,7 +47,7 @@ function save({ id, ...body }: Slide) {
     )
     draft.value = undefined
     await load()
-    status.value = '轮播图已保存。'
+    status.value = () => t('轮播图已保存。')
   })
 }
 onMounted(() => perform(load))
@@ -54,50 +56,49 @@ onBeforeUnmount(() => controller.abort())
 <template>
   <div class="admin-management">
     <header class="admin-page-heading">
-      <h1>首页轮播图</h1>
-      <p>按序号从小到大展示已公开的图片。</p>
+      <h1>{{ t('首页轮播图') }}</h1>
+      <p>{{ t('按序号从小到大展示已公开的图片。') }}</p>
     </header>
-    <section class="admin-real-panel" aria-label="轮播图管理">
+    <section class="admin-real-panel" :aria-label="t('轮播图管理')">
       <div class="admin-actions">
-        <h2>轮播列表</h2>
+        <h2>{{ t('轮播列表') }}</h2>
         <button v-if="!draft" class="admin-primary" :disabled="busy" @click="edit()">
-          新增轮播图
+          {{ t('新增轮播图') }}
         </button>
       </div>
       <p v-if="error" role="alert">{{ error }}</p>
       <p v-if="status" role="status">{{ status }}</p>
       <form v-if="draft" class="slide-form" @submit.prevent="save(draft)">
-        <label>标题<input v-model.trim="draft.title" maxlength="80" required /></label>
+        <label>{{ t('标题') }}<input v-model.trim="draft.title" maxlength="80" required /></label>
         <label
-          >图片地址<input
+          >{{ t('图片地址')
+          }}<input
             v-model.trim="draft.image_url"
-            placeholder="站内路径 /images/… 或 HTTPS 图片网址"
+            :placeholder="t('站内路径 /images/… 或 HTTPS 图片网址')"
             maxlength="2048"
             required
         /></label>
         <label
-          >排序序号<input
-            v-model.number="draft.position"
-            type="number"
-            min="0"
-            max="2147483647"
-            required
+          >{{ t('排序序号')
+          }}<input v-model.number="draft.position" type="number" min="0" max="2147483647" required
         /></label>
-        <label><input v-model="draft.visible" type="checkbox" /> 在首页展示</label>
+        <label><input v-model="draft.visible" type="checkbox" /> {{ t('在首页展示') }}</label>
         <div class="admin-actions">
-          <button class="admin-primary" :disabled="busy">保存轮播图</button
-          ><button type="button" :disabled="busy" @click="draft = undefined">取消</button>
+          <button class="admin-primary" :disabled="busy">{{ t('保存轮播图') }}</button
+          ><button type="button" :disabled="busy" @click="draft = undefined">
+            {{ t('取消') }}
+          </button>
         </div>
       </form>
       <div class="admin-table-scroll">
         <table>
           <thead>
             <tr>
-              <th>序号</th>
-              <th>图片</th>
-              <th>标题</th>
-              <th>状态</th>
-              <th>操作</th>
+              <th>{{ t('序号') }}</th>
+              <th>{{ t('图片') }}</th>
+              <th>{{ t('标题') }}</th>
+              <th>{{ t('状态') }}</th>
+              <th>{{ t('操作') }}</th>
             </tr>
           </thead>
           <tbody>
@@ -107,17 +108,17 @@ onBeforeUnmount(() => controller.abort())
               <td>{{ row.title }}</td>
               <td>
                 <span class="admin-status" :class="{ 'is-positive': row.visible }">{{
-                  row.visible ? '已公开' : '已隐藏'
+                  row.visible ? t('已公开') : t('已隐藏')
                 }}</span>
               </td>
               <td>
                 <div class="admin-actions">
-                  <button :disabled="busy || !!draft" @click="edit(row)">编辑</button
+                  <button :disabled="busy || !!draft" @click="edit(row)">{{ t('编辑') }}</button
                   ><button
                     :disabled="busy || !!draft"
                     @click="save({ ...row, visible: !row.visible })"
                   >
-                    {{ row.visible ? '隐藏' : '公开' }}
+                    {{ row.visible ? t('隐藏') : t('公开') }}
                   </button>
                 </div>
               </td>

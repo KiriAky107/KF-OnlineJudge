@@ -1,6 +1,8 @@
+import { t } from '../i18n/index.ts'
+import type { Message } from '../i18n/messages.ts'
 import { apiErrorMessages } from './errorMessages.ts'
 
-const statusMessages = new Map([
+const statusMessages = new Map<number, Message>([
   [400, '请求格式有误。'],
   [401, '请登录。'],
   [403, '请求被拒绝。'],
@@ -17,16 +19,17 @@ const statusMessages = new Map([
   [504, '网关等待服务响应超时。'],
 ])
 
+function apiErrorText(status: number, reason?: string) {
+  const message = (reason && apiErrorMessages.get(reason)) || statusMessages.get(status)
+  return message ? t(message) : t('请求失败（HTTP {0}）。', status)
+}
+
 export class ApiError extends Error {
   readonly status: number
   readonly reason?: string
 
   constructor(status: number, reason?: string) {
-    super(
-      (reason && apiErrorMessages.get(reason)) ||
-        statusMessages.get(status) ||
-        `请求失败（HTTP ${status}）。`,
-    )
+    super(apiErrorText(status, reason))
     this.status = status
     this.reason = reason
   }
@@ -98,10 +101,10 @@ export function boundedFetch(
           } catch (error) {
             if (request.signal.aborted) throw error
             if (signal.aborted && signal.reason?.name === 'TimeoutError') {
-              throw new RequestTimeoutError('读取响应超时。', { cause: error })
+              throw new RequestTimeoutError(t('读取响应超时。'), { cause: error })
             }
             if (error instanceof TypeError) {
-              throw new ResponseReadError('读取服务器响应中断。', { cause: error })
+              throw new ResponseReadError(t('读取服务器响应中断。'), { cause: error })
             }
             throw error
           }
@@ -111,9 +114,9 @@ export function boundedFetch(
     } catch (error) {
       if (request.signal.aborted) throw error
       if (signal.aborted && signal.reason?.name === 'TimeoutError') {
-        throw new RequestTimeoutError('请求超时。', { cause: error })
+        throw new RequestTimeoutError(t('请求超时。'), { cause: error })
       }
-      throw new Error('无法连接服务器。', { cause: error })
+      throw new Error(t('无法连接服务器。'), { cause: error })
     }
   }
 }
@@ -129,7 +132,7 @@ export function assertResponse({ response, error }: { response: Response; error?
 
 export function unwrap<T>(result: { data?: T; response: Response; error?: unknown }): T {
   assertResponse(result)
-  if (result.data === undefined) throw new Error('服务响应缺少数据。')
+  if (result.data === undefined) throw new Error(t('服务响应缺少数据。'))
   return result.data
 }
 
@@ -143,8 +146,9 @@ export function csrfHeaders(): Record<string, string> {
 }
 
 export function errorText(error: unknown): string {
-  if (error instanceof Error && error.name === 'TimeoutError') return '请求超时。'
-  if (error instanceof SyntaxError) return '服务响应格式错误。'
-  if (error instanceof TypeError) return '无法完成请求。'
-  return error instanceof Error && error.message ? error.message : '请求失败，原因未知。'
+  if (error instanceof ApiError) return apiErrorText(error.status, error.reason)
+  if (error instanceof Error && error.name === 'TimeoutError') return t('请求超时。')
+  if (error instanceof SyntaxError) return t('服务响应格式错误。')
+  if (error instanceof TypeError) return t('无法完成请求。')
+  return error instanceof Error && error.message ? error.message : t('请求失败，原因未知。')
 }

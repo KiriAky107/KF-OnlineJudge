@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { t } from '../i18n'
+import type { Message } from '../i18n/messages'
 import { computed } from 'vue'
 import { preparingStatus, type WireLanguage } from '../composables/judgingLanguage'
 const props = defineProps<{
@@ -7,26 +9,26 @@ const props = defineProps<{
   language?: WireLanguage
   plain?: boolean
 }>()
-const grades: Record<string, string> = {
-  accepted: 'Accepted',
-  wrong_answer: 'Wrong Answer',
-  compilation_error: 'Compilation Error',
-  runtime_error: 'Runtime Error',
-  time_limit_exceeded: 'Time Limit Exceeded',
-  memory_limit_exceeded: 'Memory Limit Exceeded',
-  output_limit_exceeded: 'Output Limit Exceeded',
-  cancelled: 'Cancelled',
-  system_error: 'System Error',
+const grades: Record<string, Message> = {
+  accepted: '通过',
+  wrong_answer: '答案错误',
+  compilation_error: '编译错误',
+  runtime_error: '运行错误',
+  time_limit_exceeded: '运行超时',
+  memory_limit_exceeded: '内存超限',
+  output_limit_exceeded: '输出超限',
+  cancelled: '已取消',
+  system_error: '系统错误',
 }
-const states: Record<string, string> = {
-  queued: 'Queued',
-  claimed: 'Preparing',
-  running: 'Running',
-  cancelling: 'Cancelling',
-  cancelled: 'Cancelled',
-  failed: 'Judging Failed',
-  finished: 'Judging Complete',
-  unobserved: 'Not Yet Judged',
+const states: Record<string, Message> = {
+  queued: '排队中',
+  claimed: '准备中',
+  running: '运行中',
+  cancelling: '正在取消',
+  cancelled: '已取消',
+  failed: '评测失败',
+  finished: '评测完成',
+  unobserved: '尚未评测',
 }
 const verdictTones: Record<string, string> = {
   accepted: 'verdict-ac',
@@ -56,10 +58,12 @@ const tone = computed(() => {
 })
 const label = computed(() =>
   props.verdict
-    ? (grades[props.verdict] ?? props.verdict)
+    ? grades[props.verdict]
+      ? t(grades[props.verdict]!)
+      : props.verdict
     : props.state === 'compiling'
       ? preparingStatus(props.language)
-      : (states[props.state] ?? 'Status Unavailable'),
+      : t(states[props.state] ?? '状态不可用'),
 )
 </script>
 <template>
@@ -67,7 +71,6 @@ const label = computed(() =>
     class="verdict judgement-tag"
     :class="tone"
     :data-phase="phase"
-    lang="en"
     data-testid="judgement-status"
   >
     <span v-if="phase" class="phase-indicator" aria-hidden="true"></span>{{ label }}

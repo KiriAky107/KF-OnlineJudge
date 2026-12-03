@@ -1,4 +1,6 @@
-const reasons = new Map([
+import type { Message } from '../i18n/messages.ts'
+import { t } from '../i18n/index.ts'
+const reasons = new Map<string, Message>([
   ['evidence_unavailable', '无法读取本次请求所需的记录。'],
   ['authorization_unavailable', '登录会话或技能授权已失效。'],
   ['contest_in_progress', '比赛开始后已停止本次学习任务。'],
@@ -22,5 +24,5 @@ const reasons = new Map([
 ])
 
 export function learningFailure(code: string | null | undefined): string {
-  return (code && reasons.get(code)) || '学习任务失败，原因未知。'
+  return t((code && reasons.get(code)) || '学习任务失败，原因未知。')
 }

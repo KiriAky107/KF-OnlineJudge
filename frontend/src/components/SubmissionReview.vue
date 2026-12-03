@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { showActionError } from '../lib/actionError'
 import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from 'vue'
 import { api } from '../api/client'
@@ -90,15 +91,15 @@ onBeforeUnmount(() => {
 </script>
 <template>
   <section class="review-section">
-    <h2>同题提交复盘</h2>
-    <el-button v-if="!opened" @click="open">选择我的另一条提交</el-button>
+    <h2>{{ t('同题提交复盘') }}</h2>
+    <el-button v-if="!opened" @click="open">{{ t('选择我的另一条提交') }}</el-button>
     <template v-else>
       <div class="filters">
         <el-select
           v-model="otherId"
           :disabled="busy"
-          placeholder="最近 20 条同版本提交"
-          aria-label="选择近期提交"
+          :placeholder="t('最近 20 条同版本提交')"
+          :aria-label="t('选择近期提交')"
         >
           <el-option
             v-for="item in candidates"
@@ -110,18 +111,20 @@ onBeforeUnmount(() => {
         <el-input
           v-model="otherId"
           :disabled="busy"
-          placeholder="或输入本人同题提交 ID"
-          aria-label="历史提交 ID"
+          :placeholder="t('或输入本人同题提交 ID')"
+          :aria-label="t('历史提交 ID')"
         />
-        <el-button :loading="busy" :disabled="!otherId.trim()" @click="compare">比较</el-button>
+        <el-button :loading="busy" :disabled="!otherId.trim()" @click="compare">{{
+          t('比较')
+        }}</el-button>
       </div>
-      <p v-if="!busy && !candidates.length">近期没有其他同版本提交。</p>
+      <p v-if="!busy && !candidates.length">{{ t('近期没有其他同版本提交。') }}</p>
       <template v-if="result">
         <p role="note">{{ notice }}</p>
-        <p v-if="!result.same_version">题目版本不同，无法逐测试点比较。</p>
+        <p v-if="!result.same_version">{{ t('题目版本不同，无法逐测试点比较。') }}</p>
         <div class="review-summary">
           <div v-for="(item, index) in [result.right, result.left]" :key="index">
-            <h3>{{ index === 0 ? '对比提交（左）' : '当前提交（右）' }}</h3>
+            <h3>{{ index === 0 ? t('对比提交（左）') : t('当前提交（右）') }}</h3>
             <RouterLink :to="'/submissions/' + item.submission_id">{{
               item.submission_id
             }}</RouterLink>
@@ -129,14 +132,14 @@ onBeforeUnmount(() => {
               {{ displayTime(item.created_at) }} · {{ item.language }} ·
               {{ item.verdict ?? item.state }}
             </p>
-            <p>题目版本：{{ item.problem_version_id }}</p>
+            <p>{{ t('题目版本：{0}', item.problem_version_id) }}</p>
             <p v-if="item.failure_code">{{ judgingFailure(item.failure_code) }}</p>
             <pre v-if="item.result?.diagnostics" class="sample-block">{{
               item.result.diagnostics
             }}</pre>
           </div>
         </div>
-        <p v-if="result.left_source === result.right_source">两次源码完全一致。</p>
+        <p v-if="result.left_source === result.right_source">{{ t('两次源码完全一致。') }}</p>
         <CodeDiff
           :key="result.left.submission_id + result.right.submission_id"
           :before="result.right_source"
