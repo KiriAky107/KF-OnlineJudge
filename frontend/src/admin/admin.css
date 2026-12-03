@@ -250,23 +250,6 @@
   border-color: #409eff;
   background: var(--accent-bg);
 }
-.admin-real-panel .admin-file-input {
-  width: 100%;
-  padding: 14px;
-  border-style: dashed;
-  background: var(--surface-soft);
-  font-size: 13px;
-}
-.admin-file-input::file-selector-button {
-  margin-right: 12px;
-  padding: 8px 12px;
-  color: var(--accent-ink);
-  background: var(--accent-bg);
-  border: 1px solid var(--accent-border);
-  border-radius: 6px;
-  font: inherit;
-  cursor: pointer;
-}
 .admin-candidate {
   display: grid;
   gap: 14px;

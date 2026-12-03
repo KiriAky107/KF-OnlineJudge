@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FilePicker from '../components/FilePicker.vue'
 import { useFeedback } from '../i18n/feedback'
 import { t } from '../i18n'
 import { visibilityNames, type Visibility } from './problemSettings'
@@ -671,10 +672,8 @@ function sampleText(encoded: string) {
       <StatementAuthor />
       <p v-if="!importHistoryAvailable">{{ t('当前站点未启用题包导入。') }}</p>
       <p v-else-if="!uploadAvailable">{{ t('上传或校验服务尚未就绪。可查询已有任务。') }}</p>
-      <input
-        class="admin-file-input"
-        :aria-label="t('选择 ZIP 题包')"
-        type="file"
+      <FilePicker
+        :label="t('选择 ZIP 题包')"
         accept=".zip,application/zip"
         :disabled="busy || !uploadAvailable"
         @change="chooseFile"

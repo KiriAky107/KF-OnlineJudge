@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FilePicker from '../components/FilePicker.vue'
 import { t } from '../i18n'
 import { ref } from 'vue'
 import { ElMessage } from 'element-plus'
@@ -84,14 +85,13 @@ function password() {
           <p class="muted">@{{ user.username }}</p>
         </div>
       </div>
-      <label class="upload-label"
-        >{{ t('上传头像')
-        }}<input
-          type="file"
-          accept="image/png,image/jpeg,image/webp"
-          :disabled="busy"
-          @change="upload"
-      /></label>
+      <FilePicker
+        class="upload-label"
+        :label="t('上传头像')"
+        accept="image/png,image/jpeg,image/webp"
+        :disabled="busy"
+        @change="upload"
+      />
       <small class="muted">{{ t('PNG、JPEG 或 WebP，最大 2 MiB。') }}</small>
       <div class="setting-row"><NicknameEditor :key="user.id" /></div>
     </PanelCard>
@@ -159,7 +159,6 @@ function password() {
   --avatar-size: 3.5rem;
   font-size: 1.5rem;
 }
-.upload-label,
 .password-form,
 .password-form label {
   display: grid;

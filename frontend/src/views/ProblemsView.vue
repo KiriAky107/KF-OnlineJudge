@@ -450,7 +450,7 @@ onBeforeUnmount(() => {
 }
 .distribution-row {
   display: grid;
-  grid-template-columns: 3.5rem minmax(0, 1fr) auto;
+  grid-template-columns: 5.75rem minmax(0, 1fr) auto;
   align-items: center;
   gap: 0.5rem;
   margin-block: 0.55rem;

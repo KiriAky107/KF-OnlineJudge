@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FilePicker from '../components/FilePicker.vue'
 import { useFeedback } from '../i18n/feedback'
 import { t } from '../i18n'
 import { showActionError } from '../lib/actionError'
@@ -137,15 +138,12 @@ function download() {
         <button type="button" :disabled="!imageUrl.trim() || reading" @click="insertUrl">
           {{ t('插入网址图片') }}
         </button>
-        <label
-          >{{ t('插入本地图片')
-          }}<input
-            type="file"
-            :accept="rasterTypes.join(',')"
-            :disabled="reading"
-            @change="insertFile"
-          />
-        </label>
+        <FilePicker
+          :label="t('插入本地图片')"
+          :accept="rasterTypes.join(',')"
+          :disabled="reading"
+          @change="insertFile"
+        />
       </div>
       <p v-if="error" class="field-error" role="alert">{{ error }}</p>
       <div class="author-actions">

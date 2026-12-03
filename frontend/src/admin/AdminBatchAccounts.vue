@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FilePicker from '../components/FilePicker.vue'
 import { t } from '../i18n'
 import { showActionError } from '../lib/actionError'
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
@@ -188,14 +189,12 @@ function download() {
         }}
       </p>
       <template v-if="!preview">
-        <label
-          >{{ t('选择 CSV 文件')
-          }}<input
-            type="file"
-            accept=".csv,text/csv,text/plain"
-            :disabled="!!busy"
-            @change="loadFile"
-        /></label>
+        <FilePicker
+          :label="t('选择 CSV 文件')"
+          accept=".csv,text/csv,text/plain"
+          :disabled="!!busy"
+          @change="loadFile"
+        />
         <textarea
           v-model="csv"
           :aria-label="t('CSV 文本')"

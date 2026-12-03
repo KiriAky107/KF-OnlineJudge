@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FilePicker from '../components/FilePicker.vue'
 import { useFeedback } from '../i18n/feedback'
 import { t } from '../i18n'
 import { showActionError } from '../lib/actionError'
@@ -333,15 +334,12 @@ onBeforeUnmount(() => {
             }}</el-button>
           </div>
         </div>
-        <label class="field"
-          >{{ t('导入技能声明（JSON，最多 16 KiB）') }}
-          <input
-            type="file"
-            accept=".json,application/json"
-            :disabled="busy"
-            @change="importFile"
-          />
-        </label>
+        <FilePicker
+          :label="t('导入技能声明（JSON，最多 16 KiB）')"
+          accept=".json,application/json"
+          :disabled="busy"
+          @change="importFile"
+        />
       </div>
     </PanelCard>
     <PanelCard v-if="document" :title="current ? t('编辑草稿') : t('新建草稿')">
