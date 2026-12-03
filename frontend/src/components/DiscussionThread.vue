@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AccountAvatar from '../components/AccountAvatar.vue'
 import { showActionError } from '../lib/actionError'
 import LoginPrompt from '../components/LoginPrompt.vue'
 import AccountName from '../components/AccountName.vue'
@@ -30,7 +31,7 @@ const router = useRouter()
 const { id, embedded } = defineProps<{ id: string; embedded?: boolean }>()
 const emit = defineEmits<{ back: [] }>()
 const { user } = useSession()
-const moderator = computed(() => user.value?.capabilities?.problem_maintenance === true)
+const moderator = computed(() => post.value?.can_moderate === true)
 const post = ref<Discussion>()
 const page = ref<CommentsPage>()
 const offset = ref(0)
@@ -44,7 +45,7 @@ const scope = new AbortController()
 onBeforeUnmount(() => scope.abort())
 
 watch(
-  reloadPost,
+  [reloadPost, () => user.value?.id],
   async (_value, _previous, cleanup) => {
     const request = new AbortController()
     cleanup(() => request.abort())
@@ -92,7 +93,7 @@ async function updatePost(title: string, body: string, _key: string, signal: Abo
   if (!original) return
   const updated = await editDiscussion(id, { title, body, revision: original.revision }, signal)
   if (!signal.aborted) {
-    post.value = updated
+    post.value = { ...updated, can_moderate: original.can_moderate }
     editingPost.value = undefined
   }
 }
@@ -184,7 +185,11 @@ async function hide() {
         </template>
         <div class="detail-meta">
           <RouterLink :to="'/users/' + post.author_name"
-            ><AccountName :username="post.author_name" :nickname="post.author_nickname"
+            ><AccountAvatar
+              :username="post.author_name"
+              :nickname="post.author_nickname"
+              :avatar-id="post.avatar_id" />
+            <AccountName :username="post.author_name" :nickname="post.author_nickname"
           /></RouterLink>
           <time :datetime="post.created_at">{{ displayTime(post.created_at) }}</time>
           <span v-if="post.revision > 1">编辑于 {{ displayTime(post.updated_at) }}</span>
@@ -223,6 +228,7 @@ async function hide() {
           <DiscussionFloor
             v-for="(item, index) in page.items"
             :key="item.id"
+            :moderator="moderator"
             :post-id="id"
             :floor="item"
             @updated="page.items[index] = $event"

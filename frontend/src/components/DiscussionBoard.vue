@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AccountAvatar from '../components/AccountAvatar.vue'
 import LoginPrompt from '../components/LoginPrompt.vue'
 import AccountName from '../components/AccountName.vue'
 import { computed, ref, watch } from 'vue'
@@ -184,8 +185,11 @@ function backToList() {
             class="avatar"
             :to="'/users/' + post.author_name"
             :aria-label="post.author_nickname ?? post.author_name"
-            >{{ (post.author_nickname ?? post.author_name)[0] }}</RouterLink
-          >
+            ><AccountAvatar
+              :username="post.author_name"
+              :nickname="post.author_nickname"
+              :avatar-id="post.avatar_id"
+          /></RouterLink>
           <div class="post-info">
             <h2>
               <el-tag size="small" effect="plain">{{ kindNames[post.kind] }}</el-tag

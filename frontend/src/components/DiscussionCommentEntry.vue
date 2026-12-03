@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AccountAvatar from '../components/AccountAvatar.vue'
 import AccountName from '../components/AccountName.vue'
 import { ref } from 'vue'
 import { ChatLineRound, EditPen, Hide } from '@element-plus/icons-vue'
@@ -9,7 +10,7 @@ import { displayTime } from '../lib/presentation'
 import DiscussionEditor from './DiscussionEditor.vue'
 import UiIcon from './UiIcon.vue'
 
-const props = defineProps<{ postId: string; item: DiscussionComment }>()
+const props = defineProps<{ postId: string; moderator: boolean; item: DiscussionComment }>()
 const emit = defineEmits<{ updated: [item: DiscussionComment]; reply: []; hidden: [] }>()
 const { user } = useSession()
 const { send, busy } = useDiscussionSubmit()
@@ -43,9 +44,12 @@ async function save(_title: string, body: string, _key: string, signal: AbortSig
 </script>
 <template>
   <div class="comment-entry">
-    <span class="avatar comment-avatar" aria-hidden="true">{{
-      (item.author_nickname ?? item.author_name)[0]?.toUpperCase()
-    }}</span>
+    <AccountAvatar
+      class="comment-avatar"
+      :username="item.author_name"
+      :nickname="item.author_nickname"
+      :avatar-id="item.avatar_id"
+    />
     <div class="comment-main">
       <header class="comment-byline">
         <RouterLink :to="'/users/' + item.author_name"
@@ -95,7 +99,7 @@ async function save(_title: string, body: string, _key: string, signal: AbortSig
           @click="editing = item"
         />
         <el-popconfirm
-          v-if="user?.capabilities?.problem_maintenance"
+          v-if="moderator"
           :title="item.reply_count ? '隐藏这条主评及其楼内回复？' : '隐藏这条评论？'"
           confirm-button-text="隐藏"
           cancel-button-text="取消"

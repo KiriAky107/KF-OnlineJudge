@@ -25,6 +25,12 @@ export const router = createRouter({
       component: () => import('../views/HomeView.vue'),
     },
     {
+      path: '/account/settings',
+      name: 'account-settings',
+      meta: { title: '账户设置' },
+      component: () => import('../views/AccountSettingsView.vue'),
+    },
+    {
       path: '/problems',
       meta: { title: '题库' },
       component: () => import('../views/ProblemsView.vue'),

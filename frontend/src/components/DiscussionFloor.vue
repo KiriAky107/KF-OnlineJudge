@@ -13,7 +13,7 @@ import DiscussionCommentEntry from './DiscussionCommentEntry.vue'
 import DiscussionEditor from './DiscussionEditor.vue'
 import DiscussionPager from './DiscussionPager.vue'
 
-const props = defineProps<{ postId: string; floor: DiscussionComment }>()
+const props = defineProps<{ postId: string; moderator: boolean; floor: DiscussionComment }>()
 const emit = defineEmits<{ updated: [item: DiscussionComment]; hidden: []; recount: [] }>()
 const { user } = useSession()
 const expanded = ref(false)
@@ -69,6 +69,7 @@ function hiddenReply() {
 <template>
   <article class="comment-floor">
     <DiscussionCommentEntry
+      :moderator="moderator"
       :post-id="postId"
       :item="floor"
       @reply="target = floor"
@@ -98,6 +99,7 @@ function hiddenReply() {
           <DiscussionCommentEntry
             v-for="(item, index) in replies.items"
             :key="item.id"
+            :moderator="moderator"
             :post-id="postId"
             :item="item"
             @reply="target = item"

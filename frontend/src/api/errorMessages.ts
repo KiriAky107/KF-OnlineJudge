@@ -1,6 +1,11 @@
 export const discussionContestMessage = '比赛进行中，讨论与题解将在比赛结束后恢复。'
 
 export const apiErrorMessages = new Map([
+  ['profile is private', '该用户已将个人主页设为私密。'],
+  ['account muted', '账号已被禁言，暂时无法发布或点赞。'],
+  ['incorrect current password', '当前密码不正确。'],
+  ['invalid avatar', '头像格式或内容无效，请选择 PNG、JPEG 或 WebP 静态图片。'],
+  ['cannot demote or disable own account', '不能降低自己的角色或禁用自己的账号。'],
   ['authentication required', '请登录。'],
   ['invalid credentials', '用户名或密码不正确。'],
   ['invalid or expired email code', '邮箱验证码错误或已失效，请检查邮箱与验证码。'],

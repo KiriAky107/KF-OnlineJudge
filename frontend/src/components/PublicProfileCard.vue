@@ -1,14 +1,17 @@
 <script setup lang="ts">
+import AccountAvatar from '../components/AccountAvatar.vue'
 import { ref, watch } from 'vue'
 import { api } from '../api/client'
 import type { components } from '../api/generated/schema'
 import { ApiError, errorText, unwrap } from '../api/transport'
+import { useSession } from '../composables/useSession'
+const { user } = useSession()
 const props = defineProps<{ username: string }>()
 const profile = ref<components['schemas']['PublicProfile']>()
 const error = ref('')
 watch(
-  () => props.username,
-  async (username, _, cleanup) => {
+  [() => props.username, () => user.value?.id],
+  async ([username], _, cleanup) => {
     const controller = new AbortController()
     cleanup(() => controller.abort())
     profile.value = undefined
@@ -34,9 +37,14 @@ watch(
 </script>
 <template>
   <section class="panel public-profile">
-    <p class="muted">公开个人资料</p>
+    <p v-if="profile" class="muted">个人资料</p>
     <template v-if="profile"
-      ><h1>{{ profile.nickname ?? profile.username }}</h1>
+      ><AccountAvatar
+        :username="profile.username"
+        :nickname="profile.nickname"
+        :avatar-id="profile.avatar_id"
+      />
+      <h1>{{ profile.nickname ?? profile.username }}</h1>
       <p>@{{ profile.username }}</p></template
     >
     <p v-else-if="error" role="alert">{{ error }}</p>

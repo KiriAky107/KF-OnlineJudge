@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AccountAvatar from '../components/AccountAvatar.vue'
 import { showActionError } from '../lib/actionError'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -11,7 +12,7 @@ import { profilePreview } from '../data/preview'
 import { confirmedMistakeReview } from '../lib/assistantNavigation'
 import { displayTime } from '../lib/presentation'
 import PublicProfileCard from '../components/PublicProfileCard.vue'
-import NicknameEditor from '../components/NicknameEditor.vue'
+import { roleLabels } from '../admin/roles'
 import JudgementStatus from '../components/JudgementStatus.vue'
 import PanelCard from '../components/PanelCard.vue'
 import SubmissionHeatmap from '../components/SubmissionHeatmap.vue'
@@ -199,14 +200,19 @@ watch(
       <section class="panel profile-identity-card">
         <div class="profile-identity-row">
           <div class="profile-identity">
-            <span class="avatar profile-avatar" aria-hidden="true">{{
-              (owner.nickname ?? owner.username)[0]?.toUpperCase()
-            }}</span>
+            <AccountAvatar
+              class="profile-avatar"
+              :username="owner.username"
+              :nickname="owner.nickname"
+              :avatar-id="owner.avatar_id"
+            />
             <div>
               <h1>{{ owner.nickname ?? owner.username }}</h1>
               <small class="muted">@{{ owner.username }}</small>
-              <NicknameEditor :key="owner.id" />
-              <span v-if="owner.capabilities?.problem_maintenance" class="tag">管理员</span>
+              <RouterLink class="text-link" to="/account/settings">账户设置</RouterLink>
+              <span v-if="owner.capabilities?.problem_maintenance" class="tag">{{
+                roleLabels[owner.role]
+              }}</span>
             </div>
           </div>
           <div class="profile-actions">

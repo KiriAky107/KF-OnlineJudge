@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AccountAvatar from '../components/AccountAvatar.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import ThemeToggle from '../components/ThemeToggle.vue'
@@ -109,6 +110,11 @@ const showFloatingAssistant = computed(
             @keydown.esc.prevent="closeAccount"
           >
             <summary aria-label="账号菜单">
+              <AccountAvatar
+                :username="user.username"
+                :nickname="user.nickname"
+                :avatar-id="user.avatar_id"
+              />
               <span class="account-name" :title="'@' + user.username">{{
                 user.nickname ?? user.username
               }}</span
@@ -121,6 +127,7 @@ const showFloatingAssistant = computed(
                 @click="closeAccount"
                 >个人主页</RouterLink
               >
+              <RouterLink to="/account/settings" @click="closeAccount">账户设置</RouterLink>
               <a v-if="user.capabilities?.problem_maintenance" href="/admin/index.html"
                 >管理控制台</a
               >

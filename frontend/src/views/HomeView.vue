@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AccountAvatar from '../components/AccountAvatar.vue'
 import AccountName from '../components/AccountName.vue'
 import { computed, onBeforeUnmount, onMounted, ref, shallowReactive } from 'vue'
 import { useRouter } from 'vue-router'
@@ -153,7 +154,11 @@ function focusNoticeControl(panel: Element) {
           <li v-for="user in rankings.data.items" :key="user.username">
             <RouterLink :to="'/users/' + user.username">
               <span class="number-medal" :class="'top-' + user.rank">{{ user.rank }}</span>
-              <strong><AccountName :username="user.username" :nickname="user.nickname" /></strong
+              <AccountAvatar
+                :username="user.username"
+                :nickname="user.nickname"
+                :avatar-id="user.avatar_id"
+              /><strong><AccountName :username="user.username" :nickname="user.nickname" /></strong
               ><span class="rank-solved">{{ user.solved }} 题</span>
             </RouterLink>
           </li>
