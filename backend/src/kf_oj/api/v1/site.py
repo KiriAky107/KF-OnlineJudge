@@ -47,14 +47,17 @@ async def admin_overview(
 @router.get("/rankings")
 async def rankings(
     statistics: Statistics,
-    order: RankingOrder = "solved",
+    order: RankingOrder = "acm",
     search: Annotated[str, Query(max_length=24, pattern=r"^[^\x00]*$")] = "",
     offset: Annotated[int, Query(ge=0, le=2147483647)] = 0,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
 ) -> RankingPage:
-    """Rank enabled accounts by distinct solved problems or latest settled rating (unrated last).
-    Count each original submission on a public version once. Only a verified current AC solves a
-    problem. Username breaks ties. Literal username search and pagination preserve global ranks.
+    """Rank enabled accounts by solved problems, best OI totals or latest settled rating.
+
+    ACM counts verified, finalized submissions on public versions. Its acceptance rate is
+    distinct solved problems divided by valid submissions (zero with no submissions).
+    OI sums each public OI problem's best verified score across submissions.
+    Username breaks ties. Search and pagination preserve global ranks.
     """
     return await statistics.rankings(order, search.strip(), offset, limit)
 

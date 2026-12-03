@@ -1,15 +1,16 @@
 from datetime import datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import Date, and_, cast, func, select
+from sqlalchemy import Date, and_, cast, func, null, select
 
+from kf_oj.contracts.judging import Verdict
 from kf_oj.contracts.site import AdminOverview, PracticeDay, RankingEntry, RankingOrder, RankingPage
 from kf_oj.modules.contests.public import latest_public_ratings
 from kf_oj.modules.identity.public import account_count, enabled_account_ids, public_accounts
 from kf_oj.modules.problems.public import public_problem_count, public_version_titles
 
 from .models import Evaluation, Submission
-from .queries import VERIFIED_ACCEPTANCE
+from .queries import VERIFIED_ACCEPTANCE, VERIFIED_RESULT, oi_submission_scores
 
 
 def _public_practice(*columns):
@@ -21,6 +22,25 @@ def _public_practice(*columns):
         .outerjoin(
             Evaluation, and_(Evaluation.submission_id == Submission.id, Evaluation.is_current)
         )
+    )
+
+
+def _public_oi_totals():
+    versions = public_version_titles().subquery()
+    submissions = (
+        oi_submission_scores()
+        .join(versions, versions.c.id == Submission.problem_version_id)
+        .subquery()
+    )
+    best = (
+        select(submissions.c.account_id, func.max(submissions.c.points).label("points"))
+        .group_by(submissions.c.account_id, submissions.c.problem_id)
+        .subquery()
+    )
+    return (
+        select(best.c.account_id, func.sum(best.c.points).label("total"))
+        .group_by(best.c.account_id)
+        .subquery()
     )
 
 
@@ -40,12 +60,27 @@ class PracticeStatistics:
                 .filter(VERIFIED_ACCEPTANCE)
                 .label("solved"),
             )
+            .where(
+                VERIFIED_RESULT,
+                Evaluation.verdict.not_in((Verdict.CANCELLED, Verdict.SYSTEM_ERROR)),
+            )
             .group_by(Submission.account_id)
             .subquery()
         )
         ratings = latest_public_ratings()
         solved = func.coalesce(practice.c.solved, 0)
-        metric = solved if order == "solved" else ratings.c.rating
+        submissions = func.coalesce(practice.c.submissions, 0)
+        standings = accounts.outerjoin(practice, practice.c.account_id == accounts.c.id).outerjoin(
+            ratings, ratings.c.account_id == accounts.c.id
+        )
+        oi_score = null()
+        if order == "oi":
+            totals = _public_oi_totals()
+            standings = standings.outerjoin(totals, totals.c.account_id == accounts.c.id)
+            oi_score = func.coalesce(totals.c.total, 0)
+        metric = {"oi": oi_score, "cf": ratings.c.rating, "rating": ratings.c.rating}.get(
+            order, solved
+        )
         rank = func.row_number().over(order_by=(metric.desc().nulls_last(), accounts.c.username))
         ranked = (
             select(
@@ -53,13 +88,14 @@ class PracticeStatistics:
                 accounts.c.username,
                 accounts.c.nickname,
                 accounts.c.avatar_id,
+                accounts.c.signature,
                 solved.label("solved"),
-                func.coalesce(practice.c.submissions, 0).label("submissions"),
+                submissions.label("submissions"),
+                func.coalesce(solved / func.nullif(submissions, 0), 0).label("acceptance_rate"),
+                oi_score.label("oi_score"),
                 ratings.c.rating,
             )
-            .select_from(accounts)
-            .outerjoin(practice, practice.c.account_id == accounts.c.id)
-            .outerjoin(ratings, ratings.c.account_id == accounts.c.id)
+            .select_from(standings)
             .subquery()
         )
         query = select(ranked)

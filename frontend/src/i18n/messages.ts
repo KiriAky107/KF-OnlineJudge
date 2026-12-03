@@ -1,5 +1,15 @@
 // Chinese source messages form the zh-CN catalog. Each key has an en-US translation.
 export const enUS = {
+  'ACM 排名': 'ACM Ranking',
+  'OI 排名': 'OI Ranking',
+  'CF 排名': 'CF Ranking',
+  榜单: 'Leaderboard',
+  榜单前十: 'Top 10',
+  图表类型: 'Chart type',
+  柱状图: 'Bar chart',
+  折线图: 'Line chart',
+  暂无排名数据: 'No ranking data yet',
+
   个性签名: 'Signature',
   写一句介绍自己的话: 'Write a short introduction',
   '主页公开时，签名也会显示在排行榜。':
@@ -2222,7 +2232,6 @@ export const enUS = {
   成就: 'Achievements',
   贡献: 'Contributions',
   排行榜: 'Rankings',
-  榜单排序: 'Sort rankings',
   过题数: 'Problems solved',
   竞赛积分: 'Contest points',
   搜索用户: 'Search users',

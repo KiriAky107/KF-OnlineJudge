@@ -2314,9 +2314,12 @@ export interface paths {
         };
         /**
          * Rankings
-         * @description Rank enabled accounts by distinct solved problems or latest settled rating (unrated last).
-         *     Count each original submission on a public version once. Only a verified current AC solves a
-         *     problem. Username breaks ties. Literal username search and pagination preserve global ranks.
+         * @description Rank enabled accounts by solved problems, best OI totals or latest settled rating.
+         *
+         *     ACM counts verified, finalized submissions on public versions. Its acceptance rate is
+         *     distinct solved problems divided by valid submissions (zero with no submissions).
+         *     OI sums each public OI problem's best verified score across submissions.
+         *     Username breaks ties. Search and pagination preserve global ranks.
          */
         get: operations["rankings_api_v1_rankings_get"];
         put?: never;
@@ -6193,14 +6196,20 @@ export interface components {
         };
         /** RankingEntry */
         RankingEntry: {
+            /** Acceptance Rate */
+            acceptance_rate: number;
             /** Avatar Id */
             avatar_id?: string | null;
             /** Nickname */
             nickname: string | null;
+            /** Oi Score */
+            oi_score?: number | null;
             /** Rank */
             rank: number;
             /** Rating */
             rating: number | null;
+            /** Signature */
+            signature?: string | null;
             /** Solved */
             solved: number;
             /** Submissions */
@@ -13451,7 +13460,7 @@ export interface operations {
     rankings_api_v1_rankings_get: {
         parameters: {
             query?: {
-                order?: "solved" | "rating";
+                order?: "acm" | "oi" | "cf" | "solved" | "rating";
                 search?: string;
                 offset?: number;
                 limit?: number;

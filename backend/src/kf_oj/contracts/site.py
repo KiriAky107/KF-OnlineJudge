@@ -8,7 +8,7 @@ from kf_oj.contracts.judging import WireModel
 
 CAROUSEL_IMAGE_BYTE_LIMIT = 5 * 1024 * 1024
 
-RankingOrder = Literal["solved", "rating"]
+RankingOrder = Literal["acm", "oi", "cf", "solved", "rating"]
 
 
 class RankingEntry(WireModel):
@@ -16,8 +16,11 @@ class RankingEntry(WireModel):
     username: str
     nickname: str | None
     avatar_id: UUID | None = None
+    signature: str | None = None
     solved: int
     submissions: int
+    acceptance_rate: float
+    oi_score: int | None = None
     rating: int | None
 
 

@@ -52,19 +52,23 @@ from kf_oj.modules.submissions.source_evidence import (
     source_excerpt,
 )
 
-VERIFIED_ACCEPTANCE = and_(
+VERIFIED_RESULT = and_(
     Evaluation.state == "finished",
-    Evaluation.verdict == Verdict.ACCEPTED,
     Evaluation.failure_code.is_(None),
     Evaluation.final_report_digest.is_not(None),
 )
+VERIFIED_ACCEPTANCE = and_(VERIFIED_RESULT, Evaluation.verdict == Verdict.ACCEPTED)
 
 
-async def _oi_score(session, account_id: UUID, as_of: datetime) -> int | None:
+def oi_submission_scores():
     scoring = oi_scoring_versions()
     points = scoring.c.case_points[CaseResult.position + 1]
-    submissions = (
-        select(Submission.problem_id, func.coalesce(func.sum(points), 0).label("points"))
+    return (
+        select(
+            Submission.account_id,
+            Submission.problem_id,
+            func.coalesce(func.sum(points), 0).label("points"),
+        )
         .select_from(Submission)
         .join(Evaluation, and_(Evaluation.submission_id == Submission.id, Evaluation.is_current))
         .join(scoring, scoring.c.id == Submission.problem_version_id)
@@ -84,14 +88,19 @@ async def _oi_score(session, account_id: UUID, as_of: datetime) -> int | None:
                 CaseResult.verdict == Verdict.ACCEPTED,
             ),
         )
+        .where(VERIFIED_RESULT)
+        .group_by(Submission.account_id, Submission.problem_id, Evaluation.id)
+    )
+
+
+async def _oi_score(session, account_id: UUID, as_of: datetime) -> int | None:
+    submissions = (
+        oi_submission_scores()
         .where(
             Submission.account_id == account_id,
             Submission.created_at <= as_of,
             Evaluation.updated_at <= as_of,
-            Evaluation.state == "finished",
-            Evaluation.failure_code.is_(None),
         )
-        .group_by(Submission.problem_id, Evaluation.id)
         .subquery()
     )
     best = (

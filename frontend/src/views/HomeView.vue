@@ -41,7 +41,7 @@ const activity = useSection(async () =>
 const overview = useSection(async () =>
   unwrap(await api.GET('/api/v1/problems/overview', { signal })),
 )
-const rankings = useSection(() => getRankings({ order: 'solved', limit: 5 }, signal))
+const rankings = useSection(() => getRankings({ order: 'acm', limit: 5 }, signal))
 const upcoming = useSection(async () =>
   unwrap(await api.GET('/api/v1/contests', { signal }))
     .filter((contest) => Date.parse(contest.ends_at) > Date.now())

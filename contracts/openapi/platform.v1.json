@@ -8926,6 +8926,10 @@
       "RankingEntry": {
         "additionalProperties": false,
         "properties": {
+          "acceptance_rate": {
+            "title": "Acceptance Rate",
+            "type": "number"
+          },
           "avatar_id": {
             "anyOf": [
               {
@@ -8949,6 +8953,17 @@
             ],
             "title": "Nickname"
           },
+          "oi_score": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Oi Score"
+          },
           "rank": {
             "title": "Rank",
             "type": "integer"
@@ -8963,6 +8978,17 @@
               }
             ],
             "title": "Rating"
+          },
+          "signature": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signature"
           },
           "solved": {
             "title": "Solved",
@@ -8983,6 +9009,7 @@
           "nickname",
           "solved",
           "submissions",
+          "acceptance_rate",
           "rating"
         ],
         "title": "RankingEntry",
@@ -21458,7 +21485,7 @@
     },
     "/api/v1/rankings": {
       "get": {
-        "description": "Rank enabled accounts by distinct solved problems or latest settled rating (unrated last).\nCount each original submission on a public version once. Only a verified current AC solves a\nproblem. Username breaks ties. Literal username search and pagination preserve global ranks.",
+        "description": "Rank enabled accounts by solved problems, best OI totals or latest settled rating.\n\nACM counts verified, finalized submissions on public versions. Its acceptance rate is\ndistinct solved problems divided by valid submissions (zero with no submissions).\nOI sums each public OI problem's best verified score across submissions.\nUsername breaks ties. Search and pagination preserve global ranks.",
         "operationId": "rankings_api_v1_rankings_get",
         "parameters": [
           {
@@ -21466,8 +21493,11 @@
             "name": "order",
             "required": false,
             "schema": {
-              "default": "solved",
+              "default": "acm",
               "enum": [
+                "acm",
+                "oi",
+                "cf",
                 "solved",
                 "rating"
               ],
