@@ -13,11 +13,14 @@ MAX_PASSWORD_LENGTH = 128
 Username = Annotated[str, Field(strict=True, pattern=r"^[a-z0-9_]{3,24}$")]
 
 
+AccountPassword = Annotated[
+    SecretStr, Field(min_length=MIN_PASSWORD_LENGTH, max_length=MAX_PASSWORD_LENGTH)
+]
+
+
 class LoginRequest(WireModel):
     username: Username
-    password: Annotated[
-        SecretStr, Field(min_length=MIN_PASSWORD_LENGTH, max_length=MAX_PASSWORD_LENGTH)
-    ]
+    password: AccountPassword
 
 
 Nickname = (

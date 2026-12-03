@@ -32,6 +32,10 @@ class AuthenticationFailed(ValueError):
     pass
 
 
+class EmailTaken(Exception):
+    pass
+
+
 class UsernameTaken(ValueError):
     pass
 

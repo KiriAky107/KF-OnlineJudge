@@ -4,6 +4,64 @@
  */
 
 export interface paths {
+    "/api/v1/admin/accounts/default-password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Batch Password Status */
+        get: operations["batch_password_status_api_v1_admin_accounts_default_password_get"];
+        /** Set Batch Password */
+        put: operations["set_batch_password_api_v1_admin_accounts_default_password_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/accounts/generate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Generate Accounts
+         * @description Return a random initial password only for accounts created by this request.
+         */
+        post: operations["generate_accounts_api_v1_admin_accounts_generate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/accounts/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import Accounts
+         * @description Accept one CSV record per line. Preview validates format without writing.
+         */
+        post: operations["import_accounts_api_v1_admin_accounts_import_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/carousel": {
         parameters: {
             query?: never;
@@ -2477,6 +2535,20 @@ export interface components {
              */
             schema_version: 1;
         };
+        /** AccountRow */
+        AccountRow: {
+            /** Reason */
+            reason?: ("invalid_columns" | "invalid_csv" | "invalid_username" | "invalid_password" | "invalid_nickname" | "invalid_email" | "missing_default" | "username_taken" | "email_taken") | null;
+            /** Row */
+            row: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ready" | "created" | "skipped" | "error";
+            /** Username */
+            username?: string | null;
+        };
         /** AdminNotice */
         AdminNotice: {
             /** Body */
@@ -2823,6 +2895,11 @@ export interface components {
              */
             state: "queued" | "running" | "cancel_pending" | "cancelled" | "expired" | "unavailable" | "observed" | "failed";
             summary?: components["schemas"]["BatchDiagnosticSummary"] | null;
+        };
+        /** BatchPasswordStatus */
+        BatchPasswordStatus: {
+            /** Configured */
+            configured: boolean;
         };
         /** CancellationAccepted */
         CancellationAccepted: {
@@ -3920,6 +3997,41 @@ export interface components {
              */
             purpose: "focused_training";
         };
+        /** GenerateAccounts */
+        GenerateAccounts: {
+            /** End */
+            end: number;
+            /**
+             * Password Strategy
+             * @enum {string}
+             */
+            password_strategy: "default" | "random";
+            /** Prefix */
+            prefix: string;
+            /** Start */
+            start: number;
+            /**
+             * Width
+             * @default 0
+             */
+            width: number;
+        };
+        /** GeneratedAccountRow */
+        GeneratedAccountRow: {
+            /** Initial Password */
+            initial_password?: string | null;
+            /** Reason */
+            reason?: ("invalid_columns" | "invalid_csv" | "invalid_username" | "invalid_password" | "invalid_nickname" | "invalid_email" | "missing_default" | "username_taken" | "email_taken") | null;
+            /** Row */
+            row: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ready" | "created" | "skipped" | "error";
+            /** Username */
+            username?: string | null;
+        };
         /** GuidedHelpResult */
         GuidedHelpResult: {
             code?: components["schemas"]["SubmissionCodeEvidence"] | null;
@@ -3973,6 +4085,19 @@ export interface components {
             status: "ok";
             /** Version */
             version: string;
+        };
+        /** ImportAccounts */
+        ImportAccounts: {
+            /**
+             * Csv Text
+             * Format: password
+             */
+            csv_text: string;
+            /**
+             * Preview
+             * @default false
+             */
+            preview: boolean;
         };
         /**
          * ImportFailure
@@ -5780,6 +5905,14 @@ export interface components {
             /** Verdict */
             verdict: string | null;
         };
+        /** SetBatchPassword */
+        SetBatchPassword: {
+            /**
+             * Password
+             * Format: password
+             */
+            password: string;
+        };
         /** SetCommentLike */
         SetCommentLike: {
             /** Liked */
@@ -7145,6 +7278,181 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    batch_password_status_api_v1_admin_accounts_default_password_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchPasswordStatus"];
+                };
+            };
+            /** @description Session required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Administrator required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    set_batch_password_api_v1_admin_accounts_default_password_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetBatchPassword"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchPasswordStatus"];
+                };
+            };
+            /** @description Session required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Administrator required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    generate_accounts_api_v1_admin_accounts_generate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GenerateAccounts"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GeneratedAccountRow"][];
+                };
+            };
+            /** @description Session required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Administrator required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    import_accounts_api_v1_admin_accounts_import_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportAccounts"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountRow"][];
+                };
+            };
+            /** @description Session required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Administrator required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     admin_carousel_api_v1_admin_carousel_get: {
         parameters: {
             query?: never;

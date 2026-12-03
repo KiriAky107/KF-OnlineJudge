@@ -10,6 +10,7 @@ from kf_oj import __version__
 from kf_oj.api.availability import AvailabilityMiddleware
 from kf_oj.api.body_limits import BodyLimitMiddleware
 from kf_oj.api.dependency_errors import install_handlers
+from kf_oj.api.v1.admin_accounts import router as admin_accounts_router
 from kf_oj.api.v1.admin_imports import router as import_router
 from kf_oj.api.v1.admin_judges import router as admin_judge_router
 from kf_oj.api.v1.admin_learning import router as admin_learning_router
@@ -85,6 +86,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 app.state.identity = IdentityService(
                     app.state.sessions,
                     lifetime_seconds=settings.session_lifetime_seconds,
+                    batch_password_key=settings.batch_password_key,
                     smtp_key=settings.smtp_encryption_key,
                 )
                 app.state.coordinator = (
@@ -277,6 +279,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(contest_rating_router, prefix="/api/v1")
     app.include_router(contest_schedule_router, prefix="/api/v1")
     app.include_router(editor_router, prefix="/api/v1")
+    app.include_router(admin_accounts_router, prefix="/api/v1")
     app.include_router(admin_mail_router, prefix="/api/v1")
     app.include_router(identity_router, prefix="/api/v1")
     app.include_router(learning_router, prefix="/api/v1")

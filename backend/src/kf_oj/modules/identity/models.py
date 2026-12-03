@@ -105,3 +105,11 @@ class RegistrationCode(Base):
     sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     digest: Mapped[bytes | None]
     attempts_left: Mapped[int] = mapped_column(SmallInteger)
+
+
+class BatchSettings(Base):
+    __tablename__ = "identity_batch_settings"
+    __table_args__ = (CheckConstraint("id = 1", name="singleton"),)
+
+    id: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
+    password_ciphertext: Mapped[bytes | None]

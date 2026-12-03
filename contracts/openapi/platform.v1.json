@@ -25,6 +25,64 @@
         "title": "AccountCapabilities",
         "type": "object"
       },
+      "AccountRow": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "invalid_columns",
+                  "invalid_csv",
+                  "invalid_username",
+                  "invalid_password",
+                  "invalid_nickname",
+                  "invalid_email",
+                  "missing_default",
+                  "username_taken",
+                  "email_taken"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "row": {
+            "title": "Row",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "ready",
+              "created",
+              "skipped",
+              "error"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Username"
+          }
+        },
+        "required": [
+          "row",
+          "status"
+        ],
+        "title": "AccountRow",
+        "type": "object"
+      },
       "AdminNotice": {
         "additionalProperties": false,
         "properties": {
@@ -1012,6 +1070,20 @@
           "queue_deadline"
         ],
         "title": "BatchDiagnosticView",
+        "type": "object"
+      },
+      "BatchPasswordStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "configured": {
+            "title": "Configured",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "configured"
+        ],
+        "title": "BatchPasswordStatus",
         "type": "object"
       },
       "CancellationAccepted": {
@@ -3865,6 +3937,120 @@
         "title": "FocusedTrainingSchedule",
         "type": "object"
       },
+      "GenerateAccounts": {
+        "additionalProperties": false,
+        "properties": {
+          "end": {
+            "maximum": 999999999.0,
+            "minimum": 0.0,
+            "title": "End",
+            "type": "integer"
+          },
+          "password_strategy": {
+            "enum": [
+              "default",
+              "random"
+            ],
+            "title": "Password Strategy",
+            "type": "string"
+          },
+          "prefix": {
+            "pattern": "^[a-z0-9_]{1,23}$",
+            "title": "Prefix",
+            "type": "string"
+          },
+          "start": {
+            "maximum": 999999999.0,
+            "minimum": 0.0,
+            "title": "Start",
+            "type": "integer"
+          },
+          "width": {
+            "default": 0,
+            "maximum": 23.0,
+            "minimum": 0.0,
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "prefix",
+          "start",
+          "end",
+          "password_strategy"
+        ],
+        "title": "GenerateAccounts",
+        "type": "object"
+      },
+      "GeneratedAccountRow": {
+        "additionalProperties": false,
+        "properties": {
+          "initial_password": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Initial Password"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "invalid_columns",
+                  "invalid_csv",
+                  "invalid_username",
+                  "invalid_password",
+                  "invalid_nickname",
+                  "invalid_email",
+                  "missing_default",
+                  "username_taken",
+                  "email_taken"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "row": {
+            "title": "Row",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "ready",
+              "created",
+              "skipped",
+              "error"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Username"
+          }
+        },
+        "required": [
+          "row",
+          "status"
+        ],
+        "title": "GeneratedAccountRow",
+        "type": "object"
+      },
       "GuidedHelpResult": {
         "additionalProperties": false,
         "properties": {
@@ -4038,6 +4224,29 @@
           "version"
         ],
         "title": "HealthResponse",
+        "type": "object"
+      },
+      "ImportAccounts": {
+        "additionalProperties": false,
+        "properties": {
+          "csv_text": {
+            "format": "password",
+            "maxLength": 65536,
+            "minLength": 1,
+            "title": "Csv Text",
+            "type": "string",
+            "writeOnly": true
+          },
+          "preview": {
+            "default": false,
+            "title": "Preview",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "csv_text"
+        ],
+        "title": "ImportAccounts",
         "type": "object"
       },
       "ImportFailure": {
@@ -8864,6 +9073,24 @@
         "title": "SelfTestDetail",
         "type": "object"
       },
+      "SetBatchPassword": {
+        "additionalProperties": false,
+        "properties": {
+          "password": {
+            "format": "password",
+            "maxLength": 128,
+            "minLength": 8,
+            "title": "Password",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "password"
+        ],
+        "title": "SetBatchPassword",
+        "type": "object"
+      },
       "SetCommentLike": {
         "additionalProperties": false,
         "properties": {
@@ -12615,6 +12842,182 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/admin/accounts/default-password": {
+      "get": {
+        "operationId": "batch_password_status_api_v1_admin_accounts_default_password_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchPasswordStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Session required"
+          },
+          "403": {
+            "description": "Administrator required"
+          }
+        },
+        "summary": "Batch Password Status",
+        "tags": [
+          "batch-accounts"
+        ]
+      },
+      "put": {
+        "operationId": "set_batch_password_api_v1_admin_accounts_default_password_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetBatchPassword"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchPasswordStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Session required"
+          },
+          "403": {
+            "description": "Administrator required"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Batch Password",
+        "tags": [
+          "batch-accounts"
+        ]
+      }
+    },
+    "/api/v1/admin/accounts/generate": {
+      "post": {
+        "description": "Return a random initial password only for accounts created by this request.",
+        "operationId": "generate_accounts_api_v1_admin_accounts_generate_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenerateAccounts"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/GeneratedAccountRow"
+                  },
+                  "title": "Response Generate Accounts Api V1 Admin Accounts Generate Post",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Session required"
+          },
+          "403": {
+            "description": "Administrator required"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Generate Accounts",
+        "tags": [
+          "batch-accounts"
+        ]
+      }
+    },
+    "/api/v1/admin/accounts/import": {
+      "post": {
+        "description": "Accept one CSV record per line. Preview validates format without writing.",
+        "operationId": "import_accounts_api_v1_admin_accounts_import_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportAccounts"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AccountRow"
+                  },
+                  "title": "Response Import Accounts Api V1 Admin Accounts Import Post",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Session required"
+          },
+          "403": {
+            "description": "Administrator required"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Import Accounts",
+        "tags": [
+          "batch-accounts"
+        ]
+      }
+    },
     "/api/v1/admin/carousel": {
       "get": {
         "operationId": "admin_carousel_api_v1_admin_carousel_get",
