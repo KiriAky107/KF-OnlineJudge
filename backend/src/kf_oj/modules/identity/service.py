@@ -22,7 +22,12 @@ from kf_oj.contracts.identity import (
     RegisterRequest,
 )
 from kf_oj.modules.identity import repository
-from kf_oj.modules.identity.authority import change_authority
+from kf_oj.modules.identity.authority import (
+    AccountMissing,
+    SelfLockDenied,
+    change_authority,
+    reset_password,
+)
 from kf_oj.modules.identity.avatars import normalize_avatar
 from kf_oj.modules.identity.batch import BatchAccounts
 from kf_oj.modules.identity.mail import InvalidCode, RegistrationMail
@@ -208,6 +213,7 @@ class IdentityService:
             Account.id,
             Account.username,
             Account.nickname,
+            Account.email,
             Account.avatar_id,
             Account.role,
             (~Account.enabled).label("disabled"),
@@ -222,6 +228,7 @@ class IdentityService:
             query = query.where(
                 Account.username.icontains(search, autoescape=True)
                 | Account.nickname.icontains(search, autoescape=True)
+                | Account.email.icontains(search, autoescape=True)
             )
         if role:
             query = query.where(Account.role == role)
@@ -248,6 +255,19 @@ class IdentityService:
                 .one()
             )
             return ManagedAccount.model_validate(row)
+
+    async def reset_default_password(self, principal: Principal, target: UUID) -> None:
+        if principal.role != "super_admin":
+            raise AdministrationDenied("super administrator required")
+        if principal.account_id == target:
+            raise SelfLockDenied
+        async with self.sessions.begin() as db:
+            username = await db.scalar(select(Account.username).where(Account.id == target))
+            if username is None:
+                raise AccountMissing
+            ciphertext, password = await self.batch.password_for_reset(db)
+            hashed = await self._hash_account_password(username, password)
+            await reset_password(db, principal, target, hashed, ciphertext)
 
     async def set_nickname(self, principal: Principal, nickname: str | None) -> Principal:
         async with self.sessions.begin() as db:

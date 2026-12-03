@@ -6097,6 +6097,17 @@
             "title": "Disabled",
             "type": "boolean"
           },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -13524,7 +13535,7 @@
             "required": false,
             "schema": {
               "default": "",
-              "maxLength": 40,
+              "maxLength": 254,
               "title": "Search",
               "type": "string"
             }
@@ -13845,6 +13856,61 @@
           }
         },
         "summary": "Edit Account",
+        "tags": [
+          "batch-accounts"
+        ]
+      }
+    },
+    "/api/v1/admin/accounts/{account_id}/reset-default-password": {
+      "post": {
+        "description": "Reset the account to the configured default and revoke its active sessions.",
+        "operationId": "reset_default_password_api_v1_admin_accounts__account_id__reset_default_password_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Session required"
+          },
+          "403": {
+            "description": "Super administrator required"
+          },
+          "404": {
+            "description": "Account unavailable"
+          },
+          "409": {
+            "description": "Self-reset forbidden or default password unavailable"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "description": "Password hashing capacity exhausted"
+          },
+          "503": {
+            "description": "Default password key unavailable"
+          }
+        },
+        "summary": "Reset Default Password",
         "tags": [
           "batch-accounts"
         ]

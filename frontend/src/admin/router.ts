@@ -25,8 +25,8 @@ export const adminRouter = createRouter({
     { path: '/learning-observations', component: () => import('./AdminLearningObservations.vue') },
     { path: '/notices', component: () => import('./AdminNotices.vue') },
     { path: '/carousel', component: () => import('./AdminCarousel.vue') },
-    { path: '/accounts', component: () => import('./AdminAccounts.vue') },
-    { path: '/users', component: () => import('./AdminBatchAccounts.vue') },
+    { path: '/accounts', redirect: '/users' },
+    { path: '/users', component: () => import('./AdminUsers.vue') },
     { path: '/settings', component: () => import('./AdminSmtp.vue') },
     {
       path: '/contests/new',

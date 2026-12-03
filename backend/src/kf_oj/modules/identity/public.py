@@ -93,6 +93,10 @@ class AdministrationDenied(ValueError):
     pass
 
 
+class DefaultPasswordUnavailable(ValueError):
+    pass
+
+
 class AdministrationPort(ActiveSessionPort, Protocol):
     async def posting_muted(self, session, principal: Principal) -> bool:
         """Read the live posting restriction while holding the account and session locks."""

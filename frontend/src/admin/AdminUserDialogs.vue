@@ -4,16 +4,16 @@ import { t } from '../i18n'
 import { showActionError } from '../lib/actionError'
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { View, Hide } from '@element-plus/icons-vue'
-import PageHeading from '../components/PageHeading.vue'
 import { api } from '../api/client'
 import type { components } from '../api/generated/schema'
 import { csrfHeaders, unwrap } from '../api/transport'
 import AccountBatchResult from './AccountBatchResult.vue'
 
-import { useSession } from '../composables/useSession'
-const { user } = useSession()
 type Schemas = components['schemas']
-type Section = 'password' | 'import' | 'range'
+const props = defineProps<{ section: 'password' | 'import' | 'range' }>()
+const emit = defineEmits<{ changed: []; close: [] }>()
+const open = ref(true)
+const titles = { password: '默认密码设置', import: '批量导入', range: '范围生成' } as const
 const configured = ref<boolean>()
 const password = ref('')
 const reveal = ref(false)
@@ -31,25 +31,24 @@ const range = reactive({
 const generated = ref<Schemas['GeneratedAccountRow'][]>([])
 const created = computed(() => generated.value.filter((row) => row.status === 'created'))
 const count = computed(() => range.end - range.start + 1)
-const busy = ref<Section>()
+const busy = ref(false)
 const controller = new AbortController()
 const { signal } = controller
 
-async function perform(section: Section, action: () => Promise<void>) {
-  if (busy.value) return
-  busy.value = section
+async function perform(action: () => Promise<void>) {
+  busy.value = true
   try {
     await action()
   } catch (cause) {
     if (!signal.aborted) showActionError(cause)
   } finally {
-    busy.value = undefined
+    busy.value = false
   }
 }
 onMounted(
   () =>
-    user.value?.role === 'super_admin' &&
-    perform('password', async () => {
+    props.section === 'password' &&
+    perform(async () => {
       const settings = unwrap(await api.GET('/api/v1/admin/accounts/default-password', { signal }))
       configured.value = settings.configured
       password.value = settings.password ?? ''
@@ -58,7 +57,7 @@ onMounted(
 onBeforeUnmount(() => controller.abort())
 
 function save() {
-  return perform('password', async () => {
+  return perform(async () => {
     configured.value = unwrap(
       await api.PUT('/api/v1/admin/accounts/default-password', {
         body: { password: password.value },
@@ -68,6 +67,7 @@ function save() {
     ).configured
     reveal.value = false
     passwordSaved.value = true
+    emit('changed')
   })
 }
 
@@ -81,7 +81,7 @@ function loadFile(event: Event) {
   if (!file) return
   input.value = ''
   editCsv()
-  return perform('import', async () => {
+  return perform(async () => {
     csv.value = ''
     if (file.size > 256 * 1024) throw new Error(t('请选择不超过 256 KiB 的 UTF-8 CSV 文件。'))
     const content = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer())
@@ -90,7 +90,7 @@ function loadFile(event: Event) {
   })
 }
 function submitImport(inspect: boolean) {
-  return perform('import', async () => {
+  return perform(async () => {
     imported.value = unwrap(
       await api.POST('/api/v1/admin/accounts/import', {
         body: { csv_text: csv.value, preview: inspect },
@@ -99,11 +99,14 @@ function submitImport(inspect: boolean) {
       }),
     )
     preview.value = inspect
-    if (!inspect) csv.value = ''
+    if (!inspect) {
+      csv.value = ''
+      emit('changed')
+    }
   })
 }
 function generate() {
-  return perform('range', async () => {
+  return perform(async () => {
     const first = range.prefix + String(range.start).padStart(range.width, '0')
     const last = range.prefix + String(range.end).padStart(range.width, '0')
     if (count.value < 1 || count.value > 100 || first.length < 3 || last.length > 24)
@@ -115,6 +118,7 @@ function generate() {
         signal,
       }),
     )
+    emit('changed')
   })
 }
 function download() {
@@ -136,29 +140,30 @@ function download() {
 }
 </script>
 <template>
-  <div class="admin-management">
-    <PageHeading
-      :title="t('批量账号管理')"
-      :description="
-        t('导入已有名单，或按连续编号创建普通账号。每批最多 100 个，已有账号保持原样。')
-      "
-    />
-    <form v-if="user?.role === 'super_admin'" class="admin-real-panel" @submit.prevent="save">
-      <h2>{{ t('默认密码设置') }}</h2>
+  <el-dialog
+    v-model="open"
+    :title="t(titles[section])"
+    :width="section === 'password' ? 'min(92vw, 480px)' : 'min(92vw, 760px)'"
+    :close-on-click-modal="false"
+    :close-on-press-escape="!busy"
+    :show-close="!busy"
+    @closed="emit('close')"
+  >
+    <form v-if="section === 'password'" class="dialog-form" @submit.prevent="save">
       <p class="admin-muted">
-        {{ t('仅用于之后创建的账号。当前状态：')
-        }}<strong>{{
+        {{ t('批量建号与手动重置使用此密码。') }}
+        <strong>{{
           configured === undefined ? t('尚未读取') : configured ? t('已设置') : t('未设置')
         }}</strong>
       </p>
+      <label for="batch-default-password">{{ t('当前默认密码') }}</label>
       <div class="admin-actions">
-        <label for="batch-default-password">{{ t('当前默认密码') }}</label>
         <div class="batch-password">
           <input
             id="batch-default-password"
             v-model="password"
             :type="reveal ? 'text' : 'password'"
-            :disabled="!!busy"
+            :disabled="busy"
             autocomplete="new-password"
             minlength="8"
             maxlength="128"
@@ -175,12 +180,13 @@ function download() {
             <el-icon><component :is="reveal ? Hide : View" /></el-icon>
           </button>
         </div>
-        <button class="admin-primary" :disabled="!!busy">{{ t('保存默认密码') }}</button>
+        <el-button type="primary" native-type="submit" :loading="busy">{{
+          t('保存默认密码')
+        }}</el-button>
       </div>
       <p v-if="passwordSaved" role="status">{{ t('默认密码已保存。') }}</p>
     </form>
-    <section class="admin-real-panel">
-      <h2>{{ t('一键账号导入') }}</h2>
+    <section v-else-if="section === 'import'" class="dialog-form">
       <p class="admin-muted">
         {{
           t(
@@ -192,7 +198,7 @@ function download() {
         <FilePicker
           :label="t('选择 CSV 文件')"
           accept=".csv,text/csv,text/plain"
-          :disabled="!!busy"
+          :disabled="busy"
           @change="loadFile"
         />
         <textarea
@@ -203,27 +209,28 @@ function download() {
           autocomplete="off"
           spellcheck="false"
           :placeholder="t('username,nickname,email,password\nstudent_01,小林,,')"
-          :disabled="!!busy"
+          :disabled="busy"
           @input="editCsv"
         />
-        <button class="admin-primary" :disabled="!!busy || !csv.trim()" @click="submitImport(true)">
-          {{ t('预览名单') }}
-        </button>
+        <div>
+          <el-button type="primary" :disabled="busy || !csv.trim()" @click="submitImport(true)">
+            {{ t('预览名单') }}
+          </el-button>
+        </div>
       </template>
       <AccountBatchResult v-if="imported.length" :rows="imported" :preview="preview" />
       <div v-if="preview" class="admin-actions">
-        <button
-          class="admin-primary"
-          :disabled="!!busy || !imported.some((row) => row.status === 'ready')"
+        <el-button
+          type="primary"
+          :disabled="busy || !imported.some((row) => row.status === 'ready')"
           @click="submitImport(false)"
         >
           {{ t('确认导入') }}
-        </button>
-        <button :disabled="!!busy" @click="editCsv">{{ t('修改名单') }}</button>
+        </el-button>
+        <el-button :disabled="busy" @click="editCsv">{{ t('修改名单') }}</el-button>
       </div>
     </section>
-    <form class="admin-real-panel" @submit.prevent="generate">
-      <h2>{{ t('账号范围生成') }}</h2>
+    <form v-else class="dialog-form" @submit.prevent="generate">
       <p class="admin-muted">
         {{ t('起止编号均计入。随机密码只在本次提供，请及时下载；使用默认密码时只导出用户名。') }}
       </p>
@@ -244,52 +251,71 @@ function download() {
           >{{ t('补零宽度')
           }}<input v-model.number="range.width" type="number" min="0" max="23" required
         /></label>
-        <label
-          >{{ t('密码策略')
-          }}<select v-model="range.password_strategy">
-            <option value="random">{{ t('每个账号使用随机密码') }}</option>
-            <option value="default">{{ t('使用默认密码') }}</option>
-          </select></label
-        >
       </div>
+      <label class="password-policy"
+        >{{ t('密码策略')
+        }}<select v-model="range.password_strategy">
+          <option value="random">{{ t('每个账号使用随机密码') }}</option>
+          <option value="default">{{ t('使用默认密码') }}</option>
+        </select></label
+      >
       <div class="admin-actions">
-        <button class="admin-primary" :disabled="!!busy">{{ t('生成账号') }}</button
+        <el-button type="primary" native-type="submit" :loading="busy">{{
+          t('生成账号')
+        }}</el-button
         ><span v-if="count >= 1 && count <= 100" class="admin-muted">{{
           t('共 {0} 个', count)
         }}</span>
       </div>
       <AccountBatchResult v-if="generated.length" :rows="generated" range />
       <div v-if="generated.length" class="admin-actions">
-        <button v-if="created.length" type="button" @click="download">{{ t('下载 CSV') }}</button
-        ><button type="button" @click="generated = []">{{ t('清除本次结果') }}</button>
+        <el-button v-if="created.length" @click="download">{{ t('下载 CSV') }}</el-button>
+        <el-button @click="generated = []">{{ t('清除本次结果') }}</el-button>
       </div>
     </form>
-  </div>
+  </el-dialog>
 </template>
 <style scoped>
+.dialog-form {
+  display: grid;
+  gap: 12px;
+}
+.dialog-form p {
+  margin: 0;
+}
+.dialog-form :is(input, select, textarea) {
+  box-sizing: border-box;
+  border: 1px solid var(--el-border-color);
+  border-radius: var(--el-border-radius-base);
+  padding: 7px 10px;
+  background: var(--el-fill-color-blank);
+  color: inherit;
+  font: inherit;
+}
 .range-fields {
   width: 100%;
   display: grid;
   gap: 12px;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr));
 }
-.range-fields label {
+.range-fields label,
+.password-policy {
   display: grid;
   gap: 5px;
+  min-width: 0;
+}
+.range-fields input {
+  width: 100%;
+  min-width: 0;
+}
+.password-policy select {
+  justify-self: start;
+  max-width: 100%;
 }
 textarea {
   width: 100%;
   resize: vertical;
-  padding: 12px;
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  font: inherit;
-  color: var(--body-ink);
-  background: var(--surface-soft);
 }
-</style>
-
-<style scoped>
 .batch-password {
   position: relative;
   display: inline-flex;

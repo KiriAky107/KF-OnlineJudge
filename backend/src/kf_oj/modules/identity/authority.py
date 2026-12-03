@@ -9,7 +9,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from kf_oj.modules.identity.passwords import USERNAME
-from kf_oj.modules.identity.public import AdministrationDenied
+from kf_oj.modules.identity.public import AdministrationDenied, DefaultPasswordUnavailable
 
 AuthorityOperation = Literal["bootstrap", "grant", "revoke", "enable", "disable"]
 
@@ -94,11 +94,31 @@ class SelfLockDenied(ValueError):
 
 async def change_authority(db, principal, target: UUID, change) -> None:
     """The database serializes the change, rechecks the actor and writes the audit row."""
+    await _account_operation(
+        db,
+        "SELECT public.kf_edit_account(:proof,:target,:role,:disabled,:muted)",
+        {"proof": principal.session_token_hash, "target": target, **change.model_dump()},
+    )
+
+
+async def reset_password(db, principal, target: UUID, hashed: str, ciphertext: bytes) -> None:
+    applied = await _account_operation(
+        db,
+        "SELECT public.kf_reset_account_password(:proof,:target,:hashed,:ciphertext)",
+        {
+            "proof": principal.session_token_hash,
+            "target": target,
+            "hashed": hashed,
+            "ciphertext": ciphertext,
+        },
+    )
+    if not applied:
+        raise DefaultPasswordUnavailable("default password changed; retry the reset")
+
+
+async def _account_operation(db, statement: str, params: dict):
     try:
-        await db.execute(
-            text("SELECT public.kf_edit_account(:proof,:target,:role,:disabled,:muted)"),
-            {"proof": principal.session_token_hash, "target": target, **change.model_dump()},
-        )
+        return await db.scalar(text(statement), params)
     except DBAPIError as exc:
         code = getattr(exc.orig, "sqlstate", None)
         if code == "42501":

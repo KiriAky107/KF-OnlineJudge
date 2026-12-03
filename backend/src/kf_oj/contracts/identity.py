@@ -75,6 +75,7 @@ AccountRole = Literal["user", "problem_admin", "admin", "super_admin"]
 
 class ManagedAccount(PublicProfile):
     id: Identifier
+    email: str | None = None
     role: AccountRole
     disabled: bool
     muted: bool

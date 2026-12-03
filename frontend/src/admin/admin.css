@@ -159,29 +159,29 @@
   border: 1px solid var(--line);
   border-radius: 10px;
 }
-.admin-real-panel table {
+:is(.admin-real-panel, .batch-results) table {
   width: 100%;
   min-width: 520px;
   border-collapse: collapse;
   text-align: left;
   font-size: 13px;
 }
-.admin-real-panel :is(th, td) {
+:is(.admin-real-panel, .batch-results) :is(th, td) {
   padding: 14px 16px;
   border-bottom: 1px solid var(--line);
   vertical-align: middle;
   overflow-wrap: anywhere;
 }
-.admin-real-panel th {
+:is(.admin-real-panel, .batch-results) th {
   color: var(--secondary-ink);
   background: var(--surface-soft);
   font-weight: 500;
   white-space: nowrap;
 }
-.admin-real-panel tbody tr:last-child td {
+:is(.admin-real-panel, .batch-results) tbody tr:last-child td {
   border-bottom: 0;
 }
-.admin-real-panel tbody tr:hover {
+:is(.admin-real-panel, .batch-results) tbody tr:hover {
   background: var(--surface-soft);
 }
 .admin-real-panel td small {

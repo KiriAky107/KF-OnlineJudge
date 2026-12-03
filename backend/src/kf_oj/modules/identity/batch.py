@@ -20,7 +20,12 @@ from kf_oj.contracts.batch_accounts import (
     SetBatchPassword,
 )
 from kf_oj.modules.identity.models import BatchSettings
-from kf_oj.modules.identity.public import EmailTaken, Principal, UsernameTaken
+from kf_oj.modules.identity.public import (
+    DefaultPasswordUnavailable,
+    EmailTaken,
+    Principal,
+    UsernameTaken,
+)
 
 if TYPE_CHECKING:
     from kf_oj.modules.identity.service import IdentityService
@@ -100,6 +105,12 @@ class BatchAccounts:
                 configured=ciphertext is not None,
                 password=self._decrypt(ciphertext) if ciphertext is not None else None,
             )
+
+    async def password_for_reset(self, db) -> tuple[bytes, str]:
+        ciphertext = await db.scalar(select(BatchSettings.password_ciphertext))
+        if ciphertext is None:
+            raise DefaultPasswordUnavailable("default password is not configured")
+        return ciphertext, self._decrypt(ciphertext)
 
     async def _create(self, db, number, account, password):
         username = account.username

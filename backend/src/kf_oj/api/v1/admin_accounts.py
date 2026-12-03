@@ -16,7 +16,12 @@ from kf_oj.contracts.batch_accounts import (
 from kf_oj.contracts.identity import AccountRole, ChangeAuthority, ManagedAccount, ManagedAccounts
 from kf_oj.modules.identity.authority import AccountMissing, SelfLockDenied
 from kf_oj.modules.identity.batch import BatchInputError, BatchKeyUnavailable
-from kf_oj.modules.identity.public import AdministrationDenied, LoginThrottled, Principal
+from kf_oj.modules.identity.public import (
+    AdministrationDenied,
+    DefaultPasswordUnavailable,
+    LoginThrottled,
+    Principal,
+)
 from kf_oj.modules.identity.service import IdentityService
 
 router = APIRouter(
@@ -35,14 +40,14 @@ Writer = Annotated[Principal, Depends(unsafe_principal)]
 async def result(operation):
     try:
         return await operation
-    except AdministrationDenied:
-        raise HTTPException(403, "administrator required") from None
+    except AdministrationDenied as error:
+        raise HTTPException(403, str(error)) from None
     except BatchInputError as error:
         raise HTTPException(422, str(error)) from None
     except BatchKeyUnavailable:
         raise HTTPException(503, "batch password key unavailable") from None
     except LoginThrottled:
-        raise HTTPException(429, "registration temporarily busy") from None
+        raise HTTPException(429, "account operation temporarily busy") from None
 
 
 @router.get("/default-password", responses={403: {"description": "Super administrator required"}})
@@ -81,7 +86,7 @@ async def accounts(
     identity: Identity,
     principal: Reader,
     response: Response,
-    search: Annotated[str, Query(max_length=40)] = "",
+    search: Annotated[str, Query(max_length=254)] = "",
     role: AccountRole | None = None,
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
@@ -107,3 +112,26 @@ async def edit_account(
         raise HTTPException(404, "account unavailable") from None
     except SelfLockDenied:
         raise HTTPException(409, "cannot demote or disable own account") from None
+
+
+@router.post(
+    "/{account_id}/reset-default-password",
+    status_code=204,
+    responses={
+        403: {"description": "Super administrator required"},
+        404: {"description": "Account unavailable"},
+        409: {"description": "Self-reset forbidden or default password unavailable"},
+        429: {"description": "Password hashing capacity exhausted"},
+        503: {"description": "Default password key unavailable"},
+    },
+)
+async def reset_default_password(account_id: UUID, identity: Identity, principal: Writer) -> None:
+    """Reset the account to the configured default and revoke its active sessions."""
+    try:
+        await result(identity.reset_default_password(principal, account_id))
+    except AccountMissing:
+        raise HTTPException(404, "account unavailable") from None
+    except SelfLockDenied:
+        raise HTTPException(409, "cannot reset own password to default") from None
+    except DefaultPasswordUnavailable as error:
+        raise HTTPException(409, str(error)) from None

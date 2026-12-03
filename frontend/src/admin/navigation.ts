@@ -4,10 +4,7 @@ export const adminGroups = computed(() => [
   { title: t('概览'), sections: [{ id: 'overview', title: t('概览'), icon: 'monitor' }] },
   {
     title: t('用户与权限'),
-    sections: [
-      { id: 'accounts', title: t('账号与权限管理'), icon: 'teams' },
-      { id: 'users', title: t('批量账号管理'), icon: 'teams' },
-    ],
+    sections: [{ id: 'users', title: t('用户管理'), icon: 'teams' }],
   },
   {
     title: t('题库与评测'),
