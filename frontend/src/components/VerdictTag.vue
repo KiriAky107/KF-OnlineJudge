@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { verdictLabels, type Verdict } from '../data/preview'
+import { verdictLabels, type Verdict } from '../lib/submissionTable'
 defineProps<{ value: Verdict; full?: boolean }>()
 </script>
 <template>

@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { findProblem, type submissions } from '../data/preview'
+import type { SubmissionRow } from '../lib/submissionTable'
 import VerdictTag from './VerdictTag.vue'
-defineProps<{ items: typeof submissions; compact?: boolean }>()
+defineProps<{ items: SubmissionRow[]; compact?: boolean }>()
 </script>
 <template>
   <el-table :data="items" stripe empty-text="暂无符合条件的评测记录"
@@ -14,7 +14,7 @@ defineProps<{ items: typeof submissions; compact?: boolean }>()
     ><el-table-column label="题目" min-width="180"
       ><template #default="{ row }"
         ><RouterLink class="table-link" :to="'/problems/' + row.problemId">{{
-          findProblem(row.problemId)?.title
+          row.problemTitle
         }}</RouterLink></template
       ></el-table-column
     ><el-table-column v-if="!compact" label="用户" min-width="120"
