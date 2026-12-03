@@ -12,8 +12,8 @@ from kf_oj.modules.problems.public import ProblemUnavailable, public_diagnostic_
 def test_diagnostic_uses_the_requested_advertised_sample_without_reading_judge_cases(monkeypatch):
     version = uuid4()
 
-    async def public_version(session, selected, *, admission):
-        assert selected == version and admission is True
+    async def public_version(session, selected, *, admission, account_id):
+        assert selected == version and admission is True and account_id is None
         return (
             SimpleNamespace(
                 public_samples=[
