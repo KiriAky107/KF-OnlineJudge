@@ -1,4 +1,6 @@
 .admin-application {
+  --admin-gutter: clamp(14px, 2vw, 32px);
+  --admin-nav-width: clamp(190px, 15vw, 224px);
   font-size: 14px;
 }
 .admin-management {
@@ -20,9 +22,9 @@
   display: grid;
   align-content: start;
   justify-items: start;
-  gap: 16px;
+  gap: 20px;
   min-width: 0;
-  padding: 26px;
+  padding: clamp(16px, 2vw, 30px);
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 14px;
@@ -51,13 +53,16 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 10px 14px;
 }
 .admin-real-toolbar {
   width: 100%;
-  padding: 14px;
+  padding: clamp(12px, 1.35vw, 20px);
   background: var(--surface-soft);
   border-radius: 10px;
+}
+:is(.admin-real-toolbar, .admin-actions) .el-button + .el-button {
+  margin-inline-start: 0;
 }
 .admin-real-panel label {
   display: flex;
@@ -67,6 +72,7 @@
 }
 .admin-real-panel :is(input, select) {
   min-width: 0;
+  max-width: 100%;
   min-height: 38px;
   padding: 8px 12px;
   color: var(--body-ink);
@@ -131,12 +137,22 @@
   outline: 2px solid #409eff;
   outline-offset: 3px;
 }
+.admin-header-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  min-width: 0;
+  margin-inline-start: auto;
+}
 .admin-signout {
-  margin-left: auto;
   font-size: 12px;
 }
-.admin-signout + .admin-return {
-  margin-left: 0;
+.admin-signout .identity-name {
+  max-width: 11rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .admin-feedback {
   width: 100%;
@@ -292,58 +308,61 @@
 .admin-login-form input {
   width: 100%;
 }
-@media (max-width: 640px) {
+@media (max-width: 760px) {
   .admin-app-header {
     flex-wrap: wrap;
-    gap: 12px;
-    padding: 14px 16px;
+    gap: 10px 16px;
+    padding: 12px var(--admin-gutter);
   }
-  .admin-app-header .brand {
-    flex: 1;
+  .admin-header-actions {
+    margin-inline-start: 0;
   }
-  .admin-signout {
-    max-width: 100%;
-    font-size: 11px;
+  .admin-signout .identity-name {
+    max-width: 8rem;
   }
   .admin-app-nav {
     position: static;
     flex-direction: row;
+    gap: 10px;
     width: 100%;
-    padding: 10px 12px;
+    padding: 10px var(--admin-gutter);
     overflow-x: auto;
     border-right: 0;
     border-bottom: 1px solid var(--line);
   }
-  .admin-app-nav a {
-    flex: 0 0 auto;
-    gap: 8px;
-    padding: 10px 12px;
+  .admin-app-nav section {
+    position: relative;
+    display: flex;
+    flex: none;
+    gap: 3px;
   }
-  .admin-app-nav a span {
-    display: inline;
+  .admin-app-nav section + section {
+    padding-inline-start: 8px;
+    border-inline-start: 1px solid var(--line);
+  }
+  .admin-app-nav a {
+    gap: 8px;
+    white-space: nowrap;
   }
   .admin-app-main {
-    margin: 20px 14px 32px;
+    margin: 20px var(--admin-gutter) 32px;
   }
-  .admin-app-footer {
-    margin-left: 14px;
-    padding-right: 14px;
-  }
-  .admin-real-panel {
-    gap: 14px;
-    padding: 18px;
-  }
-  .admin-real-toolbar {
-    padding: 12px;
+  .admin-real-toolbar label,
+  .admin-actions label:has(input[type='search']) {
+    display: grid;
+    width: 100%;
+    gap: 6px;
   }
   .admin-login-panel,
   .admin-access-panel {
     margin: 24px auto;
   }
 }
-.admin-app-nav {
-  gap: 15px;
-  padding-block: 20px;
+@media (min-width: 761px) {
+  .admin-app-nav {
+    gap: 16px;
+    padding-block: 20px;
+  }
 }
 .admin-app-nav h2 {
   font-size: 11px;
@@ -353,7 +372,7 @@
 }
 .admin-app-nav a {
   padding: 7px 14px;
-  min-height: 33px;
+  min-height: 38px;
 }
 .admin-breadcrumb {
   display: flex;
@@ -376,7 +395,7 @@
 .shortcut-grid,
 .admin-fields {
   display: grid;
-  gap: 16px;
+  gap: clamp(14px, 1.5vw, 22px);
   width: 100%;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 165px), 1fr));
 }
@@ -444,10 +463,14 @@
   margin-left: auto;
   color: var(--muted);
 }
+.admin-fields {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 205px), 1fr));
+}
 .admin-fields label {
   display: grid;
   align-content: start;
-  gap: 6px;
+  gap: 8px;
+  min-width: 0;
 }
 .admin-fields textarea {
   padding: 8px;
@@ -485,9 +508,5 @@
   .admin-app-nav h2 {
     position: absolute;
     clip-path: inset(50%);
-  }
-  .admin-app-nav section + section {
-    border-top: 1px solid var(--line);
-    padding-top: 8px;
   }
 }

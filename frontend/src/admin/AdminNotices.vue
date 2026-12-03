@@ -188,7 +188,7 @@ onBeforeUnmount(() => controller.abort())
 <style scoped>
 .notice-form {
   display: grid;
-  gap: 12px;
+  gap: 16px;
   width: 100%;
   padding: 16px;
   border-radius: 8px;
@@ -196,7 +196,8 @@ onBeforeUnmount(() => controller.abort())
 }
 .notice-form label {
   display: grid;
-  gap: 4px;
+  gap: 8px;
+  min-width: 0;
 }
 .notice-form textarea {
   resize: vertical;

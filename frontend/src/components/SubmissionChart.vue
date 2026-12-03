@@ -99,7 +99,7 @@ const selected = computed(() => (active.value === null ? undefined : props.point
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 20px;
+  gap: 8px 20px;
   flex-wrap: wrap;
   font-size: 11px;
   margin-bottom: 10px;
@@ -146,5 +146,10 @@ const selected = computed(() => (active.value === null ? undefined : props.point
   color: var(--muted);
   font-size: 11px;
   min-height: 20px;
+}
+@media (max-width: 600px) {
+  .submission-chart text {
+    font-size: 23px;
+  }
 }
 </style>

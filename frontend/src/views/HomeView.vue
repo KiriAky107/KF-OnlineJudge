@@ -69,11 +69,11 @@ function focusNoticeControl(panel: Element) {
   <div class="practice-home">
     <HomeCarousel :slides="carousel.data ?? []" :overview="overview.data" />
     <p v-if="carousel.error" role="alert">{{ errorText(carousel.error) }}</p>
-    <section class="practice-announcements panel" :aria-label="t('站内公告')">
+    <section class="practice-announcements panel roomy-panel" :aria-label="t('站内公告')">
       <header class="panel-heading">
         <h2><UiIcon name="bell" />{{ t('站内公告') }}</h2>
       </header>
-      <div class="notice-content">
+      <div class="notice-content panel-body">
         <p v-if="notices.error" role="alert">{{ errorText(notices.error) }}</p>
         <p v-else-if="!notices.data" role="status">{{ t('正在读取公告…') }}</p>
         <p v-else-if="!notices.data.length" class="muted">{{ t('暂无公告') }}</p>
@@ -106,7 +106,7 @@ function focusNoticeControl(panel: Element) {
       </div>
     </section>
     <div class="practice-row">
-      <PanelCard :title="t('近七天活跃')">
+      <PanelCard class="roomy-panel" :title="t('近七天活跃')">
         <template #actions
           ><RouterLink to="/submissions">{{ t('查看评测') }} <UiIcon name="arrow" /></RouterLink
         ></template>
@@ -127,7 +127,7 @@ function focusNoticeControl(panel: Element) {
         </template>
         <p v-else role="status">{{ t('正在读取提交统计…') }}</p>
       </PanelCard>
-      <PanelCard id="tags" :title="t('题目标签')">
+      <PanelCard id="tags" class="roomy-panel" :title="t('题目标签')">
         <p v-if="overview.error" role="alert">{{ errorText(overview.error) }}</p>
         <TagSphere
           v-else-if="overview.data"
@@ -138,7 +138,7 @@ function focusNoticeControl(panel: Element) {
       </PanelCard>
     </div>
     <div class="practice-row">
-      <PanelCard :title="t('最新题目')">
+      <PanelCard class="roomy-panel" :title="t('最新题目')">
         <template #actions
           ><RouterLink to="/problems">{{ t('完整题库') }} <UiIcon name="arrow" /></RouterLink
         ></template>
@@ -146,7 +146,7 @@ function focusNoticeControl(panel: Element) {
         <ProblemTable v-else-if="overview.data" :items="overview.data.latest" />
         <p v-else role="status">{{ t('正在读取题目…') }}</p>
       </PanelCard>
-      <PanelCard :title="t('过题榜')">
+      <PanelCard class="roomy-panel" :title="t('过题榜')">
         <template #actions
           ><RouterLink to="/rankings">{{ t('总排名') }} <UiIcon name="arrow" /></RouterLink
         ></template>
@@ -168,7 +168,7 @@ function focusNoticeControl(panel: Element) {
         </ol>
       </PanelCard>
     </div>
-    <PanelCard :title="t('近期比赛')">
+    <PanelCard class="roomy-panel" :title="t('近期比赛')">
       <template #actions
         ><RouterLink to="/contests">{{ t('比赛日历') }} <UiIcon name="arrow" /></RouterLink
       ></template>
@@ -200,18 +200,16 @@ function focusNoticeControl(panel: Element) {
 </template>
 <style scoped>
 .practice-home {
+  --home-gap: clamp(16px, 2vw, 28px);
   display: grid;
-  gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--home-gap);
 }
 .practice-links {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 18px;
-  margin-top: 16px;
-}
-.notice-content {
-  padding: 0 18px 12px;
 }
 .notice-list {
   padding: 0;
@@ -226,7 +224,7 @@ function focusNoticeControl(panel: Element) {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 9px 4px;
+  padding: 12px 0;
   border: 0;
   background: transparent;
   color: var(--secondary-ink);
@@ -239,9 +237,8 @@ function focusNoticeControl(panel: Element) {
 .notice-list button span {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 .notice-list button:hover,
 .notice-back:hover,
@@ -272,17 +269,20 @@ function focusNoticeControl(panel: Element) {
   color: var(--muted);
   font-size: 12px;
 }
+.notice-list time {
+  white-space: nowrap;
+}
 .practice-row {
   display: grid;
-  grid-template-columns: minmax(0, 1.6fr) minmax(280px, 1fr);
-  gap: 16px;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: var(--home-gap);
 }
 .activity-totals {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 10px 32px;
-  margin-bottom: 14px;
+  gap: 10px clamp(20px, 3vw, 42px);
+  margin-bottom: 18px;
   color: var(--muted);
 }
 .activity-totals strong {
@@ -303,7 +303,10 @@ function focusNoticeControl(panel: Element) {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 7px 0;
+  padding: 10px 0;
+}
+.practice-ranks strong {
+  min-width: 0;
 }
 .practice-ranks li + li {
   border-top: 1px solid var(--line);
@@ -312,17 +315,18 @@ function focusNoticeControl(panel: Element) {
   margin-left: auto;
   color: var(--secondary-ink);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .practice-contests {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
-  gap: 14px;
+  gap: 16px;
 }
 .practice-contests a {
   display: grid;
   justify-items: start;
   gap: 8px;
-  padding: 12px;
+  padding: 16px;
   border: 1px solid var(--line);
   border-radius: 8px;
 }
@@ -337,9 +341,13 @@ function focusNoticeControl(panel: Element) {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-@media (max-width: 760px) {
+@media (max-width: 820px) {
   .practice-row {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .activity-totals small {
+    flex-basis: 100%;
+    margin-inline-start: 0;
   }
 }
 </style>

@@ -198,14 +198,18 @@ onBeforeUnmount(() => controller.abort())
 <style scoped>
 .slide-form {
   display: grid;
-  gap: 12px;
+  gap: 16px;
   padding: 16px;
   background: var(--surface-soft);
   border-radius: 8px;
 }
+.slide-form input:not([type='checkbox']) {
+  width: 100%;
+}
 .slide-form label {
   display: grid;
-  gap: 4px;
+  gap: 8px;
+  min-width: 0;
 }
 .slide-form fieldset {
   display: grid;

@@ -278,7 +278,7 @@ function download() {
 <style scoped>
 .dialog-form {
   display: grid;
-  gap: 12px;
+  gap: 16px;
 }
 .dialog-form p {
   margin: 0;

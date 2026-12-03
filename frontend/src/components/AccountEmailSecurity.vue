@@ -241,16 +241,16 @@ function changePassword() {
 <style scoped>
 .security-section {
   border-top: 1px solid var(--el-border-color);
-  margin-top: 1rem;
-  padding-top: 1rem;
+  margin-top: clamp(20px, 2vw, 28px);
+  padding-top: clamp(20px, 2vw, 28px);
 }
 .security-section h3 {
-  margin: 0 0 0.75rem;
+  margin: 0 0 12px;
   font-size: var(--el-font-size-base);
   font-weight: 650;
 }
 .security-section p {
-  margin: 0 0 0.75rem;
+  margin: 0 0 12px;
   overflow-wrap: anywhere;
 }
 </style>

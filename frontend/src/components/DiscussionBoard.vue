@@ -184,8 +184,8 @@ function backToList(filters?: { kind: DiscussionKind | ''; sort: DiscussionSort;
     @back="backToList"
   />
   <div v-else class="stack">
-    <PageHeading v-if="!embedded" :title="t('讨论社区')" />
-    <PanelCard v-if="composing && user" :title="t('发帖')" icon="document">
+    <PageHeading v-if="!embedded" class="board-heading" :title="t('讨论社区')" />
+    <PanelCard v-if="composing && user" class="roomy-panel" :title="t('发帖')" icon="document">
       <NewDiscussion
         :key="user.id"
         :owner="user.id"
@@ -198,6 +198,7 @@ function backToList(filters?: { kind: DiscussionKind | ''; sort: DiscussionSort;
     </PanelCard>
     <PanelCard
       v-else
+      class="roomy-panel"
       :title="
         problem
           ? problemLabel || t('本题帖子')
@@ -332,6 +333,15 @@ function backToList(filters?: { kind: DiscussionKind | ''; sort: DiscussionSort;
   </div>
 </template>
 <style scoped>
+.board-heading {
+  margin-block-end: 0;
+}
+.discussion-item {
+  padding-inline: 0;
+}
+.discussion-item .avatar {
+  flex: none;
+}
 .discussion-item .avatar {
   background: var(--accent-bg);
   color: var(--accent-ink);
@@ -363,6 +373,11 @@ function backToList(filters?: { kind: DiscussionKind | ''; sort: DiscussionSort;
 .filters {
   flex-wrap: wrap;
 }
+.filters {
+  gap: 10px 16px;
+  padding: clamp(12px, 1.2vw, 18px);
+  margin-bottom: 8px;
+}
 .filters .el-input {
   flex: 1 1 160px;
   max-width: 300px;
@@ -375,8 +390,8 @@ function backToList(filters?: { kind: DiscussionKind | ''; sort: DiscussionSort;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  margin-top: 6px;
+  gap: 8px;
+  margin-top: 8px;
 }
 .post-tags .el-button {
   margin: 0;
@@ -398,6 +413,24 @@ function backToList(filters?: { kind: DiscussionKind | ''; sort: DiscussionSort;
 }
 .post-counts .el-icon {
   font-size: 15px;
+}
+@media (max-width: 600px) {
+  .discussion-item {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    gap: 8px 12px;
+    padding-block: 18px;
+  }
+  .post-counts {
+    grid-column: 2;
+    margin-inline-start: 0;
+  }
+  .filters .el-input,
+  .filters .el-select {
+    max-width: none;
+    flex-basis: 100%;
+  }
 }
 .sr-only {
   position: absolute;

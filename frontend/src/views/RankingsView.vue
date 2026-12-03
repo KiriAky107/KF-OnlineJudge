@@ -95,7 +95,7 @@ watch(
 
 <template>
   <PageHeading :title="t('总排名')" />
-  <section class="panel panel-body" :aria-label="t('排行榜')">
+  <section class="panel panel-body roomy-panel" :aria-label="t('排行榜')">
     <el-radio-group v-model="order" class="rank-tabs" :aria-label="t('榜单')">
       <el-radio-button v-for="(board, key) in boards" :key="key" :value="key">
         {{ t(board.title) }}
@@ -149,7 +149,7 @@ watch(
             <span class="number-medal" :class="'top-' + row.rank">{{ row.rank }}</span>
           </template>
         </el-table-column>
-        <el-table-column :label="t('用户')" min-width="165">
+        <el-table-column :label="t('用户')" min-width="150">
           <template #default="{ row }">
             <RouterLink :to="'/users/' + row.username" class="user-inline table-link">
               <AccountAvatar
@@ -159,11 +159,6 @@ watch(
               />
               <AccountName :username="row.username" :nickname="row.nickname" />
             </RouterLink>
-          </template>
-        </el-table-column>
-        <el-table-column :label="t('个性签名')" min-width="210">
-          <template #default="{ row }">
-            <span class="row-signature">{{ row.signature }}</span>
           </template>
         </el-table-column>
         <template v-if="order === 'acm'">
@@ -183,6 +178,11 @@ watch(
         <el-table-column v-else :label="t('竞赛积分')" width="125" align="right">
           <template #default="{ row }">{{ row.rating ?? t('未定级') }}</template>
         </el-table-column>
+        <el-table-column :label="t('个性签名')" min-width="210">
+          <template #default="{ row }">
+            <span class="row-signature">{{ row.signature }}</span>
+          </template>
+        </el-table-column>
       </el-table>
       <DiscussionPager :offset="offset" :next="page.next_offset" @change="offset = $event" />
     </template>
@@ -191,11 +191,11 @@ watch(
 
 <style scoped>
 .rank-tabs {
-  margin-bottom: 1rem;
+  margin-bottom: 20px;
 }
 .rank-chart {
-  margin: 0 0 1.2rem;
-  padding: clamp(0.75rem, 2vw, 1.25rem);
+  margin: 0 0 24px;
+  padding: clamp(14px, 2vw, 24px);
   border: 1px solid var(--el-border-color);
   border-radius: 12px;
   background: var(--el-fill-color-lighter);
@@ -205,7 +205,8 @@ watch(
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 0.5rem;
+  gap: 12px;
+  margin-bottom: 14px;
 }
 .chart-heading h2 {
   margin: 0 0 0.2rem;
@@ -222,10 +223,11 @@ watch(
   place-self: center;
 }
 .rank-search {
-  margin-bottom: 0.75rem;
+  margin-bottom: 18px;
+  padding: clamp(12px, 1.2vw, 18px);
 }
 .rank-search .el-input {
-  max-width: 19rem;
+  width: min(100%, 24rem);
 }
 .row-signature {
   overflow-wrap: anywhere;

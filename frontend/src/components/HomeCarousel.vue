@@ -113,6 +113,7 @@ watchEffect((cleanup) => {
   align-items: center;
   min-height: clamp(300px, 28vw, 340px);
   padding: 40px clamp(72px, 7vw, 108px) 64px;
+  grid-template-columns: minmax(0, 1fr);
   box-sizing: border-box;
   border: 1px solid var(--line);
   border-radius: 16px;
@@ -157,8 +158,8 @@ p {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 14px;
-  margin-top: 20px;
+  gap: 12px 20px;
+  margin-top: 24px;
 }
 .links > a:last-child {
   color: inherit;
@@ -244,7 +245,10 @@ p {
   }
   .carousel {
     min-height: clamp(240px, 65vw, 290px);
-    padding: 32px 48px 56px;
+    padding: 28px 44px 58px;
+  }
+  .carousel.compact {
+    padding-inline: 22px;
   }
   .carousel::before {
     background: linear-gradient(90deg, #09192bf5, #09192bba 60%, #09192b30);

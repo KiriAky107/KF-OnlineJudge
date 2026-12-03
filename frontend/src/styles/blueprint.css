@@ -7,10 +7,6 @@
   z-index: 100;
   box-shadow: none;
 }
-.header-inner {
-  min-height: 50px;
-  max-width: 1760px;
-}
 .brand-mark {
   font-size: 21px;
   padding: 6px 8px;
@@ -26,26 +22,6 @@
 }
 .brand-name small {
   letter-spacing: 1.3px;
-}
-.main-nav {
-  gap: 5px;
-  align-items: center;
-}
-.main-nav a {
-  align-self: center;
-  padding: 7px 9px;
-  border: 0;
-  border-radius: 8px;
-  font-size: 13px;
-}
-.main-nav a.active {
-  border: 0;
-  background: var(--accent-bg);
-  font-weight: 650;
-}
-.header-account .el-button {
-  border-radius: 8px;
-  padding: 8px 14px;
 }
 .app-main {
   width: min(calc(100% - clamp(24px, 3.5vw, 52px)), 1760px);
@@ -100,6 +76,26 @@
 }
 .panel-body {
   padding: 12px 18px 16px;
+}
+.roomy-panel {
+  --panel-inset: clamp(16px, 2vw, 28px);
+}
+.roomy-panel > .panel-heading {
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding: var(--panel-inset) var(--panel-inset) 0;
+}
+.roomy-panel > .panel-heading > .panel-actions {
+  flex-shrink: 1;
+  flex-wrap: wrap;
+  padding-top: 0;
+}
+.roomy-panel > .panel-heading > .panel-actions:empty {
+  display: none;
+}
+.roomy-panel.panel-body,
+.roomy-panel > .panel-body {
+  padding: clamp(16px, 1.5vw, 22px) var(--panel-inset) var(--panel-inset);
 }
 .panel-actions {
   padding-top: 4px;
@@ -282,8 +278,8 @@
   min-height: 80px;
   display: flex;
   align-items: center;
-  gap: 26px;
-  padding: 0 30px;
+  gap: 20px;
+  padding: 0 var(--admin-gutter);
   background: var(--surface);
   border-bottom: 1px solid var(--line);
   position: sticky;
@@ -302,7 +298,6 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  margin-left: auto;
 }
 .admin-app-nav {
   overflow-y: auto;
@@ -310,7 +305,7 @@
   left: 0;
   top: 80px;
   bottom: 0;
-  width: 210px;
+  width: var(--admin-nav-width);
   background: var(--surface);
   border-right: 1px solid var(--line);
   padding: 30px 18px;
@@ -333,7 +328,7 @@
   font-weight: 600;
 }
 .admin-app-main {
-  margin: 32px 32px 48px 242px;
+  margin: 28px var(--admin-gutter) 48px calc(var(--admin-nav-width) + var(--admin-gutter));
   min-width: 0;
 }
 .admin-app-main .admin-shell {
@@ -356,15 +351,6 @@
   }
 }
 @media (max-width: 1100px) {
-  .header-inner {
-    gap: 18px;
-  }
-  .main-nav a {
-    padding: 10px;
-  }
-  .brand-name {
-    display: none;
-  }
   .preview-label {
     display: none;
   }
@@ -384,26 +370,9 @@
   }
 }
 @media (max-width: 760px) {
-  .header-inner {
-    min-height: 50px;
-    padding: 5px 0;
-  }
-  .brand-name {
-    display: block;
-  }
   .brand-mark {
     font-size: 20px;
     padding: 9px 10px;
-  }
-  .main-nav a {
-    padding: 11px 15px;
-  }
-  .header-account .el-button {
-    padding: 8px 11px;
-  }
-  .mobile-toggle {
-    border-radius: 7px;
-    padding: 7px;
   }
   .app-main {
     width: calc(100% - 28px);
@@ -446,34 +415,6 @@
   }
   .summary-card strong {
     font-size: 26px;
-  }
-  .admin-app-header {
-    min-height: 70px;
-    padding: 0 18px;
-  }
-  .admin-app-header .brand-name {
-    font-size: 12px;
-  }
-  .admin-app-nav {
-    width: 62px;
-    top: 70px;
-    padding: 20px 7px;
-  }
-  .admin-app-nav a {
-    padding: 14px 15px;
-  }
-  .admin-app-nav a span {
-    display: none;
-  }
-  .admin-app-main {
-    margin: 24px 14px 35px 76px;
-  }
-  .admin-app-footer {
-    margin-left: 76px;
-    padding-right: 14px;
-  }
-  .admin-return {
-    font-size: 11px;
   }
   .auth-art {
     min-height: 0;

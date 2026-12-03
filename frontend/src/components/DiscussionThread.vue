@@ -223,7 +223,7 @@ async function hide() {
   </p>
   <p v-else-if="!post" role="status">{{ t('正在加载帖子…') }}</p>
   <template v-else>
-    <PageHeading v-if="!embedded" :title="post.title">
+    <PageHeading v-if="!embedded" class="thread-heading" :title="post.title">
       <el-tag effect="plain">{{ kindNames[post.kind] }}</el-tag>
       <DiscussionProblemLink v-if="post.problem_version_id" :version-id="post.problem_version_id" />
     </PageHeading>
@@ -236,7 +236,11 @@ async function hide() {
           @update:sort="browse({ sort: $event })"
         />
       </nav>
-      <PanelCard class="thread-post" :title="embedded ? post.title : t('正文')" icon="reading">
+      <PanelCard
+        class="thread-post roomy-panel"
+        :title="embedded ? post.title : t('正文')"
+        icon="reading"
+      >
         <template #actions>
           <el-tag v-if="embedded" size="small" effect="plain">{{ kindNames[post.kind] }}</el-tag>
           <DiscussionProblemLink
@@ -298,7 +302,7 @@ async function hide() {
           highlight-code
         />
       </PanelCard>
-      <PanelCard :title="t('评论区')" icon="discussions">
+      <PanelCard class="roomy-panel" :title="t('评论区')" icon="discussions">
         <DiscussionEditor
           v-if="user"
           :key="user.id"
@@ -343,13 +347,22 @@ async function hide() {
   </template>
 </template>
 <style scoped>
-.thread-post :deep(.panel-heading) {
+.thread-heading {
   flex-wrap: wrap;
+  gap: 12px 20px;
+  margin-block-end: 24px;
+  overflow-wrap: anywhere;
+}
+.thread-heading :deep(.page-heading-actions) {
+  flex-wrap: wrap;
+}
+.thread-post :deep(.panel-heading) {
   overflow-wrap: anywhere;
 }
 .detail-meta {
   flex-wrap: wrap;
-  margin-bottom: 12px;
+  gap: 8px 16px;
+  margin-bottom: 16px;
   overflow-wrap: anywhere;
 }
 .thread-filters,
@@ -358,10 +371,13 @@ async function hide() {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 10px 14px;
+}
+.thread-tags {
+  margin-bottom: 16px;
 }
 .comments-heading {
-  margin: 24px 0 12px;
+  margin: 28px 0 16px;
 }
 .comment-count {
   margin-inline-start: 0.4rem;

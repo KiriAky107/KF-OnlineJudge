@@ -145,14 +145,6 @@ p {
   border-bottom: 1px solid var(--line);
   box-shadow: 0 2px 5px #263c5605;
 }
-.header-inner {
-  width: min(100% - 48px, 1480px);
-  margin: auto;
-  display: flex;
-  align-items: center;
-  min-height: 50px;
-  gap: clamp(10px, 1.8vw, 25px);
-}
 .brand {
   display: flex;
   align-items: center;
@@ -182,43 +174,10 @@ p {
   color: var(--muted);
   margin-top: 4px;
 }
-.main-nav {
-  display: flex;
-  align-self: stretch;
-  gap: 3px;
-}
-.main-nav a {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 0 13px;
-  font-size: 13px;
-  border-bottom: 2px solid transparent;
-  white-space: nowrap;
-  color: var(--secondary-ink);
-}
-.main-nav a.active {
-  color: var(--blue);
-  background: var(--accent-bg);
-  border-color: var(--blue);
-}
-.main-nav .el-icon {
-  font-size: 14px;
-}
-.header-account {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-left: auto;
-  white-space: nowrap;
-}
 .preview-label {
   font-size: 11px;
   color: var(--muted);
   margin-right: 6px;
-}
-.mobile-toggle {
-  display: none;
 }
 .app-main {
   width: min(100% - 48px, 1480px);
@@ -1198,13 +1157,6 @@ p {
   margin-top: 15px;
 }
 @media (max-width: 1280px) {
-  .header-inner {
-    gap: 16px;
-  }
-  .main-nav a {
-    padding: 0 9px;
-    gap: 5px;
-  }
   .preview-label {
     display: none;
   }
@@ -1238,16 +1190,6 @@ p {
   }
   .brand-mark {
     font-size: 25px;
-  }
-  .header-inner {
-    gap: 12px;
-  }
-  .main-nav a {
-    font-size: 12px;
-    padding: 0 7px;
-  }
-  .header-account {
-    gap: 5px;
   }
   .hero-copy {
     max-width: 100%;
@@ -1424,16 +1366,6 @@ p {
   .brand {
     gap: 7px;
   }
-  .header-inner {
-    gap: 7px;
-  }
-  .header-account .el-button {
-    padding: 7px 10px;
-  }
-  .mobile-toggle {
-    padding: 5px;
-    font-size: 11px;
-  }
   .hero-copy {
     padding: 30px 24px;
   }
@@ -1508,62 +1440,6 @@ p {
 :is(.training-table, .training-progress) progress::-moz-progress-bar {
   background: var(--el-color-primary);
   border-radius: 999px;
-}
-
-@media (max-width: 1280px) {
-  .header-inner {
-    width: calc(100% - 28px);
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto auto;
-    gap: 8px;
-    min-height: 50px;
-    padding: 5px 0;
-  }
-  .brand-name {
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .mobile-toggle {
-    display: flex;
-    align-items: center;
-    gap: 5px;
-    padding: 5px 7px;
-    background: none;
-    border: 1px solid #e6edf5;
-    border-radius: 4px;
-    font-size: 12px;
-    color: #7e93ad;
-    margin-left: 0;
-    grid-column: 2;
-    grid-row: 1;
-  }
-  .header-account {
-    grid-column: 3;
-    grid-row: 1;
-    margin-left: 0;
-  }
-  .main-nav {
-    display: none;
-    grid-column: 1 / -1;
-    grid-row: 2;
-    width: 100%;
-    flex-wrap: wrap;
-    gap: 4px;
-    padding-top: 5px;
-  }
-  .main-nav.mobile-open {
-    display: flex;
-  }
-  .main-nav a {
-    padding: 9px 13px;
-    flex: 1 0 auto;
-    justify-content: center;
-    border-radius: 4px;
-    border-bottom: 0;
-  }
-  .main-nav .el-icon {
-    display: inline-flex;
-  }
 }
 
 /* Reserve space in the form flow so wrapped validation messages stay with the field. */

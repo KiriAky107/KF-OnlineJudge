@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import {
   House,
+  Fold,
   Grid,
   Collection,
   Trophy,
@@ -36,6 +37,7 @@ import {
 const props = defineProps<{ name: string }>()
 const icons = {
   home: House,
+  menu: Fold,
   problems: Grid,
   trainings: Collection,
   contests: Trophy,

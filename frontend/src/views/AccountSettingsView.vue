@@ -103,7 +103,7 @@ function saveSignature() {
     </PageHeading>
     <LoginPrompt v-if="!user">{{ t('登录后管理账户设置') }}</LoginPrompt>
     <div v-else class="settings-grid">
-      <PanelCard :title="t('基本资料与头像')">
+      <PanelCard class="roomy-panel" :title="t('基本资料与头像')">
         <div class="identity-line">
           <AccountAvatar :username="user.username" class="settings-avatar" />
           <div>
@@ -147,7 +147,7 @@ function saveSignature() {
           </form>
         </section>
       </PanelCard>
-      <PanelCard :title="t('隐私与安全')">
+      <PanelCard class="roomy-panel" :title="t('隐私与安全')">
         <div class="privacy-row">
           <h3>{{ t('主页可见性') }}</h3>
           <div class="privacy-control">
@@ -171,13 +171,14 @@ function saveSignature() {
 
 <style scoped>
 .account-settings {
-  max-width: 64rem;
+  max-width: 76rem;
   margin-inline: auto;
 }
 .settings-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
-  gap: 1rem;
+  gap: clamp(16px, 2vw, 28px);
+  align-items: start;
 }
 .identity-line,
 .privacy-row,
@@ -190,7 +191,7 @@ function saveSignature() {
   overflow-wrap: anywhere;
 }
 .identity-line p {
-  margin: 0.25rem 0 0;
+  margin: 6px 0 0;
 }
 .settings-avatar {
   --avatar-size: 3.5rem;
@@ -200,8 +201,8 @@ function saveSignature() {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem 0.75rem;
-  margin-top: 1rem;
+  gap: 8px 16px;
+  margin-top: 20px;
 }
 .avatar-actions :deep(.el-upload:focus-visible .el-button) {
   outline: 2px solid var(--el-color-primary);
@@ -216,13 +217,13 @@ function saveSignature() {
   font-size: var(--el-font-size-base);
 }
 .privacy-help {
-  margin: 0.25rem 0 0;
+  margin: 6px 0 0;
   font-size: var(--el-font-size-base);
 }
 .settings-section {
   border-top: 1px solid var(--el-border-color);
-  margin-top: 1rem;
-  padding-top: 1rem;
+  margin-top: clamp(20px, 2vw, 28px);
+  padding-top: clamp(20px, 2vw, 28px);
 }
 h3 {
   margin: 0;
@@ -232,7 +233,10 @@ h3 {
 }
 .signature-form {
   display: grid;
-  gap: 0.5rem;
+  gap: 12px;
+}
+.account-settings :deep(.el-form-item) {
+  margin-bottom: 20px;
 }
 .signature-form label {
   font-size: var(--el-font-size-base);
@@ -240,5 +244,11 @@ h3 {
 }
 .signature-form .el-button {
   justify-self: start;
+}
+@media (max-width: 600px) {
+  .account-settings :deep(.page-heading) {
+    flex-wrap: wrap;
+    gap: 8px 16px;
+  }
 }
 </style>

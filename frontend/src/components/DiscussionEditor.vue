@@ -94,7 +94,7 @@ async function submit() {
 }
 </script>
 <template>
-  <el-form label-position="top" :disabled="busy" @submit.prevent="submit">
+  <el-form class="discussion-editor" label-position="top" :disabled="busy" @submit.prevent="submit">
     <slot />
     <el-form-item v-if="initialTitle !== undefined" :label="t('标题')">
       <el-input v-model="title" maxlength="120" />
@@ -206,6 +206,9 @@ async function submit() {
 </template>
 
 <style scoped>
+.discussion-editor :deep(.el-form-item) {
+  margin-bottom: 20px;
+}
 .post-editor {
   width: 100%;
   border: 1px solid var(--line);
@@ -217,8 +220,8 @@ async function submit() {
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 4px 8px;
-  padding: 0.35rem 0.5rem;
+  gap: 8px 12px;
+  padding: 8px 12px;
   background: var(--surface-soft);
   border-bottom: 1px solid var(--line);
 }
@@ -250,14 +253,14 @@ async function submit() {
 }
 .editor-preview {
   min-height: 9rem;
-  padding: 0.7rem;
+  padding: 12px;
   background: var(--surface);
 }
 .post-editor textarea {
   display: block;
   width: 100%;
   min-height: 9rem;
-  padding: 0.7rem;
+  padding: 12px;
   border: 0;
   background: var(--surface);
   color: var(--strong-ink);
@@ -271,7 +274,7 @@ async function submit() {
   display: flex;
   gap: 0.5rem;
   align-items: center;
-  padding: 0 0.7rem;
+  padding-inline: 12px;
   font-size: 0.78rem;
 }
 .editor-footer .muted {

@@ -82,16 +82,18 @@ onUnmounted(() => {
           ><span class="brand-name">{{ t('管理控制台') }}<small>KF OnlineJudge</small></span></a
         >
 
-        <button v-if="session.user.value" class="admin-signout" @click="logout">
-          {{ t('退出') }}
-          <AccountName
-            :username="session.user.value.username"
-            :nickname="session.user.value.nickname"
-          />
-        </button>
-        <LocaleToggle />
-        <ThemeToggle />
-        <a href="/" class="admin-return">{{ t('返回前台') }} <UiIcon name="arrow" /></a>
+        <div class="admin-header-actions">
+          <button v-if="session.user.value" class="admin-signout" @click="logout">
+            {{ t('退出') }}
+            <AccountName
+              :username="session.user.value.username"
+              :nickname="session.user.value.nickname"
+            />
+          </button>
+          <LocaleToggle />
+          <ThemeToggle />
+          <a href="/" class="admin-return">{{ t('返回前台') }} <UiIcon name="arrow" /></a>
+        </div>
       </header>
       <nav v-if="!route.meta.public" class="admin-app-nav" :aria-label="t('管理导航')">
         <section v-for="item in groups" :key="item.title" :aria-label="item.title">

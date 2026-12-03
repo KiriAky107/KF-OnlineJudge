@@ -255,10 +255,10 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: flex-end;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 8px 12px;
   color: var(--muted);
   font-size: 11px;
-  padding-top: 4px;
+  padding-top: 10px;
 }
 .sphere-control-buttons {
   display: flex;
@@ -269,7 +269,7 @@ onBeforeUnmount(() => {
   background: var(--accent-bg);
   border: 1px solid #e6f0fb;
   border-radius: 6px;
-  padding: 4px 8px;
+  padding: 6px 10px;
   font-size: 11px;
   cursor: pointer;
 }

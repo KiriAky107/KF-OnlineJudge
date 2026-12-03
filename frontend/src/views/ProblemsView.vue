@@ -174,7 +174,7 @@ onBeforeUnmount(() => {
 <template>
   <PageHeading :title="t('题库')" />
   <div class="catalog">
-    <PanelCard :title="t('题目列表')" icon="problems">
+    <PanelCard class="roomy-panel" :title="t('题目列表')" icon="problems">
       <div class="catalog-search">
         <el-input
           v-model="search"
@@ -218,7 +218,7 @@ onBeforeUnmount(() => {
         @cell-mouse-leave="leaveCell"
         @mouseleave="pointedVersion = undefined"
       >
-        <el-table-column prop="slug" :label="t('题号')" min-width="156">
+        <el-table-column prop="slug" :label="t('题号')" min-width="104">
           <template #default="{ row }"
             ><span class="mono muted">{{ row.slug }}</span></template
           >
@@ -366,7 +366,7 @@ onBeforeUnmount(() => {
           </div>
         </template>
       </PanelCard>
-      <PanelCard :title="t('本页标签')">
+      <PanelCard class="roomy-panel" :title="t('本页标签')">
         <div v-if="tags.length" class="catalog-tags">
           <el-button
             v-for="label in tags"
@@ -380,7 +380,7 @@ onBeforeUnmount(() => {
         </div>
         <span v-else class="muted">{{ t('本页暂无标签') }}</span>
       </PanelCard>
-      <PanelCard :title="t('难度分')">
+      <PanelCard class="roomy-panel" :title="t('难度分')">
         <div v-if="activeProblem" class="score-selection">
           <span>{{ activeProblem.title }}</span>
           <strong v-if="activeProblem.difficulty_level" class="tabular">
@@ -405,11 +405,11 @@ onBeforeUnmount(() => {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(15rem, 19rem);
   align-items: start;
-  gap: 1rem;
+  gap: clamp(16px, 1.7vw, 24px);
 }
 .catalog-side {
   display: grid;
-  gap: 1rem;
+  gap: clamp(16px, 1.7vw, 24px);
   min-width: 0;
   position: sticky;
   top: var(--site-header-height, 3.8rem);
@@ -420,11 +420,11 @@ onBeforeUnmount(() => {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem;
+  gap: 8px 12px;
 }
 .catalog-search {
   justify-content: space-between;
-  margin-bottom: 0.75rem;
+  margin-bottom: 16px;
 }
 .catalog-search .el-input {
   width: min(100%, 25rem);
@@ -439,14 +439,17 @@ onBeforeUnmount(() => {
   accent-color: var(--el-color-primary);
 }
 .catalog-filters {
-  margin-bottom: 0.75rem;
+  margin-bottom: 16px;
 }
 .catalog-filters .el-button + .el-button,
 .catalog-tags .el-button + .el-button {
   margin-left: 0;
 }
 .catalog-tags .el-button.is-text {
-  padding-inline: 0.25rem;
+  height: auto;
+  padding: 5px 7px;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .distribution-row {
   display: grid;
@@ -531,6 +534,11 @@ onBeforeUnmount(() => {
   }
   .catalog-side {
     position: static;
+  }
+}
+@media (max-width: 600px) {
+  .catalog-search .el-input {
+    width: 100%;
   }
 }
 </style>
