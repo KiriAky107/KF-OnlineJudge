@@ -83,6 +83,20 @@
         "title": "AccountRow",
         "type": "object"
       },
+      "AccountSecurityPolicy": {
+        "additionalProperties": false,
+        "properties": {
+          "email_verification_required": {
+            "title": "Email Verification Required",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "email_verification_required"
+        ],
+        "title": "AccountSecurityPolicy",
+        "type": "object"
+      },
       "AdminNotice": {
         "additionalProperties": false,
         "properties": {
@@ -1162,6 +1176,43 @@
         "title": "BatchPasswordStatus",
         "type": "object"
       },
+      "BindEmail": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]{6}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "current_password": {
+            "format": "password",
+            "maxLength": 128,
+            "minLength": 8,
+            "title": "Current Password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "email": {
+            "maxLength": 254,
+            "pattern": "^[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$",
+            "title": "Email",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "current_password"
+        ],
+        "title": "BindEmail",
+        "type": "object"
+      },
       "CancellationAccepted": {
         "additionalProperties": false,
         "properties": {
@@ -1494,6 +1545,18 @@
       "ChangePassword": {
         "additionalProperties": false,
         "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]{6}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
           "new_password": {
             "format": "password",
             "maxLength": 128,
@@ -1503,16 +1566,22 @@
             "writeOnly": true
           },
           "old_password": {
-            "format": "password",
-            "maxLength": 128,
-            "minLength": 8,
-            "title": "Old Password",
-            "type": "string",
-            "writeOnly": true
+            "anyOf": [
+              {
+                "format": "password",
+                "maxLength": 128,
+                "minLength": 8,
+                "type": "string",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Old Password"
           }
         },
         "required": [
-          "old_password",
           "new_password"
         ],
         "title": "ChangePassword",
@@ -3017,6 +3086,17 @@
           "capabilities": {
             "$ref": "#/components/schemas/AccountCapabilities"
           },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -3053,6 +3133,17 @@
             ],
             "title": "Role",
             "type": "string"
+          },
+          "signature": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signature"
           },
           "username": {
             "title": "Username",
@@ -6265,6 +6356,17 @@
             "title": "Role",
             "type": "string"
           },
+          "signature": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signature"
+          },
           "username": {
             "title": "Username",
             "type": "string"
@@ -8536,6 +8638,17 @@
             ],
             "title": "Nickname"
           },
+          "signature": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signature"
+          },
           "username": {
             "title": "Username",
             "type": "string"
@@ -8546,6 +8659,20 @@
           "nickname"
         ],
         "title": "PublicProfile",
+        "type": "object"
+      },
+      "PublicRegistration": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "title": "PublicRegistration",
         "type": "object"
       },
       "PublicSample": {
@@ -12059,6 +12186,17 @@
             "title": "Role",
             "type": "string"
           },
+          "signature": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signature"
+          },
           "username": {
             "title": "Username",
             "type": "string"
@@ -13471,6 +13609,29 @@
         "title": "UpdateRunFeedback",
         "type": "object"
       },
+      "UpdateSignature": {
+        "additionalProperties": false,
+        "properties": {
+          "signature": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "pattern": "^[^\\x00-\\x1f\\x7f]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signature"
+          }
+        },
+        "required": [
+          "signature"
+        ],
+        "title": "UpdateSignature",
+        "type": "object"
+      },
       "UpdateSkillDraft": {
         "additionalProperties": false,
         "properties": {
@@ -13932,6 +14093,78 @@
           }
         },
         "summary": "Import Accounts",
+        "tags": [
+          "batch-accounts"
+        ]
+      }
+    },
+    "/api/v1/admin/accounts/public-registration": {
+      "get": {
+        "operationId": "public_registration_api_v1_admin_accounts_public_registration_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicRegistration"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Session required"
+          },
+          "403": {
+            "description": "Super administrator required"
+          }
+        },
+        "summary": "Public Registration",
+        "tags": [
+          "batch-accounts"
+        ]
+      },
+      "put": {
+        "operationId": "set_public_registration_api_v1_admin_accounts_public_registration_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublicRegistration"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicRegistration"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Session required"
+          },
+          "403": {
+            "description": "Super administrator required"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Public Registration",
         "tags": [
           "batch-accounts"
         ]
@@ -16483,6 +16716,88 @@
         ]
       }
     },
+    "/api/v1/auth/me/email": {
+      "put": {
+        "operationId": "bind_email_api_v1_auth_me_email_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BindEmail"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CurrentUser"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Bind Email",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
+    "/api/v1/auth/me/email/code": {
+      "post": {
+        "operationId": "send_email_code_api_v1_auth_me_email_code_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MailRecipient"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodeSent"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Send Email Code",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
     "/api/v1/auth/me/nickname": {
       "put": {
         "operationId": "set_nickname_api_v1_auth_me_nickname_put",
@@ -16571,6 +16886,27 @@
         ]
       }
     },
+    "/api/v1/auth/me/password/code": {
+      "post": {
+        "operationId": "send_password_code_api_v1_auth_me_password_code_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodeSent"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Send Password Code",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
     "/api/v1/auth/me/privacy": {
       "put": {
         "operationId": "set_privacy_api_v1_auth_me_privacy_put",
@@ -16607,6 +16943,68 @@
           }
         },
         "summary": "Set Privacy",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
+    "/api/v1/auth/me/security-policy": {
+      "get": {
+        "operationId": "security_policy_api_v1_auth_me_security_policy_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountSecurityPolicy"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Security Policy",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
+    "/api/v1/auth/me/signature": {
+      "put": {
+        "operationId": "set_signature_api_v1_auth_me_signature_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateSignature"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CurrentUser"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Signature",
         "tags": [
           "identity"
         ]

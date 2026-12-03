@@ -57,6 +57,7 @@ class Account(CreatedAt, Base):
     id: Mapped[UUID] = mapped_column(primary_key=True)
     username: Mapped[str] = mapped_column(String(24), unique=True)
     nickname: Mapped[str | None] = mapped_column(String(40))
+    signature: Mapped[str | None] = mapped_column(String(160))
     profile_private: Mapped[bool] = mapped_column(Boolean, server_default="false")
     avatar_id: Mapped[UUID | None] = mapped_column(unique=True)
     avatar_data: Mapped[bytes | None] = mapped_column(deferred=True)
@@ -126,6 +127,15 @@ class RegistrationCode(Base):
     sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     digest: Mapped[bytes | None]
     attempts_left: Mapped[int] = mapped_column(SmallInteger)
+    scope: Mapped[str] = mapped_column(String(48), server_default="register")
+
+
+class RegistrationSettings(Base):
+    __tablename__ = "identity_registration_settings"
+    __table_args__ = (CheckConstraint("id = 1", name="singleton"),)
+
+    id: Mapped[int] = mapped_column(SmallInteger, primary_key=True, autoincrement=False)
+    enabled: Mapped[bool | None]
 
 
 class BatchSettings(Base):

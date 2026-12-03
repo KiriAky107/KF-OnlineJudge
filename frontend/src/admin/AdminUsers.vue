@@ -16,6 +16,47 @@ type Schemas = components['schemas']
 type ResetTarget = Pick<Schemas['ManagedAccount'], 'id' | 'username'>
 const { user } = useSession()
 const canEdit = computed(() => user.value?.role === 'super_admin')
+const registration = ref<boolean>()
+const registrationBusy = ref(false)
+const registrationError = useFeedback()
+
+watch(
+  canEdit,
+  async (allowed, _, cleanup) => {
+    registration.value = undefined
+    registrationError.value = ''
+    if (!allowed) return
+    const request = new AbortController()
+    cleanup(() => request.abort())
+    try {
+      const policy = unwrap(
+        await api.GET('/api/v1/admin/accounts/public-registration', { signal: request.signal }),
+      )
+      if (!request.signal.aborted) registration.value = policy.enabled
+    } catch (cause) {
+      if (!request.signal.aborted) registrationError.value = () => errorText(cause)
+    }
+  },
+  { immediate: true },
+)
+
+async function changeRegistration(enabled: boolean) {
+  registrationBusy.value = true
+  try {
+    const policy = unwrap(
+      await api.PUT('/api/v1/admin/accounts/public-registration', {
+        body: { enabled },
+        headers: csrfHeaders(),
+      }),
+    )
+    registration.value = policy.enabled
+    ElMessage.success(t('公开注册设置已保存'))
+  } catch (cause) {
+    showActionError(cause)
+  } finally {
+    registrationBusy.value = false
+  }
+}
 const tool = ref<'password' | 'import' | 'range'>()
 const resetTarget = ref<ResetTarget>()
 const resetOpen = ref(false)
@@ -115,6 +156,19 @@ function reset(account: ResetTarget) {
       </div>
     </div>
     <section class="admin-real-panel">
+      <div v-if="canEdit" class="registration-control">
+        <label for="public-registration-switch">{{ t('开放公开注册') }}</label>
+        <span v-if="registrationError" role="alert">{{ registrationError }}</span>
+        <el-switch
+          v-else
+          id="public-registration-switch"
+          :model-value="registration ?? false"
+          :loading="registrationBusy || registration === undefined"
+          :disabled="registrationBusy || registration === undefined"
+          :aria-label="t('开放公开注册')"
+          @change="changeRegistration($event === true)"
+        />
+      </div>
       <form class="admin-actions" @submit.prevent="filter">
         <label
           >{{ t('搜索账号') }}
@@ -227,6 +281,16 @@ function reset(account: ResetTarget) {
   </div>
 </template>
 <style scoped>
+.registration-control {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-bottom: 0.75rem;
+  margin-bottom: 0.75rem;
+  border-bottom: 1px solid var(--el-border-color);
+  font-weight: 650;
+}
 .users-header,
 .user-tools {
   display: flex;

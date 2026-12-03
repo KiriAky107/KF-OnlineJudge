@@ -7,10 +7,11 @@ import math
 import secrets
 import smtplib
 import ssl
+from dataclasses import dataclass, field
 from datetime import timedelta
 from email.headerregistry import Address
 from email.message import EmailMessage
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from cryptography.fernet import Fernet, InvalidToken
 from pydantic import SecretStr
@@ -45,16 +46,36 @@ class MailLimited(Exception):
         self.retry_after = retry_after
 
 
-def deliver(config: SmtpConfiguration, password: str, recipient: str, code: str) -> None:
+@dataclass(frozen=True)
+class PendingMail:
+    id: UUID
+    recipient: str
+    config: SmtpConfiguration
+    password: str = field(repr=False)
+    code: str = field(repr=False)
+    purpose: str
+
+
+def deliver(
+    config: SmtpConfiguration, password: str, recipient: str, code: str, purpose: str = "register"
+) -> None:
     message = EmailMessage()
     message["From"] = Address(config.sender_name, addr_spec=config.sender_email)
     message["To"] = recipient
-    message["Subject"] = "KF OnlineJudge · 注册邮箱验证码"
-    message.set_content(f"你的验证码是 {code}，{EXPIRES_MINUTES} 分钟内有效。")
-    html = config.html_template.replace("{{code}}", code).replace(
-        "{{expires_minutes}}", str(EXPIRES_MINUTES)
-    )
-    message.add_alternative(html, subtype="html")
+    if purpose == "register":
+        message["Subject"] = "KF OnlineJudge · 注册邮箱验证码"
+        message.set_content(f"你的验证码是 {code}，{EXPIRES_MINUTES} 分钟内有效。")
+        html = config.html_template.replace("{{code}}", code).replace(
+            "{{expires_minutes}}", str(EXPIRES_MINUTES)
+        )
+        message.add_alternative(html, subtype="html")
+    else:
+        action = "绑定邮箱 / Link email" if purpose == "email" else "修改密码 / Change password"
+        message["Subject"] = f"KF OnlineJudge · {action}"
+        message.set_content(
+            f"你的验证码是 {code}，{EXPIRES_MINUTES} 分钟内有效。\n"
+            f"Your verification code is {code}. It expires in {EXPIRES_MINUTES} minutes."
+        )
     context = ssl.create_default_context()
     try:
         connection = (
@@ -89,8 +110,8 @@ class RegistrationMail:
             raise MailUnavailable("SMTP encryption key unavailable") from None
         return key
 
-    def _digest(self, email: str, code: str, nonce) -> bytes:
-        return hmac.digest(self._key(), f"register:{nonce}:{email}:{code}".encode(), "sha256")
+    def _digest(self, scope: str, email: str, code: str, nonce: UUID) -> bytes:
+        return hmac.digest(self._key(), f"{scope}:{nonce}:{email}:{code}".encode(), "sha256")
 
     @staticmethod
     def _view(row: MailSettings) -> AdminSmtp:
@@ -153,62 +174,77 @@ class RegistrationMail:
     def new_code() -> str:
         return f"{secrets.randbelow(1000000):06d}"
 
-    async def issue(self, email: str, peer: str) -> None:
+    async def reserve(self, db, email: str, peer: str, scope: str = "register") -> PendingMail:
         code, nonce = self.new_code(), uuid4()
         peer_hash = hashlib.sha256(peer.encode()).hexdigest()
-        async with self.sessions.begin() as db:
-            # Serialize reservations across processes, release the lock before SMTP I/O.
-            row = await db.get(MailSettings, 1, with_for_update=True)
-            config = self._view(row)
-            if not config.verification_required:
-                raise VerificationDisabled
-            password = self._password(row)
-            now = await db.scalar(select(func.clock_timestamp()))
-            await db.execute(
-                delete(RegistrationCode).where(
-                    RegistrationCode.sent_at <= now - timedelta(minutes=EXPIRES_MINUTES)
-                )
+        # Serialize reservations across processes, release the lock before SMTP I/O.
+        row = await db.get(MailSettings, 1, with_for_update=True)
+        config = self._view(row)
+        if not config.verification_required:
+            raise VerificationDisabled
+        password = self._password(row)
+        now = await db.scalar(select(func.clock_timestamp()))
+        await db.execute(
+            delete(RegistrationCode).where(
+                RegistrationCode.sent_at <= now - timedelta(minutes=EXPIRES_MINUTES)
             )
-            last = await db.scalar(
-                select(func.max(RegistrationCode.sent_at)).where(RegistrationCode.email == email)
+        )
+        recipient = RegistrationCode.email == email
+        target = recipient & (RegistrationCode.scope == scope)
+        last = await db.scalar(select(func.max(RegistrationCode.sent_at)).where(target))
+        if last and (delay := RESEND_SECONDS - (now - last).total_seconds()) > 0:
+            raise MailLimited(math.ceil(delay))
+        count = select(func.count()).select_from(RegistrationCode)
+        if (
+            await db.scalar(count.where(RegistrationCode.peer_hash == peer_hash)) >= 10
+            or await db.scalar(count.where(recipient)) >= 10
+            or await db.scalar(count) >= 500
+        ):
+            raise MailLimited(EXPIRES_MINUTES * 60)
+        await db.execute(update(RegistrationCode).where(target).values(digest=None))
+        db.add(
+            RegistrationCode(
+                id=nonce,
+                email=email,
+                peer_hash=peer_hash,
+                sent_at=now,
+                digest=self._digest(scope, email, code, nonce),
+                attempts_left=5,
+                scope=scope,
             )
-            if last and (delay := RESEND_SECONDS - (now - last).total_seconds()) > 0:
-                raise MailLimited(math.ceil(delay))
-            count = select(func.count()).select_from(RegistrationCode)
-            if (
-                await db.scalar(count.where(RegistrationCode.peer_hash == peer_hash)) >= 10
-                or await db.scalar(count) >= 500
-            ):
-                raise MailLimited(EXPIRES_MINUTES * 60)
-            await db.execute(
-                update(RegistrationCode).where(RegistrationCode.email == email).values(digest=None)
-            )
-            db.add(
-                RegistrationCode(
-                    id=nonce,
-                    email=email,
-                    peer_hash=peer_hash,
-                    sent_at=now,
-                    digest=self._digest(email, code, nonce),
-                    attempts_left=5,
-                )
-            )
+        )
+        return PendingMail(nonce, email, config, password, code, scope.split(":", 1)[0])
+
+    async def send(self, mail: PendingMail) -> None:
         try:
-            await asyncio.to_thread(deliver, config, password, email, code)
+            await asyncio.to_thread(
+                deliver, mail.config, mail.password, mail.recipient, mail.code, mail.purpose
+            )
         except MailUnavailable:
             async with self.sessions.begin() as db:
                 await db.execute(
-                    update(RegistrationCode).where(RegistrationCode.id == nonce).values(digest=None)
+                    update(RegistrationCode)
+                    .where(RegistrationCode.id == mail.id)
+                    .values(digest=None)
                 )
             raise
 
-    async def consume(self, db, email: str | None, code: str | None) -> bool:
+    @staticmethod
+    async def invalidate(db, scope: str) -> None:
+        await db.execute(
+            update(RegistrationCode).where(RegistrationCode.scope == scope).values(digest=None)
+        )
+
+    async def consume(
+        self, db, email: str | None, code: str | None, scope: str = "register"
+    ) -> bool:
         if not email or not code:
             return False
         row = await db.scalar(
             select(RegistrationCode)
             .where(
                 RegistrationCode.email == email,
+                RegistrationCode.scope == scope,
                 RegistrationCode.digest.is_not(None),
                 RegistrationCode.attempts_left > 0,
                 RegistrationCode.sent_at
@@ -218,7 +254,7 @@ class RegistrationMail:
         )
         if row is None:
             return False
-        if not hmac.compare_digest(row.digest, self._digest(email, code, row.id)):
+        if not hmac.compare_digest(row.digest, self._digest(scope, email, code, row.id)):
             row.attempts_left -= 1
             return False
         row.digest = None

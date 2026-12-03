@@ -1,10 +1,8 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { ref, watch } from 'vue'
 import {
   ElMessage,
   ElUpload,
-  type FormInstance,
-  type FormRules,
   type UploadInstance,
   type UploadProps,
   type UploadRequestOptions,
@@ -16,6 +14,7 @@ import { useSession } from '../composables/useSession'
 import { t } from '../i18n'
 import { showActionError } from '../lib/actionError'
 import AccountAvatar from '../components/AccountAvatar.vue'
+import AccountEmailSecurity from '../components/AccountEmailSecurity.vue'
 import LoginPrompt from '../components/LoginPrompt.vue'
 import NicknameEditor from '../components/NicknameEditor.vue'
 import PageHeading from '../components/PageHeading.vue'
@@ -25,12 +24,14 @@ const { user, refresh } = useSession()
 const busy = ref(false)
 const avatarUpload = ref<UploadInstance>()
 const avatarTypes = ['image/png', 'image/jpeg', 'image/webp']
-const passwordForm = ref<FormInstance>()
-const passwords = reactive({ old_password: '', new_password: '' })
-const passwordRules = computed<FormRules<typeof passwords>>(() => ({
-  old_password: [{ required: true, message: t('请输入当前密码') }],
-  new_password: [{ required: true, min: 8, max: 128, message: t('请输入 8 至 128 位密码') }],
-}))
+const signature = ref('')
+watch(
+  () => user.value?.signature,
+  (value) => {
+    signature.value = value ?? ''
+  },
+  { immediate: true },
+)
 
 async function save(action: () => Promise<void>, message: string) {
   if (busy.value) return
@@ -75,20 +76,16 @@ function privacy(profile_private: boolean) {
   }, t('主页可见性已更新'))
 }
 
-function password() {
-  const form = passwordForm.value!
-  void form.validate((valid) => {
-    if (!valid) return
-    return save(async () => {
-      unwrap(
-        await api.PUT('/api/v1/auth/me/password', {
-          headers: csrfHeaders(),
-          body: { ...passwords },
-        }),
-      )
-      form.resetFields()
-    }, t('密码已修改，当前会话已刷新'))
-  })
+function saveSignature() {
+  return save(async () => {
+    const updated = unwrap(
+      await api.PUT('/api/v1/auth/me/signature', {
+        headers: csrfHeaders(),
+        body: { signature: signature.value.trim() || null },
+      }),
+    )
+    signature.value = updated.signature ?? ''
+  }, t('个性签名已保存'))
 }
 </script>
 
@@ -131,6 +128,24 @@ function password() {
         <section class="settings-section">
           <NicknameEditor :key="user.id" />
         </section>
+        <section class="settings-section">
+          <form class="signature-form" @submit.prevent="saveSignature">
+            <label for="account-signature">{{ t('个性签名') }}</label>
+            <el-input
+              id="account-signature"
+              v-model="signature"
+              :aria-label="t('个性签名')"
+              :placeholder="t('写一句介绍自己的话')"
+              :disabled="busy"
+              maxlength="160"
+              show-word-limit
+            />
+            <small class="muted">{{ t('主页公开时，签名也会显示在排行榜。') }}</small>
+            <el-button type="primary" native-type="submit" :disabled="busy">{{
+              t('保存签名')
+            }}</el-button>
+          </form>
+        </section>
       </PanelCard>
       <PanelCard :title="t('隐私与安全')">
         <div class="privacy-row">
@@ -148,43 +163,7 @@ function password() {
         <p class="privacy-help muted">
           {{ t('开启私密主页后，仅你和站点管理员可以查看个人资料。') }}
         </p>
-        <section class="settings-section">
-          <h3>{{ t('修改密码') }}</h3>
-          <el-form
-            ref="passwordForm"
-            :model="passwords"
-            :rules="passwordRules"
-            :validate-on-rule-change="false"
-            :disabled="busy"
-            label-position="top"
-            @submit.prevent="password"
-          >
-            <el-form-item :label="t('当前密码')" prop="old_password">
-              <el-input
-                v-model="passwords.old_password"
-                type="password"
-                autocomplete="current-password"
-                maxlength="128"
-                :validate-event="false"
-                @input="passwordForm?.clearValidate('old_password')"
-              />
-            </el-form-item>
-            <el-form-item :label="t('新密码')" prop="new_password">
-              <el-input
-                v-model="passwords.new_password"
-                type="password"
-                autocomplete="new-password"
-                maxlength="128"
-                :placeholder="t('8 至 128 个字符')"
-                :validate-event="false"
-                @input="passwordForm?.clearValidate('new_password')"
-              />
-            </el-form-item>
-            <el-button type="primary" native-type="submit" :disabled="busy">{{
-              t('保存新密码')
-            }}</el-button>
-          </el-form>
-        </section>
+        <AccountEmailSecurity :key="user.id" :email="user.email" />
       </PanelCard>
     </div>
   </div>
@@ -251,7 +230,15 @@ h3 {
   font-size: var(--el-font-size-base);
   font-weight: 650;
 }
-.settings-section h3 {
-  margin-bottom: 0.75rem;
+.signature-form {
+  display: grid;
+  gap: 0.5rem;
+}
+.signature-form label {
+  font-size: var(--el-font-size-base);
+  font-weight: 650;
+}
+.signature-form .el-button {
+  justify-self: start;
 }
 </style>

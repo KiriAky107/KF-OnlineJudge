@@ -228,6 +228,7 @@ watch(
             <RouterLink class="el-button" to="/trainings">{{ t('我的训练') }}</RouterLink>
           </div>
         </div>
+        <p v-if="owner.signature" class="profile-signature muted">{{ owner.signature }}</p>
         <dl class="profile-summary">
           <div class="profile-stat profile-stat--submissions">
             <dt><UiIcon name="submissions" />{{ t('近 365 天提交') }}</dt>
@@ -471,6 +472,9 @@ watch(
 </template>
 
 <style scoped>
+.profile-signature {
+  overflow-wrap: anywhere;
+}
 .profile-shell {
   display: grid;
   gap: 0.85rem;

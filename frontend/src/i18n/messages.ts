@@ -1,5 +1,33 @@
 // Chinese source messages form the zh-CN catalog. Each key has an en-US translation.
 export const enUS = {
+  个性签名: 'Signature',
+  写一句介绍自己的话: 'Write a short introduction',
+  '主页公开时，签名也会显示在排行榜。':
+    'Your signature appears in the rankings when your profile is public.',
+  个性签名已保存: 'Signature saved',
+  保存签名: 'Save signature',
+  '绑定／更换邮箱': 'Link or change email',
+  '已绑定邮箱 {0}': 'Linked email: {0}',
+  '尚未绑定邮箱。': 'No email linked yet.',
+  新邮箱: 'New email',
+  保存邮箱: 'Save email',
+  邮箱已保存: 'Email saved',
+  '本站已开启邮箱验证。请先绑定邮箱，再修改密码。':
+    'Email verification is enabled. Link an email before changing your password.',
+  前往绑定邮箱: 'Link an email',
+  '正在读取账户安全设置…': 'Loading account security settings…',
+  开放公开注册: 'Allow public registration',
+  公开注册设置已保存: 'Public registration setting saved',
+  启用邮箱验证: 'Require email verification',
+  '配置注册、绑定邮箱和修改密码的验证码投递。':
+    'Configure email delivery for registration, linking an email and changing passwords.',
+  '本站未开启邮箱验证，请刷新账户设置。':
+    'Email verification is disabled. Refresh account settings.',
+  '请先绑定邮箱，再修改密码。': 'Link an email before changing your password.',
+  '验证码暂时无法发送，请稍后再试或联系管理员。':
+    'The verification email could not be sent. Try again later or contact an administrator.',
+  '密码验证繁忙，请稍后重试。': 'Password verification is busy. Try again later.',
+
   // Common controls
   '开始{0}': 'Start {0}',
   '修订 {0}（私有试用）': 'Revision {0} (private trial)',
@@ -551,11 +579,8 @@ export const enUS = {
   '测试邮件已由 SMTP 服务器接收，请检查收件箱。':
     'The SMTP server accepted the test email. Check your inbox.',
   注册邮件设置: 'Registration email',
-  '配置发件服务和验证码邮件，确认投递后即可开启注册邮箱验证。':
-    'Configure delivery and the verification email. Enable email verification after confirming delivery.',
   发件服务: 'Mail delivery',
   '启用 SMTP': 'Enable SMTP',
-  注册时验证邮箱: 'Verify email on registration',
   'SMTP 主机': 'SMTP host',
   端口: 'Port',
   加密方式: 'Encryption',

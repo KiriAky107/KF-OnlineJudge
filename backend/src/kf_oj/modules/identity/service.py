@@ -10,16 +10,20 @@ from uuid import UUID, uuid4
 from pydantic import SecretStr
 from sqlalchemy import func, select, text, update
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from kf_oj.contracts.identity import (
     AccountRole,
+    BindEmail,
     ChangeAuthority,
+    ChangePassword,
     ManagedAccount,
     ManagedAccounts,
     PublicProfile,
+    PublicRegistration,
     RegisterRequest,
+    RegistrationPolicy,
 )
 from kf_oj.modules.identity import repository
 from kf_oj.modules.identity.authority import (
@@ -31,7 +35,7 @@ from kf_oj.modules.identity.authority import (
 from kf_oj.modules.identity.avatars import normalize_avatar
 from kf_oj.modules.identity.batch import BatchAccounts
 from kf_oj.modules.identity.mail import InvalidCode, RegistrationMail
-from kf_oj.modules.identity.models import Account, Session
+from kf_oj.modules.identity.models import Account, RegistrationSettings, Session
 from kf_oj.modules.identity.passwords import (
     HASHER,
     hash_password,
@@ -65,6 +69,18 @@ class IssuedSession:
     csrf_token: str = field(repr=False)
 
 
+class RegistrationDisabled(Exception):
+    pass
+
+
+class EmailRequired(Exception):
+    pass
+
+
+class IncorrectPassword(Exception):
+    pass
+
+
 class IdentityService:
     def __init__(
         self,
@@ -73,12 +89,14 @@ class IdentityService:
         lifetime_seconds: int = 43200,
         batch_password_key: SecretStr | None = None,
         smtp_key: SecretStr | None = None,
+        public_registration_enabled: bool = False,
     ):
         if not 300 <= lifetime_seconds <= 86400:
             raise ValueError("invalid session lifetime")
         self.sessions = sessions
         self.batch = BatchAccounts(self, batch_password_key)
         self.mail = RegistrationMail(sessions, self, smtp_key)
+        self.public_registration_enabled = public_registration_enabled
         self.lifetime_seconds = lifetime_seconds
         self._hash_slots = asyncio.Semaphore(2)
         self._dummy_hash = HASHER.hash(secrets.token_hex(32))
@@ -98,11 +116,46 @@ class IdentityService:
         hashed = await self._hash_account_password(username, password)
         return await self._insert_account(db, username, hashed, nickname, email)
 
-    async def register(self, body: RegisterRequest) -> Principal:
-        hashed = await self._hash_account_password(body.username, body.password.get_secret_value())
+    def _registration_enabled(self, row: RegistrationSettings) -> bool:
+        return self.public_registration_enabled if row.enabled is None else row.enabled
+
+    async def _require_registration(self, db) -> None:
+        row = await db.get(RegistrationSettings, 1, with_for_update={"read": True})
+        if not self._registration_enabled(row):
+            raise RegistrationDisabled
+
+    async def registration_policy(self) -> RegistrationPolicy:
+        async with self.sessions() as db:
+            enabled = self._registration_enabled(await db.get(RegistrationSettings, 1))
+            return RegistrationPolicy(
+                enabled=enabled,
+                email_verification_required=enabled and await self.mail.required(db),
+            )
+
+    async def admin_registration(
+        self, principal: Principal, body: PublicRegistration | None = None
+    ) -> PublicRegistration:
         async with self.sessions.begin() as db:
+            await self.require_super_admin(db, principal)
+            row = await db.get(RegistrationSettings, 1, with_for_update=body is not None)
+            if body is not None:
+                row.enabled = body.enabled
+            return PublicRegistration(enabled=self._registration_enabled(row))
+
+    async def send_registration_code(self, email: str, peer: str) -> None:
+        async with self.sessions.begin() as db:
+            await self._require_registration(db)
+            mail = await self.mail.reserve(db, email, peer)
+        await self.mail.send(mail)
+
+    async def register(self, body: RegisterRequest) -> Principal:
+        async with self.sessions.begin() as db:
+            await self._require_registration(db)
             required = await self.mail.required(db, lock=True)
             if not required or await self.mail.consume(db, body.email, body.code):
+                hashed = await self._hash_account_password(
+                    body.username, body.password.get_secret_value()
+                )
                 return await self._insert_account(
                     db, body.username, hashed, body.nickname, body.email if required else None
                 )
@@ -127,7 +180,7 @@ class IdentityService:
             if email and await db.scalar(select(Account.id).where(Account.email == email)):
                 raise EmailTaken
             raise UsernameTaken("username already taken")
-        return Principal(account_id, username, nickname=nickname)
+        return Principal(account_id, username, nickname=nickname, email=email)
 
     async def public_profile(
         self, username: str, viewer: Principal | None = None
@@ -138,6 +191,7 @@ class IdentityService:
                     select(
                         Account.username,
                         Account.nickname,
+                        Account.signature,
                         Account.avatar_id,
                         Account.profile_private,
                     ).where(Account.username == username, Account.enabled)
@@ -150,7 +204,10 @@ class IdentityService:
             ):
                 raise PrivateProfile
             return PublicProfile(
-                username=row.username, nickname=row.nickname, avatar_id=row.avatar_id
+                username=row.username,
+                nickname=row.nickname,
+                avatar_id=row.avatar_id,
+                signature=row.signature,
             )
 
     async def avatar(self, avatar_id: UUID) -> bytes | None:
@@ -181,31 +238,76 @@ class IdentityService:
             await self.require_active_session(db, principal)
         return replace(principal, profile_private=private)
 
-    async def change_password(self, principal: Principal, old: str, new: str) -> IssuedSession:
-        async with self._available_hash_slot():
-            async with self.sessions() as db:
-                previous = await db.scalar(
-                    select(Account.password_hash).where(Account.id == principal.account_id)
-                )
-            if not await asyncio.to_thread(verify_password, previous, old):
-                raise ValueError("incorrect current password")
-            hashed = await asyncio.to_thread(hash_password, principal.username, new)
+    async def set_signature(self, principal: Principal, signature: str | None) -> Principal:
         async with self.sessions.begin() as db:
-            account = await db.scalar(
-                update(Account)
-                .where(Account.id == principal.account_id, Account.password_hash == previous)
-                .values(password_hash=hashed)
-                .returning(Account)
-            )
-            if account is None:
-                raise AuthenticationFailed("account changed")
-            await self.require_active_session(db, principal)
-            await db.execute(
-                update(Session)
-                .where(Session.account_id == account.id, Session.revoked_at.is_(None))
-                .values(revoked_at=func.now())
-            )
-            return await self._issue_session(db, account)
+            account = await self._active_account(db, principal, write=True)
+            account.signature = signature
+        return replace(principal, signature=signature)
+
+    async def email_verification_required(self) -> bool:
+        async with self.sessions() as db:
+            return await self.mail.required(db)
+
+    async def send_account_code(
+        self, principal: Principal, peer: str, *, purpose: str, email: str | None = None
+    ) -> None:
+        async with self.sessions.begin() as db:
+            account = await self._active_account(db, principal)
+            recipient = email if purpose == "email" else account.email
+            if recipient is None:
+                raise EmailRequired
+            mail = await self.mail.reserve(db, recipient, peer, f"{purpose}:{account.id}")
+        await self.mail.send(mail)
+
+    @staticmethod
+    async def _check_password(account: Account, password: SecretStr | None) -> None:
+        if password is None or not await asyncio.to_thread(
+            verify_password, account.password_hash, password.get_secret_value()
+        ):
+            raise IncorrectPassword
+
+    async def bind_email(self, principal: Principal, body: BindEmail) -> Principal:
+        try:
+            async with self._available_hash_slot(), self.sessions.begin() as db:
+                account = await self._active_account(db, principal, write=True)
+                await self._check_password(account, body.current_password)
+                required = await self.mail.required(db, lock=True)
+                if not required or await self.mail.consume(
+                    db, body.email, body.code, f"email:{account.id}"
+                ):
+                    if account.email != body.email:
+                        account.email = body.email
+                        await self.mail.invalidate(db, f"password:{account.id}")
+                    return replace(principal, email=body.email)
+        except IntegrityError as error:
+            if error.orig.sqlstate != "23505":
+                raise
+            raise EmailTaken from None
+        raise InvalidCode
+
+    async def change_password(self, principal: Principal, body: ChangePassword) -> IssuedSession:
+        async with self._available_hash_slot(), self.sessions.begin() as db:
+            account = await self._active_account(db, principal, write=True)
+            if await self.mail.required(db, lock=True):
+                if account.email is None:
+                    raise EmailRequired
+                verified = await self.mail.consume(
+                    db, account.email, body.code, f"password:{account.id}"
+                )
+            else:
+                await self._check_password(account, body.old_password)
+                verified = True
+            if verified:
+                account.password_hash = await asyncio.to_thread(
+                    hash_password, principal.username, body.new_password.get_secret_value()
+                )
+                await db.execute(
+                    update(Session)
+                    .where(Session.account_id == account.id, Session.revoked_at.is_(None))
+                    .values(revoked_at=func.now())
+                )
+                return await self._issue_session(db, account)
+        raise InvalidCode
 
     @staticmethod
     def _account_rows():
@@ -353,6 +455,8 @@ class IdentityService:
             muted=account.muted,
             avatar_id=account.avatar_id,
             profile_private=account.profile_private,
+            signature=account.signature,
+            email=account.email,
         )
 
     async def require_problem_maintenance(self, session, principal: Principal) -> None:
@@ -388,13 +492,15 @@ class IdentityService:
     async def posting_muted(self, session, principal: Principal) -> bool:
         return (await self._active_account(session, principal)).muted
 
-    async def _active_account(self, session, principal: Principal) -> Account:
+    async def _active_account(
+        self, session, principal: Principal, *, write: bool = False
+    ) -> Account:
         if not session.in_transaction():
             raise ValueError("session authorization requires an active transaction")
         token_hash = principal.session_token_hash
         if token_hash is None or not TOKEN.fullmatch(token_hash):
             raise AuthenticationFailed("invalid session")
-        account = await repository.lock_authority(session, principal.account_id)
+        account = await repository.lock_authority(session, principal.account_id, write=write)
         if (
             account is None
             or not account.enabled

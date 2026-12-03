@@ -91,6 +91,7 @@ def create_app(
                     lifetime_seconds=settings.session_lifetime_seconds,
                     batch_password_key=settings.batch_password_key,
                     smtp_key=settings.smtp_encryption_key,
+                    public_registration_enabled=settings.public_registration_enabled,
                 )
                 app.state.coordinator = (
                     CoordinatorControl(

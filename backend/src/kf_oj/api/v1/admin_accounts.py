@@ -13,7 +13,13 @@ from kf_oj.contracts.batch_accounts import (
     ImportAccounts,
     SetBatchPassword,
 )
-from kf_oj.contracts.identity import AccountRole, ChangeAuthority, ManagedAccount, ManagedAccounts
+from kf_oj.contracts.identity import (
+    AccountRole,
+    ChangeAuthority,
+    ManagedAccount,
+    ManagedAccounts,
+    PublicRegistration,
+)
 from kf_oj.modules.identity.authority import AccountMissing, SelfLockDenied
 from kf_oj.modules.identity.batch import BatchInputError, BatchKeyUnavailable
 from kf_oj.modules.identity.public import (
@@ -48,6 +54,25 @@ async def result(operation):
         raise HTTPException(503, "batch password key unavailable") from None
     except LoginThrottled:
         raise HTTPException(429, "account operation temporarily busy") from None
+
+
+@router.get(
+    "/public-registration", responses={403: {"description": "Super administrator required"}}
+)
+async def public_registration(
+    identity: Identity, principal: Reader, response: Response
+) -> PublicRegistration:
+    response.headers["Cache-Control"] = "no-store"
+    return await result(identity.admin_registration(principal))
+
+
+@router.put(
+    "/public-registration", responses={403: {"description": "Super administrator required"}}
+)
+async def set_public_registration(
+    body: PublicRegistration, identity: Identity, principal: Writer
+) -> PublicRegistration:
+    return await result(identity.admin_registration(principal, body))
 
 
 @router.get("/default-password", responses={403: {"description": "Super administrator required"}})

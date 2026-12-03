@@ -20,6 +20,8 @@ class Principal:
     muted: bool = False
     avatar_id: UUID | None = None
     profile_private: bool = False
+    signature: str | None = None
+    email: str | None = field(default=None, repr=False)
 
     @property
     def is_administrator(self) -> bool:
@@ -134,12 +136,18 @@ async def enabled_account_profiles(session, accounts: set[UUID]) -> dict[UUID, P
 
 def public_accounts():
     """Public identity projection for enabled accounts."""
-    from sqlalchemy import select
+    from sqlalchemy import case, select
 
     from .models import Account
 
     return (
-        select(Account.id, Account.username, Account.nickname, Account.avatar_id)
+        select(
+            Account.id,
+            Account.username,
+            Account.nickname,
+            Account.avatar_id,
+            case((~Account.profile_private, Account.signature)).label("signature"),
+        )
         .where(Account.enabled)
         .subquery()
     )

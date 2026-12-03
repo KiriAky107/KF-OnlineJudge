@@ -1,3 +1,4 @@
+from collections.abc import Awaitable
 from typing import Annotated
 from uuid import UUID
 
@@ -13,6 +14,8 @@ from kf_oj.api.dependencies import (
 )
 from kf_oj.contracts.identity import (
     AccountCapabilities,
+    AccountSecurityPolicy,
+    BindEmail,
     ChangePassword,
     CurrentUser,
     LoginRequest,
@@ -22,6 +25,7 @@ from kf_oj.contracts.identity import (
     RegisterRequest,
     RegistrationPolicy,
     UpdateNickname,
+    UpdateSignature,
     Username,
 )
 from kf_oj.contracts.mail import CodeSent, MailRecipient
@@ -35,12 +39,19 @@ from kf_oj.modules.identity.mail import (
 )
 from kf_oj.modules.identity.public import (
     AuthenticationFailed,
+    EmailTaken,
     LoginThrottled,
     Principal,
     PrivateProfile,
     UsernameTaken,
 )
-from kf_oj.modules.identity.service import EmailTaken, IdentityService, IssuedSession
+from kf_oj.modules.identity.service import (
+    EmailRequired,
+    IdentityService,
+    IncorrectPassword,
+    IssuedSession,
+    RegistrationDisabled,
+)
 
 router = APIRouter(prefix="/auth", tags=["identity"])
 
@@ -50,6 +61,8 @@ def current_user(principal: Principal) -> CurrentUser:
         id=principal.account_id,
         username=principal.username,
         nickname=principal.nickname,
+        signature=principal.signature,
+        email=principal.email,
         avatar_id=principal.avatar_id,
         profile_private=principal.profile_private,
         role=principal.role,
@@ -66,6 +79,10 @@ def _check_login_origin(request: Request) -> None:
         trusted_origin(request)
 
 
+def direct_peer(request: Request) -> str:
+    return request.client.host if request.client else ""
+
+
 def _require_json(request: Request) -> None:
     if request.headers.get("content-type", "").split(";", 1)[0] != "application/json":
         raise HTTPException(415, "JSON request required")
@@ -73,25 +90,15 @@ def _require_json(request: Request) -> None:
 
 @router.get("/register")
 async def registration_policy(request: Request) -> RegistrationPolicy:
-    enabled = request.app.state.settings.public_registration_enabled
-    required = False
-    if enabled:
-        identity = identity_service(request)
-        async with identity.sessions() as db:
-            required = await identity.mail.required(db)
-    return RegistrationPolicy(enabled=enabled, email_verification_required=required)
-
-
-def _require_public_registration(request: Request) -> None:
-    if not request.app.state.settings.public_registration_enabled:
-        raise HTTPException(403, "public registration disabled")
-    trusted_origin(request)
+    if request.app.state.settings.database_url is None:
+        return RegistrationPolicy(enabled=False, email_verification_required=False)
+    return await identity_service(request).registration_policy()
 
 
 @router.post(
     "/register",
     status_code=201,
-    dependencies=[Depends(_require_public_registration), Depends(_require_json)],
+    dependencies=[Depends(trusted_origin), Depends(_require_json)],
     responses={
         403: {"description": "Public registration disabled or origin rejected"},
         409: {"description": "Username or verified email already taken"},
@@ -103,6 +110,8 @@ async def register(
 ) -> CurrentUser:
     try:
         principal = await identity.register(body)
+    except RegistrationDisabled:
+        raise HTTPException(403, "public registration disabled") from None
     except InvalidCode:
         raise HTTPException(422, "invalid or expired email code") from None
     except EmailTaken:
@@ -120,7 +129,7 @@ async def register(
 
 @router.post(
     "/register/code",
-    dependencies=[Depends(_require_public_registration), Depends(_require_json)],
+    dependencies=[Depends(trusted_origin), Depends(_require_json)],
     responses={
         403: {"description": "Registration verification disabled or origin rejected"},
         429: {"description": "Send limit reached"},
@@ -133,7 +142,9 @@ async def send_registration_code(
     identity: Annotated[IdentityService, Depends(identity_service)],
 ) -> CodeSent:
     try:
-        await identity.mail.issue(body.email, request.client.host if request.client else "")
+        await identity.send_registration_code(body.email, direct_peer(request))
+    except RegistrationDisabled:
+        raise HTTPException(403, "public registration disabled") from None
     except VerificationDisabled:
         raise HTTPException(403, "email verification disabled") from None
     except MailLimited as error:
@@ -160,7 +171,7 @@ async def login(
         issued = await identity.login(
             body.username,
             body.password.get_secret_value(),
-            peer=request.client.host if request.client else "",
+            peer=direct_peer(request),
         )
     except LoginThrottled:
         raise HTTPException(
@@ -285,6 +296,76 @@ async def set_privacy(body: ProfilePrivacy, principal: Writer, identity: Identit
         raise HTTPException(401, "authentication required") from None
 
 
+async def security_action[T](operation: Awaitable[T]) -> T:
+    try:
+        return await operation
+    except AuthenticationFailed:
+        raise HTTPException(401, "authentication required") from None
+    except VerificationDisabled:
+        raise HTTPException(403, "account email verification disabled") from None
+    except EmailTaken:
+        raise HTTPException(409, "email already registered") from None
+    except EmailRequired:
+        raise HTTPException(422, "bind an email before changing your password") from None
+    except InvalidCode:
+        raise HTTPException(422, "invalid or expired email code") from None
+    except IncorrectPassword:
+        raise HTTPException(422, "incorrect current password") from None
+    except LoginThrottled:
+        raise HTTPException(429, "password verification busy") from None
+    except ValueError:
+        raise HTTPException(422, "invalid request") from None
+    except MailLimited as error:
+        raise HTTPException(
+            429, "email send limited", headers={"Retry-After": str(error.retry_after)}
+        ) from None
+    except MailUnavailable:
+        raise HTTPException(503, "account email unavailable") from None
+
+
+@router.put("/me/signature")
+async def set_signature(
+    body: UpdateSignature, principal: Writer, identity: Identity
+) -> CurrentUser:
+    try:
+        return current_user(await identity.set_signature(principal, body.signature))
+    except AuthenticationFailed:
+        raise HTTPException(401, "authentication required") from None
+
+
+@router.get("/me/security-policy", dependencies=[Depends(current_principal)])
+async def security_policy(identity: Identity, response: Response) -> AccountSecurityPolicy:
+    response.headers["Cache-Control"] = "no-store"
+    return AccountSecurityPolicy(
+        email_verification_required=await identity.email_verification_required()
+    )
+
+
+@router.post("/me/email/code")
+async def send_email_code(
+    body: MailRecipient, request: Request, principal: Writer, identity: Identity
+) -> CodeSent:
+    await security_action(
+        identity.send_account_code(
+            principal, direct_peer(request), purpose="email", email=body.email
+        )
+    )
+    return CodeSent(retry_after_seconds=RESEND_SECONDS)
+
+
+@router.put("/me/email")
+async def bind_email(body: BindEmail, principal: Writer, identity: Identity) -> CurrentUser:
+    return current_user(await security_action(identity.bind_email(principal, body)))
+
+
+@router.post("/me/password/code")
+async def send_password_code(request: Request, principal: Writer, identity: Identity) -> CodeSent:
+    await security_action(
+        identity.send_account_code(principal, direct_peer(request), purpose="password")
+    )
+    return CodeSent(retry_after_seconds=RESEND_SECONDS)
+
+
 @router.put("/me/password")
 async def change_password(
     body: ChangePassword,
@@ -293,16 +374,7 @@ async def change_password(
     principal: Writer,
     identity: Identity,
 ) -> LoginResponse:
-    try:
-        issued = await identity.change_password(
-            principal, body.old_password.get_secret_value(), body.new_password.get_secret_value()
-        )
-    except LoginThrottled:
-        raise HTTPException(429, "password verification busy") from None
-    except AuthenticationFailed:
-        raise HTTPException(401, "authentication required") from None
-    except ValueError:
-        raise HTTPException(422, "incorrect current password") from None
+    issued = await security_action(identity.change_password(principal, body))
     return _session_response(issued, request, response)
 
 

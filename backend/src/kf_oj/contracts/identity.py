@@ -12,6 +12,7 @@ MAX_PASSWORD_LENGTH = 128
 
 
 Username = Annotated[str, Field(strict=True, pattern=r"^[a-z0-9_]{3,24}$")]
+EmailCode = Annotated[str, Field(pattern=r"^[0-9]{6}$")]
 
 
 AccountPassword = Annotated[
@@ -36,7 +37,7 @@ Nickname = (
 
 class RegisterRequest(LoginRequest):
     email: Mailbox | None = None
-    code: Annotated[str, Field(pattern=r"^[0-9]{6}$")] | None = None
+    code: EmailCode | None = Field(default=None, repr=False)
     nickname: Nickname = None
 
 
@@ -44,9 +45,33 @@ class UpdateNickname(WireModel):
     nickname: Nickname
 
 
+class UpdateSignature(WireModel):
+    signature: (
+        Annotated[
+            str,
+            StringConstraints(
+                strip_whitespace=True, max_length=160, pattern=r"^[^\x00-\x1f\x7f]*$"
+            ),
+            AfterValidator(lambda value: value or None),
+        ]
+        | None
+    )
+
+
+class BindEmail(WireModel):
+    email: Mailbox
+    current_password: AccountPassword
+    code: EmailCode | None = Field(default=None, repr=False)
+
+
 class ChangePassword(WireModel):
-    old_password: AccountPassword
     new_password: AccountPassword
+    old_password: AccountPassword | None = None
+    code: EmailCode | None = Field(default=None, repr=False)
+
+
+class AccountSecurityPolicy(WireModel):
+    email_verification_required: bool
 
 
 class ProfilePrivacy(WireModel):
@@ -57,11 +82,15 @@ class PublicProfile(WireModel):
     avatar_id: Identifier | None = None
     username: str
     nickname: str | None
+    signature: str | None = None
 
 
-class RegistrationPolicy(WireModel):
-    email_verification_required: bool
+class PublicRegistration(WireModel):
     enabled: bool
+
+
+class RegistrationPolicy(PublicRegistration, AccountSecurityPolicy):
+    pass
 
 
 class AccountCapabilities(WireModel):
@@ -93,6 +122,7 @@ class ChangeAuthority(WireModel):
 
 
 class CurrentUser(PublicProfile):
+    email: str | None = None
     profile_private: bool = False
     role: AccountRole = "user"
     muted: bool = False

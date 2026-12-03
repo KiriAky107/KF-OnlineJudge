@@ -95,7 +95,7 @@ const expiryToken = '{{ expires_minutes }}'
   <div class="admin-management">
     <header class="admin-page-heading">
       <h1>{{ t('注册邮件设置') }}</h1>
-      <p>{{ t('配置发件服务和验证码邮件，确认投递后即可开启注册邮箱验证。') }}</p>
+      <p>{{ t('配置注册、绑定邮箱和修改密码的验证码投递。') }}</p>
     </header>
     <form v-if="draft" class="admin-real-panel mail-form" @submit.prevent="save(draft)">
       <h2>{{ t('发件服务') }}</h2>
@@ -106,7 +106,7 @@ const expiryToken = '{{ expires_minutes }}'
             v-model="draft.verification_required"
             type="checkbox"
             :disabled="!draft.enabled"
-          />{{ t('注册时验证邮箱') }}</label
+          />{{ t('启用邮箱验证') }}</label
         >
       </div>
       <div class="mail-fields">

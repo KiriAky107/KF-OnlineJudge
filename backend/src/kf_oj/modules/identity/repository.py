@@ -51,11 +51,13 @@ async def account_by_username(session: AsyncSession, username: str) -> Account |
     return await session.scalar(select(Account).where(Account.username == username))
 
 
-async def lock_authority(session: AsyncSession, account_id) -> Account | None:
+async def lock_authority(
+    session: AsyncSession, account_id, *, write: bool = False
+) -> Account | None:
     return await session.scalar(
         select(Account)
         .where(Account.id == account_id)
-        .with_for_update(read=True)
+        .with_for_update(read=not write)
         .execution_options(populate_existing=True)
     )
 

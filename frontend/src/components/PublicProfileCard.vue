@@ -68,8 +68,9 @@ watch(
         :avatar-id="profile.avatar_id"
       />
       <h1>{{ profile.nickname ?? profile.username }}</h1>
-      <p>@{{ profile.username }}</p></template
-    >
+      <p>@{{ profile.username }}</p>
+      <p v-if="profile.signature" class="muted">{{ profile.signature }}</p>
+    </template>
     <p v-else-if="error" role="alert">{{ error }}</p>
     <p v-else role="status">{{ t('正在读取个人资料…') }}</p>
   </section>

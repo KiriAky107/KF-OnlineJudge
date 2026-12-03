@@ -79,6 +79,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/accounts/public-registration": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Public Registration */
+        get: operations["public_registration_api_v1_admin_accounts_public_registration_get"];
+        /** Set Public Registration */
+        put: operations["set_public_registration_api_v1_admin_accounts_public_registration_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/accounts/{account_id}": {
         parameters: {
             query?: never;
@@ -910,6 +928,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/me/email": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Bind Email */
+        put: operations["bind_email_api_v1_auth_me_email_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/me/email/code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send Email Code */
+        post: operations["send_email_code_api_v1_auth_me_email_code_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/me/nickname": {
         parameters: {
             query?: never;
@@ -944,6 +996,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/me/password/code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send Password Code */
+        post: operations["send_password_code_api_v1_auth_me_password_code_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/me/privacy": {
         parameters: {
             query?: never;
@@ -954,6 +1023,40 @@ export interface paths {
         get?: never;
         /** Set Privacy */
         put: operations["set_privacy_api_v1_auth_me_privacy_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/me/security-policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Security Policy */
+        get: operations["security_policy_api_v1_auth_me_security_policy_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/me/signature": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Signature */
+        put: operations["set_signature_api_v1_auth_me_signature_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -2814,6 +2917,11 @@ export interface components {
             /** Username */
             username?: string | null;
         };
+        /** AccountSecurityPolicy */
+        AccountSecurityPolicy: {
+            /** Email Verification Required */
+            email_verification_required: boolean;
+        };
         /** AdminNotice */
         AdminNotice: {
             /** Body */
@@ -3191,6 +3299,18 @@ export interface components {
             /** Configured */
             configured: boolean;
         };
+        /** BindEmail */
+        BindEmail: {
+            /** Code */
+            code?: string | null;
+            /**
+             * Current Password
+             * Format: password
+             */
+            current_password: string;
+            /** Email */
+            email: string;
+        };
         /** CancellationAccepted */
         CancellationAccepted: {
             /**
@@ -3320,16 +3440,15 @@ export interface components {
         };
         /** ChangePassword */
         ChangePassword: {
+            /** Code */
+            code?: string | null;
             /**
              * New Password
              * Format: password
              */
             new_password: string;
-            /**
-             * Old Password
-             * Format: password
-             */
-            old_password: string;
+            /** Old Password */
+            old_password?: string | null;
         };
         /** ChangeProblemAvailability */
         ChangeProblemAvailability: {
@@ -3925,6 +4044,8 @@ export interface components {
             /** Avatar Id */
             avatar_id?: string | null;
             capabilities?: components["schemas"]["AccountCapabilities"];
+            /** Email */
+            email?: string | null;
             /**
              * Id
              * Format: uuid
@@ -3948,6 +4069,8 @@ export interface components {
              * @enum {string}
              */
             role: "user" | "problem_admin" | "admin" | "super_admin";
+            /** Signature */
+            signature?: string | null;
             /** Username */
             username: string;
         };
@@ -5104,6 +5227,8 @@ export interface components {
              * @enum {string}
              */
             role: "user" | "problem_admin" | "admin" | "super_admin";
+            /** Signature */
+            signature?: string | null;
             /** Username */
             username: string;
         };
@@ -5930,8 +6055,15 @@ export interface components {
             avatar_id?: string | null;
             /** Nickname */
             nickname: string | null;
+            /** Signature */
+            signature?: string | null;
             /** Username */
             username: string;
+        };
+        /** PublicRegistration */
+        PublicRegistration: {
+            /** Enabled */
+            enabled: boolean;
         };
         /** PublicSample */
         PublicSample: {
@@ -7278,6 +7410,8 @@ export interface components {
              * @enum {string}
              */
             role: "captain" | "member" | "pending";
+            /** Signature */
+            signature?: string | null;
             /** Username */
             username: string;
         };
@@ -7770,6 +7904,11 @@ export interface components {
             /** Reason */
             reason?: ("unclear_next_step" | "unrelated_hint" | "insufficient_evidence") | null;
         };
+        /** UpdateSignature */
+        UpdateSignature: {
+            /** Signature */
+            signature: string | null;
+        };
         /** UpdateSkillDraft */
         UpdateSkillDraft: {
             document: components["schemas"]["SkillDraftDocument"];
@@ -8047,6 +8186,87 @@ export interface operations {
                 content?: never;
             };
             /** @description Administrator required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    public_registration_api_v1_admin_accounts_public_registration_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicRegistration"];
+                };
+            };
+            /** @description Session required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Super administrator required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    set_public_registration_api_v1_admin_accounts_public_registration_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublicRegistration"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicRegistration"];
+                };
+            };
+            /** @description Session required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Super administrator required */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -9942,6 +10162,72 @@ export interface operations {
             };
         };
     };
+    bind_email_api_v1_auth_me_email_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BindEmail"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CurrentUser"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    send_email_code_api_v1_auth_me_email_code_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailRecipient"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CodeSent"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     set_nickname_api_v1_auth_me_nickname_put: {
         parameters: {
             query?: never;
@@ -10022,6 +10308,26 @@ export interface operations {
             };
         };
     };
+    send_password_code_api_v1_auth_me_password_code_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CodeSent"];
+                };
+            };
+        };
+    };
     set_privacy_api_v1_auth_me_privacy_put: {
         parameters: {
             query?: never;
@@ -10032,6 +10338,59 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ProfilePrivacy"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CurrentUser"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    security_policy_api_v1_auth_me_security_policy_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountSecurityPolicy"];
+                };
+            };
+        };
+    };
+    set_signature_api_v1_auth_me_signature_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateSignature"];
             };
         };
         responses: {
