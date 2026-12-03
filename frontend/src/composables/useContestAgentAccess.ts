@@ -13,7 +13,7 @@ export function notifyContestRegistration() {
   }
 }
 
-export function useContestAgentAccess() {
+export function useContestAgentAccess(feature: 'agent' | 'discussion' = 'agent') {
   const { user } = useSession()
   const blocked = ref(false)
   const checking = ref(false)
@@ -25,7 +25,9 @@ export function useContestAgentAccess() {
     request?.abort()
     const { signal } = (request = new AbortController())
     try {
-      const status = unwrap(await api.GET('/api/v1/contests/agent-access', { signal }))
+      const status = unwrap(
+        await api.GET('/api/v1/contests/agent-access', { signal, params: { query: { feature } } }),
+      )
       if (signal.aborted) return
       clearTimeout(timer)
       blocked.value = Boolean(status.blocked_until)

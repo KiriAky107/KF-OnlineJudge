@@ -134,7 +134,9 @@ async function confirm() {
         <dd>{{ displayTime(contest.ends_at) }}</dd>
       </div>
     </dl>
-    <p>确认参赛后，上述时段内暂时停用此账号在全站的学习助手、讨论与题解。比赛结束后自动恢复。</p>
+    <p>赛制 · {{ contest.contest_format }}</p>
+    <p v-if="contest.agent_disabled">参赛期间暂停使用学习助手。</p>
+    <p v-if="contest.discussion_disabled">参赛期间暂停使用讨论与题解。</p>
     <p v-if="contest.semantic_completion_enabled === false">比赛期间，比赛题目仅提供基础补全。</p>
     <p v-if="confirmed" role="status"><el-tag type="success">已确认参赛</el-tag></p>
     <p v-else-if="ended">比赛已结束。</p>
@@ -150,10 +152,12 @@ async function confirm() {
   </PanelCard>
   <p v-if="workbenchError" role="alert">{{ workbenchError }}</p>
   <PanelCard v-if="workbenchProblems.length" title="比赛题目" icon="problems">
-    <ol>
+    <ul class="contest-problem-list">
       <li v-for="item in workbenchProblems" :key="item.version_id">
-        <RouterLink :to="'/problems/' + item.version_id">{{ item.title }}</RouterLink>
+        <RouterLink :to="'/problems/' + item.version_id"
+          >{{ item.label }} · {{ item.title }}</RouterLink
+        >
       </li>
-    </ol>
+    </ul>
   </PanelCard>
 </template>

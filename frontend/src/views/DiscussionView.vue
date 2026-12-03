@@ -18,7 +18,7 @@ defineProps<{
 }>()
 
 const { user } = useSession()
-const { blocked, checking, recheck } = useContestAgentAccess()
+const { blocked, checking, recheck } = useContestAgentAccess('discussion')
 const contestAccess: Middleware = {
   onResponse({ schemaPath, response }) {
     if (response.status === 403 && schemaPath.startsWith('/api/v1/discussions')) void recheck()

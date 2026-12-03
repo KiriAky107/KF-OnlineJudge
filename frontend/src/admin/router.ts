@@ -26,6 +26,16 @@ export const adminRouter = createRouter({
     { path: '/accounts', component: () => import('./AdminAccounts.vue') },
     { path: '/users', component: () => import('./AdminBatchAccounts.vue') },
     { path: '/settings', component: () => import('./AdminSmtp.vue') },
+    {
+      path: '/contests/new',
+      meta: { title: '新建比赛' },
+      component: () => import('./AdminContestEditor.vue'),
+    },
+    {
+      path: '/contests/:key/edit',
+      meta: { title: '管理比赛' },
+      component: () => import('./AdminContestEditor.vue'),
+    },
     { path: '/contests', component: () => import('./AdminContestSettlement.vue') },
     { path: '/problem-difficulties', component: () => import('./AdminDifficultyLevels.vue') },
     {
@@ -37,6 +47,7 @@ export const adminRouter = createRouter({
     {
       path: '/problems/:id/edit',
       name: 'admin-problem-editor',
+      meta: { title: '编辑题目' },
       component: () => import('./AdminProblemEditor.vue'),
     },
     { path: '/submissions', component: () => import('./AdminSubmissionRejudge.vue') },
@@ -59,11 +70,6 @@ adminRouter.beforeEach(async (to) => {
 })
 adminRouter.afterEach((to) => {
   const section = adminSections.find((item) => item.id === (to.path.slice(1) || 'overview'))
-  const title =
-    to.name === 'admin-problem-editor'
-      ? '编辑题目'
-      : to.path === '/problems'
-        ? '题目维护'
-        : (section?.title ?? '管理员身份')
+  const title = to.meta.title ?? section?.title ?? '管理员身份'
   document.title = `${title} · KF 管理控制台`
 })
