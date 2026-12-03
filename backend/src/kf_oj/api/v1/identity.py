@@ -25,7 +25,7 @@ from kf_oj.contracts.identity import (
     Username,
 )
 from kf_oj.contracts.mail import CodeSent, MailRecipient
-from kf_oj.modules.identity.avatars import MEDIA_TYPES
+from kf_oj.infra.raster import MEDIA_TYPES
 from kf_oj.modules.identity.mail import (
     RESEND_SECONDS,
     InvalidCode,

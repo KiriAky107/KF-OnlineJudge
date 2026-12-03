@@ -99,3 +99,10 @@ class Slide(Base):
     image_url: Mapped[str] = mapped_column(String(2048))
     position: Mapped[int]
     visible: Mapped[bool]
+
+
+class CarouselImage(Base):
+    __tablename__ = "site_carousel_images"
+
+    digest: Mapped[str] = mapped_column(String(64), primary_key=True)
+    data: Mapped[bytes]

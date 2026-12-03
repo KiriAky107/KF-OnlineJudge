@@ -146,6 +146,15 @@ http {
             limit_except PUT { deny all; }
             PROXY
         }
+        location = /api/v1/admin/carousel/images {
+            client_max_body_size 5m;
+            limit_except POST { deny all; }
+            PROXY
+        }
+        location ~ "^/api/v1/carousel(/images/[0-9a-f]{64})?$" {
+            limit_except GET { deny all; }
+            PROXY
+        }
         location = /api/v1/self-tests {
             # The application enforces the exact JSON budget for source and stdin.
             client_max_body_size 2m;

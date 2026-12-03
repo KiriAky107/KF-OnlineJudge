@@ -1371,7 +1371,7 @@ def test_proxy_cache_locations_preserve_their_own_security_headers():
     # assets and all API boundaries; a server-only header cannot pass.
     blocks = re.findall(r"^        location ([^\n]+) \{\n(.*?)^        \}", contents, re.M | re.S)
     cached = [(location, body) for location, body in blocks if "add_header Cache-Control" in body]
-    assert len(cached) == 10
+    assert len(cached) == 12
     assert {
         location for location, _ in cached if location.startswith("/admin/") or location == "/"
     } == {
@@ -1406,7 +1406,12 @@ def test_proxy_cache_locations_preserve_their_own_security_headers():
     assert len(revision_limits) == 1
     assert "client_max_body_size 4m;" in revision_limits[0]
     assert "limit_except POST { deny all; }" in revision_limits[0]
+    carousel_upload = dict(api_routes)["= /api/v1/admin/carousel/images"]
+    assert "client_max_body_size 5m;" in carousel_upload
+    assert "limit_except POST { deny all; }" in carousel_upload
     for path in (
+        "/api/v1/carousel",
+        f"/api/v1/carousel/images/{'a' * 64}",
         "/api/v1/self-tests",
         f"/api/v1/self-tests/{test_id}",
         "/api/v1/learning/overview",
@@ -1441,6 +1446,7 @@ def test_proxy_cache_locations_preserve_their_own_security_headers():
     ):
         assert forwarded(path), path
     for path in (
+        "/api/v1/carousel/internal",
         "/api/v1/self-tests/internal",
         "/api/v1/learning/internal",
         "/api/v1/learning/agent/internal",

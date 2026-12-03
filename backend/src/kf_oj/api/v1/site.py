@@ -1,7 +1,7 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response
 
 from kf_oj.api.admin_dependencies import maintenance_reader
 from kf_oj.api.dependencies import current_principal
@@ -17,11 +17,14 @@ from kf_oj.contracts.site import (
     SaveNotice,
     SaveSlide,
     SiteNotice,
+    UploadedCarouselImage,
 )
+from kf_oj.infra.raster import MEDIA_TYPES
 from kf_oj.modules.identity.public import AdministrationDenied, Principal
 from kf_oj.modules.submissions.rankings import PracticeStatistics
 
 router = APIRouter(tags=["site"])
+CAROUSEL_IMAGE_PATH = "/carousel/images/{digest}"
 
 
 def practice_statistics(request: Request) -> PracticeStatistics:
@@ -114,6 +117,67 @@ async def save_notice(
 async def carousel(community: Community) -> tuple[CarouselSlide, ...]:
     """Visible home slides ordered by position, then UUID."""
     return await community.carousel()
+
+
+@router.get(
+    CAROUSEL_IMAGE_PATH,
+    response_class=Response,
+    responses={
+        200: {"content": {"image/webp": {"schema": {"type": "string", "format": "binary"}}}},
+        404: {"description": "Carousel image unavailable"},
+    },
+)
+async def carousel_image(
+    digest: Annotated[str, Path(pattern=r"^[0-9a-f]{64}$")], community: Community
+) -> Response:
+    data = await community.carousel_image(digest)
+    if data is None:
+        raise HTTPException(404, "carousel image unavailable")
+    return Response(
+        data,
+        media_type="image/webp",
+        headers={
+            "Cache-Control": "public, max-age=31536000, immutable",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@router.post(
+    "/admin/carousel/images",
+    status_code=201,
+    responses={
+        401: {"description": "Session required"},
+        403: {"description": "Super administrator, trusted origin and session CSRF token required"},
+        413: {"description": "Image exceeds 5 MiB"},
+        415: {"description": "PNG, JPEG or WebP required"},
+        422: {"description": "Invalid image"},
+    },
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {
+                media: {"schema": {"type": "string", "format": "binary"}} for media in MEDIA_TYPES
+            },
+        }
+    },
+)
+async def upload_carousel_image(
+    request: Request, principal: Writer, community: Community
+) -> UploadedCarouselImage:
+    """Normalize an image up to 5 MiB and return its public URL path."""
+    if principal.role != "super_admin":
+        raise HTTPException(403, "super administrator required")
+    media_type = request.headers.get("content-type", "").partition(";")[0]
+    if media_type not in MEDIA_TYPES:
+        raise HTTPException(415, "invalid carousel image type")
+    try:
+        digest = await community.upload_carousel_image(principal, await request.body(), media_type)
+    except AdministrationDenied:
+        raise HTTPException(403, "super administrator required") from None
+    except ValueError:
+        raise HTTPException(422, "invalid carousel image") from None
+    return UploadedCarouselImage(image_url=f"/api/v1{CAROUSEL_IMAGE_PATH.format(digest=digest)}")
 
 
 @router.get(

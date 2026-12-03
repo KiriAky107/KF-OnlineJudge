@@ -6,6 +6,8 @@ from pydantic import AwareDatetime, Field, StringConstraints
 
 from kf_oj.contracts.judging import WireModel
 
+CAROUSEL_IMAGE_BYTE_LIMIT = 5 * 1024 * 1024
+
 RankingOrder = Literal["solved", "rating"]
 
 
@@ -100,3 +102,7 @@ class SaveSlide(SlideContent):
 
 class AdminSlide(SaveSlide):
     id: UUID
+
+
+class UploadedCarouselImage(WireModel):
+    image_url: str

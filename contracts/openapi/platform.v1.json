@@ -13412,6 +13412,20 @@
         "title": "UpdateTrainingNote",
         "type": "object"
       },
+      "UploadedCarouselImage": {
+        "additionalProperties": false,
+        "properties": {
+          "image_url": {
+            "title": "Image Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "image_url"
+        ],
+        "title": "UploadedCarouselImage",
+        "type": "object"
+      },
       "ValidationError": {
         "properties": {
           "ctx": {
@@ -13862,6 +13876,66 @@
           }
         },
         "summary": "Admin Carousel",
+        "tags": [
+          "site"
+        ]
+      }
+    },
+    "/api/v1/admin/carousel/images": {
+      "post": {
+        "description": "Normalize an image up to 5 MiB and return its public URL path.",
+        "operationId": "upload_carousel_image_api_v1_admin_carousel_images_post",
+        "requestBody": {
+          "content": {
+            "image/jpeg": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            },
+            "image/png": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            },
+            "image/webp": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadedCarouselImage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Session required"
+          },
+          "403": {
+            "description": "Super administrator, trusted origin and session CSRF token required"
+          },
+          "413": {
+            "description": "Image exceeds 5 MiB"
+          },
+          "415": {
+            "description": "PNG, JPEG or WebP required"
+          },
+          "422": {
+            "description": "Invalid image"
+          }
+        },
+        "summary": "Upload Carousel Image",
         "tags": [
           "site"
         ]
@@ -16520,6 +16594,53 @@
           }
         },
         "summary": "Carousel",
+        "tags": [
+          "site"
+        ]
+      }
+    },
+    "/api/v1/carousel/images/{digest}": {
+      "get": {
+        "operationId": "carousel_image_api_v1_carousel_images__digest__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "digest",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{64}$",
+              "title": "Digest",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/webp": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Carousel image unavailable"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Carousel Image",
         "tags": [
           "site"
         ]

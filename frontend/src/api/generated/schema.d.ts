@@ -113,6 +113,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/carousel/images": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Upload Carousel Image
+         * @description Normalize an image up to 5 MiB and return its public URL path.
+         */
+        post: operations["upload_carousel_image_api_v1_admin_carousel_images_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/carousel/{slide_id}": {
         parameters: {
             query?: never;
@@ -985,6 +1005,23 @@ export interface paths {
          * @description Visible home slides ordered by position, then UUID.
          */
         get: operations["carousel_api_v1_carousel_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/carousel/images/{digest}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Carousel Image */
+        get: operations["carousel_image_api_v1_carousel_images__digest__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -7657,6 +7694,11 @@ export interface components {
             /** Note */
             note: string;
         };
+        /** UploadedCarouselImage */
+        UploadedCarouselImage: {
+            /** Image Url */
+            image_url: string;
+        };
         /** ValidationError */
         ValidationError: {
             /** Context */
@@ -8007,6 +8049,67 @@ export interface operations {
             };
             /** @description Super administrator required */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    upload_carousel_image_api_v1_admin_carousel_images_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "image/jpeg": string;
+                "image/png": string;
+                "image/webp": string;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UploadedCarouselImage"];
+                };
+            };
+            /** @description Session required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Super administrator, trusted origin and session CSRF token required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Image exceeds 5 MiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description PNG, JPEG or WebP required */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid image */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -9965,6 +10068,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CarouselSlide"][];
+                };
+            };
+        };
+    };
+    carousel_image_api_v1_carousel_images__digest__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                digest: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/webp": string;
+                };
+            };
+            /** @description Carousel image unavailable */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

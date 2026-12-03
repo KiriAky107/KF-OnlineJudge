@@ -1,7 +1,9 @@
 """Publishing, editing and moderating contributions on publicly available problem versions."""
 
+import asyncio
 from contextlib import asynccontextmanager
 from datetime import timedelta
+from hashlib import sha256
 from uuid import UUID, uuid5
 
 from sqlalchemy import delete, func, select, text, update
@@ -29,11 +31,12 @@ from kf_oj.contracts.site import (
     SaveSlide,
     SiteNotice,
 )
+from kf_oj.infra.raster import normalize_raster
 from kf_oj.modules.contests.public import has_active_participation
 from kf_oj.modules.identity.public import AdministrationPort, Principal
 from kf_oj.modules.problems.public import public_version_titles, published_by
 
-from .models import CommentLike, Notice, PreviousPost, PreviousReply, Slide
+from .models import CarouselImage, CommentLike, Notice, PreviousPost, PreviousReply, Slide
 from .models import DiscussionPost as Post
 from .models import DiscussionReply as Reply
 from .queries import ResourceUnavailable, comment_detail, comments_page, post_detail, posts_page
@@ -139,6 +142,22 @@ class CommunityService:
                 .values(id=slide_id, **values)
                 .on_conflict_do_update(index_elements=[Slide.id], set_=values)
             )
+
+    async def upload_carousel_image(
+        self, principal: Principal, content: bytes, media_type: str
+    ) -> str:
+        data = await asyncio.to_thread(normalize_raster, content, media_type, (1920, 1920))
+        digest = sha256(data).hexdigest()
+        async with self.sessions.begin() as db:
+            await self.identity.require_super_admin(db, principal)
+            await db.execute(
+                insert(CarouselImage).values(digest=digest, data=data).on_conflict_do_nothing()
+            )
+        return digest
+
+    async def carousel_image(self, digest: str) -> bytes | None:
+        async with self.sessions() as db:
+            return await db.scalar(select(CarouselImage.data).where(CarouselImage.digest == digest))
 
     async def notices(self, limit: int) -> tuple[SiteNotice, ...]:
         query = (

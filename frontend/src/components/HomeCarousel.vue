@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { t } from '../i18n'
 import { computed, onBeforeUnmount, onMounted, ref, watchEffect } from 'vue'
+import { carouselImageSrc } from '../api/carousel'
 import type { components } from '../api/generated/schema'
 import UiIcon from './UiIcon.vue'
 
@@ -49,13 +50,12 @@ watchEffect((cleanup) => {
         v-if="slide"
         :key="slide.id"
         class="slide-image"
-        :src="slide.image_url"
+        :src="carouselImageSrc(slide.image_url)"
         alt=""
         referrerpolicy="no-referrer"
       />
     </Transition>
     <div class="slide-copy">
-      <span class="eyebrow">KF ONLINE JUDGE <b>/</b> PRACTICE</span>
       <h1>{{ slide?.title ?? t('练习中心') }}</h1>
       <p v-if="overview">
         {{
@@ -111,16 +111,17 @@ watchEffect((cleanup) => {
   overflow: hidden;
   display: grid;
   align-items: center;
-  min-height: clamp(278px, 29vw, 414px);
-  padding: 44px clamp(54px, 7vw, 108px);
+  min-height: clamp(300px, 28vw, 340px);
+  padding: 40px clamp(72px, 7vw, 108px) 64px;
   box-sizing: border-box;
   border: 1px solid var(--line);
   border-radius: 16px;
-  background: #edf6ff;
-  color: #203952;
+  background: #152c45;
+  color: #fff;
 }
 .carousel.compact {
   min-height: 160px;
+  padding-block: 32px;
 }
 .slide-image,
 .carousel::before {
@@ -137,23 +138,15 @@ watchEffect((cleanup) => {
 .carousel::before {
   content: '';
   z-index: -1;
-  background: linear-gradient(90deg, #eff7fdf7, #eff7fdd9 33%, transparent 82%);
+  background: linear-gradient(90deg, #09192bf5, #09192bd9 30%, #09192b30 74%, transparent);
 }
 .slide-copy {
-  max-width: min(38rem, 80%);
+  max-width: 34rem;
   overflow-wrap: anywhere;
 }
-.eyebrow {
-  font: 600 11px/1.6 monospace;
-  letter-spacing: 0.15em;
-}
-.eyebrow b {
-  color: #719eaf;
-  padding: 0 0.35em;
-}
 h1 {
-  margin: 12px 0 4px;
-  font-size: clamp(28px, 3.5vw, 52px);
+  margin: 0;
+  font-size: clamp(28px, 3.5vw, 48px);
   line-height: 1.17;
   color: inherit;
 }
@@ -168,14 +161,14 @@ p {
   margin-top: 20px;
 }
 .links > a:last-child {
-  color: #254863;
+  color: inherit;
 }
 .arrow,
 .controls {
   position: absolute;
   border: 0;
   color: white;
-  background: #243f56bb;
+  background: #0a192bdb;
   border-radius: 99px;
 }
 .arrow {
@@ -183,20 +176,24 @@ p {
   transform: translateY(-50%);
   display: grid;
   place-items: center;
-  width: 34px;
-  height: 34px;
+  width: 40px;
+  height: 40px;
+}
+.arrow:hover,
+.controls button:hover {
+  background: #284867;
 }
 .prev {
-  left: 12px;
+  left: 16px;
 }
 .prev .el-icon {
   transform: rotate(180deg);
 }
 .next {
-  right: 12px;
+  right: 16px;
 }
 .controls {
-  bottom: 10px;
+  bottom: 14px;
   left: 50%;
   transform: translateX(-50%);
   display: flex;
@@ -211,8 +208,9 @@ p {
   color: inherit;
   border: none;
   background: transparent;
-  height: 28px;
-  min-width: 24px;
+  height: 32px;
+  min-width: 28px;
+  border-radius: 99px;
 }
 .dot span {
   display: block;
@@ -241,18 +239,19 @@ p {
   }
 }
 @media (max-width: 600px) {
-  .slide-copy {
-    max-width: 100%;
-  }
   .slide-image {
-    object-position: 62% center;
+    object-position: 60% center;
   }
   .carousel {
-    padding-inline: 44px;
+    min-height: clamp(240px, 65vw, 290px);
+    padding: 32px 48px 56px;
+  }
+  .carousel::before {
+    background: linear-gradient(90deg, #09192bf5, #09192bba 60%, #09192b30);
   }
   .arrow {
-    width: 26px;
-    height: 32px;
+    width: 32px;
+    height: 36px;
   }
   .prev {
     left: 6px;
