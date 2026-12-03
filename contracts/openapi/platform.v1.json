@@ -1072,6 +1072,32 @@
         "title": "BatchDiagnosticView",
         "type": "object"
       },
+      "BatchPasswordDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "configured": {
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "password": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
+          }
+        },
+        "required": [
+          "configured",
+          "password"
+        ],
+        "title": "BatchPasswordDetail",
+        "type": "object"
+      },
       "BatchPasswordStatus": {
         "additionalProperties": false,
         "properties": {
@@ -12850,7 +12876,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BatchPasswordStatus"
+                  "$ref": "#/components/schemas/BatchPasswordDetail"
                 }
               }
             },

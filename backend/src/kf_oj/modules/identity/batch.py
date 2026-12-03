@@ -11,6 +11,7 @@ from sqlalchemy import select
 from kf_oj.contracts.batch_accounts import (
     MAX_ACCOUNTS,
     AccountRow,
+    BatchPasswordDetail,
     BatchPasswordStatus,
     GenerateAccounts,
     GeneratedAccountRow,
@@ -93,7 +94,12 @@ class BatchAccounts:
                 settings.password_ciphertext = self._cipher().encrypt(
                     body.password.get_secret_value().encode()
                 )
-            return BatchPasswordStatus(configured=settings.password_ciphertext is not None)
+                return BatchPasswordStatus(configured=True)
+            ciphertext = settings.password_ciphertext
+            return BatchPasswordDetail(
+                configured=ciphertext is not None,
+                password=self._decrypt(ciphertext) if ciphertext is not None else None,
+            )
 
     async def _create(self, db, number, account, password):
         username = account.username

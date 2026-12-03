@@ -1,10 +1,11 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 
 from kf_oj.api.dependencies import current_principal, identity_service, unsafe_principal
 from kf_oj.contracts.batch_accounts import (
     AccountRow,
+    BatchPasswordDetail,
     BatchPasswordStatus,
     GenerateAccounts,
     GeneratedAccountRow,
@@ -42,7 +43,10 @@ async def result(operation):
 
 
 @router.get("/default-password")
-async def batch_password_status(identity: Identity, principal: Reader) -> BatchPasswordStatus:
+async def batch_password_status(
+    identity: Identity, principal: Reader, response: Response
+) -> BatchPasswordDetail:
+    response.headers["Cache-Control"] = "no-store"
     return await result(identity.batch.settings(principal))
 
 

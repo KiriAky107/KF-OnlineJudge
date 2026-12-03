@@ -1,15 +1,18 @@
 <script setup lang="ts">
+import { showActionError } from '../lib/actionError'
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { View, Hide } from '@element-plus/icons-vue'
 import PageHeading from '../components/PageHeading.vue'
 import { api } from '../api/client'
 import type { components } from '../api/generated/schema'
-import { csrfHeaders, errorText, unwrap } from '../api/transport'
+import { csrfHeaders, unwrap } from '../api/transport'
 import AccountBatchResult from './AccountBatchResult.vue'
 
 type Schemas = components['schemas']
 type Section = 'password' | 'import' | 'range'
 const configured = ref<boolean>()
 const password = ref('')
+const reveal = ref(false)
 const passwordSaved = ref(false)
 const csv = ref('')
 const imported = ref<Schemas['AccountRow'][]>([])
@@ -25,27 +28,25 @@ const generated = ref<Schemas['GeneratedAccountRow'][]>([])
 const created = computed(() => generated.value.filter((row) => row.status === 'created'))
 const count = computed(() => range.end - range.start + 1)
 const busy = ref<Section>()
-const errors = reactive({ password: '', import: '', range: '' })
 const controller = new AbortController()
 const { signal } = controller
 
 async function perform(section: Section, action: () => Promise<void>) {
   if (busy.value) return
   busy.value = section
-  errors[section] = ''
   try {
     await action()
   } catch (cause) {
-    if (!signal.aborted) errors[section] = errorText(cause)
+    if (!signal.aborted) showActionError(cause)
   } finally {
     busy.value = undefined
   }
 }
 onMounted(() =>
   perform('password', async () => {
-    configured.value = unwrap(
-      await api.GET('/api/v1/admin/accounts/default-password', { signal }),
-    ).configured
+    const settings = unwrap(await api.GET('/api/v1/admin/accounts/default-password', { signal }))
+    configured.value = settings.configured
+    password.value = settings.password ?? ''
   }),
 )
 onBeforeUnmount(() => controller.abort())
@@ -59,7 +60,7 @@ function save() {
         headers: csrfHeaders(),
       }),
     ).configured
-    password.value = ''
+    reveal.value = false
     passwordSaved.value = true
   })
 }
@@ -67,7 +68,6 @@ function save() {
 function editCsv() {
   preview.value = false
   imported.value = []
-  errors.import = ''
 }
 function loadFile(event: Event) {
   const input = event.target as HTMLInputElement
@@ -143,21 +143,32 @@ function download() {
         }}</strong>
       </p>
       <div class="admin-actions">
-        <label
-          >新默认密码<input
+        <label for="batch-default-password">当前默认密码</label>
+        <div class="batch-password">
+          <input
+            id="batch-default-password"
             v-model="password"
-            type="password"
+            :type="reveal ? 'text' : 'password'"
+            :disabled="!!busy"
             autocomplete="new-password"
             minlength="8"
             maxlength="128"
             placeholder="8 至 128 个字符"
             required
             @input="passwordSaved = false"
-        /></label>
+          /><button
+            type="button"
+            class="password-visibility"
+            :aria-label="reveal ? '隐藏默认密码' : '显示默认密码'"
+            :aria-pressed="reveal"
+            @click="reveal = !reveal"
+          >
+            <el-icon><component :is="reveal ? Hide : View" /></el-icon>
+          </button>
+        </div>
         <button class="admin-primary" :disabled="!!busy">保存默认密码</button>
       </div>
       <p v-if="passwordSaved" role="status">默认密码已保存。</p>
-      <p v-if="errors.password" role="alert">{{ errors.password }}</p>
     </form>
     <section class="admin-real-panel">
       <h2>一键账号导入</h2>
@@ -199,7 +210,6 @@ function download() {
         </button>
         <button :disabled="!!busy" @click="editCsv">修改名单</button>
       </div>
-      <p v-if="errors.import" role="alert">{{ errors.import }}</p>
     </section>
     <form class="admin-real-panel" @submit.prevent="generate">
       <h2>账号范围生成</h2>
@@ -235,7 +245,6 @@ function download() {
         <button class="admin-primary" :disabled="!!busy">生成账号</button
         ><span v-if="count >= 1 && count <= 100" class="admin-muted">共 {{ count }} 个</span>
       </div>
-      <p v-if="errors.range" role="alert">{{ errors.range }}</p>
       <AccountBatchResult v-if="generated.length" :rows="generated" range />
       <div v-if="generated.length" class="admin-actions">
         <button v-if="created.length" type="button" @click="download">下载 CSV</button
@@ -264,5 +273,26 @@ textarea {
   font: inherit;
   color: var(--body-ink);
   background: var(--surface-soft);
+}
+</style>
+
+<style scoped>
+.batch-password {
+  position: relative;
+  display: inline-flex;
+}
+.batch-password input {
+  padding-right: 2.5rem;
+}
+.batch-password .password-visibility {
+  position: absolute;
+  inset: 0 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  padding: 0;
+  color: var(--el-text-color-regular);
+  background: transparent;
+  border: 0;
 }
 </style>

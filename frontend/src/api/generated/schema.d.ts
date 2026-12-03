@@ -2896,6 +2896,13 @@ export interface components {
             state: "queued" | "running" | "cancel_pending" | "cancelled" | "expired" | "unavailable" | "observed" | "failed";
             summary?: components["schemas"]["BatchDiagnosticSummary"] | null;
         };
+        /** BatchPasswordDetail */
+        BatchPasswordDetail: {
+            /** Configured */
+            configured: boolean;
+            /** Password */
+            password: string | null;
+        };
         /** BatchPasswordStatus */
         BatchPasswordStatus: {
             /** Configured */
@@ -7331,7 +7338,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["BatchPasswordStatus"];
+                    "application/json": components["schemas"]["BatchPasswordDetail"];
                 };
             };
             /** @description Session required */

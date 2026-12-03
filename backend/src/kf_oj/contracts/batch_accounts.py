@@ -19,6 +19,10 @@ class BatchPasswordStatus(WireModel):
     configured: bool
 
 
+class BatchPasswordDetail(BatchPasswordStatus):
+    password: str | None = Field(repr=False)
+
+
 class ImportAccounts(WireModel):
     csv_text: Annotated[SecretStr, Field(min_length=1, max_length=65536)]
     preview: bool = False
