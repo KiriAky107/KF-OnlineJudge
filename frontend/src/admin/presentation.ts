@@ -46,3 +46,10 @@ export const importFailureLabels: Record<components['schemas']['ImportFailure'],
   authority_revoked: '导入账号的题目维护权限已撤销。',
   expired: '该导入记录已过期。',
 }
+
+export const diagnosticMethods = {
+  optimization: '公开样例优化对照',
+  ubsan: '公开样例 UBSan',
+  differential: '有界对拍',
+  boundary: '边界测量',
+} satisfies Record<components['schemas']['DiagnosticObservationCount']['method'], string>

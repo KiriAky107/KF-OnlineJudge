@@ -3,11 +3,12 @@ import { onBeforeUnmount, ref, watch } from 'vue'
 import { api } from '../api/client'
 import type { components } from '../api/generated/schema'
 import { errorText, unwrap } from '../api/transport'
+import DiagnosticEvidencePanel from './DiagnosticEvidencePanel.vue'
+import { diagnosticMethods } from './presentation'
 import DisclosureHeading from '../components/DisclosureHeading.vue'
 import { displayTime } from '../lib/presentation'
 
 type Observations = components['schemas']['DiagnosticObservations']
-type Count = components['schemas']['DiagnosticObservationCount']
 type Practice = components['schemas']['PracticeObservations']
 const days = ref(30)
 const cohort = ref<Observations['cohort']>('all')
@@ -17,12 +18,6 @@ const message = ref('')
 const training = ref<Practice>()
 const trainingLoading = ref(false)
 const trainingError = ref('')
-const methodNames = {
-  optimization: '公开样例优化对照',
-  ubsan: '公开样例 UBSan',
-  differential: '有界对拍',
-  boundary: '边界测量',
-} satisfies Record<Count['method'], string>
 const trainingNames = {
   focused_training: '专项训练',
   periodic_review: '阶段复习',
@@ -84,9 +79,8 @@ async function loadTraining() {
   }
 }
 
-function formatRate(count: number, denominator: number) {
-  if (!denominator) return '样本不足'
-  return count + ' / ' + denominator + '（' + ratio.format(count / denominator) + '）'
+function formatRate(rate: number | null, count: number, denominator: number) {
+  return `${rate === null ? '样本不足' : ratio.format(rate)}（${count} / ${denominator}）`
 }
 
 function refresh() {
@@ -141,17 +135,17 @@ onBeforeUnmount(() => {
                 <th scope="col">诊断方式</th>
                 <th scope="col">结果记录</th>
                 <th scope="col">缺配置证据</th>
-                <th scope="col">命中 / 可统计样本</th>
+                <th scope="col">诊断命中率</th>
                 <th scope="col">平均领取至结束</th>
                 <th scope="col">最高沙箱时限</th>
               </tr>
             </thead>
             <tbody>
               <tr v-for="row in observations.items" :key="row.method">
-                <th scope="row">{{ methodNames[row.method] }}</th>
+                <th scope="row">{{ diagnosticMethods[row.method] }}</th>
                 <td>{{ row.observed_count }}</td>
                 <td>{{ row.untracked_count }}</td>
-                <td>{{ formatRate(row.finding_count, row.eligible_count) }}</td>
+                <td>{{ formatRate(row.finding_rate, row.finding_count, row.eligible_count) }}</td>
                 <td>
                   {{
                     row.mean_claim_to_finish_ms === null ? '—' : row.mean_claim_to_finish_ms + ' ms'
@@ -181,6 +175,7 @@ onBeforeUnmount(() => {
         </details>
       </template>
     </section>
+    <DiagnosticEvidencePanel />
     <section v-if="training" class="admin-real-panel observation-panel" aria-label="自测观察">
       <h2>公开样例自测</h2>
       <div class="observation-table">
@@ -189,14 +184,14 @@ onBeforeUnmount(() => {
             <tr>
               <th scope="col">样例来源</th>
               <th scope="col">已完成自测</th>
-              <th scope="col">输出差异 / 可比对</th>
+              <th scope="col">自测反例检出率</th>
             </tr>
           </thead>
           <tbody>
             <tr v-for="row in training.self_tests" :key="row.cohort">
               <th scope="row">{{ selfTestNames[row.cohort] }}</th>
               <td>{{ row.completed_count }}</td>
-              <td>{{ formatRate(row.mismatch_count, row.compared_count) }}</td>
+              <td>{{ formatRate(row.mismatch_rate, row.mismatch_count, row.compared_count) }}</td>
             </tr>
           </tbody>
         </table>
@@ -210,7 +205,7 @@ onBeforeUnmount(() => {
       <p v-if="trainingLoading" role="status">正在读取训练记录…</p>
       <p v-if="trainingError" role="alert">{{ trainingError }}</p>
       <template v-if="training">
-        <h3>助手草案保存率</h3>
+        <h3>题单保存率</h3>
         <div class="observation-table">
           <table class="training-table">
             <thead>
@@ -222,12 +217,12 @@ onBeforeUnmount(() => {
             <tbody>
               <tr v-for="row in training.drafts" :key="row.purpose">
                 <th scope="row">{{ trainingNames[row.purpose] }}</th>
-                <td>{{ formatRate(row.saved_count, row.draft_count) }}</td>
+                <td>{{ formatRate(row.save_rate, row.saved_count, row.draft_count) }}</td>
               </tr>
             </tbody>
           </table>
         </div>
-        <h3>后续通过率</h3>
+        <h3>{{ training.follow_up_days }} 天后续通过率</h3>
         <div class="observation-table">
           <table class="training-table">
             <thead>
@@ -241,12 +236,14 @@ onBeforeUnmount(() => {
               <tr v-for="row in training.practice" :key="row.cohort">
                 <th scope="row">{{ practiceNames[row.cohort] }}</th>
                 <td>{{ row.exercise_count }}</td>
-                <td>{{ formatRate(row.accepted_count, row.attempted_count) }}</td>
+                <td>
+                  {{ formatRate(row.acceptance_rate, row.accepted_count, row.attempted_count) }}
+                </td>
               </tr>
             </tbody>
           </table>
         </div>
-        <template v-if="training.hint_exposure?.length">
+        <template v-if="training.hint_exposure.length">
           <h3>首次提交前的站内提示</h3>
           <div class="observation-table">
             <table class="training-table">
@@ -264,7 +261,9 @@ onBeforeUnmount(() => {
                   <th scope="row">
                     {{ row.hint_before_first_attempt ? '已有站内提示记录' : '此前无站内提示记录' }}
                   </th>
-                  <td>{{ formatRate(row.accepted_count, row.attempted_count) }}</td>
+                  <td>
+                    {{ formatRate(row.acceptance_rate, row.accepted_count, row.attempted_count) }}
+                  </td>
                 </tr>
               </tbody>
             </table>
@@ -314,6 +313,9 @@ onBeforeUnmount(() => {
 }
 .observation-table tbody th {
   font-weight: 600;
+}
+.observation-table :is(th, td) {
+  padding: 8px 12px;
 }
 .metric-definitions ul {
   padding-inline-start: 1.25rem;
