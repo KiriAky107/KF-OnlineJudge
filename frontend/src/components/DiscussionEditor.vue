@@ -2,13 +2,14 @@
 import { t } from '../i18n'
 import { nextTick, onBeforeUnmount, ref } from 'vue'
 import { Check, Position } from '@element-plus/icons-vue'
-import { discussionTagName, uploadDiscussionImage } from '../api/community'
+import { discussionImageSrc, discussionTagName, uploadDiscussionImage } from '../api/community'
 import { errorText } from '../api/transport'
 import { useDiscussionSubmit } from '../composables/useDiscussionSubmit'
 import { useDiscussionTags } from '../composables/useDiscussionTags'
 import { useFeedback } from '../i18n/feedback'
 import { insertMarkdown, type MarkdownFormat } from '../lib/markdownFormat'
 import MarkdownToolbar from './MarkdownToolbar.vue'
+import StatementMarkdown from './StatementMarkdown.vue'
 import UiIcon from './UiIcon.vue'
 
 const props = defineProps<{
@@ -35,6 +36,7 @@ const tags = ref([...(props.initialTags ?? [])])
 const { busy, send } = useDiscussionSubmit()
 const tagPicker = props.initialTitle !== undefined ? useDiscussionTags() : undefined
 const editor = ref<HTMLTextAreaElement>()
+const preview = ref(false)
 const fileInput = ref<HTMLInputElement>()
 const uploading = ref(false)
 const imageError = useFeedback()
@@ -127,16 +129,35 @@ async function submit() {
     </el-form-item>
     <el-form-item :label="bodyLabel ?? (initialTitle !== undefined ? t('正文') : t('评论内容'))">
       <div v-if="initialTitle !== undefined" class="post-editor">
-        <MarkdownToolbar :label="t('正文格式')" :disabled="busy || uploading" @format="format">
-          <button
-            type="button"
-            :disabled="busy || uploading"
-            @mousedown.prevent
-            @click="fileInput?.click()"
+        <div class="editor-header">
+          <MarkdownToolbar
+            :label="t('正文格式')"
+            :disabled="busy || uploading || preview"
+            @format="format"
           >
-            <UiIcon name="picture" /> {{ uploading ? t('正在上传图片…') : t('插入图片') }}
-          </button>
-        </MarkdownToolbar>
+            <button
+              type="button"
+              :disabled="busy || uploading || preview"
+              @mousedown.prevent
+              @click="fileInput?.click()"
+            >
+              <UiIcon name="picture" /> {{ uploading ? t('正在上传图片…') : t('插入图片') }}
+            </button>
+          </MarkdownToolbar>
+          <div class="editor-mode" role="group" :aria-label="t('正文编辑模式')">
+            <button type="button" :aria-pressed="!preview" @click="preview = false">
+              {{ t('编辑') }}
+            </button>
+            <button
+              type="button"
+              :aria-pressed="preview"
+              :disabled="uploading"
+              @click="preview = true"
+            >
+              {{ t('预览') }}
+            </button>
+          </div>
+        </div>
         <input
           ref="fileInput"
           type="file"
@@ -145,6 +166,7 @@ async function submit() {
           @change="pickImage"
         />
         <textarea
+          v-show="!preview"
           ref="editor"
           v-model="body"
           rows="8"
@@ -153,6 +175,15 @@ async function submit() {
           :aria-label="t('正文')"
           :placeholder="t('输入 Markdown，可直接写公式和代码块')"
         />
+        <div v-if="preview" class="editor-preview">
+          <StatementMarkdown
+            v-if="body.trim()"
+            :source="body"
+            :image-source="discussionImageSrc"
+            highlight-code
+          />
+          <p v-else class="muted">{{ t('暂无内容可预览。') }}</p>
+        </div>
         <div class="editor-footer">
           <span v-if="imageError" role="alert">{{ imageError }}</span>
           <span class="muted">{{ body.length }} / {{ postLimit }}</span>
@@ -181,10 +212,46 @@ async function submit() {
   border-radius: 6px;
   overflow: hidden;
 }
-.post-editor .markdown-toolbar {
+.editor-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 8px;
   padding: 0.35rem 0.5rem;
   background: var(--surface-soft);
   border-bottom: 1px solid var(--line);
+}
+.editor-mode {
+  display: flex;
+  margin-inline-start: auto;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+}
+.editor-mode button {
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--secondary-ink);
+  padding: 4px 9px;
+  font: inherit;
+  font-size: 0.8rem;
+  line-height: 1.4;
+}
+.editor-mode button[aria-pressed='true'],
+.editor-mode button:not(:disabled):hover {
+  background: var(--accent-bg);
+  color: var(--accent-ink);
+}
+.editor-mode button:disabled,
+.editor-header :deep(.markdown-toolbar button:disabled) {
+  opacity: 0.55;
+}
+.editor-preview {
+  min-height: 9rem;
+  padding: 0.7rem;
+  background: var(--surface);
 }
 .post-editor textarea {
   display: block;

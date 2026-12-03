@@ -21,6 +21,8 @@ import { errorText, unwrap } from '../api/transport'
 import { useDiscussionTags } from '../composables/useDiscussionTags'
 import DiscussionBoardFilters from './DiscussionBoardFilters.vue'
 import DiscussionPager from './DiscussionPager.vue'
+import DiscussionProblemLink from './DiscussionProblemLink.vue'
+import DiscussionTag from './DiscussionTag.vue'
 import DiscussionThread from './DiscussionThread.vue'
 import NewDiscussion from './NewDiscussion.vue'
 import PageHeading from './PageHeading.vue'
@@ -287,26 +289,26 @@ function backToList(filters?: { kind: DiscussionKind | ''; sort: DiscussionSort;
               <RouterLink v-else :to="postLocation(post.id)">{{ post.title }}</RouterLink>
             </h2>
             <p>
-              <RouterLink
-                v-if="!embedded && post.problem_version_id"
-                :to="'/problems/' + post.problem_version_id"
-                >{{ post.problem_code + ' · ' + post.problem_title }}</RouterLink
-              >
+              <span v-if="!embedded && post.problem_version_id">
+                {{ post.problem_code }} · {{ post.problem_title }}
+              </span>
               <RouterLink :to="'/users/' + post.author_name"
                 ><AccountName :username="post.author_name" :nickname="post.author_nickname"
               /></RouterLink>
               <time :datetime="post.created_at">{{ displayTime(post.created_at) }}</time>
             </p>
-            <div v-if="post.tags.length" class="post-tags">
-              <el-button
+            <div v-if="post.tags.length || post.problem_version_id" class="post-tags">
+              <DiscussionTag
                 v-for="item in post.tags"
                 :key="item"
-                size="small"
-                plain
-                :type="tag === item ? 'primary' : 'default'"
+                :tag="item"
+                :selected="tag === item"
                 @click="tag = item"
-                >{{ discussionTagName(item) }}</el-button
-              >
+              />
+              <DiscussionProblemLink
+                v-if="post.problem_version_id"
+                :version-id="post.problem_version_id"
+              />
             </div>
           </div>
           <div class="post-counts">
@@ -372,6 +374,7 @@ function backToList(filters?: { kind: DiscussionKind | ''; sort: DiscussionSort;
 .post-tags {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
   margin-top: 6px;
 }

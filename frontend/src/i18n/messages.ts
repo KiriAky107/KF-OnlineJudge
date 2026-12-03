@@ -17,6 +17,10 @@ export const enUS = {
   '{0} 评论了你的帖子': '{0} commented on your post',
   '{0} 回复了你的评论': '{0} replied to your comment',
   '{0} 赞了你的评论': '{0} liked your comment',
+  正文编辑模式: 'Post editor mode',
+  预览: 'Preview',
+  '暂无内容可预览。': 'Nothing to preview yet.',
+  前往题目: 'Go to Problem',
   通知: 'Notifications',
 
   'ACM 排名': 'ACM Ranking',

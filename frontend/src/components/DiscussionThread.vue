@@ -12,7 +12,6 @@ import {
   createComment,
   discussionFilters,
   discussionImageSrc,
-  discussionTagName,
   editDiscussion,
   fetchDiscussion,
   problemDiscussions,
@@ -29,6 +28,8 @@ import DiscussionEditor from './DiscussionEditor.vue'
 import DiscussionBoardFilters from './DiscussionBoardFilters.vue'
 import DiscussionFloor from './DiscussionFloor.vue'
 import DiscussionPager from './DiscussionPager.vue'
+import DiscussionProblemLink from './DiscussionProblemLink.vue'
+import DiscussionTag from './DiscussionTag.vue'
 import PageHeading from './PageHeading.vue'
 import PanelCard from './PanelCard.vue'
 import StatementMarkdown from './StatementMarkdown.vue'
@@ -222,9 +223,10 @@ async function hide() {
   </p>
   <p v-else-if="!post" role="status">{{ t('正在加载帖子…') }}</p>
   <template v-else>
-    <PageHeading v-if="!embedded" :title="post.title"
-      ><el-tag effect="plain">{{ kindNames[post.kind] }}</el-tag></PageHeading
-    >
+    <PageHeading v-if="!embedded" :title="post.title">
+      <el-tag effect="plain">{{ kindNames[post.kind] }}</el-tag>
+      <DiscussionProblemLink v-if="post.problem_version_id" :version-id="post.problem_version_id" />
+    </PageHeading>
     <div class="stack">
       <nav class="thread-filters" :aria-label="t('浏览帖子')">
         <DiscussionBoardFilters
@@ -237,6 +239,10 @@ async function hide() {
       <PanelCard class="thread-post" :title="embedded ? post.title : t('正文')" icon="reading">
         <template #actions>
           <el-tag v-if="embedded" size="small" effect="plain">{{ kindNames[post.kind] }}</el-tag>
+          <DiscussionProblemLink
+            v-if="embedded && post.problem_version_id"
+            :version-id="post.problem_version_id"
+          />
           <el-button
             v-if="user?.id === post.author_id && !editingPost"
             size="small"
@@ -268,22 +274,12 @@ async function hide() {
           /></RouterLink>
           <time :datetime="post.created_at">{{ displayTime(post.created_at) }}</time>
           <span v-if="post.revision > 1">{{ t('编辑于 {0}', displayTime(post.updated_at)) }}</span>
-          <RouterLink
-            v-if="post.problem_version_id"
-            class="text-link"
-            :to="'/problems/' + post.problem_version_id"
-            >{{ post.problem_code }} · {{ post.problem_title }}</RouterLink
+          <span v-if="post.problem_version_id"
+            >{{ post.problem_code }} · {{ post.problem_title }}</span
           >
         </div>
         <div v-if="!editingPost && post.tags.length" class="thread-tags">
-          <el-button
-            v-for="tag in post.tags"
-            :key="tag"
-            size="small"
-            plain
-            @click="browse({ tag })"
-            >{{ discussionTagName(tag) }}</el-button
-          >
+          <DiscussionTag v-for="tag in post.tags" :key="tag" :tag="tag" @click="browse({ tag })" />
         </div>
         <DiscussionEditor
           v-if="editingPost"
@@ -363,9 +359,6 @@ async function hide() {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-}
-.thread-tags .el-button {
-  margin: 0;
 }
 .comments-heading {
   margin: 24px 0 12px;
