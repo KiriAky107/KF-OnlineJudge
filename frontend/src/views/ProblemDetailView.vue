@@ -32,31 +32,42 @@ import {
 } from '@element-plus/icons-vue'
 import { api } from '../api/client'
 import { problemDiscussions } from '../api/community'
-import { csrfHeaders, errorText, unwrap } from '../api/transport'
+import { ApiError, csrfHeaders, errorText, unwrap } from '../api/transport'
 import { submissionIntent, type SubmissionInput } from '../api/submissionIntent'
 import { activeJudgementPolling, boundedPoll } from '../api/polling'
 import type { components } from '../api/generated/schema'
 import { useSession } from '../composables/useSession'
 import { useCodeDraft, codeTemplates, languageLabels } from '../composables/useCodeDraft'
 import { languageCapability, preparationName } from '../composables/judgingLanguage'
-import CodeEditor from '../components/CodeEditor.vue'
 import {
   completionHttpError,
   completionReason,
   completionTransportError,
-} from '../lib/editorCompletions'
+} from '../lib/completionErrors'
 import EmptyState from '../components/EmptyState.vue'
 import DifficultyTag from '../components/DifficultyTag.vue'
-import ProblemSubmissionList from '../components/ProblemSubmissionList.vue'
-import SubmissionInspector from '../components/SubmissionInspector.vue'
-import SelfTestPanel from '../components/SelfTestPanel.vue'
 import StatementMarkdown from '../components/StatementMarkdown.vue'
 import JudgementStatus from '../components/JudgementStatus.vue'
 import ProblemDock from '../components/ProblemDock.vue'
-import ProblemNotePanel from '../components/ProblemNotePanel.vue'
 import { useSiteTheme } from '../composables/useSiteTheme'
 
+import EditorSkeleton from '../components/EditorSkeleton.vue'
+import LoginPrompt from '../components/LoginPrompt.vue'
+
 const props = defineProps<{ versionId?: string; trainingId?: string }>()
+const CodeEditor = defineAsyncComponent({
+  loader: () => import('../components/CodeEditor.vue'),
+  loadingComponent: EditorSkeleton,
+  delay: 0,
+})
+const ProblemSubmissionList = defineAsyncComponent(
+  () => import('../components/ProblemSubmissionList.vue'),
+)
+const SelfTestPanel = defineAsyncComponent(() => import('../components/SelfTestPanel.vue'))
+const ProblemNotePanel = defineAsyncComponent(() => import('../components/ProblemNotePanel.vue'))
+const SubmissionInspector = defineAsyncComponent(
+  () => import('../components/SubmissionInspector.vue'),
+)
 const LearningAgent = defineAsyncComponent(() => import('./LearningAgentView.vue'))
 const DiscussionView = defineAsyncComponent(() => import('./DiscussionView.vue'))
 const route = useRoute()
@@ -126,7 +137,7 @@ watch([themePreset, appearance], ([preset, mode]) => {
 const fontSize = ref(savedEditorFontSize())
 watch(fontSize, saveEditorFontSize, { flush: 'sync' })
 const error = ref('')
-const submitError = ref('')
+const judgeReady = ref<boolean>()
 const busy = ref(false)
 type Submission = components['schemas']['SubmissionDetail']
 type RecentSubmission = Pick<Submission, 'submission_id' | 'state' | 'language' | 'verdict'>
@@ -181,7 +192,44 @@ watch(
   { immediate: true },
 )
 const supported = computed(() => capability.value !== null)
-const executionUnavailable = computed(() => problem.value?.execution_available === false)
+const executionUnavailable = computed(
+  () => problem.value?.execution_available === false || judgeReady.value === false,
+)
+async function refreshReadiness() {
+  try {
+    judgeReady.value = unwrap(
+      await api.GET('/api/v1/submissions/readiness', { signal: request.signal }),
+    )
+  } catch (cause) {
+    if (alive) {
+      judgeReady.value = undefined
+      ElMessage.error(errorText(cause))
+    }
+  }
+}
+function observeRejection(cause: unknown) {
+  if (cause instanceof ApiError && cause.reason === 'no ready judge worker')
+    judgeReady.value = false
+}
+function shortcut(event: KeyboardEvent) {
+  if (
+    event.key !== 'Enter' ||
+    !event.ctrlKey ||
+    event.altKey ||
+    event.shiftKey ||
+    event.metaKey ||
+    event.isComposing
+  )
+    return
+  if (
+    (event.target as HTMLElement).closest('textarea,input,[contenteditable=true]') &&
+    !(event.target as HTMLElement).closest('.editor-area')
+  )
+    return
+  event.preventDefault()
+  event.stopPropagation()
+  if (!event.repeat) void submit()
+}
 const runLimits = computed(() => capability.value?.runLimits)
 const draftText = computed(
   () =>
@@ -314,7 +362,6 @@ async function submit() {
   if (
     busy.value ||
     followingSubmission.value ||
-    executionUnavailable.value ||
     !problem.value ||
     !supported.value ||
     !wireLanguage.value
@@ -328,7 +375,6 @@ async function submit() {
   const clickedOwner = session.user.value?.id
   save()
   busy.value = true
-  submitError.value = ''
   try {
     const authenticated = await session.refresh()
     if (!alive) return
@@ -355,6 +401,7 @@ async function submit() {
         ).submission_id,
     )
     if (alive && session.user.value?.id === owner) {
+      judgeReady.value = true
       recentSubmission.value = {
         submission_id: submissionId,
         language: input.language,
@@ -364,7 +411,10 @@ async function submit() {
       followSubmission(submissionId)
     }
   } catch (cause) {
-    if (alive) submitError.value = errorText(cause)
+    if (alive) {
+      observeRejection(cause)
+      ElMessage.error(errorText(cause))
+    }
   } finally {
     if (alive) busy.value = false
   }
@@ -372,9 +422,12 @@ async function submit() {
 onMounted(() => {
   document.addEventListener('visibilitychange', submissionVisibility)
   void load()
+  void refreshReadiness()
+  window.addEventListener('focus', refreshReadiness)
 })
 onBeforeUnmount(() => {
   alive = false
+  window.removeEventListener('focus', refreshReadiness)
   document.removeEventListener('visibilitychange', submissionVisibility)
   statusRequest?.abort()
   submissionPoll?.dispose()
@@ -388,6 +441,7 @@ onBeforeUnmount(() => {
     :start-with-assistant="!!(route.query.helpRun || route.query.trainingRun)"
     class="problem-workspace"
     :class="{ 'embedded-workspace': versionId }"
+    @keydown.capture="shortcut"
   >
     <template #toolbar>
       <div class="workspace-identity">
@@ -556,11 +610,11 @@ onBeforeUnmount(() => {
           />
         </div>
         <div
-          v-if="executionUnavailable || !supported || capability?.configuration || submitError"
+          v-if="executionUnavailable || !supported || capability?.configuration"
           class="workbench-notes"
         >
           <p v-if="executionUnavailable" class="notice-strip" role="status">
-            当前站点未启用自测和提交评测。代码草稿仍可编辑和保存。
+            当前未配置可用判题机，暂无法提交评测。草稿仍可编辑和保存。
           </p>
           <p v-if="!supported" class="notice-strip">
             当前题目版本不支持此语言，草稿仍会保存。请选择题目公布的可用语言。
@@ -579,14 +633,6 @@ onBeforeUnmount(() => {
             <template v-else-if="capability.wire === 'python313'">
               单文件 main.py，仅标准库。
             </template>
-          </p>
-          <p v-if="submitError" role="alert">
-            {{ submitError }}
-            <RouterLink
-              v-if="!session.user.value"
-              :to="{ path: '/login', query: { next: route.fullPath } }"
-              >重新登录</RouterLink
-            >
           </p>
         </div>
         <footer class="editor-buttons" aria-label="评测状态与操作">
@@ -613,13 +659,12 @@ onBeforeUnmount(() => {
             >
               <span aria-hidden="true">✓</span> 你已通过本题
             </span>
-            <span v-if="!recentSubmission && !solved && !submissionNotice" class="small muted">{{
-              executionUnavailable
-                ? '仅保存草稿'
-                : session.user.value
-                  ? '提交后评测隐藏测试'
-                  : '登录后可提交'
-            }}</span>
+            <LoginPrompt v-if="!session.user.value">登录后可提交代码</LoginPrompt>
+            <span
+              v-else-if="!recentSubmission && !solved && !submissionNotice"
+              class="small muted"
+              >{{ executionUnavailable ? '仅保存草稿' : '提交后评测隐藏测试' }}</span
+            >
             <el-button
               v-if="recentSubmission || submissionNotice"
               size="small"
@@ -646,7 +691,9 @@ onBeforeUnmount(() => {
             type="primary"
             :icon="Position"
             :loading="busy"
-            :disabled="executionUnavailable || !supported || followingSubmission"
+            :disabled="!supported || followingSubmission"
+            title="提交代码（Ctrl+Enter）"
+            aria-keyshortcuts="Control+Enter"
             @click="submit"
             >提交代码</el-button
           >
@@ -674,10 +721,12 @@ onBeforeUnmount(() => {
     <template #selftest>
       <SelfTestPanel
         :problem="problem"
-        :language="executionUnavailable ? null : wireLanguage"
+        :language="wireLanguage"
         :source="code"
         :requested-sample="requestedSelfTestSample"
         :requested-diagnostic="requestedSelfTestDiagnostic"
+        @rejected="observeRejection"
+        @accepted="judgeReady = true"
         @sample-consumed="consumeSelfTestSample"
         @run="save"
       />

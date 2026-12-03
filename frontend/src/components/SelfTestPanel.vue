@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ElMessage } from 'element-plus'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api/client'
@@ -19,7 +20,12 @@ const props = defineProps<{
   requestedSample?: number | null
   requestedDiagnostic?: string
 }>()
-const emit = defineEmits<{ run: []; sampleConsumed: [index: number] }>()
+const emit = defineEmits<{
+  run: []
+  accepted: []
+  rejected: [cause: unknown]
+  sampleConsumed: [index: number]
+}>()
 const session = useSession()
 const router = useRouter()
 const route = useRoute()
@@ -181,6 +187,7 @@ async function run() {
       }),
     )
     if (current !== generation) return
+    emit('accepted')
     result.value = value
     if (terminal(value)) {
       running.value = false
@@ -188,7 +195,9 @@ async function run() {
     } else follow(value.self_test_id, current)
   } catch (cause) {
     if (current === generation) {
-      error.value = errorText(cause)
+      emit('rejected', cause)
+      ElMessage.error(errorText(cause))
+      tab.value = 'input'
       running.value = false
     }
   }
@@ -279,7 +288,7 @@ onBeforeUnmount(() => {
         placeholder="输入自测数据（可留空）"
         @input="clearSample"
       />
-      <p class="input-budget" :class="{ 'input-budget--exceeded': inputBytes > byteLimit }">
+      <p class="input-budget" :class="{ 'field-error': inputBytes > byteLimit }">
         {{ inputBytes.toLocaleString() }} / {{ byteLimit.toLocaleString() }} 字节
       </p>
       <details v-if="expected != null && sampleIndex != null" class="public-expectation">
@@ -436,9 +445,6 @@ onBeforeUnmount(() => {
   align-self: flex-end;
   color: var(--el-text-color-regular);
   font-variant-numeric: tabular-nums;
-}
-.input-budget--exceeded {
-  color: var(--danger-ink);
 }
 .test-status {
   margin-bottom: 10px;

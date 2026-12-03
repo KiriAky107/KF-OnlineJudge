@@ -10,21 +10,10 @@ const aliases: Record<string, string> = {
   python313: 'python',
   java21: 'java',
   rs: 'rust',
-  js: 'javascript',
-  ts: 'typescript',
-  sh: 'bash',
-  shell: 'bash',
 }
 
 async function createMarkdownHighlighter() {
   const highlighter = await createEditorHighlighter()
-  await highlighter.loadLanguage(
-    import('shiki/langs/javascript.mjs'),
-    import('shiki/langs/typescript.mjs'),
-    import('shiki/langs/bash.mjs'),
-    import('shiki/langs/json.mjs'),
-    import('shiki/langs/sql.mjs'),
-  )
   const loaded = new Set(highlighter.getLoadedLanguages())
   return (source: string, language: string) => {
     const name = language.toLowerCase()

@@ -1,6 +1,3 @@
-import { createHighlighterCore } from 'shiki/core'
-import { createOnigurumaEngine } from 'shiki/engine/oniguruma'
-
 export const editorThemePresets = {
   'github-classic': { label: 'GitHub 经典', light: 'github-light', dark: 'github-dark' },
   vscode: { label: 'VS Code', light: 'light-plus', dark: 'dark-plus' },
@@ -57,7 +54,11 @@ export function savedEditorTheme(): {
 }
 
 // Only ship the grammars and themes offered by the code editor.
-export function createEditorHighlighter() {
+export async function createEditorHighlighter() {
+  const [{ createHighlighterCore }, { createOnigurumaEngine }] = await Promise.all([
+    import('shiki/core'),
+    import('shiki/engine/oniguruma'),
+  ])
   return createHighlighterCore({
     themes: [
       import('shiki/themes/github-light.mjs'),
