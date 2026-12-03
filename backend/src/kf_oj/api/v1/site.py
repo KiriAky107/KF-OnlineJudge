@@ -3,9 +3,17 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
+from kf_oj.api.dependencies import current_principal
 from kf_oj.api.v1.community import Community, Writer
-from kf_oj.contracts.site import PracticeDay, RankingOrder, RankingPage, SaveNotice, SiteNotice
-from kf_oj.modules.identity.public import AdministrationDenied
+from kf_oj.contracts.site import (
+    AdminNoticePage,
+    PracticeDay,
+    RankingOrder,
+    RankingPage,
+    SaveNotice,
+    SiteNotice,
+)
+from kf_oj.modules.identity.public import AdministrationDenied, Principal
 from kf_oj.modules.submissions.rankings import PracticeStatistics
 
 router = APIRouter(tags=["site"])
@@ -50,6 +58,26 @@ async def notices(
 ) -> tuple[SiteNotice, ...]:
     """Visible site notices, newest creation first."""
     return await community.notices(limit)
+
+
+@router.get(
+    "/admin/notices",
+    responses={
+        401: {"description": "Session required"},
+        403: {"description": "Administrator required"},
+    },
+)
+async def admin_notices(
+    principal: Annotated[Principal, Depends(current_principal)],
+    community: Community,
+    offset: Annotated[int, Query(ge=0, le=2147483647)] = 0,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+) -> AdminNoticePage:
+    """List published and hidden site notices, newest creation first."""
+    try:
+        return await community.admin_notices(principal, offset, limit)
+    except AdministrationDenied:
+        raise HTTPException(403, "site notice requires administrator access") from None
 
 
 @router.put(

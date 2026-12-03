@@ -50,10 +50,14 @@ const totals = computed(() =>
   ),
 )
 const selectedNotice = ref<components['schemas']['SiteNotice']>()
-const noticeOpen = ref(false)
+let lastNoticeId = ''
 function openNotice(notice: components['schemas']['SiteNotice']) {
+  lastNoticeId = notice.id
   selectedNotice.value = notice
-  noticeOpen.value = true
+}
+function focusNoticeControl(panel: Element) {
+  const selector = selectedNotice.value ? '.notice-back' : `[data-notice-id="${lastNoticeId}"]`
+  panel.querySelector<HTMLButtonElement>(selector)?.focus({ preventScroll: true })
 }
 </script>
 <template>
@@ -77,19 +81,40 @@ function openNotice(notice: components['schemas']['SiteNotice']) {
       <img src="/images/practice-space.svg" alt="" />
     </header>
     <section class="practice-announcements panel" aria-label="站内公告">
-      <h2><UiIcon name="bell" />站内公告</h2>
-      <p v-if="notices.error" role="alert">{{ notices.error }}</p>
-      <p v-else-if="!notices.data" role="status">正在读取公告…</p>
-      <p v-else-if="!notices.data.length" class="muted">暂无公告</p>
-      <template v-else>
-        <button v-for="notice in notices.data" :key="notice.id" @click="openNotice(notice)">
-          <time :datetime="notice.created_at">{{
-            displayTime(notice.created_at).slice(5, 10)
-          }}</time>
-          <span>{{ notice.title }}</span
-          ><UiIcon name="arrow" />
-        </button>
-      </template>
+      <header class="panel-heading">
+        <h2><UiIcon name="bell" />站内公告</h2>
+      </header>
+      <div class="notice-content">
+        <p v-if="notices.error" role="alert">{{ notices.error }}</p>
+        <p v-else-if="!notices.data" role="status">正在读取公告…</p>
+        <p v-else-if="!notices.data.length" class="muted">暂无公告</p>
+        <Transition v-else name="notice" mode="out-in" @after-enter="focusNoticeControl">
+          <article v-if="selectedNotice" class="notice-detail">
+            <button class="notice-back" @click="selectedNotice = undefined">
+              <UiIcon name="arrow" />返回列表
+            </button>
+            <h3>{{ selectedNotice.title }}</h3>
+            <p class="notice-meta">
+              <span>{{ selectedNotice.category }}</span>
+              <time :datetime="selectedNotice.created_at">{{
+                displayTime(selectedNotice.created_at)
+              }}</time>
+            </p>
+            <p class="notice-body">{{ selectedNotice.body }}</p>
+          </article>
+          <ul v-else class="notice-list">
+            <li v-for="notice in notices.data" :key="notice.id">
+              <button :data-notice-id="notice.id" @click="openNotice(notice)">
+                <span>{{ notice.title }}</span>
+                <time :datetime="notice.created_at">{{
+                  displayTime(notice.created_at).slice(0, 10)
+                }}</time>
+                <UiIcon name="arrow" />
+              </button>
+            </li>
+          </ul>
+        </Transition>
+      </div>
     </section>
     <div class="practice-row">
       <PanelCard title="近七天活跃">
@@ -177,20 +202,6 @@ function openNotice(notice: components['schemas']['SiteNotice']) {
       <RouterLink to="/about"><UiIcon name="about" />关于 KF OJ</RouterLink>
     </nav>
   </div>
-  <el-dialog
-    v-if="selectedNotice"
-    v-model="noticeOpen"
-    :title="selectedNotice.title"
-    width="min(600px,92vw)"
-  >
-    <p class="small muted">
-      <time :datetime="selectedNotice.created_at">{{
-        displayTime(selectedNotice.created_at)
-      }}</time>
-      · {{ selectedNotice.category }}
-    </p>
-    <p class="notice-body">{{ selectedNotice.body }}</p>
-  </el-dialog>
 </template>
 <style scoped>
 .practice-home {
@@ -224,44 +235,61 @@ function openNotice(notice: components['schemas']['SiteNotice']) {
   gap: 18px;
   margin-top: 16px;
 }
-.practice-announcements {
+.notice-content {
+  padding: 0 18px 12px;
+}
+.notice-list {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.notice-list li + li {
+  border-top: 1px solid var(--line);
+}
+.notice-list button,
+.notice-back {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 12px 18px;
-  padding: 15px 18px;
+  gap: 10px;
+  padding: 9px 4px;
+  border: 0;
+  background: transparent;
+  color: var(--secondary-ink);
+  font: inherit;
+  text-align: left;
 }
-.practice-announcements h2,
+.notice-list button {
+  width: 100%;
+}
+.notice-list button span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.notice-list button:hover,
+.notice-back:hover,
+.practice-links a:hover {
+  color: var(--accent-ink);
+}
+.notice-back .el-icon {
+  transform: rotate(180deg);
+}
+.notice-detail h3 {
+  color: var(--strong-ink);
+  overflow-wrap: anywhere;
+}
+.notice-meta,
 .practice-links a {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-}
-.practice-announcements h2 {
-  color: var(--secondary-ink);
-  font-size: 16px;
-}
-.practice-announcements button {
-  flex: 1 1 180px;
-  min-width: 0;
-  display: flex;
-  align-items: center;
   gap: 8px;
-  padding: 4px 10px;
-  background: transparent;
-  color: var(--secondary-ink);
-  border: 0;
-  border-left: 1px solid var(--line);
-  text-align: left;
 }
-.practice-announcements button span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.practice-announcements button:hover,
-.practice-links a:hover {
-  color: var(--blue);
+.notice-meta,
+.notice-back {
+  font-size: 13px;
+  color: var(--accent-ink);
 }
 .practice-announcements time,
 .practice-contests time,
@@ -340,15 +368,6 @@ function openNotice(notice: components['schemas']['SiteNotice']) {
   }
   .practice-hero img {
     display: none;
-  }
-  .practice-announcements {
-    align-items: stretch;
-    flex-direction: column;
-  }
-  .practice-announcements button {
-    flex: auto;
-    border: none;
-    padding: 4px 0;
   }
 }
 </style>

@@ -9,5 +9,6 @@ export const adminSections = [
   { id: 'submissions', title: '提交重评', icon: 'submissions' },
   { id: 'users', title: '用户管理', icon: 'teams' },
   { id: 'judges', title: '判题节点', icon: 'connection' },
+  { id: 'notices', title: '站点公告', icon: 'bell' },
   { id: 'settings', title: '站点设置', icon: 'settings' },
 ]

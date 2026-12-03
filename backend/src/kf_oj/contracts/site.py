@@ -56,3 +56,12 @@ class SaveNotice(NoticeContent):
 class SiteNotice(NoticeContent):
     id: UUID
     created_at: AwareDatetime
+
+
+class AdminNotice(SiteNotice):
+    visible: bool
+
+
+class AdminNoticePage(WireModel):
+    items: tuple[AdminNotice, ...]
+    next_offset: int | None

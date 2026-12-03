@@ -20,7 +20,7 @@ from kf_oj.contracts.community import (
     EditDiscussion,
     EditDiscussionComment,
 )
-from kf_oj.contracts.site import SaveNotice, SiteNotice
+from kf_oj.contracts.site import AdminNotice, AdminNoticePage, SaveNotice, SiteNotice
 from kf_oj.modules.contests.public import has_active_participation
 from kf_oj.modules.identity.public import AdministrationPort, Principal
 from kf_oj.modules.problems.public import public_version_titles
@@ -119,6 +119,24 @@ class CommunityService:
             return tuple(
                 SiteNotice.model_validate(row, from_attributes=True)
                 for row in await db.scalars(query)
+            )
+
+    async def admin_notices(self, principal: Principal, offset: int, limit: int) -> AdminNoticePage:
+        async with self.sessions.begin() as db:
+            await self.identity.require_administrator(db, principal)
+            rows = (
+                await db.scalars(
+                    select(Notice)
+                    .order_by(Notice.created_at.desc(), Notice.id.desc())
+                    .offset(offset)
+                    .limit(limit + 1)
+                )
+            ).all()
+            return AdminNoticePage(
+                items=tuple(
+                    AdminNotice.model_validate(row, from_attributes=True) for row in rows[:limit]
+                ),
+                next_offset=offset + limit if len(rows) > limit else None,
             )
 
     async def save_notice(self, principal: Principal, notice_id: UUID, content: SaveNotice) -> None:
