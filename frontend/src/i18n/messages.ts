@@ -732,7 +732,7 @@ export const enUS = {
   题解: 'Editorial',
   '比赛进行中，讨论与题解将在比赛结束后恢复。':
     'Discussions and editorials reopen when the contest ends.',
-  '该用户已将个人主页设为私密。': 'This profile is private.',
+  '该用户已将个人主页设为私密。': 'This user has made their profile private.',
   '账号已被禁言，暂时无法发布或点赞。':
     'Your account is muted. Posting and liking are unavailable.',
   '当前密码不正确。': 'Incorrect current password.',
@@ -1803,6 +1803,8 @@ export const enUS = {
   主页可见性已更新: 'Profile visibility updated',
   '密码已修改，当前会话已刷新': 'Password changed and session refreshed',
   登录后管理账户设置: 'Sign in to manage account settings',
+  基本资料与头像: 'Profile and avatar',
+  隐私与安全: 'Privacy and security',
   上传头像: 'Upload avatar',
   'PNG、JPEG 或 WebP，最大 2 MiB。': 'PNG, JPEG or WebP, up to 2 MiB.',
   主页可见性: 'Profile visibility',
@@ -1813,6 +1815,7 @@ export const enUS = {
   查看个人主页: 'View profile',
   修改密码: 'Change password',
   当前密码: 'Current password',
+  请输入当前密码: 'Enter your current password',
   新密码: 'New password',
   保存新密码: 'Save new password',
   '无法连接登录服务。': 'Cannot connect to the sign-in service.',

@@ -3,11 +3,14 @@ import { useFeedback } from '../i18n/feedback'
 import { t } from '../i18n'
 import AccountAvatar from '../components/AccountAvatar.vue'
 import { ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
 import { api } from '../api/client'
 import type { components } from '../api/generated/schema'
 import { ApiError, errorText, unwrap } from '../api/transport'
 import { useSession } from '../composables/useSession'
 const { user } = useSession()
+const router = useRouter()
 const props = defineProps<{ username: string }>()
 const profile = ref<components['schemas']['PublicProfile']>()
 const error = useFeedback()
@@ -27,11 +30,29 @@ watch(
       )
       if (!controller.signal.aborted) profile.value = result
     } catch (cause) {
-      if (!controller.signal.aborted)
-        error.value = () =>
-          cause instanceof ApiError && cause.status === 404
-            ? t('该用户的公开资料不可用。')
-            : errorText(cause)
+      if (controller.signal.aborted) return
+      if (
+        cause instanceof ApiError &&
+        cause.status === 403 &&
+        cause.reason === 'profile is private'
+      ) {
+        ElMessage.warning(errorText(cause))
+        const sameOriginReferrer =
+          document.referrer && new URL(document.referrer).origin === window.location.origin
+        if (
+          router.options.history.state.back ||
+          (sameOriginReferrer && window.history.length > 1)
+        ) {
+          router.back()
+        } else {
+          void router.replace({ name: 'home' })
+        }
+        return
+      }
+      error.value = () =>
+        cause instanceof ApiError && cause.status === 404
+          ? t('该用户的公开资料不可用。')
+          : errorText(cause)
     }
   },
   { immediate: true },
