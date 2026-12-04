@@ -181,11 +181,7 @@ const expiryToken = '{{ expires_minutes }}'
           >
             {{ t('编辑') }}
           </button>
-          <button
-            type="button"
-            :class="{ 'admin-primary': previewing }"
-            @click="previewing = true"
-          >
+          <button type="button" :class="{ 'admin-primary': previewing }" @click="previewing = true">
             {{ t('预览') }}
           </button>
         </div>
@@ -266,7 +262,7 @@ const expiryToken = '{{ expires_minutes }}'
 }
 .mail-preview-frame {
   width: 100%;
-  min-height: 440px;
+  min-height: 480px;
   border: 1px solid var(--line);
   border-radius: 7px;
   background: #f4f7fb;
