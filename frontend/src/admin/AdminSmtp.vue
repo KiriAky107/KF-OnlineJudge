@@ -2,7 +2,7 @@
 import { useFeedback } from '../i18n/feedback'
 import { t } from '../i18n'
 import { showActionError } from '../lib/actionError'
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { api } from '../api/client'
 import type { components } from '../api/generated/schema'
 import { assertResponse, csrfHeaders, unwrap } from '../api/transport'
@@ -12,6 +12,16 @@ const draft = ref<Settings>()
 const password = ref('')
 const clearPassword = ref(false)
 const recipient = ref('')
+const previewing = ref(false)
+const previewHtml = computed(() => {
+  const settings = draft.value
+  if (!settings) return ''
+  const siteName = settings.sender_name || 'KF OnlineJudge'
+  return settings.html_template
+    .replaceAll('{{site_name}}', siteName)
+    .replaceAll('{{code}}', '482913')
+    .replaceAll('{{expires_minutes}}', '10')
+})
 const savedEnabled = ref(false)
 const busy = ref(false)
 const status = useFeedback()
@@ -161,14 +171,40 @@ const expiryToken = '{{ expires_minutes }}'
           ><input v-model="clearPassword" type="checkbox" />{{ t('清除已保存的密码') }}</label
         >
       </div>
-      <h2>{{ t('验证码邮件模板') }}</h2>
+      <div class="mail-template-head">
+        <h2>{{ t('验证码邮件模板') }}</h2>
+        <div class="mail-template-tabs" role="tablist">
+          <button
+            type="button"
+            :class="{ 'admin-primary': !previewing }"
+            @click="previewing = false"
+          >
+            {{ t('编辑') }}
+          </button>
+          <button
+            type="button"
+            :class="{ 'admin-primary': previewing }"
+            @click="previewing = true"
+          >
+            {{ t('预览') }}
+          </button>
+        </div>
+      </div>
       <p class="admin-muted">
         {{ t('保留 {0} 以插入验证码。{1} 会替换为有效分钟数。', codeToken, expiryToken) }}
       </p>
+      <iframe
+        v-if="previewing"
+        class="mail-preview-frame"
+        sandbox=""
+        :srcdoc="previewHtml"
+        :title="t('预览')"
+      />
       <textarea
+        v-else
         v-model="draft.html_template"
         :aria-label="t('HTML 邮件模板')"
-        rows="4"
+        rows="8"
         maxlength="16384"
         required
         spellcheck="false"
@@ -216,5 +252,23 @@ const expiryToken = '{{ expires_minutes }}'
 }
 .mail-form textarea:focus-visible {
   outline: 2px solid var(--accent-border);
+}
+.mail-template-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.mail-template-tabs {
+  display: flex;
+  gap: 8px;
+}
+.mail-preview-frame {
+  width: 100%;
+  min-height: 440px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: #f4f7fb;
 }
 </style>
