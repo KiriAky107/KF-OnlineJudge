@@ -1,4 +1,4 @@
-import { api, uploadApi } from './client'
+import { api, adminBulkApi } from './client'
 import { csrfHeaders, unwrap } from './transport'
 import type { components } from './generated/schema'
 export type ImportDetail = components['schemas']['ProblemImportDetail']
@@ -98,7 +98,7 @@ export const adminProblems = {
     ),
   upload: async (id: string, file: File, signal: AbortSignal) =>
     unwrap(
-      await uploadApi.PUT('/api/v1/admin/problem-imports/{operation_id}/archive', {
+      await adminBulkApi.PUT('/api/v1/admin/problem-imports/{operation_id}/archive', {
         signal,
         params: { path: { operation_id: id } },
         headers: { ...csrfHeaders(), 'Content-Type': 'application/zip' },

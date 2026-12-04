@@ -193,10 +193,13 @@ function reset(account: ResetTarget) {
         :empty-text="page || error ? t('未找到账号') : t('正在读取账号…')"
       >
         <el-table-column :label="t('账号')" min-width="160"
-          ><template #default="{ row }"
-            ><strong>{{ row.nickname || row.username }}</strong
-            ><br /><small>@{{ row.username }}</small></template
-          ></el-table-column
+          ><template #default="{ row }">
+            <strong>{{ row.nickname || row.username }}</strong>
+            <el-tag v-if="row.contest_temp_key" size="small" effect="plain">
+              {{ t('临时赛号') }}
+            </el-tag>
+            <br /><small>@{{ row.username }}</small>
+          </template></el-table-column
         >
         <el-table-column :label="t('邮箱')" min-width="180" show-overflow-tooltip>
           <template #default="{ row }">{{ row.email ?? '—' }}</template>

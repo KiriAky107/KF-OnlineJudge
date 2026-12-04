@@ -21,9 +21,8 @@ export const api = createClient<paths>({
 })
 api.use({ onResponse: rejectSession401 })
 
-// Only the bounded administrator ZIP endpoint uses the longer upload deadline.
-// Ordinary login/submission requests keep their existing ten-second budget.
-export const uploadApi = createClient<paths>({
+// Bounded administrator uploads and account batches can take longer than ordinary requests.
+export const adminBulkApi = createClient<paths>({
   baseUrl: import.meta.env.VITE_API_BASE_URL || '',
   fetch: boundedFetch(
     globalThis.fetch.bind(globalThis),

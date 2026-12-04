@@ -2,7 +2,8 @@
 import { useFeedback } from '../i18n/feedback'
 import { t } from '../i18n'
 import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
-import { ElInputNumber } from 'element-plus'
+import { ElInputNumber, ElMessageBox } from 'element-plus'
+import { Hide, View } from '@element-plus/icons-vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api/client'
 import type { components } from '../api/generated/schema'
@@ -12,6 +13,7 @@ import { showActionError } from '../lib/actionError'
 import { displayTime } from '../lib/presentation'
 import { useContestClock } from '../lib/contest'
 import AdminProblemCreate from './AdminProblemCreate.vue'
+import ContestTempAccountsDialog from './ContestTempAccountsDialog.vue'
 
 const key = String(useRoute().params.key ?? '')
 const router = useRouter()
@@ -23,9 +25,17 @@ const settings = ref({
   oi_scoring_mode: 'best' as 'best' | 'last',
   freeze_minutes: 0,
   public_standings: true,
+  registration_mode: 'open' as NonNullable<
+    components['schemas']['ContestSchedule']['registration_mode']
+  >,
   allow_upsolving: true,
 })
 const networks = ref('')
+const password = ref('')
+let savedPassword = ''
+const reveal = ref(false)
+const tempAccounts = ref(false)
+const disabling = ref(false)
 const now = useContestClock()
 const noSemantic = ref(true),
   noAgent = ref(true),
@@ -91,8 +101,10 @@ onMounted(async () => {
         oi_scoring_mode: policy.oi_scoring_mode ?? 'best',
         freeze_minutes: policy.freeze_minutes ?? 0,
         public_standings: policy.public_standings ?? true,
+        registration_mode: policy.registration_mode ?? 'open',
         allow_upsolving: policy.allow_upsolving ?? true,
       }
+      savedPassword = password.value = policy.password ?? ''
       networks.value = (policy.allowed_ip_cidrs ?? []).join('\n')
       noSemantic.value = !policy.semantic_completion_enabled
       noAgent.value = policy.agent_disabled ?? true
@@ -130,6 +142,10 @@ async function save() {
   try {
     const policy = {
       ...settings.value,
+      password:
+        settings.value.registration_mode === 'password' && password.value !== savedPassword
+          ? password.value
+          : undefined,
       allowed_ip_cidrs: networks.value
         .split(/\r?\n/)
         .map((entry) => entry.trim())
@@ -149,6 +165,10 @@ async function save() {
           signal,
         }),
       )
+      if (signal.aborted) return
+      if (policy.registration_mode !== 'password') password.value = ''
+      savedPassword = password.value
+      reveal.value = false
       saved.value = () => t('比赛设置已保存。')
     } else {
       const form = event.value
@@ -172,6 +192,28 @@ async function save() {
     if (!signal.aborted) showActionError(cause)
   } finally {
     busy.value = false
+  }
+}
+async function disableTempAccounts() {
+  disabling.value = true
+  try {
+    await ElMessageBox.confirm(t('确认禁用本场全部临时赛号？'), t('禁用临时赛号'), {
+      type: 'warning',
+      confirmButtonText: t('确认'),
+      cancelButtonText: t('取消'),
+    })
+    const { disabled } = unwrap(
+      await api.POST('/api/v1/admin/contests/{key}/temp-accounts/disable', {
+        params: { path: { key } },
+        headers: csrfHeaders(),
+        signal,
+      }),
+    )
+    if (!signal.aborted) saved.value = () => t('已禁用 {0} 个临时赛号。', disabled)
+  } catch (cause) {
+    if (cause !== 'cancel' && cause !== 'close' && !signal.aborted) showActionError(cause)
+  } finally {
+    disabling.value = false
   }
 }
 </script>
@@ -258,6 +300,36 @@ async function save() {
             <el-switch v-model="settings.allow_upsolving" :aria-label="t('允许赛后补题')" />
           </el-form-item>
         </div>
+        <div class="admin-fields contest-fields">
+          <label>
+            {{ t('报名模式') }}
+            <select v-model="settings.registration_mode" @change="reveal = false">
+              <option value="open">{{ t('公开赛') }}</option>
+              <option value="password">{{ t('密码赛') }}</option>
+              <option value="contest_accounts_only">{{ t('专场赛') }}</option>
+            </select>
+          </label>
+          <div v-if="settings.registration_mode === 'password'">
+            <label for="contest-password">{{ t('比赛密码') }}</label>
+            <div class="contest-password">
+              <input
+                id="contest-password"
+                v-model="password"
+                :type="reveal ? 'text' : 'password'"
+                required
+                maxlength="128"
+                autocomplete="new-password"
+              />
+              <el-button
+                native-type="button"
+                :icon="reveal ? Hide : View"
+                :aria-label="reveal ? t('隐藏比赛密码') : t('显示比赛密码')"
+                :aria-pressed="reveal"
+                @click="reveal = !reveal"
+              />
+            </div>
+          </div>
+        </div>
         <el-form-item :label="t('赛时 IP / CIDR 白名单')">
           <el-input
             v-model="networks"
@@ -273,6 +345,20 @@ async function save() {
           {{ t('开赛后，赛制、取分策略和封榜时长已锁定。') }}
         </p>
       </form>
+      <section v-if="contest" class="admin-real-panel">
+        <h2>{{ t('临时赛号') }}</h2>
+        <div class="admin-actions">
+          <el-button @click="tempAccounts = true">{{ t('生成临时赛号') }}</el-button>
+          <el-button type="danger" plain :loading="disabling" @click="disableTempAccounts">
+            {{ t('禁用临时赛号') }}
+          </el-button>
+        </div>
+        <ContestTempAccountsDialog
+          v-if="tempAccounts"
+          :contest-key="key"
+          @close="tempAccounts = false"
+        />
+      </section>
       <section class="admin-real-panel">
         <h2>{{ t('赛时防作弊') }}</h2>
         <div class="admin-actions contest-options">
@@ -354,6 +440,15 @@ async function save() {
 <style scoped>
 .contest-fields {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+}
+.contest-password {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+.contest-password input {
+  flex: 1;
+  min-width: 0;
 }
 .contest-settings {
   display: grid;

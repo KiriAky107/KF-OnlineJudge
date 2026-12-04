@@ -20,6 +20,7 @@ import {
   type ContestSchedule,
 } from '../lib/contest'
 import { displayTime } from '../lib/presentation'
+import ContestRegistrationList from '../components/ContestRegistrationList.vue'
 import ContestResolver from '../components/ContestResolver.vue'
 import ContestStandingsTable from '../components/ContestStandingsTable.vue'
 import JudgementStatus from '../components/JudgementStatus.vue'
@@ -79,7 +80,7 @@ const progress = computed(() =>
   Math.max(0, Math.min(100, ((now.value - starts.value) / (ends.value - starts.value)) * 100)),
 )
 
-const tabs = ['overview', 'problems', 'submissions', 'standings'] as const
+const tabs = ['overview', 'problems', 'submissions', 'standings', 'registrations'] as const
 type Tab = (typeof tabs)[number]
 const tab = computed({
   get: () => tabs.find((name) => name === route.query.tab) ?? 'overview',
@@ -290,12 +291,26 @@ watch(
 )
 
 async function confirm() {
+  if (registering.value) return
   const signal = sessionSignal
   registering.value = true
   try {
+    let password: string | undefined
+    if (contest.value?.registration_mode === 'password') {
+      const result = await ElMessageBox.prompt(t('请输入比赛密码。'), t('确认参赛'), {
+        inputType: 'password',
+        inputValidator: (value) =>
+          (value.length > 0 && value.length <= 128) || t('请输入比赛密码。'),
+        confirmButtonText: t('确认'),
+        cancelButtonText: t('取消'),
+      })
+      if (signal.aborted) return
+      password = result.value
+    }
     const registration = unwrap(
       await api.PUT('/api/v1/contests/{key}/registration', {
         params,
+        body: password === undefined ? undefined : { password },
         headers: csrfHeaders(),
         signal,
       }),
@@ -304,7 +319,7 @@ async function confirm() {
     confirmed.value = registration.confirmed
     if (registration.confirmed) notifyContestRegistration()
   } catch (cause) {
-    if (!signal.aborted) showActionError(cause)
+    if (cause !== 'cancel' && cause !== 'close' && !signal.aborted) showActionError(cause)
   } finally {
     if (!signal.aborted) registering.value = false
   }
@@ -384,6 +399,12 @@ async function unfreeze() {
             <el-tag type="info" effect="plain">{{
               contest.public_standings ? t('外榜开放') : t('仅参赛者可看榜')
             }}</el-tag>
+            <el-tag v-if="contest.registration_mode === 'password'" effect="plain">{{
+              t('密码赛')
+            }}</el-tag>
+            <el-tag v-if="contest.registration_mode === 'contest_accounts_only'" effect="plain">{{
+              t('专场赛')
+            }}</el-tag>
             <el-tag v-if="hasNetworkLimit" type="warning" effect="plain">{{
               t('赛时 IP 限制')
             }}</el-tag>
@@ -405,6 +426,9 @@ async function unfreeze() {
               {{ t('确认参赛') }}
             </el-button>
             <LoginPrompt v-else>{{ t('登录后参赛') }}</LoginPrompt>
+            <p v-if="contest.registration_mode === 'contest_accounts_only'">
+              {{ t('本场比赛仅限专属临时赛号参赛。') }}
+            </p>
           </template>
         </div>
       </div>
@@ -626,6 +650,14 @@ async function unfreeze() {
                 >{{ t('加载更多') }}</el-button
               >
             </template>
+          </el-tab-pane>
+
+          <el-tab-pane :label="t('报名名单')" name="registrations">
+            <ContestRegistrationList
+              v-if="tab === 'registrations'"
+              :contest-key="key"
+              :confirmed="confirmed"
+            />
           </el-tab-pane>
 
           <el-tab-pane :label="t('实时榜单与滚榜')" name="standings">
