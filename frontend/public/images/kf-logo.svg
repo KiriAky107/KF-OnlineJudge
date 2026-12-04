@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 158 36" width="158" height="36">
+  <rect x="1" y="1" width="156" height="34" rx="9" fill="#edf5ff" stroke="#c4daf1"/>
+  <rect x="1" y="1" width="42" height="34" rx="8" fill="#173d6b"/>
+  <path d="M12 11v14m0-5.8 8-8.2m-6.4 6.7L21 25m4-14v14m0-14h9m-9 6.7h7" fill="none" stroke="#fff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="35" cy="24" r="1.7" fill="#8fceff"/>
+  <text x="52" y="23" fill="#173d6b" font-family="system-ui, sans-serif" font-size="15" font-weight="750" letter-spacing="-.35">OnlineJudge</text>
+</svg>

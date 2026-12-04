@@ -8,6 +8,7 @@ import { computed, ref, watch } from 'vue'
 import { EditPen, Search } from '@element-plus/icons-vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
+  discussionFilterQuery,
   discussionFilters,
   discussionTagName,
   kindNames,
@@ -73,7 +74,16 @@ const initial = discussionFilters(props.embedded ? {} : route.query)
 const kind = ref<DiscussionKind | ''>(initial.kind)
 const sort = ref<DiscussionSort>(initial.sort)
 const tag = ref(initial.tag)
+const mine = ref(initial.mine)
+const filters = computed(() => ({
+  kind: kind.value,
+  sort: sort.value,
+  tag: tag.value,
+  mine: mine.value,
+}))
+const ownPosts = computed(() => !!user.value && mine.value)
 const {
+  defaults: quickTags,
   options: tags,
   loading: tagsLoading,
   error: tagsError,
@@ -87,15 +97,10 @@ const retry = ref(0)
 const result = ref<components['schemas']['DiscussionPage']>()
 const error = useFeedback()
 const composing = ref(false)
-watch([kind, sort, tag], ([category, order, selectedTag]) => {
+watch(filters, (selected) => {
   if (props.embedded || route.path !== '/discussions') return
   void router.replace({
-    query: {
-      ...route.query,
-      kind: category || undefined,
-      sort: order === 'latest' ? undefined : order,
-      tag: selectedTag,
-    },
+    query: { ...route.query, ...discussionFilterQuery(selected) },
   })
 })
 watch(
@@ -106,10 +111,11 @@ watch(
     kind.value = filters.kind
     sort.value = filters.sort
     tag.value = filters.tag
+    mine.value = filters.mine
   },
 )
 watch(
-  [() => props.problem, kind, sort, search, tag],
+  [() => props.problem, kind, sort, search, tag, ownPosts],
   () => {
     offset.value = 0
   },
@@ -123,8 +129,8 @@ watch(
   { flush: 'sync' },
 )
 watch(
-  [() => props.problem, kind, sort, search, tag, offset, retry],
-  async ([version, selectedKind, order, term, selectedTag, start], _, cleanup) => {
+  [() => props.problem, kind, sort, search, tag, ownPosts, offset, retry],
+  async ([version, selectedKind, order, term, selectedTag, onlyMine, start], _, cleanup) => {
     const controller = new AbortController()
     cleanup(() => controller.abort())
     error.value = ''
@@ -137,6 +143,7 @@ watch(
           sort: order,
           search: term || undefined,
           tag: selectedTag || undefined,
+          mine: onlyMine || undefined,
           offset: start,
         },
         controller.signal,
@@ -151,12 +158,7 @@ watch(
 function postLocation(id: string) {
   return {
     path: '/discussions/' + id,
-    query: {
-      ...route.query,
-      kind: kind.value || undefined,
-      sort: sort.value === 'latest' ? undefined : sort.value,
-      tag: tag.value,
-    },
+    query: { ...route.query, ...discussionFilterQuery(filters.value) },
   }
 }
 function openPost(id: string) {
@@ -164,12 +166,13 @@ function openPost(id: string) {
   if (props.embedded) selectedPost.value = id
   else void router.push(postLocation(id))
 }
-function backToList(filters?: { kind: DiscussionKind | ''; sort: DiscussionSort; tag?: string }) {
+function backToList(filters?: ReturnType<typeof discussionFilters>) {
   selectedPost.value = undefined
   if (filters) {
     kind.value = filters.kind
     sort.value = filters.sort
     tag.value = filters.tag
+    mine.value = filters.mine
   }
   retry.value++
 }
@@ -179,7 +182,7 @@ function backToList(filters?: { kind: DiscussionKind | ''; sort: DiscussionSort;
     v-if="selectedPost"
     :id="selectedPost"
     :key="selectedPost"
-    :board-filters="{ kind, sort, tag }"
+    :board-filters="filters"
     embedded
     @back="backToList"
   />
@@ -229,6 +232,14 @@ function backToList(filters?: { kind: DiscussionKind | ''; sort: DiscussionSort;
       </template>
       <form class="filters" @submit.prevent="search = searchInput.trim()">
         <DiscussionBoardFilters v-model:kind="kind" v-model:sort="sort" />
+        <el-button
+          v-if="user"
+          class="my-posts"
+          :type="ownPosts ? 'primary' : 'default'"
+          :aria-pressed="ownPosts"
+          @click="mine = !mine"
+          ><UiIcon name="document" />{{ t('我的帖子') }}</el-button
+        >
         <el-select
           v-model="tag"
           filterable
@@ -265,6 +276,24 @@ function backToList(filters?: { kind: DiscussionKind | ''; sort: DiscussionSort;
           </template>
         </el-input>
       </form>
+      <div
+        v-if="quickTags.length || tag"
+        class="quick-tags"
+        role="group"
+        :aria-label="t('快速标签筛选')"
+      >
+        <span>{{ t('标签') }}</span>
+        <button type="button" class="all-tags" :aria-pressed="!tag" @click="tag = undefined">
+          {{ t('全部标签') }}
+        </button>
+        <DiscussionTag
+          v-for="item in new Set([...quickTags, ...(tag ? [tag] : [])])"
+          :key="item"
+          :tag="item"
+          :selected="tag === item"
+          @click="tag = tag === item ? undefined : item"
+        />
+      </div>
       <p v-if="tagsError" role="alert">{{ tagsError }}</p>
       <p v-if="error" role="alert">
         {{ error }} <el-button size="small" @click="retry++">{{ t('重试') }}</el-button>
@@ -282,13 +311,24 @@ function backToList(filters?: { kind: DiscussionKind | ''; sort: DiscussionSort;
               :avatar-id="post.avatar_id"
           /></RouterLink>
           <div class="post-info">
-            <h2>
-              <el-tag size="small" effect="plain">{{ kindNames[post.kind] }}</el-tag
-              ><button v-if="embedded" class="post-title" type="button" @click="openPost(post.id)">
-                {{ post.title }}
-              </button>
-              <RouterLink v-else :to="postLocation(post.id)">{{ post.title }}</RouterLink>
-            </h2>
+            <div class="post-heading">
+              <h2>
+                <el-tag size="small" effect="plain">{{ kindNames[post.kind] }}</el-tag
+                ><button
+                  v-if="embedded"
+                  class="post-title"
+                  type="button"
+                  @click="openPost(post.id)"
+                >
+                  {{ post.title }}
+                </button>
+                <RouterLink v-else :to="postLocation(post.id)">{{ post.title }}</RouterLink>
+              </h2>
+              <DiscussionProblemLink
+                v-if="post.problem_version_id"
+                :version-id="post.problem_version_id"
+              />
+            </div>
             <p>
               <span v-if="!embedded && post.problem_version_id">
                 {{ post.problem_code }} · {{ post.problem_title }}
@@ -298,17 +338,13 @@ function backToList(filters?: { kind: DiscussionKind | ''; sort: DiscussionSort;
               /></RouterLink>
               <time :datetime="post.created_at">{{ displayTime(post.created_at) }}</time>
             </p>
-            <div v-if="post.tags.length || post.problem_version_id" class="post-tags">
+            <div v-if="post.tags.length" class="post-tags">
               <DiscussionTag
                 v-for="item in post.tags"
                 :key="item"
                 :tag="item"
                 :selected="tag === item"
-                @click="tag = item"
-              />
-              <DiscussionProblemLink
-                v-if="post.problem_version_id"
-                :version-id="post.problem_version_id"
+                @click="tag = tag === item ? undefined : item"
               />
             </div>
           </div>
@@ -325,7 +361,7 @@ function backToList(filters?: { kind: DiscussionKind | ''; sort: DiscussionSort;
         </article>
         <el-empty
           v-if="!result.items.length"
-          :description="search || kind || tag ? t('没有符合条件的帖子') : t('暂无帖子')"
+          :description="search || kind || tag || ownPosts ? t('没有符合条件的帖子') : t('暂无帖子')"
         />
         <DiscussionPager :offset="offset" :next="result.next_offset" @change="offset = $event" />
       </template>
@@ -376,7 +412,41 @@ function backToList(filters?: { kind: DiscussionKind | ''; sort: DiscussionSort;
 .filters {
   gap: 10px 16px;
   padding: clamp(12px, 1.2vw, 18px);
-  margin-bottom: 8px;
+  margin-bottom: 4px;
+}
+.my-posts {
+  gap: 6px;
+  margin: 0;
+}
+.quick-tags,
+.post-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+.quick-tags {
+  padding: 6px clamp(12px, 1.2vw, 18px) 14px;
+  color: var(--secondary-ink);
+  font-size: 12px;
+}
+.all-tags {
+  min-height: 24px;
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  color: inherit;
+  background: var(--surface);
+  font: inherit;
+}
+.all-tags:hover,
+.all-tags[aria-pressed='true'] {
+  border-color: var(--accent-border);
+  background: var(--accent-bg);
+  color: var(--accent-ink);
+}
+.post-heading h2 {
+  margin: 0;
 }
 .filters .el-input {
   flex: 1 1 160px;

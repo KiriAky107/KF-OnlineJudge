@@ -11,6 +11,13 @@ const props = defineProps<{
 }>()
 const index = ref(0)
 const slide = computed(() => props.slides[index.value])
+function slideTitle(slide: components['schemas']['CarouselSlide']) {
+  if (slide.image_url === '/images/home-banner.svg' && slide.title === '练习中心')
+    return t('练习中心')
+  if (slide.image_url === '/images/algorithm-atlas.svg' && slide.title === '算法星图')
+    return t('算法星图')
+  return slide.title
+}
 const hovering = ref(false)
 const focused = ref(false)
 const paused = ref(false)
@@ -56,7 +63,7 @@ watchEffect((cleanup) => {
       />
     </Transition>
     <div class="slide-copy">
-      <h1>{{ slide?.title ?? t('练习中心') }}</h1>
+      <h1>{{ slide ? slideTitle(slide) : t('练习中心') }}</h1>
       <p v-if="overview">
         {{
           t(
@@ -66,12 +73,6 @@ watchEffect((cleanup) => {
           )
         }}
       </p>
-      <div class="links">
-        <RouterLink class="el-button el-button--primary" to="/problems"
-          >{{ t('开始解题') }} <UiIcon name="arrow"
-        /></RouterLink>
-        <RouterLink to="/trainings">{{ t('浏览训练题单') }} <UiIcon name="arrow" /></RouterLink>
-      </div>
     </div>
     <template v-if="slides.length > 1">
       <button class="arrow prev" :aria-label="t('上一张')" @click="step(-1)">
@@ -85,7 +86,7 @@ watchEffect((cleanup) => {
           v-for="(item, i) in slides"
           :key="item.id"
           class="dot"
-          :aria-label="t('第 {0} 张，{1}', i + 1, item.title)"
+          :aria-label="t('第 {0} 张，{1}', i + 1, slideTitle(item))"
           :aria-current="i === index ? 'true' : undefined"
           @click="index = i"
         >
@@ -111,13 +112,13 @@ watchEffect((cleanup) => {
   overflow: hidden;
   display: grid;
   align-items: center;
-  min-height: clamp(300px, 28vw, 340px);
-  padding: 40px clamp(72px, 7vw, 108px) 64px;
+  min-height: clamp(370px, 32vw, 460px);
+  padding: 40px clamp(76px, 8vw, 144px) 64px;
   grid-template-columns: minmax(0, 1fr);
   box-sizing: border-box;
   border: 1px solid var(--line);
-  border-radius: 16px;
-  background: #152c45;
+  border-radius: 20px;
+  background: #132946;
   color: #fff;
 }
 .carousel.compact {
@@ -139,30 +140,23 @@ watchEffect((cleanup) => {
 .carousel::before {
   content: '';
   z-index: -1;
-  background: linear-gradient(90deg, #09192bf5, #09192bd9 30%, #09192b30 74%, transparent);
+  background: linear-gradient(90deg, #0b1d36ed, #0b1d36cc 34%, #0b1d3620 62%, transparent 78%);
 }
 .slide-copy {
-  max-width: 34rem;
+  max-width: min(34rem, 55%);
   overflow-wrap: anywhere;
 }
 h1 {
   margin: 0;
-  font-size: clamp(28px, 3.5vw, 48px);
+  font-size: clamp(32px, 4.5vw, 68px);
   line-height: 1.17;
+  letter-spacing: -0.035em;
   color: inherit;
 }
 p {
-  margin: 0.55em 0;
-}
-.links {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 12px 20px;
-  margin-top: 24px;
-}
-.links > a:last-child {
-  color: inherit;
+  margin: 0.7em 0 0;
+  color: #d8e9ff;
+  font-size: clamp(14px, 1.35vw, 19px);
 }
 .arrow,
 .controls {
@@ -241,19 +235,24 @@ p {
 }
 @media (max-width: 600px) {
   .slide-image {
-    object-position: 60% center;
+    object-position: 77% center;
   }
   .carousel {
-    min-height: clamp(240px, 65vw, 290px);
-    padding: 28px 44px 58px;
+    min-height: clamp(310px, 85vw, 400px);
+    align-items: end;
+    padding: 28px 24px 65px;
   }
   .carousel.compact {
     padding-inline: 22px;
   }
   .carousel::before {
-    background: linear-gradient(90deg, #09192bf5, #09192bba 60%, #09192b30);
+    background: linear-gradient(0deg, #0b1d36 3%, #0b1d36ed 23%, #0b1d3640 62%, transparent);
+  }
+  .slide-copy {
+    max-width: 100%;
   }
   .arrow {
+    top: 42%;
     width: 32px;
     height: 36px;
   }

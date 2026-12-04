@@ -97,6 +97,15 @@ const icon = computed(() => icons[props.name as keyof typeof icons] ?? Document)
       <circle cx="9" cy="10" r="1" fill="currentColor" />
       <circle cx="15" cy="10" r="1" fill="currentColor" />
     </svg>
+    <svg v-else-if="name === 'dice'" viewBox="0 0 24 24" fill="none">
+      <rect x="3" y="3" width="18" height="18" rx="4" stroke="currentColor" stroke-width="1.7" />
+      <path
+        d="M8 8h.01m7.99 0h.01M12 12h.01M8 16h.01m7.99 0h.01"
+        stroke="currentColor"
+        stroke-width="2.8"
+        stroke-linecap="round"
+      />
+    </svg>
     <svg v-else-if="name === 'heart' || name === 'heart-filled'" viewBox="0 0 24 24">
       <path
         d="M12 20.5 3.9 12.7a5.3 5.3 0 0 1 7.5-7.5l.6.6.6-.6a5.3 5.3 0 0 1 7.5 7.5Z"

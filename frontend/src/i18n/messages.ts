@@ -21,6 +21,23 @@ export const enUS = {
   预览: 'Preview',
   '暂无内容可预览。': 'Nothing to preview yet.',
   前往题目: 'Go to Problem',
+  我的帖子: 'My Posts',
+  快速标签筛选: 'Quick tag filters',
+  全部标签: 'All tags',
+  我的主页: 'My Profile',
+  我的提交: 'My Submissions',
+  后台管理: 'Administration',
+  算法星图: 'Algorithm Atlas',
+  随机一题: 'Random Problem',
+  '题库暂无公开题目。': 'There are no public problems yet.',
+  分布式判题调度: 'Distributed Judge Scheduling',
+  规划中: 'Planned',
+  当前部署: 'Current deployment',
+  后续扩展: 'Planned expansion',
+  '单机或固定多节点，由协调器使用预先配置的判题节点。':
+    'A single host or a fixed set of judge nodes configured in the coordinator.',
+  '预留跨主机节点发现、弹性调度与集群健康观测。':
+    'Reserved for cross-host node discovery, elastic scheduling, and cluster health monitoring.',
   通知: 'Notifications',
 
   'ACM 排名': 'ACM Ranking',

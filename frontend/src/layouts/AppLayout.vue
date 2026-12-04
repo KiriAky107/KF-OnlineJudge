@@ -17,6 +17,8 @@ onMounted(() => {
   void refresh().catch(() => {})
 })
 const route = useRoute()
+const brandLogo =
+  import.meta.env.VITE_BRAND_LOGO_URL || `${import.meta.env.BASE_URL}images/kf-logo.svg`
 const mobileOpen = ref(false)
 const desktopNavigation = window.matchMedia('(min-width: 1200px)')
 function closeMobile() {
@@ -32,6 +34,15 @@ function closeAbout() {
 function closeAccount() {
   if (accountMenu.value) accountMenu.value.open = false
 }
+function dismissAccount() {
+  closeAccount()
+  accountMenu.value?.querySelector('summary')?.focus()
+}
+function closeAccountOutside(event: PointerEvent) {
+  if (accountMenu.value?.open && !event.composedPath().includes(accountMenu.value)) closeAccount()
+}
+onMounted(() => document.addEventListener('pointerdown', closeAccountOutside))
+onUnmounted(() => document.removeEventListener('pointerdown', closeAccountOutside))
 watch(
   () => route.fullPath,
   () => {
@@ -58,8 +69,9 @@ const aboutLinks = computed(() => [
 const accountLinks = computed(() => [
   {
     to: { name: 'profile', params: { username: user.value?.username } },
-    label: t('个人主页'),
+    label: t('我的主页'),
   },
+  { to: '/submissions', label: t('我的提交') },
   { to: '/account/settings', label: t('账户设置') },
 ])
 const activePath = computed(() =>
@@ -77,44 +89,45 @@ const showFloatingAssistant = computed(
   <div class="app-shell">
     <header class="app-header">
       <div class="header-inner">
-        <button
-          type="button"
-          class="mobile-toggle"
-          :aria-label="t('导航')"
-          :aria-expanded="mobileOpen"
-          aria-controls="mobile-navigation"
-          aria-haspopup="dialog"
-          @click="mobileOpen = true"
-        >
-          <UiIcon name="menu" />
-        </button>
-        <RouterLink to="/" class="brand" :aria-label="t('KF OnlineJudge 首页')"
-          ><span class="brand-mark">KF<span class="brand-dot">.</span></span
-          ><span class="brand-name">OnlineJudge</span></RouterLink
-        >
-        <nav class="main-nav" :aria-label="t('主导航')">
-          <RouterLink
-            v-for="link in links"
-            :key="link.to"
-            :to="link.to"
-            :class="{ active: activePath === link.to }"
-            ><UiIcon :name="link.icon" />{{ link.label }}</RouterLink
+        <div class="header-navigation">
+          <button
+            type="button"
+            class="mobile-toggle"
+            :aria-label="t('导航')"
+            :aria-expanded="mobileOpen"
+            aria-controls="mobile-navigation"
+            aria-haspopup="dialog"
+            @click="mobileOpen = true"
           >
-          <details ref="aboutMenu" class="about-menu" @keydown.esc.prevent="closeAbout">
-            <summary :class="{ active: activePath === '/about' }">
-              <UiIcon name="about" /> {{ t('关于') }} <span aria-hidden="true">⌄</span>
-            </summary>
-            <div class="about-menu-links">
-              <RouterLink
-                v-for="link in aboutLinks"
-                :key="link.to"
-                :to="link.to"
-                @click="closeAbout"
-                >{{ link.label }}</RouterLink
-              >
-            </div>
-          </details>
-        </nav>
+            <UiIcon name="menu" />
+          </button>
+          <RouterLink to="/" class="brand header-brand" :aria-label="t('KF OnlineJudge 首页')">
+            <img :src="brandLogo" alt="" width="158" height="36" />
+          </RouterLink>
+          <nav class="main-nav" :aria-label="t('主导航')">
+            <RouterLink
+              v-for="link in links"
+              :key="link.to"
+              :to="link.to"
+              :class="{ active: activePath === link.to }"
+              ><UiIcon :name="link.icon" />{{ link.label }}</RouterLink
+            >
+            <details ref="aboutMenu" class="about-menu" @keydown.esc.prevent="closeAbout">
+              <summary :class="{ active: activePath === '/about' }">
+                <UiIcon name="about" /> {{ t('关于') }} <span aria-hidden="true">⌄</span>
+              </summary>
+              <div class="about-menu-links">
+                <RouterLink
+                  v-for="link in aboutLinks"
+                  :key="link.to"
+                  :to="link.to"
+                  @click="closeAbout"
+                  >{{ link.label }}</RouterLink
+                >
+              </div>
+            </details>
+          </nav>
+        </div>
         <div class="header-account">
           <LocaleToggle class="desktop-action" />
           <ThemeToggle class="desktop-action" />
@@ -122,8 +135,8 @@ const showFloatingAssistant = computed(
           <details
             v-if="user"
             ref="accountMenu"
-            class="about-menu desktop-action"
-            @keydown.esc.prevent="closeAccount"
+            class="about-menu account-menu"
+            @keydown.esc.prevent="dismissAccount"
           >
             <summary :aria-label="t('账号菜单')">
               <AccountAvatar
@@ -137,7 +150,10 @@ const showFloatingAssistant = computed(
               ><span aria-hidden="true">⌄</span>
             </summary>
             <div class="about-menu-links">
-              <small v-if="user.nickname" class="muted">@{{ user.username }}</small>
+              <div class="menu-identity">
+                <strong>{{ user.nickname ?? user.username }}</strong>
+                <small v-if="user.nickname" class="muted">@{{ user.username }}</small>
+              </div>
               <RouterLink
                 v-for="link in accountLinks"
                 :key="link.label"
@@ -146,14 +162,17 @@ const showFloatingAssistant = computed(
                 >{{ link.label }}</RouterLink
               >
               <a v-if="user.capabilities?.problem_maintenance" href="/admin/index.html">{{
-                t('管理控制台')
+                t('后台管理')
               }}</a>
               <RouterLink to="/logout" @click="closeAccount">{{ t('退出登录') }}</RouterLink>
             </div>
           </details>
-          <RouterLink v-else class="desktop-action" to="/login"
-            ><el-button type="primary" size="small" round>{{ t('登录') }}</el-button></RouterLink
-          >
+          <div v-else class="guest-actions">
+            <RouterLink class="el-button el-button--small" to="/login">{{ t('登录') }}</RouterLink>
+            <RouterLink class="el-button el-button--small el-button--primary" to="/register">{{
+              t('注册')
+            }}</RouterLink>
+          </div>
         </div>
       </div>
     </header>
@@ -170,12 +189,11 @@ const showFloatingAssistant = computed(
       <template #header>
         <RouterLink
           to="/"
-          class="brand"
+          class="brand header-brand"
           :aria-label="t('KF OnlineJudge 首页')"
           @click="closeMobile"
         >
-          <span class="brand-mark">KF<span class="brand-dot">.</span></span
-          ><span class="brand-name">OnlineJudge</span>
+          <img :src="brandLogo" alt="" width="158" height="36" />
         </RouterLink>
       </template>
 
@@ -206,37 +224,6 @@ const showFloatingAssistant = computed(
         </details>
       </nav>
 
-      <nav class="drawer-account" :aria-label="t('账号菜单')">
-        <template v-if="user">
-          <div class="drawer-identity">
-            <AccountAvatar
-              :username="user.username"
-              :nickname="user.nickname"
-              :avatar-id="user.avatar_id"
-            />
-            <div>
-              <strong>{{ user.nickname ?? user.username }}</strong>
-              <small v-if="user.nickname" class="muted">@{{ user.username }}</small>
-            </div>
-          </div>
-          <RouterLink
-            v-for="link in accountLinks"
-            :key="link.label"
-            :to="link.to"
-            @click="closeMobile"
-          >
-            {{ link.label }}
-          </RouterLink>
-          <a
-            v-if="user.capabilities?.problem_maintenance"
-            href="/admin/index.html"
-            @click="closeMobile"
-            >{{ t('管理控制台') }}</a
-          >
-          <RouterLink to="/logout" @click="closeMobile">{{ t('退出登录') }}</RouterLink>
-        </template>
-        <RouterLink v-else to="/login" @click="closeMobile">{{ t('登录') }}</RouterLink>
-      </nav>
       <div class="drawer-preferences">
         <LocaleToggle />
         <ThemeToggle />
@@ -300,21 +287,44 @@ const showFloatingAssistant = computed(
   gap: clamp(12px, 1.25vw, 20px);
   min-height: 58px;
 }
+.header-navigation,
 .main-nav,
 .header-account {
   display: flex;
   align-items: center;
 }
+.header-navigation {
+  gap: clamp(12px, 1.4vw, 22px);
+}
+.header-brand {
+  flex: none;
+}
+.header-brand img {
+  display: block;
+  width: clamp(126px, 11vw, 158px);
+  height: 36px;
+  object-fit: contain;
+  object-position: left center;
+}
 .main-nav {
   gap: 3px;
 }
 .header-account {
+  flex: none;
   gap: 8px;
   margin-inline-start: auto;
+  padding-inline-start: clamp(12px, 1.4vw, 22px);
+  border-inline-start: 1px solid var(--line);
 }
-.header-account .el-button {
+.guest-actions {
+  display: flex;
+  gap: 6px;
+}
+.guest-actions .el-button {
+  min-height: 34px;
+  margin: 0;
   border-radius: 8px;
-  padding-inline: 14px;
+  padding-inline: clamp(9px, 1vw, 14px);
 }
 .main-nav > a,
 .about-menu summary {
@@ -370,9 +380,16 @@ const showFloatingAssistant = computed(
   font-size: 13px;
   white-space: nowrap;
 }
-.about-menu-links small {
-  display: block;
-  padding: 6px 14px;
+.account-menu .about-menu-links {
+  width: 11rem;
+}
+.menu-identity {
+  display: grid;
+  gap: 2px;
+  padding: 8px 14px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
 }
 .account-name {
   max-width: 7rem;
@@ -399,13 +416,11 @@ const showFloatingAssistant = computed(
 :global(.mobile-drawer .el-drawer__body) {
   overscroll-behavior: contain;
 }
-.drawer-nav,
-.drawer-account {
+.drawer-nav {
   display: grid;
   gap: 3px;
 }
 .drawer-nav a,
-.drawer-account a,
 .drawer-about summary {
   display: flex;
   align-items: center;
@@ -430,24 +445,13 @@ const showFloatingAssistant = computed(
   padding-inline-start: 10px;
   border-inline-start: 1px solid var(--line);
 }
-.drawer-account,
 .drawer-preferences {
   margin-top: 14px;
   padding-top: 14px;
   border-top: 1px solid var(--line);
-}
-.drawer-identity,
-.drawer-preferences {
   display: flex;
   align-items: center;
   gap: 12px;
-}
-.drawer-identity {
-  padding: 4px 12px 8px;
-  overflow-wrap: anywhere;
-}
-.drawer-identity small {
-  display: block;
 }
 .drawer-preferences :is(.locale-toggle, .theme-toggle) {
   min-height: 44px;
@@ -460,9 +464,7 @@ const showFloatingAssistant = computed(
 .drawer-nav a:hover,
 .drawer-nav a[aria-current='page'],
 .drawer-nav .active,
-.drawer-about summary:hover,
-.drawer-account a:hover,
-.drawer-account a[aria-current='page'] {
+.drawer-about summary:hover {
   background: var(--accent-bg);
   color: var(--accent-ink);
 }
@@ -486,8 +488,21 @@ const showFloatingAssistant = computed(
 }
 @media (width < 1200px) {
   .main-nav,
-  .header-account > .desktop-action {
+  .header-account > .desktop-action,
+  .account-name {
     display: none;
+  }
+  .account-menu summary {
+    min-height: 44px;
+    padding: 4px 6px;
+  }
+  .header-account {
+    gap: 4px;
+    padding-inline-start: 8px;
+  }
+  .header-account :deep(.notification-bell summary) {
+    width: 40px;
+    height: 44px;
   }
   .mobile-toggle {
     display: grid;
@@ -504,6 +519,15 @@ const showFloatingAssistant = computed(
   .mobile-toggle:hover {
     background: var(--accent-bg);
     color: var(--accent-ink);
+  }
+}
+@media (width < 430px) {
+  .header-inner {
+    width: calc(100% - 24px);
+    gap: 8px;
+  }
+  .header-navigation {
+    gap: 8px;
   }
 }
 </style>

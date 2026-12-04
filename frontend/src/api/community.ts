@@ -37,7 +37,22 @@ export function discussionFilters(query: Record<string, unknown>) {
     kind: query.kind === 'discussion' || query.kind === 'solution' ? query.kind : '',
     sort: query.sort === 'likes' ? 'likes' : 'latest',
     tag: typeof query.tag === 'string' ? query.tag : undefined,
+    mine: query.mine === '1',
   } as const
+}
+
+export function discussionFilterQuery({
+  kind,
+  sort,
+  tag,
+  mine,
+}: ReturnType<typeof discussionFilters>) {
+  return {
+    kind: kind || undefined,
+    sort: sort === 'latest' ? undefined : sort,
+    tag,
+    mine: mine ? '1' : undefined,
+  }
 }
 const detail = '/api/v1/discussions/{discussion_id}'
 const comments = '/api/v1/discussions/{discussion_id}/comments'

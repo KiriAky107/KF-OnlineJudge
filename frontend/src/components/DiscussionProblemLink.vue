@@ -7,7 +7,7 @@ defineProps<{ versionId: string }>()
 
 <template>
   <RouterLink
-    class="el-button el-button--primary el-button--small is-plain discussion-problem-link"
+    class="el-button el-button--primary el-button--small discussion-problem-link"
     :to="{ name: 'problem-workspace', params: { id: versionId } }"
   >
     <UiIcon name="reading" />{{ t('前往题目') }}
@@ -16,6 +16,7 @@ defineProps<{ versionId: string }>()
 
 <style scoped>
 .discussion-problem-link {
+  flex: none;
   gap: 5px;
 }
 </style>

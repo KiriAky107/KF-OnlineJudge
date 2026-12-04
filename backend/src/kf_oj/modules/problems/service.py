@@ -161,6 +161,15 @@ class ProblemService:
                 next_after=visible[-1][0].slug if len(rows) > limit else None,
             )
 
+    async def random_version(self) -> UUID | None:
+        async with self.sessions() as session:
+            return await session.scalar(
+                repository.public_catalog()
+                .with_only_columns(ProblemVersion.id)
+                .order_by(func.random())
+                .limit(1)
+            )
+
     async def overview(self) -> CatalogOverview:
         async with self.sessions() as session:
             catalog = repository.public_catalog()

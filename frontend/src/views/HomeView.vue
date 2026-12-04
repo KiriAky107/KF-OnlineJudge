@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { t } from '../i18n'
+import { useFeedback } from '../i18n/feedback'
 import AccountAvatar from '../components/AccountAvatar.vue'
 import AccountName from '../components/AccountName.vue'
 import { computed, onBeforeUnmount, onMounted, ref, shallowReactive } from 'vue'
@@ -55,6 +56,21 @@ const totals = computed(() =>
   ),
 )
 const selectedNotice = ref<components['schemas']['SiteNotice']>()
+const randomBusy = ref(false)
+const randomNotice = useFeedback()
+async function openRandomProblem() {
+  randomBusy.value = true
+  randomNotice.value = ''
+  try {
+    const id = unwrap(await api.GET('/api/v1/problems/random', { signal }))
+    if (id === null) randomNotice.value = () => t('题库暂无公开题目。')
+    else await router.push({ name: 'problem-workspace', params: { id } })
+  } catch (cause) {
+    if (!signal.aborted) randomNotice.value = () => errorText(cause)
+  } finally {
+    randomBusy.value = false
+  }
+}
 let lastNoticeId = ''
 function openNotice(notice: components['schemas']['SiteNotice']) {
   lastNoticeId = notice.id
@@ -135,6 +151,12 @@ function focusNoticeControl(panel: Element) {
           @select="(tag) => router.push({ path: '/problems', query: { tag } })"
         />
         <p v-else role="status">{{ t('正在读取标签…') }}</p>
+        <div class="random-problem">
+          <el-button type="primary" plain :loading="randomBusy" @click="openRandomProblem">
+            <UiIcon v-if="!randomBusy" name="dice" />{{ t('随机一题') }}
+          </el-button>
+          <p v-if="randomNotice" role="status">{{ randomNotice }}</p>
+        </div>
       </PanelCard>
     </div>
     <div class="practice-row">
@@ -204,6 +226,28 @@ function focusNoticeControl(panel: Element) {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--home-gap);
+}
+.random-problem {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.random-problem .el-icon {
+  margin-inline-end: 7px;
+  font-size: 16px;
+}
+.random-problem p {
+  margin: 0;
+  color: var(--secondary-ink);
+  font-size: 13px;
+}
+@media (min-width: 601px) {
+  .practice-home > .carousel {
+    margin-inline: calc(clamp(0px, 1vw, 14px) * -1);
+  }
 }
 .practice-links {
   display: flex;

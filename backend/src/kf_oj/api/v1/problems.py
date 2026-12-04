@@ -45,6 +45,13 @@ async def list_difficulty_levels(request: Request):
     return await service(request).levels()
 
 
+@router.get("/random")
+async def random_problem(request: Request, response: Response) -> UUID | None:
+    """Pick one published active version from the public catalog, or null when empty."""
+    response.headers["Cache-Control"] = "no-store"
+    return await service(request).random_version()
+
+
 @router.get("/versions/{version_id}", response_model=ProblemDetail)
 async def problem_version(
     version_id: UUID,

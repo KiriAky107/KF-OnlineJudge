@@ -6,6 +6,7 @@ import { api } from '../api/client'
 import type { components } from '../api/generated/schema'
 import { errorText, unwrap } from '../api/transport'
 import PageHeading from '../components/PageHeading.vue'
+import UiIcon from '../components/UiIcon.vue'
 import { useSession } from '../composables/useSession'
 import { displayTime } from '../lib/presentation'
 import { judgingFailure } from '../lib/judgingFailures'
@@ -63,6 +64,22 @@ function observedTime(milliseconds: number) {
     <PageHeading :title="t('判题节点')">
       <el-button :loading="loading" @click="reload++">{{ t('刷新观测') }}</el-button>
     </PageHeading>
+    <section class="admin-real-panel cluster-plan" aria-labelledby="cluster-plan-title">
+      <header>
+        <h2 id="cluster-plan-title"><UiIcon name="connection" />{{ t('分布式判题调度') }}</h2>
+        <el-tag effect="plain" type="info">{{ t('规划中') }}</el-tag>
+      </header>
+      <dl>
+        <div>
+          <dt>{{ t('当前部署') }}</dt>
+          <dd>{{ t('单机或固定多节点，由协调器使用预先配置的判题节点。') }}</dd>
+        </div>
+        <div>
+          <dt>{{ t('后续扩展') }}</dt>
+          <dd>{{ t('预留跨主机节点发现、弹性调度与集群健康观测。') }}</dd>
+        </div>
+      </dl>
+    </section>
     <p v-if="error" role="alert">{{ error }}</p>
     <p v-else-if="loading" role="status">{{ t('正在读取协调器记录…') }}</p>
     <template v-else-if="status">
@@ -171,6 +188,45 @@ function observedTime(milliseconds: number) {
   </div>
 </template>
 <style scoped>
+.cluster-plan {
+  gap: 14px;
+  border-color: var(--accent-border);
+  background: linear-gradient(110deg, var(--accent-bg), var(--surface) 75%);
+}
+.cluster-plan header,
+.cluster-plan h2 {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.cluster-plan h2,
+.cluster-plan dl,
+.cluster-plan dd {
+  margin: 0;
+}
+.cluster-plan .el-icon {
+  color: var(--accent-ink);
+  font-size: 22px;
+}
+.cluster-plan dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 28px;
+}
+.cluster-plan dt {
+  margin-bottom: 4px;
+  color: var(--strong-ink);
+  font-weight: 650;
+}
+.cluster-plan dd {
+  color: var(--secondary-ink);
+}
+@media (max-width: 600px) {
+  .cluster-plan dl {
+    grid-template-columns: 1fr;
+  }
+}
 .judge-counts {
   display: flex;
   flex-wrap: wrap;

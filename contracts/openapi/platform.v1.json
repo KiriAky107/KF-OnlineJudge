@@ -17822,6 +17822,16 @@
               ],
               "title": "Tag"
             }
+          },
+          {
+            "in": "query",
+            "name": "mine",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Mine",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -17834,6 +17844,9 @@
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "description": "Sign in to list your posts."
           },
           "403": {
             "description": "Forbidden. Confirmed participants receive 'discussions unavailable during contest' until the contest ends."
@@ -21633,6 +21646,37 @@
           }
         },
         "summary": "Catalog Overview",
+        "tags": [
+          "problems"
+        ]
+      }
+    },
+    "/api/v1/problems/random": {
+      "get": {
+        "description": "Pick one published active version from the public catalog, or null when empty.",
+        "operationId": "random_problem_api_v1_problems_random_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Random Problem Api V1 Problems Random Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Random Problem",
         "tags": [
           "problems"
         ]

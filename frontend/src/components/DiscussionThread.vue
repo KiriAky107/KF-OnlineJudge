@@ -10,6 +10,7 @@ import { ArrowLeft, EditPen, Hide } from '@element-plus/icons-vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   createComment,
+  discussionFilterQuery,
   discussionFilters,
   discussionImageSrc,
   editDiscussion,
@@ -30,7 +31,6 @@ import DiscussionFloor from './DiscussionFloor.vue'
 import DiscussionPager from './DiscussionPager.vue'
 import DiscussionProblemLink from './DiscussionProblemLink.vue'
 import DiscussionTag from './DiscussionTag.vue'
-import PageHeading from './PageHeading.vue'
 import PanelCard from './PanelCard.vue'
 import StatementMarkdown from './StatementMarkdown.vue'
 import DiscussionSortButtons from './DiscussionSortButtons.vue'
@@ -57,7 +57,7 @@ function browse(change: Partial<BoardFilters>) {
   else
     void router.push({
       path: '/discussions',
-      query: { ...route.query, ...next, kind: next.kind || undefined },
+      query: { ...route.query, ...discussionFilterQuery(next) },
     })
 }
 const { user } = useSession()
@@ -203,17 +203,23 @@ async function hide() {
     }}</el-button>
   </nav>
   <nav v-else class="breadcrumbs" :aria-label="t('返回')">
-    <RouterLink to="/discussions">{{ t('讨论社区') }}</RouterLink>
+    <RouterLink :to="{ path: '/discussions', query: discussionFilterQuery(filters) }">{{
+      t('讨论社区')
+    }}</RouterLink>
     <template v-if="post?.problem_version_id"
       ><span>/</span
       ><RouterLink
-        :to="
-          problemDiscussions(
-            post.problem_version_id,
-            post.problem_code ?? '',
-            post.problem_title ?? '',
-          )
-        "
+        :to="{
+          path: '/discussions',
+          query: {
+            ...problemDiscussions(
+              post.problem_version_id,
+              post.problem_code ?? '',
+              post.problem_title ?? '',
+            ).query,
+            ...discussionFilterQuery(filters),
+          },
+        }"
         >{{ t('本题帖子') }}</RouterLink
       ></template
     >
@@ -223,10 +229,11 @@ async function hide() {
   </p>
   <p v-else-if="!post" role="status">{{ t('正在加载帖子…') }}</p>
   <template v-else>
-    <PageHeading v-if="!embedded" class="thread-heading" :title="post.title">
-      <el-tag effect="plain">{{ kindNames[post.kind] }}</el-tag>
+    <header class="thread-heading">
+      <component :is="embedded ? 'h2' : 'h1'">{{ post.title }}</component>
       <DiscussionProblemLink v-if="post.problem_version_id" :version-id="post.problem_version_id" />
-    </PageHeading>
+      <el-tag effect="plain">{{ kindNames[post.kind] }}</el-tag>
+    </header>
     <div class="stack">
       <nav class="thread-filters" :aria-label="t('浏览帖子')">
         <DiscussionBoardFilters
@@ -236,17 +243,8 @@ async function hide() {
           @update:sort="browse({ sort: $event })"
         />
       </nav>
-      <PanelCard
-        class="thread-post roomy-panel"
-        :title="embedded ? post.title : t('正文')"
-        icon="reading"
-      >
+      <PanelCard class="thread-post roomy-panel" :title="t('正文')" icon="reading">
         <template #actions>
-          <el-tag v-if="embedded" size="small" effect="plain">{{ kindNames[post.kind] }}</el-tag>
-          <DiscussionProblemLink
-            v-if="embedded && post.problem_version_id"
-            :version-id="post.problem_version_id"
-          />
           <el-button
             v-if="user?.id === post.author_id && !editingPost"
             size="small"
@@ -348,13 +346,20 @@ async function hide() {
 </template>
 <style scoped>
 .thread-heading {
+  display: flex;
+  align-items: center;
   flex-wrap: wrap;
-  gap: 12px 20px;
+  gap: 8px 12px;
   margin-block-end: 24px;
   overflow-wrap: anywhere;
 }
-.thread-heading :deep(.page-heading-actions) {
-  flex-wrap: wrap;
+.thread-heading :is(h1, h2) {
+  margin: 0;
+  color: var(--strong-ink);
+  letter-spacing: -0.025em;
+}
+.thread-heading h1 {
+  font-size: clamp(1.6rem, 2.4vw, 2.2rem);
 }
 .thread-post :deep(.panel-heading) {
   overflow-wrap: anywhere;

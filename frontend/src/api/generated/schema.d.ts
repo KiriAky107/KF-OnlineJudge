@@ -2338,6 +2338,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/problems/random": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Random Problem
+         * @description Pick one published active version from the public catalog, or null when empty.
+         */
+        get: operations["random_problem_api_v1_problems_random_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/problems/versions/{version_id}": {
         parameters: {
             query?: never;
@@ -11000,6 +11020,7 @@ export interface operations {
                 offset?: number;
                 sort?: "latest" | "likes";
                 tag?: string | null;
+                mine?: boolean;
             };
             header?: never;
             path?: never;
@@ -11015,6 +11036,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["DiscussionPage"];
                 };
+            };
+            /** @description Sign in to list your posts. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Forbidden. Confirmed participants receive 'discussions unavailable during contest' until the contest ends. */
             403: {
@@ -13562,6 +13590,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CatalogOverview"];
+                };
+            };
+        };
+    };
+    random_problem_api_v1_problems_random_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string | null;
                 };
             };
         };

@@ -243,9 +243,13 @@ class CommunityService:
         sort: DiscussionSort,
         viewer_id: UUID | None,
         tag: str | None = None,
+        *,
+        author_id: UUID | None = None,
     ) -> DiscussionPage:
         async with self._discussion_session(viewer_id) as db:
-            return await posts_page(db, search, kind, problem_version_id, offset, sort, tag)
+            return await posts_page(
+                db, search, kind, problem_version_id, offset, sort, tag, author_id=author_id
+            )
 
     async def tags(self, search: str | None, viewer_id: UUID | None) -> DiscussionTagOptions:
         async with self._discussion_session(viewer_id) as db:

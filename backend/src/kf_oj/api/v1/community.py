@@ -83,7 +83,11 @@ async def viewer_id(
 Viewer = Annotated[UUID | None, Depends(viewer_id)]
 
 
-@router.get("", response_model=DiscussionPage)
+@router.get(
+    "",
+    response_model=DiscussionPage,
+    responses={401: {"description": "Sign in to list your posts."}},
+)
 async def list_discussions(
     community: Community,
     viewer: Viewer,
@@ -93,9 +97,21 @@ async def list_discussions(
     offset: Offset = 0,
     sort: DiscussionSort = "latest",
     tag: Annotated[DiscussionTag | None, Query()] = None,
+    mine: bool = False,
 ):
+    if mine and viewer is None:
+        raise HTTPException(401, "authentication required")
     return await _action(
-        community.page(search.strip(), kind, problem_version_id, offset, sort, viewer, tag)
+        community.page(
+            search.strip(),
+            kind,
+            problem_version_id,
+            offset,
+            sort,
+            viewer,
+            tag,
+            author_id=viewer if mine else None,
+        )
     )
 
 

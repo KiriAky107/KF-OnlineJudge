@@ -37,6 +37,7 @@ export function useDiscussionTags() {
     ...matches.value,
   ])
   return {
+    defaults,
     options,
     loading,
     error,

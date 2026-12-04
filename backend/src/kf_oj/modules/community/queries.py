@@ -96,8 +96,12 @@ async def posts_page(
     offset: int,
     sort: DiscussionSort,
     tag: str | None,
+    *,
+    author_id: UUID | None = None,
 ) -> DiscussionPage:
     query = _posts()
+    if author_id is not None:
+        query = query.where(Post.author_id == author_id)
     if problem_version_id is not None:
         query = query.where(Post.problem_version_id == problem_version_id)
     if kind is not None:
