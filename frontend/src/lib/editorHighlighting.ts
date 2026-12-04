@@ -80,6 +80,7 @@ export async function createEditorHighlighter() {
     ],
     langs: [
       import('shiki/langs/cpp.mjs'),
+      import('shiki/langs/html.mjs'),
       import('shiki/langs/python.mjs'),
       import('shiki/langs/java.mjs'),
       import('shiki/langs/rust.mjs'),

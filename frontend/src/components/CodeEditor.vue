@@ -11,6 +11,7 @@ import 'monaco-editor/features/find/register'
 import 'monaco-editor/features/linesOperations/register'
 import 'monaco-editor/features/wordOperations/register'
 import 'monaco-editor/languages/definitions/cpp/register'
+import 'monaco-editor/languages/definitions/html/register'
 import 'monaco-editor/languages/definitions/python/register'
 import 'monaco-editor/languages/definitions/java/register'
 import 'monaco-editor/languages/definitions/rust/register'
@@ -23,6 +24,7 @@ const props = defineProps<{
   language: string
   theme: EditorTheme
   fontSize: number
+  ariaLabel?: string
   readOnly?: boolean
   semanticVersionId?: string
 }>()
@@ -40,7 +42,9 @@ let scheduleCompletionWarmup: (() => void) | undefined
 ;(
   globalThis as typeof globalThis & { MonacoEnvironment?: { getWorker: () => Worker } }
 ).MonacoEnvironment = { getWorker: () => new EditorWorker() }
-const ariaLabel = computed(() => (props.readOnly ? t('提交源码') : t('代码编辑器')))
+const ariaLabel = computed(
+  () => props.ariaLabel ?? (props.readOnly ? t('提交源码') : t('代码编辑器')),
+)
 watch(ariaLabel, (value) => editor?.updateOptions({ ariaLabel: value }))
 onMounted(async () => {
   if (!container.value) return

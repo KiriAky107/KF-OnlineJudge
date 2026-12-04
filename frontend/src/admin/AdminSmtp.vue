@@ -2,17 +2,34 @@
 import { useFeedback } from '../i18n/feedback'
 import { t } from '../i18n'
 import { showActionError } from '../lib/actionError'
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref } from 'vue'
 import { api } from '../api/client'
 import type { components } from '../api/generated/schema'
 import { assertResponse, csrfHeaders, unwrap } from '../api/transport'
+import EditorSkeleton from '../components/EditorSkeleton.vue'
+import { useSiteTheme } from '../composables/useSiteTheme'
+import { editorFontSize, editorThemePresets } from '../lib/editorHighlighting'
 
 type Settings = components['schemas']['AdminSmtp']
+const CodeEditor = defineAsyncComponent({
+  loader: () => import('../components/CodeEditor.vue'),
+  loadingComponent: EditorSkeleton,
+  delay: 0,
+})
+const { theme } = useSiteTheme()
+const templateLimit = 16_384
 const draft = ref<Settings>()
 const password = ref('')
 const clearPassword = ref(false)
 const recipient = ref('')
-const previewing = ref(false)
+const templateError = computed(() => {
+  const source = draft.value?.html_template
+  if (source === '') return t('请输入 HTML 邮件模板。')
+  if (source && source.length > templateLimit) {
+    return t('HTML 邮件模板最多 {0} 个字符。', templateLimit)
+  }
+  return ''
+})
 const previewHtml = computed(() => {
   const settings = draft.value
   if (!settings) return ''
@@ -46,6 +63,7 @@ async function perform(action: () => Promise<void>) {
   }
 }
 function save(settings: Settings) {
+  if (templateError.value) return
   return perform(async () => {
     const {
       enabled,
@@ -171,41 +189,37 @@ const expiryToken = '{{ expires_minutes }}'
           ><input v-model="clearPassword" type="checkbox" />{{ t('清除已保存的密码') }}</label
         >
       </div>
-      <div class="mail-template-head">
-        <h2>{{ t('验证码邮件模板') }}</h2>
-        <div class="mail-template-tabs" role="tablist">
-          <button
-            type="button"
-            :class="{ 'admin-primary': !previewing }"
-            @click="previewing = false"
-          >
-            {{ t('编辑') }}
-          </button>
-          <button type="button" :class="{ 'admin-primary': previewing }" @click="previewing = true">
-            {{ t('预览') }}
-          </button>
-        </div>
-      </div>
+      <h2>{{ t('验证码邮件模板') }}</h2>
       <p class="admin-muted">
         {{ t('保留 {0} 以插入验证码。{1} 会替换为有效分钟数。', codeToken, expiryToken) }}
       </p>
-      <iframe
-        v-if="previewing"
-        class="mail-preview-frame"
-        sandbox=""
-        :srcdoc="previewHtml"
-        :title="t('预览')"
-      />
-      <textarea
-        v-else
-        v-model="draft.html_template"
-        :aria-label="t('HTML 邮件模板')"
-        rows="8"
-        maxlength="16384"
-        required
-        spellcheck="false"
-      />
-      <button class="admin-primary" :disabled="busy">{{ t('保存邮件设置') }}</button>
+      <div class="mail-template-panes">
+        <div class="mail-template-pane">
+          <h3>{{ t('HTML 邮件模板') }}</h3>
+          <div class="mail-template-editor">
+            <CodeEditor
+              v-model="draft.html_template"
+              language="html"
+              :theme="editorThemePresets['github-classic'][theme]"
+              :font-size="editorFontSize.default"
+              :aria-label="t('HTML 邮件模板')"
+            />
+          </div>
+        </div>
+        <div class="mail-template-pane">
+          <h3>{{ t('实时预览') }}</h3>
+          <iframe
+            class="mail-preview-frame"
+            sandbox=""
+            :srcdoc="previewHtml"
+            :title="t('实时预览')"
+          />
+        </div>
+      </div>
+      <p v-if="templateError" role="alert">{{ templateError }}</p>
+      <button class="admin-primary" :disabled="busy || !!templateError">
+        {{ t('保存邮件设置') }}
+      </button>
     </form>
     <form v-if="draft" class="admin-real-panel" @submit.prevent="sendTest">
       <h2>{{ t('发送测试邮件') }}</h2>
@@ -236,35 +250,46 @@ const expiryToken = '{{ expires_minutes }}'
 .mail-form input[type='checkbox'] {
   min-height: auto;
 }
-.mail-form textarea {
-  width: 100%;
-  padding: 12px;
-  resize: vertical;
-  background: var(--surface-soft);
-  color: var(--body-ink);
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  font: inherit;
+.mail-template-panes {
+  display: grid;
+  justify-self: stretch;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr));
+  gap: 16px;
 }
-.mail-form textarea:focus-visible {
-  outline: 2px solid var(--accent-border);
-}
-.mail-template-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-.mail-template-tabs {
-  display: flex;
+.mail-template-pane {
+  display: grid;
+  grid-template-rows: auto 1fr;
   gap: 8px;
+  min-width: 0;
 }
+.mail-template-editor,
 .mail-preview-frame {
   width: 100%;
-  min-height: 480px;
+  height: 520px;
   border: 1px solid var(--line);
   border-radius: 7px;
+}
+.mail-template-editor {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.mail-template-editor :deep(.monaco-container) {
+  flex: 1;
+}
+.mail-preview-frame {
   background: #f4f7fb;
+}
+@media (max-width: 480px) {
+  .mail-template-editor,
+  .mail-preview-frame {
+    height: 640px;
+  }
+}
+@media (max-width: 360px) {
+  .mail-template-panes {
+    max-width: none;
+    margin-inline: -15px;
+  }
 }
 </style>

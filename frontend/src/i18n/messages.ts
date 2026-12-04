@@ -806,6 +806,9 @@ export const enUS = {
   清除已保存的密码: 'Clear saved password',
   验证码邮件模板: 'Verification email template',
   'HTML 邮件模板': 'HTML email template',
+  '请输入 HTML 邮件模板。': 'Enter an HTML email template.',
+  'HTML 邮件模板最多 {0} 个字符。': 'The HTML email template is limited to {0} characters.',
+  实时预览: 'Live preview',
   保存邮件设置: 'Save email settings',
   发送测试邮件: 'Send test email',
   '使用已保存的发件服务与模板。测试邮件中的验证码不能用于注册。':
