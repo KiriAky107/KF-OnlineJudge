@@ -46,6 +46,14 @@ class Account(CreatedAt, Base):
             "AND is_administrator = (role IN ('admin','super_admin'))",
             name="role",
         ),
+        CheckConstraint(
+            "(contest_temp_key IS NULL) = (expires_at IS NULL)", name="contest_expiration"
+        ),
+        Index(
+            "ix_accounts_contest_temp_key",
+            "contest_temp_key",
+            postgresql_where=text("contest_temp_key IS NOT NULL"),
+        ),
         CheckConstraint("(avatar_id IS NULL) = (avatar_data IS NULL)", name="avatar"),
         Index(
             "ix_accounts_active_administrators",
@@ -66,6 +74,8 @@ class Account(CreatedAt, Base):
     email: Mapped[str | None] = mapped_column(String(254), unique=True)
     password_hash: Mapped[str] = mapped_column(Text)
     enabled: Mapped[bool] = mapped_column(Boolean, server_default="true")
+    contest_temp_key: Mapped[str | None] = mapped_column(ForeignKey("scheduled_contests.key"))
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     is_administrator: Mapped[bool] = mapped_column(Boolean, server_default="false")
     authorization_version: Mapped[int] = mapped_column(BigInteger, server_default="1")
 

@@ -71,6 +71,7 @@ async def current_session(session: AsyncSession, token_hash: str, *, lock_sessio
             Session.revoked_at.is_(None),
             Session.expires_at > func.clock_timestamp(),
             Account.enabled.is_(True),
+            Account.expires_at.is_(None) | (Account.expires_at > func.clock_timestamp()),
         )
     )
     if lock_session:

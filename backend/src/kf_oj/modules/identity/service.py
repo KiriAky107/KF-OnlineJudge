@@ -13,6 +13,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
+from kf_oj.contracts.contests import ContestAccountCredential, GenerateContestAccounts
 from kf_oj.contracts.identity import (
     AccountRole,
     BindEmail,
@@ -116,6 +117,64 @@ class IdentityService:
         hashed = await self._hash_account_password(username, password)
         return await self._insert_account(db, username, hashed, nickname, email)
 
+    async def create_contest_accounts(
+        self,
+        db,
+        principal: Principal,
+        key: str,
+        expires_at: datetime,
+        body: GenerateContestAccounts,
+    ) -> list[tuple[UUID, ContestAccountCredential]]:
+        if not principal.is_administrator:
+            raise AdministrationDenied("administrator required")
+        default = None
+        if body.password_strategy == "default":
+            _, default = await self.batch.password_for_reset(db)
+        credentials = []
+        rows = []
+        for number in range(body.start, body.start + body.count):
+            username = body.username(number)
+            password = default if default is not None else "K" + secrets.token_urlsafe(18)
+            password_hash = await self._hash_account_password(username, password)
+            rows.append(
+                {
+                    "id": uuid4(),
+                    "username": username,
+                    "password_hash": password_hash,
+                    "contest_temp_key": key,
+                    "expires_at": expires_at,
+                }
+            )
+            credentials.append(
+                ContestAccountCredential(username=username, initial_password=password)
+            )
+        created = dict(
+            (
+                await db.execute(
+                    insert(Account)
+                    .values(rows)
+                    .on_conflict_do_nothing()
+                    .returning(Account.username, Account.id)
+                )
+            ).all()
+        )
+        if len(created) != len(rows):
+            raise UsernameTaken("username already taken")
+        # The insert takes the identity authority guard before the administrator row lock.
+        await self.require_administrator(db, principal)
+        return [(created[item.username], item) for item in credentials]
+
+    async def disable_contest_accounts(self, db, principal: Principal, key: str) -> int:
+        try:
+            return await db.scalar(
+                text("SELECT public.kf_disable_contest_accounts(:proof, :key)"),
+                {"proof": principal.session_token_hash, "key": key},
+            )
+        except DBAPIError as error:
+            if error.orig.sqlstate != "42501":
+                raise
+            raise AdministrationDenied("administrator required") from None
+
     def _registration_enabled(self, row: RegistrationSettings) -> bool:
         return self.public_registration_enabled if row.enabled is None else row.enabled
 
@@ -171,7 +230,11 @@ class IdentityService:
         account_id = await db.scalar(
             insert(Account)
             .values(
-                id=uuid4(), username=username, password_hash=hashed, nickname=nickname, email=email
+                id=uuid4(),
+                username=username,
+                password_hash=hashed,
+                nickname=nickname,
+                email=email,
             )
             .on_conflict_do_nothing()
             .returning(Account.id)
@@ -320,6 +383,7 @@ class IdentityService:
             Account.role,
             (~Account.enabled).label("disabled"),
             Account.muted,
+            Account.contest_temp_key,
         )
 
     async def accounts(
@@ -413,8 +477,12 @@ class IdentityService:
 
     async def _issue_session(self, session, account: Account) -> IssuedSession:
         token, csrf = secrets.token_hex(32), secrets.token_hex(32)
-        now = await session.scalar(select(func.now()))
+        now = await session.scalar(select(func.clock_timestamp()))
         expires = now + timedelta(seconds=self.lifetime_seconds)
+        if account.expires_at is not None:
+            if account.expires_at <= now:
+                raise AuthenticationFailed("invalid credentials")
+            expires = min(expires, account.expires_at)
         await repository.prune_sessions(session, account.id)
         digest = token_digest(token)
         session.add(

@@ -11,22 +11,36 @@ from kf_oj.api.dependencies import (
 )
 from kf_oj.api.v1.problems import with_execution_availability
 from kf_oj.contracts.contests import (
+    ConfirmContestRegistration,
+    ContestAccountBatch,
     ContestAgentAccess,
     ContestEditorPolicy,
     ContestEditorProblem,
     ContestPolicyDetail,
     ContestRegistration,
+    ContestRegistrations,
     ContestResolver,
     ContestSchedule,
     ContestStandings,
     ContestSubmissionPage,
     ContestUnfreeze,
+    DisabledContestAccounts,
+    GenerateContestAccounts,
     PublishContest,
+    UpdateContestEditorPolicy,
 )
 from kf_oj.contracts.problems import ProblemDetail
+from kf_oj.core.secret_cipher import SecretCipherUnavailable
 from kf_oj.modules.contests.public import ContestAccessDenied, agent_access
 from kf_oj.modules.contests.schedule import ContestSchedules, ScheduleConflict, ScheduleUnavailable
-from kf_oj.modules.identity.public import AdministrationDenied, AuthenticationFailed, Principal
+from kf_oj.modules.identity.public import (
+    AdministrationDenied,
+    AuthenticationFailed,
+    DefaultPasswordUnavailable,
+    LoginThrottled,
+    Principal,
+    UsernameTaken,
+)
 from kf_oj.modules.problems.public import ProblemUnavailable
 
 router = APIRouter(tags=["contest-schedule"])
@@ -87,6 +101,8 @@ async def publish(body: PublishContest, principal: Writer, schedules: Schedules)
         raise HTTPException(401, "authentication required") from None
     except ScheduleConflict as error:
         raise HTTPException(409, str(error)) from None
+    except SecretCipherUnavailable:
+        raise HTTPException(503, "contest_password_key_unavailable") from None
 
 
 async def editor_policy_result(schedules, principal, key, body=None):
@@ -100,6 +116,8 @@ async def editor_policy_result(schedules, principal, key, body=None):
         raise HTTPException(404, "contest unavailable") from None
     except ScheduleConflict as error:
         raise HTTPException(409, str(error)) from None
+    except SecretCipherUnavailable:
+        raise HTTPException(503, "contest_password_key_unavailable") from None
 
 
 @router.get("/admin/contest-schedules/{key}/editor-policy", response_model=ContestPolicyDetail)
@@ -109,7 +127,7 @@ async def read_editor_policy(key: str, principal: Reader, schedules: Schedules):
 
 @router.put("/admin/contest-schedules/{key}/editor-policy", response_model=ContestEditorPolicy)
 async def save_editor_policy(
-    key: str, body: ContestEditorPolicy, principal: Writer, schedules: Schedules
+    key: str, body: UpdateContestEditorPolicy, principal: Writer, schedules: Schedules
 ):
     return await editor_policy_result(schedules, principal, key, body)
 
@@ -165,12 +183,17 @@ async def registration_result(
     *,
     confirm=False,
     client_ip: str | None = None,
+    body: ConfirmContestRegistration | None = None,
 ) -> ContestRegistration:
     response.headers["Cache-Control"] = "no-store"
     try:
         return ContestRegistration(
             confirmed=await schedules.registration(
-                principal, key, confirm=confirm, client_ip=client_ip
+                principal,
+                key,
+                confirm=confirm,
+                client_ip=client_ip,
+                password=body.password if body is not None else None,
             )
         )
     except ContestAccessDenied as error:
@@ -181,6 +204,8 @@ async def registration_result(
         raise HTTPException(404, "contest unavailable") from None
     except ScheduleConflict as error:
         raise HTTPException(409, str(error)) from None
+    except SecretCipherUnavailable:
+        raise HTTPException(503, "contest_password_key_unavailable") from None
 
 
 @router.get("/contests/{key}/registration", response_model=ContestRegistration)
@@ -192,11 +217,75 @@ async def registration(key: str, response: Response, principal: Reader, schedule
     "/contests/{key}/registration", response_model=ContestRegistration, responses=ACCESS_DENIED
 )
 async def confirm(
-    key: str, response: Response, principal: Writer, schedules: Schedules, client_ip: ClientIP
+    key: str,
+    response: Response,
+    principal: Writer,
+    schedules: Schedules,
+    client_ip: ClientIP,
+    body: ConfirmContestRegistration | None = None,
 ):
     return await registration_result(
-        response, schedules, principal, key, confirm=True, client_ip=client_ip
+        response,
+        schedules,
+        principal,
+        key,
+        confirm=True,
+        client_ip=client_ip,
+        body=body,
     )
+
+
+@router.get("/contests/{key}/registrations", response_model=ContestRegistrations)
+async def registrations(
+    key: str,
+    response: Response,
+    schedules: Schedules,
+    offset: Annotated[int, Query(ge=0, le=2_147_483_647)] = 0,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+):
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        return await schedules.registrations(key, offset, limit)
+    except ScheduleUnavailable:
+        raise HTTPException(404, "contest unavailable") from None
+
+
+@router.post(
+    "/admin/contests/{key}/temp-accounts", response_model=ContestAccountBatch, status_code=201
+)
+async def generate_temp_accounts(
+    key: str, body: GenerateContestAccounts, principal: Writer, schedules: Schedules
+):
+    if not principal.is_administrator:
+        raise HTTPException(403, "administrator required")
+    try:
+        return await schedules.generate_temp_accounts(principal, key, body)
+    except AdministrationDenied:
+        raise HTTPException(403, "administrator required") from None
+    except ScheduleUnavailable:
+        raise HTTPException(404, "contest unavailable") from None
+    except ScheduleConflict as error:
+        raise HTTPException(409, str(error)) from None
+    except UsernameTaken:
+        raise HTTPException(409, "contest_account_username_taken") from None
+    except DefaultPasswordUnavailable:
+        raise HTTPException(409, "default password is not configured") from None
+    except SecretCipherUnavailable:
+        raise HTTPException(503, "batch password key unavailable") from None
+    except LoginThrottled:
+        raise HTTPException(429, "account creation temporarily busy") from None
+
+
+@router.post("/admin/contests/{key}/temp-accounts/disable", response_model=DisabledContestAccounts)
+async def disable_temp_accounts(key: str, principal: Writer, schedules: Schedules):
+    if not principal.is_administrator:
+        raise HTTPException(403, "administrator required")
+    try:
+        return await schedules.disable_temp_accounts(principal, key)
+    except AdministrationDenied:
+        raise HTTPException(403, "administrator required") from None
+    except ScheduleUnavailable:
+        raise HTTPException(404, "contest unavailable") from None
 
 
 @router.get("/contests/{key}/standings", response_model=ContestStandings, responses=ACCESS_DENIED)

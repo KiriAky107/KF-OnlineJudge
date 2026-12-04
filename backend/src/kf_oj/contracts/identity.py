@@ -108,6 +108,7 @@ class ManagedAccount(PublicProfile):
     role: AccountRole
     disabled: bool
     muted: bool
+    contest_temp_key: str | None
 
 
 class ManagedAccounts(WireModel):

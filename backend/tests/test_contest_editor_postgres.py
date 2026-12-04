@@ -95,9 +95,11 @@ def test_editor_policy_controls_registered_accounts_and_assigned_versions(
                         "public_standings": True,
                         "allow_upsolving": True,
                         "allowed_ip_cidrs": [],
+                        "registration_mode": "open",
                     }
                     assert (await admin.get(POLICY)).json() == policy | defaults | {
                         "titles": {str(version): (await app.state.problems.detail(version)).title},
+                        "password": None,
                     }
                     response = await entrant.put("/api/v1/contests/editor-cup/registration")
                     assert response.json() == {"confirmed": True}

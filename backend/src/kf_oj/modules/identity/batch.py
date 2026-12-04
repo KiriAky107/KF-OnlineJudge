@@ -4,7 +4,6 @@ import csv
 import secrets
 from typing import TYPE_CHECKING
 
-from cryptography.fernet import Fernet, InvalidToken
 from pydantic import SecretStr, ValidationError
 from sqlalchemy import select
 
@@ -19,6 +18,7 @@ from kf_oj.contracts.batch_accounts import (
     ImportedAccount,
     SetBatchPassword,
 )
+from kf_oj.core.secret_cipher import SecretCipher
 from kf_oj.modules.identity.models import BatchSettings
 from kf_oj.modules.identity.public import (
     DefaultPasswordUnavailable,
@@ -32,10 +32,6 @@ if TYPE_CHECKING:
 
 
 class BatchInputError(ValueError):
-    pass
-
-
-class BatchKeyUnavailable(Exception):
     pass
 
 
@@ -75,42 +71,26 @@ def parse_import(text: str):
 class BatchAccounts:
     def __init__(self, identity: "IdentityService", key: SecretStr | None):
         self.identity = identity
-        self.key = key
-
-    def _cipher(self):
-        if self.key:
-            try:
-                return Fernet(self.key.get_secret_value().encode())
-            except ValueError:
-                pass
-        raise BatchKeyUnavailable
-
-    def _decrypt(self, ciphertext: bytes) -> str:
-        try:
-            return self._cipher().decrypt(ciphertext).decode()
-        except InvalidToken:
-            raise BatchKeyUnavailable from None
+        self.cipher = SecretCipher(key)
 
     async def settings(self, principal: Principal, body: SetBatchPassword | None = None):
         async with self.identity.sessions.begin() as db:
             await self.identity.require_super_admin(db, principal)
             settings = await db.get(BatchSettings, 1, with_for_update=body is not None)
             if body:
-                settings.password_ciphertext = self._cipher().encrypt(
-                    body.password.get_secret_value().encode()
-                )
+                settings.password_ciphertext = self.cipher.encrypt(body.password)
                 return BatchPasswordStatus(configured=True)
             ciphertext = settings.password_ciphertext
             return BatchPasswordDetail(
                 configured=ciphertext is not None,
-                password=self._decrypt(ciphertext) if ciphertext is not None else None,
+                password=self.cipher.decrypt(ciphertext) if ciphertext is not None else None,
             )
 
     async def password_for_reset(self, db) -> tuple[bytes, str]:
         ciphertext = await db.scalar(select(BatchSettings.password_ciphertext))
         if ciphertext is None:
             raise DefaultPasswordUnavailable("default password is not configured")
-        return ciphertext, self._decrypt(ciphertext)
+        return ciphertext, self.cipher.decrypt(ciphertext)
 
     async def _create(self, db, number, account, password):
         username = account.username
@@ -149,7 +129,7 @@ class BatchAccounts:
                     rows.append(AccountRow(row=number, username=account.username, status="ready"))
                 else:
                     if not account.password and default is None:
-                        default = self._decrypt(settings.password_ciphertext)
+                        default = self.cipher.decrypt(settings.password_ciphertext)
                     password = account.password.get_secret_value() if account.password else default
                     rows.append(await self._create(db, number, account, password))
             return rows
@@ -164,7 +144,7 @@ class BatchAccounts:
                 ciphertext = await db.scalar(select(BatchSettings.password_ciphertext))
                 if not ciphertext:
                     raise BatchInputError("batch default password required")
-                default = self._decrypt(ciphertext)
+                default = self.cipher.decrypt(ciphertext)
             rows = []
             for number in range(body.start, body.end + 1):
                 account = ImportedAccount(username=body.username(number))

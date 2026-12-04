@@ -2069,6 +2069,28 @@
         "title": "ConfirmBatchDiagnostic",
         "type": "object"
       },
+      "ConfirmContestRegistration": {
+        "additionalProperties": false,
+        "properties": {
+          "password": {
+            "anyOf": [
+              {
+                "format": "password",
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
+          }
+        },
+        "title": "ConfirmContestRegistration",
+        "type": "object"
+      },
       "ConfirmPersonalMistake": {
         "additionalProperties": false,
         "properties": {
@@ -2159,6 +2181,48 @@
           "confirmed"
         ],
         "title": "ConfirmTrainingPublication",
+        "type": "object"
+      },
+      "ContestAccountBatch": {
+        "additionalProperties": false,
+        "properties": {
+          "accounts": {
+            "items": {
+              "$ref": "#/components/schemas/ContestAccountCredential"
+            },
+            "title": "Accounts",
+            "type": "array"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expires_at",
+          "accounts"
+        ],
+        "title": "ContestAccountBatch",
+        "type": "object"
+      },
+      "ContestAccountCredential": {
+        "additionalProperties": false,
+        "properties": {
+          "initial_password": {
+            "title": "Initial Password",
+            "type": "string"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "username",
+          "initial_password"
+        ],
+        "title": "ContestAccountCredential",
         "type": "object"
       },
       "ContestAgentAccess": {
@@ -2314,6 +2378,16 @@
             "title": "Public Standings",
             "type": "boolean"
           },
+          "registration_mode": {
+            "description": "New contests default to \"open\".",
+            "enum": [
+              "open",
+              "password",
+              "contest_accounts_only"
+            ],
+            "title": "Registration Mode",
+            "type": "string"
+          },
           "semantic_completion_enabled": {
             "title": "Semantic Completion Enabled",
             "type": "boolean"
@@ -2426,10 +2500,31 @@
             "title": "Oi Scoring Mode",
             "type": "string"
           },
+          "password": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
+          },
           "public_standings": {
             "description": "New contests default to true.",
             "title": "Public Standings",
             "type": "boolean"
+          },
+          "registration_mode": {
+            "description": "New contests default to \"open\".",
+            "enum": [
+              "open",
+              "password",
+              "contest_accounts_only"
+            ],
+            "title": "Registration Mode",
+            "type": "string"
           },
           "semantic_completion_enabled": {
             "title": "Semantic Completion Enabled",
@@ -2458,6 +2553,7 @@
         "required": [
           "version_ids",
           "semantic_completion_enabled",
+          "password",
           "titles"
         ],
         "title": "ContestPolicyDetail",
@@ -2591,6 +2687,73 @@
         "title": "ContestRating",
         "type": "object"
       },
+      "ContestRegistrant": {
+        "additionalProperties": false,
+        "properties": {
+          "avatar_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avatar Id"
+          },
+          "nickname": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nickname"
+          },
+          "registered_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Registered At"
+          },
+          "signature": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signature"
+          },
+          "temporary": {
+            "title": "Temporary",
+            "type": "boolean"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "username",
+          "nickname",
+          "temporary",
+          "registered_at"
+        ],
+        "title": "ContestRegistrant",
+        "type": "object"
+      },
       "ContestRegistration": {
         "additionalProperties": false,
         "properties": {
@@ -2603,6 +2766,28 @@
           "confirmed"
         ],
         "title": "ContestRegistration",
+        "type": "object"
+      },
+      "ContestRegistrations": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ContestRegistrant"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "ContestRegistrations",
         "type": "object"
       },
       "ContestResolver": {
@@ -2735,6 +2920,16 @@
             "description": "New contests default to true.",
             "title": "Public Standings",
             "type": "boolean"
+          },
+          "registration_mode": {
+            "description": "New contests default to \"open\".",
+            "enum": [
+              "open",
+              "password",
+              "contest_accounts_only"
+            ],
+            "title": "Registration Mode",
+            "type": "string"
           },
           "semantic_completion_enabled": {
             "default": true,
@@ -4377,6 +4572,20 @@
         "title": "DisableSkillVersion",
         "type": "object"
       },
+      "DisabledContestAccounts": {
+        "additionalProperties": false,
+        "properties": {
+          "disabled": {
+            "title": "Disabled",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "disabled"
+        ],
+        "title": "DisabledContestAccounts",
+        "type": "object"
+      },
       "DiscussionComment": {
         "additionalProperties": false,
         "properties": {
@@ -5265,6 +5474,63 @@
           "password_strategy"
         ],
         "title": "GenerateAccounts",
+        "type": "object"
+      },
+      "GenerateContestAccounts": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "maximum": 200.0,
+            "minimum": 1.0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "password_strategy": {
+            "default": "random",
+            "enum": [
+              "random",
+              "default"
+            ],
+            "title": "Password Strategy",
+            "type": "string"
+          },
+          "prefix": {
+            "pattern": "^[a-z0-9_]{1,23}$",
+            "title": "Prefix",
+            "type": "string"
+          },
+          "start": {
+            "default": 1,
+            "maximum": 999999999.0,
+            "minimum": 0.0,
+            "title": "Start",
+            "type": "integer"
+          },
+          "width": {
+            "default": 0,
+            "maximum": 23.0,
+            "minimum": 0.0,
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "prefix",
+          "count"
+        ],
+        "title": "GenerateContestAccounts",
         "type": "object"
       },
       "GeneratedAccountRow": {
@@ -7009,6 +7275,17 @@
             ],
             "title": "Avatar Id"
           },
+          "contest_temp_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contest Temp Key"
+          },
           "disabled": {
             "title": "Disabled",
             "type": "boolean"
@@ -7076,7 +7353,8 @@
           "id",
           "role",
           "disabled",
-          "muted"
+          "muted",
+          "contest_temp_key"
         ],
         "title": "ManagedAccount",
         "type": "object"
@@ -9673,10 +9951,35 @@
             "title": "Oi Scoring Mode",
             "type": "string"
           },
+          "password": {
+            "anyOf": [
+              {
+                "format": "password",
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
+          },
           "public_standings": {
             "description": "New contests default to true.",
             "title": "Public Standings",
             "type": "boolean"
+          },
+          "registration_mode": {
+            "description": "New contests default to \"open\".",
+            "enum": [
+              "open",
+              "password",
+              "contest_accounts_only"
+            ],
+            "title": "Registration Mode",
+            "type": "string"
           },
           "semantic_completion_enabled": {
             "default": true,
@@ -14514,6 +14817,113 @@
         "title": "UbsanObservation",
         "type": "object"
       },
+      "UpdateContestEditorPolicy": {
+        "additionalProperties": false,
+        "properties": {
+          "agent_disabled": {
+            "default": true,
+            "title": "Agent Disabled",
+            "type": "boolean"
+          },
+          "allow_upsolving": {
+            "description": "New contests default to true.",
+            "title": "Allow Upsolving",
+            "type": "boolean"
+          },
+          "allowed_ip_cidrs": {
+            "description": "New contests default to [].",
+            "items": {
+              "type": "string"
+            },
+            "title": "Allowed Ip Cidrs",
+            "type": "array"
+          },
+          "discussion_disabled": {
+            "default": true,
+            "title": "Discussion Disabled",
+            "type": "boolean"
+          },
+          "format": {
+            "description": "New contests default to \"acm\".",
+            "enum": [
+              "acm",
+              "oi"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "freeze_minutes": {
+            "description": "New contests default to 0.",
+            "maximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "Freeze Minutes",
+            "type": "integer"
+          },
+          "is_rated": {
+            "description": "New contests default to false.",
+            "title": "Is Rated",
+            "type": "boolean"
+          },
+          "oi_scoring_mode": {
+            "description": "New contests default to \"best\".",
+            "enum": [
+              "best",
+              "last"
+            ],
+            "title": "Oi Scoring Mode",
+            "type": "string"
+          },
+          "password": {
+            "anyOf": [
+              {
+                "format": "password",
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
+          },
+          "public_standings": {
+            "description": "New contests default to true.",
+            "title": "Public Standings",
+            "type": "boolean"
+          },
+          "registration_mode": {
+            "description": "New contests default to \"open\".",
+            "enum": [
+              "open",
+              "password",
+              "contest_accounts_only"
+            ],
+            "title": "Registration Mode",
+            "type": "string"
+          },
+          "semantic_completion_enabled": {
+            "title": "Semantic Completion Enabled",
+            "type": "boolean"
+          },
+          "version_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 24,
+            "title": "Version Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "version_ids",
+          "semantic_completion_enabled"
+        ],
+        "title": "UpdateContestEditorPolicy",
+        "type": "object"
+      },
       "UpdateNickname": {
         "additionalProperties": false,
         "properties": {
@@ -15519,7 +15929,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ContestEditorPolicy"
+                "$ref": "#/components/schemas/UpdateContestEditorPolicy"
               }
             }
           },
@@ -15591,6 +16001,100 @@
         "summary": "Settle",
         "tags": [
           "contest-ratings"
+        ]
+      }
+    },
+    "/api/v1/admin/contests/{key}/temp-accounts": {
+      "post": {
+        "operationId": "generate_temp_accounts_api_v1_admin_contests__key__temp_accounts_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenerateContestAccounts"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContestAccountBatch"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Generate Temp Accounts",
+        "tags": [
+          "contest-schedule"
+        ]
+      }
+    },
+    "/api/v1/admin/contests/{key}/temp-accounts/disable": {
+      "post": {
+        "operationId": "disable_temp_accounts_api_v1_admin_contests__key__temp_accounts_disable_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DisabledContestAccounts"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Disable Temp Accounts",
+        "tags": [
+          "contest-schedule"
         ]
       }
     },
@@ -18566,6 +19070,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ConfirmContestRegistration"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {
@@ -18592,6 +19113,72 @@
           }
         },
         "summary": "Confirm",
+        "tags": [
+          "contest-schedule"
+        ]
+      }
+    },
+    "/api/v1/contests/{key}/registrations": {
+      "get": {
+        "operationId": "registrations_api_v1_contests__key__registrations_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 2147483647,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContestRegistrations"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Registrations",
         "tags": [
           "contest-schedule"
         ]

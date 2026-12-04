@@ -116,7 +116,7 @@ def create_app(
                 app.state.submission_performance = SubmissionPerformanceQueries(app.state.sessions)
                 app.state.contest_ratings = ContestRatings(app.state.sessions, app.state.identity)
                 app.state.contest_schedules = ContestSchedules(
-                    app.state.sessions, app.state.identity
+                    app.state.sessions, app.state.identity, settings.batch_password_key
                 )
                 if settings.editor_completion_socket is not None:
                     editor = SocketClangdCompletion(settings.editor_completion_socket)

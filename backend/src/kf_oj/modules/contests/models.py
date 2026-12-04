@@ -10,6 +10,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     false,
+    func,
     true,
 )
 from sqlalchemy.dialects.postgresql import ARRAY
@@ -50,6 +51,14 @@ class ScheduledContest(Base):
         CheckConstraint("format IN ('acm','oi')", name="format"),
         CheckConstraint("oi_scoring_mode IN ('best','last')", name="oi_scoring_mode"),
         CheckConstraint("freeze_minutes >= 0", name="freeze_minutes"),
+        CheckConstraint(
+            "registration_mode IN ('open', 'password', 'contest_accounts_only')",
+            name="registration_mode",
+        ),
+        CheckConstraint(
+            "(registration_mode = 'password') = (password_ciphertext IS NOT NULL)",
+            name="registration_password",
+        ),
     )
 
     key: Mapped[str] = mapped_column(String(80), primary_key=True)
@@ -61,6 +70,8 @@ class ScheduledContest(Base):
     oi_scoring_mode: Mapped[str] = mapped_column(String(4), server_default="best")
     freeze_minutes: Mapped[int] = mapped_column(server_default="0")
     unfrozen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    registration_mode: Mapped[str] = mapped_column(String(21), server_default="open")
+    password_ciphertext: Mapped[str | None] = mapped_column(Text, deferred=True)
     public_standings: Mapped[bool] = mapped_column(server_default=true())
     allow_upsolving: Mapped[bool] = mapped_column(server_default=true())
     allowed_ip_cidrs: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default="{}")
@@ -92,3 +103,6 @@ class ContestEntrant(Base):
 
     account_id: Mapped[UUID] = mapped_column(ForeignKey("accounts.id"), primary_key=True)
     contest_key: Mapped[str] = mapped_column(ForeignKey("scheduled_contests.key"), primary_key=True)
+    registered_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )

@@ -1,10 +1,12 @@
 """Only verified principals cross business module boundaries."""
 
 from dataclasses import dataclass, field
+from datetime import datetime
 from hashlib import sha256
 from typing import Protocol
 from uuid import UUID
 
+from kf_oj.contracts.contests import ContestAccountCredential, GenerateContestAccounts
 from kf_oj.contracts.identity import AccountRole, PublicProfile
 
 
@@ -113,6 +115,34 @@ class AdministrationPort(ActiveSessionPort, Protocol):
 
 class ContestAdministrationPort(AdministrationPort, Protocol):
     async def contest_account_ids(self, session, usernames: tuple[str, ...]) -> dict[str, UUID]: ...
+
+
+class ContestAccountPort(AdministrationPort, Protocol):
+    async def create_contest_accounts(
+        self,
+        session,
+        principal: Principal,
+        key: str,
+        expires_at: datetime,
+        body: GenerateContestAccounts,
+    ) -> list[tuple[UUID, ContestAccountCredential]]: ...
+
+    async def disable_contest_accounts(self, session, principal: Principal, key: str) -> int: ...
+
+
+def contest_account_profiles():
+    """Identity projection for contest records, including disabled and expired entrants."""
+    from sqlalchemy import case, select
+
+    from .models import Account
+
+    return select(
+        Account.id,
+        Account.username,
+        Account.nickname,
+        case((Account.enabled, Account.avatar_id)).label("avatar_id"),
+        Account.contest_temp_key,
+    ).subquery()
 
 
 def enabled_account_ids():

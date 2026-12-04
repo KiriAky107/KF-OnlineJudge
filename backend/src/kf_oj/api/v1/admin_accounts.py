@@ -20,8 +20,9 @@ from kf_oj.contracts.identity import (
     ManagedAccounts,
     PublicRegistration,
 )
+from kf_oj.core.secret_cipher import SecretCipherUnavailable
 from kf_oj.modules.identity.authority import AccountMissing, SelfLockDenied
-from kf_oj.modules.identity.batch import BatchInputError, BatchKeyUnavailable
+from kf_oj.modules.identity.batch import BatchInputError
 from kf_oj.modules.identity.public import (
     AdministrationDenied,
     DefaultPasswordUnavailable,
@@ -50,7 +51,7 @@ async def result(operation):
         raise HTTPException(403, str(error)) from None
     except BatchInputError as error:
         raise HTTPException(422, str(error)) from None
-    except BatchKeyUnavailable:
+    except SecretCipherUnavailable:
         raise HTTPException(503, "batch password key unavailable") from None
     except LoginThrottled:
         raise HTTPException(429, "account operation temporarily busy") from None

@@ -41,8 +41,10 @@ async def contest_versions(db, key: str) -> tuple[UUID, ...]:
 
 
 async def require_standings_access(db, contest, principal, client_ip, now):
+    if contest.public_standings:
+        return
     require_contest_ip(contest, principal, client_ip, now)
-    if not contest.public_standings and not (
+    if not (
         principal is not None
         and (principal.is_administrator or await is_entrant(db, principal, contest.key))
     ):

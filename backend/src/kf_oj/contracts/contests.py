@@ -3,13 +3,16 @@ from json import dumps
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import AwareDatetime, ConfigDict, Field, field_validator, model_validator
+from pydantic import AwareDatetime, ConfigDict, Field, SecretStr, field_validator, model_validator
 
+from kf_oj.contracts.identity import PublicProfile
 from kf_oj.contracts.judging import Verdict, WireModel
 from kf_oj.contracts.submissions import PublicCaseResult, SubmissionSummary
 
 ContestKey = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,79}$")]
 ContestFormat = Literal["acm", "oi"]
+RegistrationMode = Literal["open", "password", "contest_accounts_only"]
+ContestPassword = Annotated[SecretStr, Field(min_length=1, max_length=128)]
 
 
 class Standing(WireModel):
@@ -80,6 +83,7 @@ class ContestSettings(WireModel):
     public_standings: bool = True
     allow_upsolving: bool = True
     allowed_ip_cidrs: tuple[str, ...] = ()
+    registration_mode: RegistrationMode = "open"
 
     @field_validator("allowed_ip_cidrs")
     @classmethod
@@ -131,6 +135,55 @@ class ContestRegistration(WireModel):
     confirmed: bool
 
 
+class ConfirmContestRegistration(WireModel):
+    password: ContestPassword | None = None
+
+
+class ContestRegistrant(PublicProfile):
+    temporary: bool
+    registered_at: AwareDatetime | None
+
+
+class ContestRegistrations(WireModel):
+    items: tuple[ContestRegistrant, ...]
+    total: int
+
+
+class GenerateContestAccounts(WireModel):
+    prefix: Annotated[str, Field(pattern=r"^[a-z0-9_]{1,23}$")]
+    count: Annotated[int, Field(strict=True, ge=1, le=200)]
+    start: Annotated[int, Field(strict=True, ge=0, le=999999999)] = 1
+    width: Annotated[int, Field(strict=True, ge=0, le=23)] = 0
+    password_strategy: Literal["random", "default"] = "random"
+    expires_at: AwareDatetime | None = None
+
+    @model_validator(mode="after")
+    def valid_usernames(self):
+        if (
+            len(self.username(self.start)) < 3
+            or len(self.username(self.start + self.count - 1)) > 24
+        ):
+            raise ValueError("generated username outside policy")
+        return self
+
+    def username(self, number: int) -> str:
+        return self.prefix + str(number).zfill(self.width)
+
+
+class ContestAccountCredential(WireModel):
+    username: str
+    initial_password: str = Field(repr=False)
+
+
+class ContestAccountBatch(WireModel):
+    expires_at: AwareDatetime
+    accounts: tuple[ContestAccountCredential, ...]
+
+
+class DisabledContestAccounts(WireModel):
+    disabled: int
+
+
 class ContestProblemSelection(WireModel):
     version_ids: Annotated[tuple[UUID, ...], Field(max_length=24)]
 
@@ -143,6 +196,7 @@ class ContestProblemSelection(WireModel):
 
 class PublishContest(ContestScheduleFields, ContestProblemSelection):
     version_ids: Annotated[tuple[UUID, ...], Field(max_length=24)] = ()
+    password: ContestPassword | None = None
 
 
 class ContestEditorPolicy(ContestProblemSelection, ContestSettings):
@@ -151,7 +205,12 @@ class ContestEditorPolicy(ContestProblemSelection, ContestSettings):
     discussion_disabled: bool = True
 
 
+class UpdateContestEditorPolicy(ContestEditorPolicy):
+    password: ContestPassword | None = None
+
+
 class ContestPolicyDetail(ContestEditorPolicy):
+    password: str | None = Field(repr=False)
     titles: dict[UUID, str]
 
 

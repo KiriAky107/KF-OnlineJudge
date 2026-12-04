@@ -1,22 +1,32 @@
 """Publish contest windows and allow authenticated accounts to confirm participation."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from hmac import compare_digest
 from uuid import UUID
 
-from sqlalchemy import delete, select
+from pydantic import SecretStr
+from sqlalchemy import delete, func, select, true
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import async_sessionmaker
+from sqlalchemy.orm import undefer
 
 from kf_oj.contracts.contests import (
+    ContestAccountBatch,
     ContestEditorPolicy,
     ContestPolicyDetail,
+    ContestRegistrant,
+    ContestRegistrations,
     ContestSchedule,
     ContestSettings,
     ContestUnfreeze,
+    DisabledContestAccounts,
+    GenerateContestAccounts,
     PublishContest,
+    UpdateContestEditorPolicy,
 )
 from kf_oj.contracts.contests import ContestEditorProblem as PublicEditorProblem
 from kf_oj.contracts.problems import ProblemDetail
+from kf_oj.core.secret_cipher import SecretCipher
 from kf_oj.modules.contests.models import ContestEditorProblem, ContestEntrant, ScheduledContest
 from kf_oj.modules.contests.public import (
     ContestAccessDenied,
@@ -31,7 +41,11 @@ from kf_oj.modules.contests.standings import (
     problem_progress,
     require_standings_access,
 )
-from kf_oj.modules.identity.public import AdministrationPort, Principal
+from kf_oj.modules.identity.public import (
+    ContestAccountPort,
+    Principal,
+    contest_account_profiles,
+)
 from kf_oj.modules.problems.public import ProblemUnavailable, editor_problem_titles, problem_detail
 from kf_oj.modules.submissions.public import contest_submission_page
 
@@ -45,9 +59,15 @@ class ScheduleConflict(ValueError):
 
 
 class ContestSchedules:
-    def __init__(self, sessions: async_sessionmaker, identity: AdministrationPort) -> None:
+    def __init__(
+        self,
+        sessions: async_sessionmaker,
+        identity: ContestAccountPort,
+        password_key: SecretStr | None,
+    ) -> None:
         self.sessions = sessions
         self.identity = identity
+        self.password_cipher = SecretCipher(password_key)
 
     async def list(self, status=None) -> tuple[ContestSchedule, ...]:
         async with self.sessions() as db:
@@ -74,11 +94,16 @@ class ContestSchedules:
             return ContestSchedule.model_validate(row, from_attributes=True)
 
     async def editor_policy(
-        self, principal: Principal, key: str, policy: ContestEditorPolicy | None = None
+        self, principal: Principal, key: str, policy: UpdateContestEditorPolicy | None = None
     ) -> ContestEditorPolicy:
         async with self.sessions.begin() as db:
+            contest = await db.get(
+                ScheduledContest,
+                key,
+                with_for_update=policy is not None,
+                options=(undefer(ScheduledContest.password_ciphertext),),
+            )
             await self.identity.require_administrator(db, principal)
-            contest = await db.get(ScheduledContest, key, with_for_update=policy is not None)
             if contest is None:
                 raise ScheduleUnavailable
             versions = await contest_versions(db, key)
@@ -99,6 +124,24 @@ class ContestSchedules:
                     raise ScheduleConflict(
                         "contest scoring and freeze are fixed once the contest starts"
                     )
+                mode = updates.get("registration_mode", contest.registration_mode)
+                if mode == "contest_accounts_only" and mode != contest.registration_mode:
+                    accounts = contest_account_profiles()
+                    other_entrants = (
+                        select(ContestEntrant.account_id)
+                        .join(accounts, accounts.c.id == ContestEntrant.account_id)
+                        .where(
+                            ContestEntrant.contest_key == key,
+                            accounts.c.contest_temp_key.is_distinct_from(key),
+                        )
+                    )
+                    if await db.scalar(select(other_entrants.exists())):
+                        raise ScheduleConflict("contest_has_regular_registrants")
+                contest.password_ciphertext = self._password_ciphertext(
+                    mode,
+                    policy.password,
+                    contest.password_ciphertext,
+                )
                 for name, value in updates.items():
                     setattr(contest, name, value)
                 contest.semantic_completion_enabled = policy.semantic_completion_enabled
@@ -115,8 +158,20 @@ class ContestSchedules:
                 return values
             return ContestPolicyDetail(
                 **values.model_dump(),
+                password=self.password_cipher.decrypt(contest.password_ciphertext.encode())
+                if contest.password_ciphertext is not None
+                else None,
                 titles=await editor_problem_titles(db, versions, contest=True),
             )
+
+    def _password_ciphertext(self, mode, password, existing=None) -> str | None:
+        if mode != "password":
+            return None
+        if password is not None:
+            return self.password_cipher.encrypt(password).decode()
+        if existing is None:
+            raise ScheduleConflict("contest_password_required")
+        return existing
 
     @staticmethod
     async def _set_problems(db, key, versions):
@@ -184,11 +239,12 @@ class ContestSchedules:
                 raise ScheduleConflict("contest key is reserved")
             if body.ends_at <= datetime.now(UTC):
                 raise ScheduleConflict("contest has already ended")
-            values = body.model_dump(exclude={"version_ids", "contest_format"})
+            values = body.model_dump(exclude={"version_ids", "contest_format", "password"})
+            ciphertext = self._password_ciphertext(body.registration_mode, body.password)
             values["title"] = body.title.strip()
             created = await db.scalar(
                 insert(ScheduledContest)
-                .values(**values)
+                .values(**values, password_ciphertext=ciphertext)
                 .on_conflict_do_nothing()
                 .returning(ScheduledContest.key)
             )
@@ -199,13 +255,24 @@ class ContestSchedules:
             return ContestSchedule.model_validate(values)
 
     async def registration(
-        self, principal: Principal, key: str, *, confirm=False, client_ip: str | None = None
+        self,
+        principal: Principal,
+        key: str,
+        *,
+        confirm=False,
+        client_ip: str | None = None,
+        password: SecretStr | None = None,
     ) -> bool:
         async with self.sessions.begin() as db:
-            await self.identity.require_active_session(db, principal)
-            contest = await db.get(ScheduledContest, key)
+            contest = await db.get(
+                ScheduledContest,
+                key,
+                with_for_update={"read": True} if confirm else None,
+                options=(undefer(ScheduledContest.password_ciphertext),) if confirm else None,
+            )
             if contest is None:
                 raise ScheduleUnavailable
+            await self.identity.require_active_session(db, principal)
             now = datetime.now(UTC)
             if confirm:
                 require_contest_ip(contest, principal, client_ip, now)
@@ -213,14 +280,97 @@ class ContestSchedules:
                 return True
             if not confirm:
                 return False
+            if contest.registration_mode == "contest_accounts_only":
+                raise ContestAccessDenied("contest_accounts_only")
             if contest.ends_at <= now:
                 raise ScheduleConflict("contest has already ended")
+            if contest.registration_mode == "password":
+                if password is None or not compare_digest(
+                    password.get_secret_value().encode(),
+                    self.password_cipher.decrypt(contest.password_ciphertext.encode()).encode(),
+                ):
+                    raise ContestAccessDenied("contest_password_incorrect")
             await db.execute(
                 insert(ContestEntrant)
                 .values(account_id=principal.account_id, contest_key=key)
                 .on_conflict_do_nothing()
             )
             return True
+
+    async def registrations(self, key: str, offset: int, limit: int) -> ContestRegistrations:
+        async with self.sessions() as db:
+            await self._contest(db, key)
+            entrants = (
+                select(ContestEntrant.account_id, ContestEntrant.registered_at)
+                .where(ContestEntrant.contest_key == key)
+                .cte()
+            )
+            accounts = contest_account_profiles()
+            page = (
+                select(
+                    accounts.c.username,
+                    accounts.c.nickname,
+                    accounts.c.avatar_id,
+                    accounts.c.contest_temp_key.is_not(None).label("temporary"),
+                    entrants.c.registered_at,
+                )
+                .join_from(entrants, accounts, accounts.c.id == entrants.c.account_id)
+                .order_by(entrants.c.registered_at.desc().nulls_last(), accounts.c.username)
+                .offset(offset)
+                .limit(limit)
+                .subquery()
+            )
+            total = select(func.count().label("total")).select_from(entrants).subquery()
+            rows = (
+                (
+                    await db.execute(
+                        select(total.c.total, page)
+                        .outerjoin_from(total, page, true())
+                        .order_by(page.c.registered_at.desc().nulls_last(), page.c.username)
+                    )
+                )
+                .mappings()
+                .all()
+            )
+            return ContestRegistrations(
+                total=rows[0]["total"],
+                items=tuple(
+                    ContestRegistrant.model_validate({name: row[name] for name in page.c.keys()})
+                    for row in rows
+                    if row["username"] is not None
+                ),
+            )
+
+    async def generate_temp_accounts(
+        self,
+        principal: Principal,
+        key: str,
+        body: GenerateContestAccounts,
+    ) -> ContestAccountBatch:
+        async with self.sessions.begin() as db:
+            contest = await self._contest(db, key, lock=True)
+            expires_at = body.expires_at or contest.ends_at + timedelta(hours=24)
+            if expires_at <= datetime.now(UTC):
+                raise ScheduleConflict("contest_account_expiry_must_be_future")
+            accounts = await self.identity.create_contest_accounts(
+                db, principal, key, expires_at, body
+            )
+            await db.execute(
+                insert(ContestEntrant),
+                [{"contest_key": key, "account_id": account_id} for account_id, _ in accounts],
+            )
+            return ContestAccountBatch(
+                expires_at=expires_at,
+                accounts=tuple(credential for _, credential in accounts),
+            )
+
+    async def disable_temp_accounts(
+        self, principal: Principal, key: str
+    ) -> DisabledContestAccounts:
+        async with self.sessions.begin() as db:
+            await self._contest(db, key, lock=True)
+            disabled = await self.identity.disable_contest_accounts(db, principal, key)
+            return DisabledContestAccounts(disabled=disabled)
 
     async def standings(self, key, principal, client_ip, *, live):
         async with self.sessions() as db:

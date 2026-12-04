@@ -243,6 +243,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/contests/{key}/temp-accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Generate Temp Accounts */
+        post: operations["generate_temp_accounts_api_v1_admin_contests__key__temp_accounts_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/contests/{key}/temp-accounts/disable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Disable Temp Accounts */
+        post: operations["disable_temp_accounts_api_v1_admin_contests__key__temp_accounts_disable_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/judge-status": {
         parameters: {
             query?: never;
@@ -1266,6 +1300,23 @@ export interface paths {
         get: operations["registration_api_v1_contests__key__registration_get"];
         /** Confirm */
         put: operations["confirm_api_v1_contests__key__registration_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/contests/{key}/registrations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Registrations */
+        get: operations["registrations_api_v1_contests__key__registrations_get"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -3822,6 +3873,11 @@ export interface components {
              */
             submission_id: string;
         };
+        /** ConfirmContestRegistration */
+        ConfirmContestRegistration: {
+            /** Password */
+            password?: string | null;
+        };
         /** ConfirmPersonalMistake */
         ConfirmPersonalMistake: {
             /**
@@ -3867,6 +3923,23 @@ export interface components {
              * @constant
              */
             confirmed: true;
+        };
+        /** ContestAccountBatch */
+        ContestAccountBatch: {
+            /** Accounts */
+            accounts: components["schemas"]["ContestAccountCredential"][];
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+        };
+        /** ContestAccountCredential */
+        ContestAccountCredential: {
+            /** Initial Password */
+            initial_password: string;
+            /** Username */
+            username: string;
         };
         /** ContestAgentAccess */
         ContestAgentAccess: {
@@ -3941,6 +4014,12 @@ export interface components {
              * @description New contests default to true.
              */
             public_standings?: boolean;
+            /**
+             * Registration Mode
+             * @description New contests default to "open".
+             * @enum {string}
+             */
+            registration_mode?: "open" | "password" | "contest_accounts_only";
             /** Semantic Completion Enabled */
             semantic_completion_enabled: boolean;
             /** Version Ids */
@@ -4008,11 +4087,19 @@ export interface components {
              * @enum {string}
              */
             oi_scoring_mode?: "best" | "last";
+            /** Password */
+            password: string | null;
             /**
              * Public Standings
              * @description New contests default to true.
              */
             public_standings?: boolean;
+            /**
+             * Registration Mode
+             * @description New contests default to "open".
+             * @enum {string}
+             */
+            registration_mode?: "open" | "password" | "contest_accounts_only";
             /** Semantic Completion Enabled */
             semantic_completion_enabled: boolean;
             /** Titles */
@@ -4056,10 +4143,32 @@ export interface components {
             /** Rating */
             rating: number | null;
         };
+        /** ContestRegistrant */
+        ContestRegistrant: {
+            /** Avatar Id */
+            avatar_id?: string | null;
+            /** Nickname */
+            nickname: string | null;
+            /** Registered At */
+            registered_at: string | null;
+            /** Signature */
+            signature?: string | null;
+            /** Temporary */
+            temporary: boolean;
+            /** Username */
+            username: string;
+        };
         /** ContestRegistration */
         ContestRegistration: {
             /** Confirmed */
             confirmed: boolean;
+        };
+        /** ContestRegistrations */
+        ContestRegistrations: {
+            /** Items */
+            items: components["schemas"]["ContestRegistrant"][];
+            /** Total */
+            total: number;
         };
         /** ContestResolver */
         ContestResolver: {
@@ -4143,6 +4252,12 @@ export interface components {
              * @description New contests default to true.
              */
             public_standings?: boolean;
+            /**
+             * Registration Mode
+             * @description New contests default to "open".
+             * @enum {string}
+             */
+            registration_mode?: "open" | "password" | "contest_accounts_only";
             /**
              * Semantic Completion Enabled
              * @default true
@@ -4737,6 +4852,11 @@ export interface components {
             /** Reason */
             reason: string;
         };
+        /** DisabledContestAccounts */
+        DisabledContestAccounts: {
+            /** Disabled */
+            disabled: number;
+        };
         /** DiscussionComment */
         DiscussionComment: {
             /**
@@ -5037,6 +5157,31 @@ export interface components {
             /** Prefix */
             prefix: string;
             /** Start */
+            start: number;
+            /**
+             * Width
+             * @default 0
+             */
+            width: number;
+        };
+        /** GenerateContestAccounts */
+        GenerateContestAccounts: {
+            /** Count */
+            count: number;
+            /** Expires At */
+            expires_at?: string | null;
+            /**
+             * Password Strategy
+             * @default random
+             * @enum {string}
+             */
+            password_strategy: "random" | "default";
+            /** Prefix */
+            prefix: string;
+            /**
+             * Start
+             * @default 1
+             */
             start: number;
             /**
              * Width
@@ -5677,6 +5822,8 @@ export interface components {
         ManagedAccount: {
             /** Avatar Id */
             avatar_id?: string | null;
+            /** Contest Temp Key */
+            contest_temp_key: string | null;
             /** Disabled */
             disabled: boolean;
             /** Email */
@@ -6693,11 +6840,19 @@ export interface components {
              * @enum {string}
              */
             oi_scoring_mode?: "best" | "last";
+            /** Password */
+            password?: string | null;
             /**
              * Public Standings
              * @description New contests default to true.
              */
             public_standings?: boolean;
+            /**
+             * Registration Mode
+             * @description New contests default to "open".
+             * @enum {string}
+             */
+            registration_mode?: "open" | "password" | "contest_accounts_only";
             /**
              * Semantic Completion Enabled
              * @default true
@@ -8488,6 +8643,68 @@ export interface components {
             finding: components["schemas"]["UbsanFinding"] | null;
             verdict: components["schemas"]["Verdict"];
         };
+        /** UpdateContestEditorPolicy */
+        UpdateContestEditorPolicy: {
+            /**
+             * Agent Disabled
+             * @default true
+             */
+            agent_disabled: boolean;
+            /**
+             * Allow Upsolving
+             * @description New contests default to true.
+             */
+            allow_upsolving?: boolean;
+            /**
+             * Allowed Ip Cidrs
+             * @description New contests default to [].
+             */
+            allowed_ip_cidrs?: string[];
+            /**
+             * Discussion Disabled
+             * @default true
+             */
+            discussion_disabled: boolean;
+            /**
+             * Format
+             * @description New contests default to "acm".
+             * @enum {string}
+             */
+            format?: "acm" | "oi";
+            /**
+             * Freeze Minutes
+             * @description New contests default to 0.
+             */
+            freeze_minutes?: number;
+            /**
+             * Is Rated
+             * @description New contests default to false.
+             */
+            is_rated?: boolean;
+            /**
+             * Oi Scoring Mode
+             * @description New contests default to "best".
+             * @enum {string}
+             */
+            oi_scoring_mode?: "best" | "last";
+            /** Password */
+            password?: string | null;
+            /**
+             * Public Standings
+             * @description New contests default to true.
+             */
+            public_standings?: boolean;
+            /**
+             * Registration Mode
+             * @description New contests default to "open".
+             * @enum {string}
+             */
+            registration_mode?: "open" | "password" | "contest_accounts_only";
+            /** Semantic Completion Enabled */
+            semantic_completion_enabled: boolean;
+            /** Version Ids */
+            version_ids: string[];
+        };
         /** UpdateNickname */
         UpdateNickname: {
             /** Nickname */
@@ -9236,7 +9453,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ContestEditorPolicy"];
+                "application/json": components["schemas"]["UpdateContestEditorPolicy"];
             };
         };
         responses: {
@@ -9280,6 +9497,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ContestSettlement"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    generate_temp_accounts_api_v1_admin_contests__key__temp_accounts_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GenerateContestAccounts"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContestAccountBatch"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    disable_temp_accounts_api_v1_admin_contests__key__temp_accounts_disable_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DisabledContestAccounts"];
                 };
             };
             /** @description Validation Error */
@@ -11483,7 +11766,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ConfirmContestRegistration"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -11500,6 +11787,40 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    registrations_api_v1_contests__key__registrations_get: {
+        parameters: {
+            query?: {
+                offset?: number;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContestRegistrations"];
+                };
             };
             /** @description Validation Error */
             422: {
