@@ -414,6 +414,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/official-trainings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Managed Official Trainings */
+        get: operations["managed_official_trainings_api_v1_admin_official_trainings_get"];
+        put?: never;
+        /** Create Official Training */
+        post: operations["create_official_training_api_v1_admin_official_trainings_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/official-trainings/{training_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Managed Official Training */
+        get: operations["managed_official_training_api_v1_admin_official_trainings__training_id__get"];
+        /** Edit Official Training */
+        put: operations["edit_official_training_api_v1_admin_official_trainings__training_id__put"];
+        post?: never;
+        /** Delete Official Training */
+        delete: operations["delete_official_training_api_v1_admin_official_trainings__training_id__delete"];
+        options?: never;
+        head?: never;
+        /** Set Official Training Status */
+        patch: operations["set_official_training_status_api_v1_admin_official_trainings__training_id__patch"];
+        trace?: never;
+    };
     "/api/v1/admin/overview": {
         parameters: {
             query?: never;
@@ -2964,6 +3002,41 @@ export interface paths {
         /** Team Trainings */
         get: operations["team_trainings_api_v1_teams__team_id__trainings_get"];
         put?: never;
+        /** Create Team Training */
+        post: operations["create_team_training_api_v1_teams__team_id__trainings_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{team_id}/trainings/manage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Managed Team Trainings */
+        get: operations["managed_team_trainings_api_v1_teams__team_id__trainings_manage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/teams/{team_id}/trainings/manage/{training_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Managed Team Training */
+        get: operations["managed_team_training_api_v1_teams__team_id__trainings_manage__training_id__get"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -2980,12 +3053,14 @@ export interface paths {
         };
         /** Team Training Detail */
         get: operations["team_training_detail_api_v1_teams__team_id__trainings__training_id__get"];
-        put?: never;
+        /** Edit Team Training */
+        put: operations["edit_team_training_api_v1_teams__team_id__trainings__training_id__put"];
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /** Set Team Training Status */
+        patch: operations["set_team_training_status_api_v1_teams__team_id__trainings__training_id__patch"];
         trace?: never;
     };
     "/api/v1/teams/{team_id}/trainings/{training_id}/review": {
@@ -5168,6 +5243,41 @@ export interface components {
             /** Revision */
             revision: number;
         };
+        /** EditOfficialTraining */
+        EditOfficialTraining: {
+            /**
+             * Category
+             * @default
+             */
+            category: string;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /** Difficulty */
+            difficulty?: ("easy" | "medium" | "hard") | null;
+            /** Problem Version Ids */
+            problem_version_ids: string[];
+            /** Published */
+            published: boolean;
+            /** Title */
+            title: string;
+        };
+        /** EditTrainingPublication */
+        EditTrainingPublication: {
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /** Problem Version Ids */
+            problem_version_ids: string[];
+            /** Published */
+            published: boolean;
+            /** Title */
+            title: string;
+        };
         /** EditorCompletion */
         EditorCompletion: {
             /** Kind */
@@ -5965,6 +6075,95 @@ export interface components {
             items: components["schemas"]["ManagedAccount"][];
             /** Next Offset */
             next_offset: number | null;
+        };
+        /** ManagedTrainingDetail */
+        ManagedTrainingDetail: {
+            /** Category */
+            category: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Description */
+            description: string;
+            /** Difficulty */
+            difficulty: ("easy" | "medium" | "hard") | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Item Count */
+            item_count: number;
+            /** Items */
+            items: components["schemas"]["ManagedTrainingItem"][];
+            /** Published */
+            published: boolean;
+            /** Published At */
+            published_at?: string | null;
+            /** Title */
+            title: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** ManagedTrainingItem */
+        ManagedTrainingItem: {
+            /** Difficulty */
+            difficulty?: ("easy" | "medium" | "hard") | null;
+            /** Position */
+            position: number;
+            /** Problem Version Id */
+            problem_version_id?: string | null;
+            /**
+             * Selected Version Id
+             * Format: uuid
+             */
+            selected_version_id: string;
+            /** Slug */
+            slug: string | null;
+            /** Title */
+            title?: string | null;
+        };
+        /** ManagedTrainingPage */
+        ManagedTrainingPage: {
+            /** Items */
+            items: components["schemas"]["ManagedTrainingSummary"][];
+            /** Next Offset */
+            next_offset: number | null;
+        };
+        /** ManagedTrainingSummary */
+        ManagedTrainingSummary: {
+            /** Category */
+            category: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Difficulty */
+            difficulty: ("easy" | "medium" | "hard") | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Item Count */
+            item_count: number;
+            /** Published */
+            published: boolean;
+            /** Published At */
+            published_at?: string | null;
+            /** Title */
+            title: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
         };
         /** MistakePractice */
         MistakePractice: {
@@ -8655,11 +8854,20 @@ export interface components {
         };
         /** TrainingPublicationDetail */
         TrainingPublicationDetail: {
+            /** Category */
+            category?: string | null;
             /**
              * Created At
              * Format: date-time
              */
             created_at: string;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /** Difficulty */
+            difficulty?: ("easy" | "medium" | "hard") | null;
             /**
              * Id
              * Format: uuid
@@ -8675,6 +8883,8 @@ export interface components {
              * @enum {string}
              */
             max_hint_level: "L0" | "L1" | "L2" | "L3";
+            /** Published At */
+            published_at?: string | null;
             /** Title */
             title: string;
         };
@@ -8699,6 +8909,11 @@ export interface components {
              */
             truncated: boolean;
         };
+        /** TrainingPublicationStatus */
+        TrainingPublicationStatus: {
+            /** Published */
+            published: boolean;
+        };
         /** TrainingPublicationSummary */
         TrainingPublicationSummary: {
             /**
@@ -8713,6 +8928,8 @@ export interface components {
             id: string;
             /** Item Count */
             item_count: number;
+            /** Published At */
+            published_at?: string | null;
             /** Title */
             title: string;
         };
@@ -10047,6 +10264,198 @@ export interface operations {
             };
             /** @description Administrator, trusted origin and session CSRF token required */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    managed_official_trainings_api_v1_admin_official_trainings_get: {
+        parameters: {
+            query?: {
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManagedTrainingPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_official_training_api_v1_admin_official_trainings_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EditOfficialTraining"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManagedTrainingDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    managed_official_training_api_v1_admin_official_trainings__training_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                training_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManagedTrainingDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    edit_official_training_api_v1_admin_official_trainings__training_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                training_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EditOfficialTraining"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManagedTrainingDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_official_training_api_v1_admin_official_trainings__training_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                training_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_official_training_status_api_v1_admin_official_trainings__training_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                training_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrainingPublicationStatus"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -15928,6 +16337,106 @@ export interface operations {
             };
         };
     };
+    create_team_training_api_v1_teams__team_id__trainings_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EditTrainingPublication"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManagedTrainingDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    managed_team_trainings_api_v1_teams__team_id__trainings_manage_get: {
+        parameters: {
+            query?: {
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManagedTrainingPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    managed_team_training_api_v1_teams__team_id__trainings_manage__training_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+                training_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManagedTrainingDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     team_training_detail_api_v1_teams__team_id__trainings__training_id__get: {
         parameters: {
             query?: never;
@@ -15948,6 +16457,76 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["TrainingPublicationDetail"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    edit_team_training_api_v1_teams__team_id__trainings__training_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+                training_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EditTrainingPublication"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManagedTrainingDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_team_training_status_api_v1_teams__team_id__trainings__training_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+                training_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrainingPublicationStatus"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

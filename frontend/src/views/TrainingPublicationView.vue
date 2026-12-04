@@ -10,6 +10,7 @@ import { ApiError, csrfHeaders, errorText, unwrap } from '../api/transport'
 import DifficultyTag from '../components/DifficultyTag.vue'
 import PageHeading from '../components/PageHeading.vue'
 import PanelCard from '../components/PanelCard.vue'
+import StatementMarkdown from '../components/StatementMarkdown.vue'
 import { useSession } from '../composables/useSession'
 import { trainingDifficultyLabels } from '../lib/trainingSetChat'
 
@@ -221,6 +222,18 @@ onBeforeUnmount(() => {
       </el-button>
       <LoginPrompt v-else-if="allAvailable">{{ t('登录后开始') }}</LoginPrompt>
     </PageHeading>
+    <PanelCard
+      v-if="training.description || training.category || training.difficulty"
+      :title="t('训练简介')"
+    >
+      <div v-if="training.category || training.difficulty" class="publication-metadata">
+        <el-tag v-if="training.category">{{ training.category }}</el-tag>
+        <el-tag v-if="training.difficulty" type="info">
+          {{ trainingDifficultyLabels[training.difficulty] }}
+        </el-tag>
+      </div>
+      <StatementMarkdown v-if="training.description" :source="training.description" />
+    </PanelCard>
     <p v-if="teamId" class="muted">{{ t('队长可查看本队成员按题汇总的做题卡点及讲评提纲。') }}</p>
     <section
       class="panel publication-exercises"
@@ -269,6 +282,11 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.publication-metadata {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 8px;
+}
 .publication-exercises {
   padding: 1.1rem 1.35rem;
 }

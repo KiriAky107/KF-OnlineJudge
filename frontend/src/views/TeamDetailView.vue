@@ -11,6 +11,7 @@ import type { components } from '../api/generated/schema'
 import { assertResponse, csrfHeaders, errorText, unwrap } from '../api/transport'
 import PageHeading from '../components/PageHeading.vue'
 import PanelCard from '../components/PanelCard.vue'
+import TeamTrainings from '../components/TeamTrainings.vue'
 import { useSession } from '../composables/useSession'
 
 type Role = components['schemas']['TeamMembershipView']['role']
@@ -24,7 +25,7 @@ const team = ref<components['schemas']['TeamView']>()
 const role = ref<Role>()
 const pending = ref<Members>()
 const members = ref<Members>()
-const trainingPage = ref<components['schemas']['TrainingPublicationPage']>()
+const tab = ref('trainings')
 const offsets = ref({ pending: 0, member: 0 })
 const loading = ref(false)
 const changing = ref(false)
@@ -43,12 +44,6 @@ async function read(signal: AbortSignal) {
   if (signal.aborted) return
   team.value = profile
   role.value = membership?.role
-  trainingPage.value = undefined
-  if (membership?.role === 'member' || membership?.role === 'captain') {
-    const page = unwrap(await api.GET('/api/v1/teams/{team_id}/trainings', { params, signal }))
-    if (!signal.aborted) trainingPage.value = page
-  }
-  if (signal.aborted) return
   if (membership?.role !== 'captain') {
     pending.value = undefined
     members.value = undefined
@@ -77,7 +72,7 @@ async function load() {
   role.value = undefined
   pending.value = undefined
   members.value = undefined
-  trainingPage.value = undefined
+  tab.value = 'trainings'
   offsets.value = { pending: 0, member: 0 }
   changing.value = false
   loading.value = true
@@ -180,101 +175,96 @@ onBeforeUnmount(() => request.abort())
       <el-tag v-else-if="role === 'captain'">{{ t('队长') }}</el-tag>
     </PanelCard>
 
-    <PanelCard v-if="trainingPage" :title="t('团队训练')">
-      <p v-if="!trainingPage.items.length" class="muted">{{ t('暂无已发布的团队训练') }}</p>
-      <ul v-else class="roster">
-        <li v-for="training in trainingPage.items" :key="training.id">
-          <RouterLink :to="{ name: 'team-training-detail', params: { teamId, id: training.id } }">
-            {{ training.title }}
-          </RouterLink>
-          <span class="muted">{{ t('{0} 道题', training.item_count) }}</span>
-        </li>
-      </ul>
-      <p v-if="trainingPage.truncated" class="muted">{{ t('当前显示最近发布的 50 份训练。') }}</p>
-    </PanelCard>
-
-    <template v-if="role === 'captain'">
-      <PanelCard v-if="pending" :title="t('加入申请')">
-        <p v-if="!pending.items.length" class="muted">{{ t('暂无待审核申请') }}</p>
-        <ul v-else class="roster">
-          <li v-for="applicant in pending.items" :key="applicant.account_id">
-            <span
-              ><AccountName :username="applicant.username" :nickname="applicant.nickname"
-            /></span>
-            <div class="roster-actions">
-              <el-button
-                size="small"
-                :disabled="changing"
-                @click="moderate(applicant.account_id, 'remove')"
-              >
-                {{ t('拒绝') }}
-              </el-button>
-              <el-button
-                size="small"
-                type="primary"
-                :disabled="changing"
-                @click="moderate(applicant.account_id, 'approve')"
-              >
-                {{ t('通过') }}
-              </el-button>
-            </div>
-          </li>
-        </ul>
-        <div v-if="offsets.pending || pending.next_offset !== null" class="roster-pages">
-          <el-button
-            size="small"
-            :disabled="!offsets.pending || changing"
-            @click="showPage('pending', offsets.pending - 50)"
-          >
-            {{ t('上一页') }}
-          </el-button>
-          <el-button
-            v-if="pending.next_offset !== null"
-            size="small"
-            :disabled="changing"
-            @click="showPage('pending', pending.next_offset)"
-          >
-            {{ t('下一页') }}
-          </el-button>
-        </div>
-      </PanelCard>
-      <PanelCard v-if="members" :title="t('成员管理')">
-        <p v-if="!members.items.length" class="muted">{{ t('暂无其他成员') }}</p>
-        <ul v-else class="roster">
-          <li v-for="member in members.items" :key="member.account_id">
-            <span><AccountName :username="member.username" :nickname="member.nickname" /></span>
+    <el-tabs v-if="role === 'captain' || role === 'member'" v-model="tab" class="team-tabs">
+      <el-tab-pane :label="t('团队训练')" name="trainings">
+        <TeamTrainings :key="teamId" :team-id="teamId" :captain="role === 'captain'" />
+      </el-tab-pane>
+      <el-tab-pane v-if="role === 'captain'" :label="t('成员管理')" name="members" lazy>
+        <PanelCard v-if="pending" :title="t('加入申请')">
+          <p v-if="!pending.items.length" class="muted">{{ t('暂无待审核申请') }}</p>
+          <ul v-else class="roster">
+            <li v-for="applicant in pending.items" :key="applicant.account_id">
+              <span
+                ><AccountName :username="applicant.username" :nickname="applicant.nickname"
+              /></span>
+              <div class="roster-actions">
+                <el-button
+                  size="small"
+                  :disabled="changing"
+                  @click="moderate(applicant.account_id, 'remove')"
+                >
+                  {{ t('拒绝') }}
+                </el-button>
+                <el-button
+                  size="small"
+                  type="primary"
+                  :disabled="changing"
+                  @click="moderate(applicant.account_id, 'approve')"
+                >
+                  {{ t('通过') }}
+                </el-button>
+              </div>
+            </li>
+          </ul>
+          <div v-if="offsets.pending || pending.next_offset !== null" class="roster-pages">
             <el-button
               size="small"
-              :disabled="changing"
-              @click="moderate(member.account_id, 'remove')"
+              :disabled="!offsets.pending || changing"
+              @click="showPage('pending', offsets.pending - 50)"
             >
-              {{ t('移除成员') }}
+              {{ t('上一页') }}
             </el-button>
-          </li>
-        </ul>
-        <div v-if="offsets.member || members.next_offset !== null" class="roster-pages">
-          <el-button
-            size="small"
-            :disabled="!offsets.member || changing"
-            @click="showPage('member', offsets.member - 50)"
-          >
-            {{ t('上一页') }}
-          </el-button>
-          <el-button
-            v-if="members.next_offset !== null"
-            size="small"
-            :disabled="changing"
-            @click="showPage('member', members.next_offset)"
-          >
-            {{ t('下一页') }}
-          </el-button>
-        </div>
-      </PanelCard>
-    </template>
+            <el-button
+              v-if="pending.next_offset !== null"
+              size="small"
+              :disabled="changing"
+              @click="showPage('pending', pending.next_offset)"
+            >
+              {{ t('下一页') }}
+            </el-button>
+          </div>
+        </PanelCard>
+        <PanelCard v-if="members" :title="t('成员管理')">
+          <p v-if="!members.items.length" class="muted">{{ t('暂无其他成员') }}</p>
+          <ul v-else class="roster">
+            <li v-for="member in members.items" :key="member.account_id">
+              <span><AccountName :username="member.username" :nickname="member.nickname" /></span>
+              <el-button
+                size="small"
+                :disabled="changing"
+                @click="moderate(member.account_id, 'remove')"
+              >
+                {{ t('移除成员') }}
+              </el-button>
+            </li>
+          </ul>
+          <div v-if="offsets.member || members.next_offset !== null" class="roster-pages">
+            <el-button
+              size="small"
+              :disabled="!offsets.member || changing"
+              @click="showPage('member', offsets.member - 50)"
+            >
+              {{ t('上一页') }}
+            </el-button>
+            <el-button
+              v-if="members.next_offset !== null"
+              size="small"
+              :disabled="changing"
+              @click="showPage('member', members.next_offset)"
+            >
+              {{ t('下一页') }}
+            </el-button>
+          </div>
+        </PanelCard>
+      </el-tab-pane>
+    </el-tabs>
   </template>
 </template>
 
 <style scoped>
+.team-tabs {
+  margin-top: 16px;
+}
 .team-description {
   white-space: pre-wrap;
   overflow-wrap: anywhere;

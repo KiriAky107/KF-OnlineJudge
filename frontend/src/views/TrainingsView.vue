@@ -241,7 +241,9 @@ onBeforeUnmount(() => {
             </th>
             <td>{{ plan.item_count }}</td>
             <td>
-              <time :datetime="plan.created_at">{{ displayTime(plan.created_at) }}</time>
+              <time :datetime="plan.published_at ?? plan.created_at">
+                {{ displayTime(plan.published_at ?? plan.created_at) }}
+              </time>
             </td>
           </tr>
         </tbody>

@@ -33,6 +33,7 @@ from kf_oj.api.v1.skill_publications import router as skill_publication_router
 from kf_oj.api.v1.submissions import admin_router as admin_submission_router
 from kf_oj.api.v1.submissions import router as submission_router
 from kf_oj.api.v1.teams import router as team_router
+from kf_oj.api.v1.training_management import router as training_management_router
 from kf_oj.api.v1.worker_artifacts import router as worker_router
 from kf_oj.core.logging import configure_logging
 from kf_oj.core.settings import Settings
@@ -303,6 +304,7 @@ def create_app(
     app.include_router(admin_accounts_router, prefix="/api/v1")
     app.include_router(admin_mail_router, prefix="/api/v1")
     app.include_router(identity_router, prefix="/api/v1")
+    app.include_router(training_management_router, prefix="/api/v1")
     app.include_router(learning_router, prefix="/api/v1")
     app.include_router(admin_judge_router, prefix="/api/v1")
     app.include_router(admin_learning_router, prefix="/api/v1")

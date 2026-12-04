@@ -19,6 +19,7 @@ export const adminGroups = computed(() => [
     title: t('比赛与训练'),
     sections: [
       { id: 'contests', title: t('比赛管理'), icon: 'contests' },
+      { id: 'trainings', title: t('官方训练集'), icon: 'trainings' },
       { id: 'learning-observations', title: t('学习观察'), icon: 'rankings' },
     ],
   },

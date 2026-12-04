@@ -18,11 +18,17 @@ from kf_oj.contracts.learning import (
     CreateTraining,
     CreateTrainingFollowUp,
     Difficulty,
+    EditOfficialTraining,
+    EditTrainingPublication,
     FocusedTrainingSchedule,
     LearningEvidence,
     LearningOverview,
     LearningParameters,
     LearningRecommendations,
+    ManagedTrainingDetail,
+    ManagedTrainingItem,
+    ManagedTrainingPage,
+    ManagedTrainingSummary,
     PeriodicReviewSchedule,
     PersonalNotePage,
     PrerequisiteGap,
@@ -825,6 +831,7 @@ class LearningService:
             select(TrainingPublication.id).where(
                 TrainingPublication.source_plan_id == plan.id,
                 TrainingPublication.team_id.is_(None),
+                TrainingPublication.status == "published",
             )
         )
         publication_maximum = None
@@ -933,10 +940,12 @@ class LearningService:
         if plan is None:
             raise TrainingSourceUnavailable("source training unavailable")
         publication = await session.scalar(
-            select(TrainingPublication).where(
+            select(TrainingPublication)
+            .where(
                 TrainingPublication.source_plan_id == plan.id,
                 TrainingPublication.team_id == team_id,
             )
+            .with_for_update(read=True)
         )
         if publication is None:
             versions = tuple(
@@ -947,29 +956,39 @@ class LearningService:
                 )
             )
             await self._publication_problems(session, versions)
+            published_at = datetime.now(UTC)
             publication = TrainingPublication(
                 id=uuid4(),
                 source_plan_id=plan.id,
                 title=plan.title,
                 team_id=team_id,
+                created_at=published_at,
+                published_at=published_at,
                 max_hint_level=plan.max_hint_level,
             )
             session.add(publication)
             await session.flush()
-            session.add_all(
-                TrainingPublicationItemRow(
-                    training_id=publication.id, version_id=version, position=i
-                )
-                for i, version in enumerate(versions)
-            )
-            await session.flush()
+            await self._insert_publication_items(session, publication.id, versions)
+        if publication.status != "published":
+            raise LearningUnavailable("training publication is no longer published")
         return await self._publication_detail(session, publication)
+
+    @staticmethod
+    async def _insert_publication_items(session, training_id, versions):
+        session.add_all(
+            TrainingPublicationItemRow(training_id=training_id, version_id=version, position=i)
+            for i, version in enumerate(versions)
+        )
+        await session.flush()
 
     @staticmethod
     async def _publication_problems(session, version_ids: tuple[UUID, ...]):
         current = await problems.learning_selected(session, set(version_ids), current_only=False)
-        if not version_ids or any(
-            version not in current or not current[version].available for version in version_ids
+        if (
+            not version_ids
+            or len(current) != len(version_ids)
+            or len({problem.problem_id for problem in current.values()}) != len(version_ids)
+            or any(not problem.available for problem in current.values())
         ):
             raise LearningUnavailable("training includes unavailable problems")
         return current
@@ -1007,21 +1026,157 @@ class LearningService:
             id=training.id,
             title=training.title,
             created_at=training.created_at,
+            published_at=training.published_at
+            if training.published_at != training.created_at
+            else None,
             item_count=len(items),
             max_hint_level=training.max_hint_level,
+            description=training.description,
+            category=training.category,
+            difficulty=training.difficulty,
             items=tuple(items),
         )
 
     @staticmethod
-    async def _scoped_publication(session, training_id: UUID, team_id: UUID | None):
-        publication = await session.scalar(
-            select(TrainingPublication).where(
-                TrainingPublication.id == training_id, TrainingPublication.team_id == team_id
-            )
+    async def _scoped_publication(
+        session, training_id: UUID, team_id: UUID | None, *, manage=False, write=False
+    ):
+        query = select(TrainingPublication).where(
+            TrainingPublication.id == training_id,
+            TrainingPublication.team_id == team_id,
+            TrainingPublication.status != "deleted"
+            if manage
+            else TrainingPublication.status == "published",
         )
+        publication = await session.scalar(query.with_for_update(read=not write))
         if publication is None:
             raise TrainingSourceUnavailable("training publication unavailable")
         return publication
+
+    @staticmethod
+    async def _require_training_manager(session, principal, identity, team_id):
+        if team_id is None:
+            await identity.require_administrator(session, principal)
+        else:
+            await require_team_role(session, identity, principal, team_id, captain=True)
+
+    @staticmethod
+    def _managed_summary(training, count) -> ManagedTrainingSummary:
+        return ManagedTrainingSummary(
+            id=training.id,
+            title=training.title,
+            created_at=training.created_at,
+            published_at=training.published_at,
+            updated_at=training.updated_at,
+            item_count=count,
+            published=training.status == "published",
+            category=training.category,
+            difficulty=training.difficulty,
+        )
+
+    async def _managed_detail(self, session, training) -> ManagedTrainingDetail:
+        rows = await self._publication_items(session, training.id)
+        current = await problems.learning_versions(session, {row.version_id for row in rows})
+        items = []
+        for row in rows:
+            problem = current.get(row.version_id)
+            if problem is not None and not problem.available:
+                problem = None
+            items.append(
+                ManagedTrainingItem(
+                    position=row.position,
+                    selected_version_id=row.version_id,
+                    problem_version_id=problem.version_id if problem else None,
+                    title=problem.title if problem else None,
+                    slug=problem.slug if problem else None,
+                    difficulty=problem.difficulty if problem else None,
+                )
+            )
+        return ManagedTrainingDetail(
+            **self._managed_summary(training, len(items)).model_dump(),
+            description=training.description,
+            items=tuple(items),
+        )
+
+    async def managed_training_page(
+        self, principal, identity, team_id: UUID | None, offset: int
+    ) -> ManagedTrainingPage:
+        async with self.sessions.begin() as session:
+            await self._require_training_manager(session, principal, identity, team_id)
+            rows = await self._publication_rows(session, team_id, offset=offset, manage=True)
+            return ManagedTrainingPage(
+                items=tuple(
+                    self._managed_summary(training, count) for training, count in rows[:50]
+                ),
+                next_offset=offset + 50 if len(rows) > 50 else None,
+            )
+
+    async def managed_training(self, principal, identity, team_id, training_id):
+        async with self.sessions.begin() as session:
+            await self._require_training_manager(session, principal, identity, team_id)
+            training = await self._scoped_publication(session, training_id, team_id, manage=True)
+            return await self._managed_detail(session, training)
+
+    async def save_managed_training(
+        self,
+        principal,
+        identity,
+        team_id: UUID | None,
+        training_id: UUID | None,
+        body: EditTrainingPublication,
+    ) -> ManagedTrainingDetail:
+        async with self.sessions.begin() as session:
+            await self._require_training_manager(session, principal, identity, team_id)
+            versions = body.problem_version_ids
+            previous = ()
+            if training_id is None:
+                training = TrainingPublication(id=uuid4(), team_id=team_id, title=body.title)
+                session.add(training)
+            else:
+                training = await self._scoped_publication(
+                    session, training_id, team_id, manage=True, write=True
+                )
+                previous = tuple(
+                    row.version_id for row in await self._publication_items(session, training.id)
+                )
+            await self._publication_problems(session, versions)
+            training.title = body.title
+            training.description = body.description
+            training.updated_at = datetime.now(UTC)
+            if body.published and (training_id is None or training.status != "published"):
+                training.published_at = training.updated_at
+            training.status = "published" if body.published else "unpublished"
+            if isinstance(body, EditOfficialTraining):
+                training.category = body.category or None
+                training.difficulty = body.difficulty
+            if training_id is not None and previous != versions:
+                training.exercise_revision += 1
+                await session.execute(
+                    delete(TrainingPublicationItemRow).where(
+                        TrainingPublicationItemRow.training_id == training.id
+                    )
+                )
+            await session.flush()
+            if previous != versions:
+                await self._insert_publication_items(session, training.id, versions)
+            return await self._managed_detail(session, training)
+
+    async def set_managed_training_status(
+        self, principal, identity, team_id: UUID | None, training_id: UUID, status: str
+    ) -> None:
+        async with self.sessions.begin() as session:
+            await self._require_training_manager(session, principal, identity, team_id)
+            training = await self._scoped_publication(
+                session, training_id, team_id, manage=True, write=True
+            )
+            if status == "published":
+                rows = await self._publication_items(session, training.id)
+                await self._publication_problems(session, tuple(row.version_id for row in rows))
+            if training.status != status:
+                training.status = status
+                training.updated_at = datetime.now(UTC)
+                if status == "published":
+                    training.published_at = training.updated_at
 
     async def official_detail(self, training_id: UUID) -> TrainingPublicationDetail:
         async with self.sessions() as session:
@@ -1057,26 +1212,37 @@ class LearningService:
             return await self._publication_page(session, team_id)
 
     @staticmethod
-    async def _publication_page(session, team_id: UUID | None) -> TrainingPublicationPage:
+    async def _publication_rows(session, team_id, *, offset=0, manage=False):
         item_count = (
             select(func.count())
             .where(TrainingPublicationItemRow.training_id == TrainingPublication.id)
             .scalar_subquery()
         )
-        rows = (
+        order = TrainingPublication.updated_at if manage else TrainingPublication.published_at
+        return (
             await session.execute(
                 select(TrainingPublication, item_count)
-                .where(TrainingPublication.team_id == team_id)
-                .order_by(TrainingPublication.created_at.desc(), TrainingPublication.id.desc())
+                .where(
+                    TrainingPublication.team_id == team_id,
+                    TrainingPublication.status != "deleted"
+                    if manage
+                    else TrainingPublication.status == "published",
+                )
+                .order_by(order.desc(), TrainingPublication.id.desc())
+                .offset(offset)
                 .limit(51)
             )
         ).all()
+
+    async def _publication_page(self, session, team_id: UUID | None) -> TrainingPublicationPage:
+        rows = await self._publication_rows(session, team_id)
         return TrainingPublicationPage(
             items=tuple(
                 TrainingPublicationSummary(
                     id=training.id,
                     title=training.title,
                     created_at=training.created_at,
+                    published_at=training.published_at,
                     item_count=count,
                 )
                 for training, count in rows[:50]
@@ -1104,10 +1270,12 @@ class LearningService:
         self, session, principal: Principal, publication: TrainingPublication
     ) -> TrainingDetail:
         practice_kind = "official-training" if publication.team_id is None else "team-training"
-        request_id = uuid5(publication.id, f"{practice_kind}-practice")
-        request_digest = hashlib.sha256(
-            f"{practice_kind}-practice:{publication.id}".encode()
-        ).hexdigest()
+        practice = f"{practice_kind}-practice"
+        # Keep existing practice IDs compatible, and preserve old copies after an exercise edit.
+        if publication.exercise_revision > 1:
+            practice = f"{practice}:{publication.exercise_revision}"
+        request_id = uuid5(publication.id, practice)
+        request_digest = hashlib.sha256(f"{practice}:{publication.id}".encode()).hexdigest()
         await _lock_training_request(session, principal.account_id, request_id)
         existing = await session.scalar(
             select(LearningPlan).where(

@@ -66,6 +66,7 @@ class TrainingPublication(CreatedAt, Base):
     __tablename__ = "learning_training_publications"
     __table_args__ = (
         CheckConstraint("max_hint_level IN ('L0','L1','L2','L3')", name="hint_ceiling"),
+        CheckConstraint("status IN ('unpublished','published','deleted')", name="status"),
         UniqueConstraint("source_plan_id", "team_id", name="uq_training_publications_team_plan"),
         Index(
             "uq_training_publications_official_plan",
@@ -74,12 +75,26 @@ class TrainingPublication(CreatedAt, Base):
             postgresql_where=text("team_id IS NULL"),
         ),
         Index("ix_training_publications_scope_created", "team_id", "created_at", "id"),
+        Index(
+            "ix_training_publications_scope_published",
+            "team_id",
+            "published_at",
+            "id",
+            postgresql_where=text("status = 'published'"),
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True)
-    source_plan_id: Mapped[UUID] = mapped_column(ForeignKey("learning_plans.id"))
+    source_plan_id: Mapped[UUID | None] = mapped_column(ForeignKey("learning_plans.id"))
     team_id: Mapped[UUID | None] = mapped_column(ForeignKey("teams.id"))
     title: Mapped[str] = mapped_column(String(120))
+    description: Mapped[str] = mapped_column(Text, server_default="")
+    category: Mapped[str | None] = mapped_column(String(64))
+    difficulty: Mapped[str | None] = mapped_column(String(6))
+    status: Mapped[str] = mapped_column(String(11), server_default="published")
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    exercise_revision: Mapped[int] = mapped_column(Integer, server_default="1")
     max_hint_level: Mapped[str] = mapped_column(String(2), server_default="L3")
 
 

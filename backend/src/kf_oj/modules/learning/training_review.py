@@ -39,10 +39,11 @@ async def team_training_review(
     cohort = (
         select(
             LearningPlan.owner_id.label("account_id"),
-            func.greatest(LearningPlan.created_at, members.c.approved_at).label("since"),
+            func.min(func.greatest(LearningPlan.created_at, members.c.approved_at)).label("since"),
         )
         .join(members, LearningPlan.owner_id == members.c.account_id)
         .where(LearningPlan.publication_id == publication_id)
+        .group_by(LearningPlan.owner_id)
         .subquery()
     )
     visible = {

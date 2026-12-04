@@ -5,7 +5,7 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import AwareDatetime, Field, StrictBool, field_validator
+from pydantic import AwareDatetime, Field, StrictBool, StringConstraints, field_validator
 
 from kf_oj.contracts.judging import WireModel
 from kf_oj.contracts.learning_model import ProgressiveHintLevel
@@ -315,6 +315,7 @@ class TrainingPublicationSummary(WireModel):
     id: UUID
     title: str
     created_at: AwareDatetime
+    published_at: AwareDatetime | None = Field(default=None, exclude_if=lambda value: value is None)
     item_count: int
 
 
@@ -327,12 +328,60 @@ class TrainingPublicationItem(WireModel):
 
 class TrainingPublicationDetail(TrainingPublicationSummary):
     max_hint_level: ProgressiveHintLevel = "L3"
+    description: str = Field(default="", exclude_if=lambda value: not value)
+    category: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    difficulty: Difficulty | None = Field(default=None, exclude_if=lambda value: value is None)
     items: tuple[TrainingPublicationItem, ...]
 
 
 class TrainingPublicationPage(WireModel):
     items: tuple[TrainingPublicationSummary, ...]
     truncated: bool = False
+
+
+class TrainingPublicationStatus(WireModel):
+    published: StrictBool
+
+
+class EditTrainingPublication(TrainingPublicationStatus):
+    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+    description: Annotated[str, Field(max_length=10000, pattern=r"^[^\x00]*$")] = ""
+    problem_version_ids: Annotated[tuple[UUID, ...], Field(min_length=1, max_length=10)]
+
+    @field_validator("title")
+    @classmethod
+    def valid_title(cls, value: str) -> str:
+        if "\x00" in value:
+            raise ValueError("title contains a null character")
+        return value
+
+
+class EditOfficialTraining(EditTrainingPublication):
+    category: Annotated[
+        str, StringConstraints(strip_whitespace=True, max_length=64, pattern=r"^[^\x00]*$")
+    ] = ""
+    difficulty: Difficulty | None = None
+
+
+class ManagedTrainingSummary(TrainingPublicationSummary, TrainingPublicationStatus):
+    updated_at: AwareDatetime
+    category: str | None
+    difficulty: Difficulty | None
+
+
+class ManagedTrainingItem(TrainingPublicationItem):
+    selected_version_id: UUID
+    slug: str | None
+
+
+class ManagedTrainingDetail(ManagedTrainingSummary):
+    description: str
+    items: tuple[ManagedTrainingItem, ...]
+
+
+class ManagedTrainingPage(WireModel):
+    items: tuple[ManagedTrainingSummary, ...]
+    next_offset: int | None
 
 
 TeachingTopic = Literal["correctness", "resource_use", "runtime", "compilation", "mixed"]

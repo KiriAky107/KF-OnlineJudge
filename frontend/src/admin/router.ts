@@ -40,6 +40,17 @@ export const adminRouter = createRouter({
       component: () => import('./AdminContestEditor.vue'),
     },
     { path: '/contests', component: () => import('./AdminContestSettlement.vue') },
+    { path: '/trainings', component: () => import('./AdminTrainings.vue') },
+    {
+      path: '/trainings/new',
+      meta: { title: '新建官方训练集' },
+      component: () => import('./AdminTrainingEditor.vue'),
+    },
+    {
+      path: '/trainings/:id',
+      meta: { title: '编辑官方训练集' },
+      component: () => import('./AdminTrainingEditor.vue'),
+    },
     { path: '/problem-difficulties', component: () => import('./AdminDifficultyLevels.vue') },
     {
       path: '/problems/new',
