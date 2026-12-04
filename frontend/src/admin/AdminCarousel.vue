@@ -11,6 +11,8 @@ import { newRequestId } from '../lib/requestCrypto'
 type Slide = components['schemas']['AdminSlide']
 const rows = ref<Slide[]>([])
 const draft = ref<Slide>()
+const subtitleLimit = 60
+const subtitleLength = (value: string) => Array.from(value).length
 const imageTypes = ['image/png', 'image/jpeg', 'image/webp']
 const imageInput = ref<HTMLInputElement>()
 const pickedImage = ref<File>()
@@ -37,7 +39,7 @@ async function perform(action: () => Promise<void>) {
 function edit(row?: Slide) {
   draft.value = row
     ? { ...row }
-    : { id: newRequestId(), title: '', image_url: '', position: 0, visible: true }
+    : { id: newRequestId(), title: '', subtitle: '', image_url: '', position: 0, visible: true }
   status.value = error.value = ''
 }
 watch(pickedImage, (file, _, cleanup) => {
@@ -103,6 +105,16 @@ onBeforeUnmount(() => controller.abort())
       <form v-if="draft" class="slide-form" @submit.prevent="save(draft, pickedImage)">
         <fieldset :disabled="busy">
           <label>{{ t('标题') }}<input v-model.trim="draft.title" maxlength="80" required /></label>
+          <label>
+            {{ t('轮播副标题（选填）') }}
+            <el-input
+              v-model="draft.subtitle"
+              class="slide-subtitle"
+              :maxlength="subtitleLimit"
+              :count-graphemes="subtitleLength"
+              show-word-limit
+            />
+          </label>
           <div class="admin-actions image-picker">
             <button type="button" @click="imageInput?.click()">{{ t('选择本地图片') }}</button>
             <input
@@ -205,6 +217,15 @@ onBeforeUnmount(() => controller.abort())
 }
 .slide-form input:not([type='checkbox']) {
   width: 100%;
+}
+.slide-subtitle :deep(.el-input__inner) {
+  min-height: 38px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.slide-subtitle :deep(.el-input__inner:focus-visible) {
+  outline: none;
 }
 .slide-form label {
   display: grid;

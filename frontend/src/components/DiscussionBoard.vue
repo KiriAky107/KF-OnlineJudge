@@ -83,7 +83,6 @@ const filters = computed(() => ({
 }))
 const ownPosts = computed(() => !!user.value && mine.value)
 const {
-  defaults: quickTags,
   options: tags,
   loading: tagsLoading,
   error: tagsError,
@@ -166,6 +165,12 @@ function openPost(id: string) {
   if (props.embedded) selectedPost.value = id
   else void router.push(postLocation(id))
 }
+function filterByPostTag(selectedTag: string) {
+  tag.value = selectedTag
+  searchInput.value = search.value = ''
+  mine.value = false
+  offset.value = 0
+}
 function backToList(filters?: ReturnType<typeof discussionFilters>) {
   selectedPost.value = undefined
   if (filters) {
@@ -174,6 +179,11 @@ function backToList(filters?: ReturnType<typeof discussionFilters>) {
     tag.value = filters.tag
     mine.value = filters.mine
   }
+  retry.value++
+}
+function backToTag(tag: string) {
+  selectedPost.value = undefined
+  filterByPostTag(tag)
   retry.value++
 }
 </script>
@@ -185,6 +195,7 @@ function backToList(filters?: ReturnType<typeof discussionFilters>) {
     :board-filters="filters"
     embedded
     @back="backToList"
+    @filter-tag="backToTag"
   />
   <div v-else class="stack">
     <PageHeading v-if="!embedded" class="board-heading" :title="t('讨论社区')" />
@@ -240,24 +251,29 @@ function backToList(filters?: ReturnType<typeof discussionFilters>) {
           @click="mine = !mine"
           ><UiIcon name="document" />{{ t('我的帖子') }}</el-button
         >
-        <el-select
-          v-model="tag"
-          filterable
-          remote
-          clearable
-          :remote-method="findTags"
-          :loading="tagsLoading"
-          :placeholder="t('按标签筛选')"
-          :aria-label="t('按标签筛选')"
-          @visible-change="(open: boolean) => open && findTags('')"
-        >
-          <el-option
-            v-for="item in new Set([...(tag ? [tag] : []), ...tags])"
-            :key="item"
-            :value="item"
-            :label="discussionTagName(item)"
-          />
-        </el-select>
+        <div class="tag-picker">
+          <el-select
+            v-model="tag"
+            filterable
+            remote
+            :remote-method="findTags"
+            :loading="tagsLoading"
+            :placeholder="t('按标签筛选')"
+            :aria-label="t('按标签筛选')"
+            @visible-change="(open: boolean) => open && findTags('')"
+          >
+            <template #label="{ value }">{{ discussionTagName(value) }}</template>
+            <el-option
+              v-for="item in tags"
+              :key="item"
+              :value="item"
+              :label="discussionTagName(item)"
+            />
+          </el-select>
+          <el-button v-if="tag" link type="primary" @click="tag = undefined">
+            {{ t('清除标签') }}
+          </el-button>
+        </div>
         <el-input
           v-model="searchInput"
           maxlength="120"
@@ -276,24 +292,6 @@ function backToList(filters?: ReturnType<typeof discussionFilters>) {
           </template>
         </el-input>
       </form>
-      <div
-        v-if="quickTags.length || tag"
-        class="quick-tags"
-        role="group"
-        :aria-label="t('快速标签筛选')"
-      >
-        <span>{{ t('标签') }}</span>
-        <button type="button" class="all-tags" :aria-pressed="!tag" @click="tag = undefined">
-          {{ t('全部标签') }}
-        </button>
-        <DiscussionTag
-          v-for="item in new Set([...quickTags, ...(tag ? [tag] : [])])"
-          :key="item"
-          :tag="item"
-          :selected="tag === item"
-          @click="tag = tag === item ? undefined : item"
-        />
-      </div>
       <p v-if="tagsError" role="alert">{{ tagsError }}</p>
       <p v-if="error" role="alert">
         {{ error }} <el-button size="small" @click="retry++">{{ t('重试') }}</el-button>
@@ -344,7 +342,7 @@ function backToList(filters?: ReturnType<typeof discussionFilters>) {
                 :key="item"
                 :tag="item"
                 :selected="tag === item"
-                @click="tag = tag === item ? undefined : item"
+                @click="filterByPostTag(item)"
               />
             </div>
           </div>
@@ -418,32 +416,21 @@ function backToList(filters?: ReturnType<typeof discussionFilters>) {
   gap: 6px;
   margin: 0;
 }
-.quick-tags,
+.tag-picker,
 .post-heading {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 6px 10px;
 }
-.quick-tags {
-  padding: 6px clamp(12px, 1.2vw, 18px) 14px;
-  color: var(--secondary-ink);
-  font-size: 12px;
+.tag-picker {
+  flex: 1 1 170px;
+  max-width: 320px;
 }
-.all-tags {
-  min-height: 24px;
-  padding: 2px 8px;
-  border: 1px solid var(--line);
-  border-radius: 5px;
-  color: inherit;
-  background: var(--surface);
-  font: inherit;
-}
-.all-tags:hover,
-.all-tags[aria-pressed='true'] {
-  border-color: var(--accent-border);
-  background: var(--accent-bg);
-  color: var(--accent-ink);
+.tag-picker .el-select {
+  flex: 1;
+  min-width: 130px;
+  max-width: 220px;
 }
 .post-heading h2 {
   margin: 0;
@@ -451,10 +438,6 @@ function backToList(filters?: ReturnType<typeof discussionFilters>) {
 .filters .el-input {
   flex: 1 1 160px;
   max-width: 300px;
-}
-.filters .el-select {
-  flex: 1 1 150px;
-  max-width: 220px;
 }
 .post-tags {
   display: flex;
@@ -497,9 +480,12 @@ function backToList(filters?: ReturnType<typeof discussionFilters>) {
     margin-inline-start: 0;
   }
   .filters .el-input,
-  .filters .el-select {
+  .tag-picker {
     max-width: none;
     flex-basis: 100%;
+  }
+  .tag-picker .el-select {
+    max-width: none;
   }
 }
 .sr-only {

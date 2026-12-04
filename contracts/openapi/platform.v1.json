@@ -225,6 +225,13 @@
             "title": "Position",
             "type": "integer"
           },
+          "subtitle": {
+            "default": "",
+            "maxLength": 60,
+            "pattern": "^[^\\x00]*$",
+            "title": "Subtitle",
+            "type": "string"
+          },
           "title": {
             "maxLength": 80,
             "minLength": 1,
@@ -1340,6 +1347,13 @@
             "maxLength": 2048,
             "pattern": "^(https://[^/\\s\\\\]+|/[^/\\s\\\\])[^\\s\\\\\\x00]*$",
             "title": "Image Url",
+            "type": "string"
+          },
+          "subtitle": {
+            "default": "",
+            "maxLength": 60,
+            "pattern": "^[^\\x00]*$",
+            "title": "Subtitle",
             "type": "string"
           },
           "title": {
@@ -9812,6 +9826,13 @@
             "minimum": 0.0,
             "title": "Position",
             "type": "integer"
+          },
+          "subtitle": {
+            "default": "",
+            "maxLength": 60,
+            "pattern": "^[^\\x00]*$",
+            "title": "Subtitle",
+            "type": "string"
           },
           "title": {
             "maxLength": 80,

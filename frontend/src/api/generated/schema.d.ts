@@ -3063,6 +3063,11 @@ export interface components {
             image_url: string;
             /** Position */
             position: number;
+            /**
+             * Subtitle
+             * @default
+             */
+            subtitle: string;
             /** Title */
             title: string;
             /** Visible */
@@ -3458,6 +3463,11 @@ export interface components {
             id: string;
             /** Image Url */
             image_url: string;
+            /**
+             * Subtitle
+             * @default
+             */
+            subtitle: string;
             /** Title */
             title: string;
         };
@@ -6594,6 +6604,11 @@ export interface components {
             image_url: string;
             /** Position */
             position: number;
+            /**
+             * Subtitle
+             * @default
+             */
+            subtitle: string;
             /** Title */
             title: string;
             /** Visible */

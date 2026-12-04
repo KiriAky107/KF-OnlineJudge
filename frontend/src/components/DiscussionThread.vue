@@ -49,7 +49,7 @@ const {
   embedded?: boolean
   boardFilters?: BoardFilters
 }>()
-const emit = defineEmits<{ back: [filters?: BoardFilters] }>()
+const emit = defineEmits<{ back: [filters?: BoardFilters]; filterTag: [tag: string] }>()
 const filters = computed(() => boardFilters ?? discussionFilters(route.query))
 function browse(change: Partial<BoardFilters>) {
   const next = { ...filters.value, ...change }
@@ -59,6 +59,10 @@ function browse(change: Partial<BoardFilters>) {
       path: '/discussions',
       query: { ...route.query, ...discussionFilterQuery(next) },
     })
+}
+function browseTag(tag: string) {
+  if (embedded) emit('filterTag', tag)
+  else browse({ tag, mine: false })
 }
 const { user } = useSession()
 const moderator = computed(() => post.value?.can_moderate === true)
@@ -281,7 +285,7 @@ async function hide() {
           >
         </div>
         <div v-if="!editingPost && post.tags.length" class="thread-tags">
-          <DiscussionTag v-for="tag in post.tags" :key="tag" :tag="tag" @click="browse({ tag })" />
+          <DiscussionTag v-for="tag in post.tags" :key="tag" :tag="tag" @click="browseTag(tag)" />
         </div>
         <DiscussionEditor
           v-if="editingPost"

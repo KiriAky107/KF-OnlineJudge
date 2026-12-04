@@ -6,7 +6,9 @@ import RouteProgress from '../components/RouteProgress.vue'
 import AccountName from '../components/AccountName.vue'
 import RouteOutlet from '../components/RouteOutlet.vue'
 import { useRoute, useRouter } from 'vue-router'
-import { computed, onMounted, onUnmounted, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { ElDrawer } from 'element-plus'
+import 'element-plus/es/components/drawer/style/css'
 import { useSession } from '../composables/useSession'
 import { clearIntents } from './intents'
 import { canOpenSection } from './roles'
@@ -15,6 +17,7 @@ import { elementLocale } from '../i18n/element'
 import LocaleToggle from '../components/LocaleToggle.vue'
 import ThemeToggle from '../components/ThemeToggle.vue'
 import UiIcon from '../components/UiIcon.vue'
+import AdminNavigation from './AdminNavigation.vue'
 import { adminGroups } from './navigation'
 const route = useRoute(),
   router = useRouter(),
@@ -34,6 +37,12 @@ const group = computed(() =>
 )
 const section = computed(() => group.value?.sections.find((s) => s.id === sectionId.value))
 const child = computed(() => route.meta.title && t(route.meta.title))
+const navigationOpen = ref(false)
+const narrowNavigation = window.matchMedia('(max-width: 760px)')
+function closeNavigation() {
+  navigationOpen.value = false
+}
+watch(() => route.path, closeNavigation)
 watch(session.user, (user) => {
   if (!user) {
     clearIntents()
@@ -64,10 +73,12 @@ async function logout() {
   }
 }
 onMounted(() => {
+  narrowNavigation.addEventListener('change', closeNavigation)
   window.addEventListener('focus', revalidate)
   document.addEventListener('visibilitychange', revalidate)
 })
 onUnmounted(() => {
+  narrowNavigation.removeEventListener('change', closeNavigation)
   window.removeEventListener('focus', revalidate)
   document.removeEventListener('visibilitychange', revalidate)
 })
@@ -77,10 +88,24 @@ onUnmounted(() => {
     <RouteProgress />
     <div class="admin-application">
       <header class="admin-app-header">
-        <a href="/admin/index.html" class="brand"
-          ><span class="brand-mark">KF.</span
-          ><span class="brand-name">{{ t('管理控制台') }}<small>KF OnlineJudge</small></span></a
-        >
+        <div class="admin-header-brand">
+          <button
+            v-if="!route.meta.public"
+            type="button"
+            class="admin-nav-toggle"
+            :aria-label="t('管理导航')"
+            :aria-expanded="navigationOpen"
+            aria-controls="admin-mobile-navigation"
+            aria-haspopup="dialog"
+            @click="navigationOpen = true"
+          >
+            <UiIcon name="menu" />
+          </button>
+          <a href="/admin/index.html" class="brand"
+            ><span class="brand-mark">KF.</span
+            ><span class="brand-name">{{ t('管理控制台') }}<small>KF OnlineJudge</small></span></a
+          >
+        </div>
 
         <div class="admin-header-actions">
           <button v-if="session.user.value" class="admin-signout" @click="logout">
@@ -95,21 +120,25 @@ onUnmounted(() => {
           <a href="/" class="admin-return">{{ t('返回前台') }} <UiIcon name="arrow" /></a>
         </div>
       </header>
-      <nav v-if="!route.meta.public" class="admin-app-nav" :aria-label="t('管理导航')">
-        <section v-for="item in groups" :key="item.title" :aria-label="item.title">
-          <h2>{{ item.title }}</h2>
-          <RouterLink
-            v-for="link in item.sections"
-            :key="link.id"
-            :aria-label="link.title"
-            :title="link.title"
-            :to="link.id === 'overview' ? '/' : '/' + link.id"
-            :class="{ active: sectionId === link.id }"
-          >
-            <UiIcon :name="link.icon" /><span>{{ link.title }}</span>
-          </RouterLink>
-        </section>
-      </nav>
+      <AdminNavigation
+        v-if="!route.meta.public"
+        class="admin-desktop-nav"
+        :groups="groups"
+        :section-id="sectionId"
+      />
+      <ElDrawer
+        v-if="!route.meta.public"
+        id="admin-mobile-navigation"
+        v-model="navigationOpen"
+        class="admin-nav-drawer"
+        :title="t('管理导航')"
+        direction="ltr"
+        size="min(20rem, calc(100% - 2.5rem))"
+        append-to-body
+        destroy-on-close
+      >
+        <AdminNavigation :groups="groups" :section-id="sectionId" @select="closeNavigation" />
+      </ElDrawer>
       <main class="admin-app-main" :class="{ 'public-entry': route.meta.public }">
         <nav
           v-if="section && !route.meta.public"

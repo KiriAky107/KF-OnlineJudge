@@ -83,7 +83,7 @@ function focusNoticeControl(panel: Element) {
 </script>
 <template>
   <div class="practice-home">
-    <HomeCarousel :slides="carousel.data ?? []" :overview="overview.data" />
+    <HomeCarousel :slides="carousel.data ?? []" />
     <p v-if="carousel.error" role="alert">{{ errorText(carousel.error) }}</p>
     <section class="practice-announcements panel roomy-panel" :aria-label="t('站内公告')">
       <header class="panel-heading">

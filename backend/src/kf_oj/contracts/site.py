@@ -88,6 +88,7 @@ class SlideContent(WireModel):
             strip_whitespace=True, min_length=1, max_length=80, pattern=r"^[^\x00]*$"
         ),
     ]
+    subtitle: Annotated[str, StringConstraints(max_length=60, pattern=r"^[^\x00]*$")] = ""
     image_url: Annotated[
         str,
         StringConstraints(max_length=2048, pattern=r"^(https://[^/\s\\]+|/[^/\s\\])[^\s\\\x00]*$"),

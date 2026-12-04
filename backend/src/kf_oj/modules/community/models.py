@@ -103,6 +103,7 @@ class Slide(Base):
 
     id: Mapped[UUID] = mapped_column(primary_key=True)
     title: Mapped[str] = mapped_column(String(80))
+    subtitle: Mapped[str] = mapped_column(String(60), server_default="")
     image_url: Mapped[str] = mapped_column(String(2048))
     position: Mapped[int]
     visible: Mapped[bool]

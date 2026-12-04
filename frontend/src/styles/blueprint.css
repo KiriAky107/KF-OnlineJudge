@@ -299,34 +299,6 @@
   align-items: center;
   gap: 10px;
 }
-.admin-app-nav {
-  overflow-y: auto;
-  position: fixed;
-  left: 0;
-  top: 80px;
-  bottom: 0;
-  width: var(--admin-nav-width);
-  background: var(--surface);
-  border-right: 1px solid var(--line);
-  padding: 30px 18px;
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-}
-.admin-app-nav a {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 14px 18px;
-  font-size: 13px;
-  color: var(--secondary-ink);
-  border-radius: 9px;
-}
-.admin-app-nav a.active {
-  background: var(--accent-bg);
-  color: #409eff;
-  font-weight: 600;
-}
 .admin-app-main {
   margin: 28px var(--admin-gutter) 48px calc(var(--admin-nav-width) + var(--admin-gutter));
   min-width: 0;

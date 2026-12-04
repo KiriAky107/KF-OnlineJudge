@@ -7,7 +7,6 @@ import UiIcon from './UiIcon.vue'
 
 const props = defineProps<{
   slides: components['schemas']['CarouselSlide'][]
-  overview?: components['schemas']['CatalogOverview']
 }>()
 const index = ref(0)
 const slide = computed(() => props.slides[index.value])
@@ -17,6 +16,16 @@ function slideTitle(slide: components['schemas']['CarouselSlide']) {
   if (slide.image_url === '/images/algorithm-atlas.svg' && slide.title === '算法星图')
     return t('算法星图')
   return slide.title
+}
+function slideSubtitle(slide: components['schemas']['CarouselSlide']) {
+  if (slide.image_url === '/images/home-banner.svg' && slide.subtitle === '每天一道题，稳步提升。')
+    return t('每天一道题，稳步提升。')
+  if (
+    slide.image_url === '/images/algorithm-atlas.svg' &&
+    slide.subtitle === '探索算法，发现新的解法。'
+  )
+    return t('探索算法，发现新的解法。')
+  return slide.subtitle
 }
 const hovering = ref(false)
 const focused = ref(false)
@@ -64,15 +73,7 @@ watchEffect((cleanup) => {
     </Transition>
     <div class="slide-copy">
       <h1>{{ slide ? slideTitle(slide) : t('练习中心') }}</h1>
-      <p v-if="overview">
-        {{
-          t(
-            '{0} 道公开题目 · {1} 个标签',
-            overview.problem_count,
-            Object.keys(overview.tag_counts).length,
-          )
-        }}
-      </p>
+      <p v-if="slide?.subtitle">{{ slideSubtitle(slide) }}</p>
     </div>
     <template v-if="slides.length > 1">
       <button class="arrow prev" :aria-label="t('上一张')" @click="step(-1)">
