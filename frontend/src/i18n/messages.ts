@@ -1,5 +1,26 @@
 // Chinese source messages form the zh-CN catalog. Each key has an en-US translation.
 export const enUS = {
+  思路启发: 'Find a starting point',
+  代码查错: 'Debug your code',
+  训练建议: 'Plan your practice',
+  '这道题可以从什么观察入手？请先给我一个提示。':
+    'What observation could help me start this problem? Give me one hint first.',
+  '遇到一道算法题时，我可以怎样从样例寻找思路？':
+    'How can I use the examples to find an approach to an algorithm problem?',
+  '做这道题时，我应该优先检查哪些边界情况？':
+    'Which edge cases should I check first for this problem?',
+  '代码没有通过评测时，我可以怎样定位问题？': 'How can I debug code that fails judging?',
+  '我想用 30 分钟练习算法，请建议一个练习安排。': 'Suggest a 30-minute algorithm practice session.',
+  历史会话: 'Conversations',
+  收起历史会话: 'Hide conversations',
+  '正在检查学习助手状态…': 'Checking the learning assistant…',
+  学习助手暂未启用: 'The learning assistant is currently unavailable',
+  '请联系管理员启用学习助手并完成模型 API 配置。':
+    'Ask an administrator to enable the learning assistant and configure the model API.',
+  暂时无法读取学习助手状态: 'Could not check the learning assistant status',
+  浏览训练集: 'Browse training sets',
+  回到最新消息: 'Jump to latest message',
+  展开完整对话: 'Open full conversation',
   使用模型默认值: 'Use model default',
   站点与注册设置: 'Site and registration',
   '注册邮件设置（SMTP）': 'Registration email (SMTP)',

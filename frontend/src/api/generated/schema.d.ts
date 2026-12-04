@@ -1733,6 +1733,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/learning/agent/availability": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Assistant Availability */
+        get: operations["assistant_availability_api_v1_learning_agent_availability_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/learning/agent/conversations": {
         parameters: {
             query?: never;
@@ -3694,6 +3711,11 @@ export interface components {
              * @enum {string}
              */
             status: "connected" | "unconfigured" | "blocked" | "timeout" | "unreachable" | "rejected" | "invalid_response";
+        };
+        /** AssistantAvailability */
+        AssistantAvailability: {
+            /** Available */
+            available: boolean;
         };
         /** AuthoringCase */
         AuthoringCase: {
@@ -13804,6 +13826,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    assistant_availability_api_v1_learning_agent_availability_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantAvailability"];
                 };
             };
         };

@@ -57,13 +57,12 @@ defineProps<{
 .timeline-turn {
   display: flex;
   flex-direction: column;
-  gap: 0.45rem;
+  gap: 0.75rem;
 }
 .timeline-answer {
-  padding-inline: 0.65rem;
+  min-width: 0;
 }
 .timeline-turn > a {
   align-self: flex-start;
-  margin: 0.25rem 0.65rem;
 }
 </style>

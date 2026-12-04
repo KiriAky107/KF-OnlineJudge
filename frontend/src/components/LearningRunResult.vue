@@ -236,7 +236,6 @@ const focusLabels = computed(() => ({
             :hint="run.result.model_hint"
             :status="run.result.model_status"
             :context="run.result.model_review_basis === 'source_excerpt' ? 'source' : 'review'"
-            :markdown="Boolean(run.review_question)"
           />
           <p
             v-if="
@@ -406,6 +405,7 @@ const focusLabels = computed(() => ({
 <style scoped>
 .chat-reply-content {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.4rem;
 }
 .chat-answer-text {

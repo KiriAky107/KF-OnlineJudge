@@ -9,10 +9,11 @@ type Hint = components['schemas']['ModelHint']
 type State = components['schemas']['GuidedHelpResult']['model_status']
 
 type Context = 'concept' | 'review' | 'plan' | 'source'
-withDefaults(
-  defineProps<{ hint?: Hint | null; status?: State; context?: Context; markdown?: boolean }>(),
-  { hint: null, status: null, context: 'concept' },
-)
+withDefaults(defineProps<{ hint?: Hint | null; status?: State; context?: Context }>(), {
+  hint: null,
+  status: null,
+  context: 'concept',
+})
 
 const labels = computed(() => ({
   concept: {
@@ -46,8 +47,7 @@ const labels = computed(() => ({
       :text="hint.reasoning"
       :kind="hint.reasoning_kind"
     />
-    <StatementMarkdown v-if="markdown" :source="hint.text" :links="false" highlight-code />
-    <p v-else>{{ hint.text }}</p>
+    <StatementMarkdown :source="hint.text" :links="false" highlight-code />
     <p class="small muted">
       {{ hint.model }}
       <template v-if="hint.usage">

@@ -62,3 +62,7 @@ class AssistantApiProbe(WireModel):
         "invalid_response",
     ]
     elapsed_ms: int
+
+
+class AssistantAvailability(WireModel):
+    available: bool

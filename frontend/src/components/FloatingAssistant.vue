@@ -14,12 +14,13 @@ import { assistantPage } from '../lib/assistantNavigation'
 import UiIcon from './UiIcon.vue'
 
 const LearningAgent = defineAsyncComponent(() => import('../views/LearningAgentView.vue'))
+const props = defineProps<{ problemVersion?: string; problemTitle?: string }>()
 const route = useRoute()
 const dialogId = useId()
 const open = ref(false)
 const launcher = ref<HTMLButtonElement>()
 const panel = ref<HTMLElement>()
-const fullPage = computed(() => assistantPage(route.query))
+const fullPage = computed(() => assistantPage(route.query, props.problemVersion))
 const position = ref<{ left: number; top: number }>()
 const dragging = ref(false)
 let pointer: { id: number; left: number; top: number } | undefined
@@ -134,7 +135,11 @@ async function toggle() {
             @lostpointercapture="stopDrag"
             @keydown="moveWithKey"
           >
-            <UiIcon name="assistant" /> {{ t('学习助手') }}
+            <span class="assistant-panel-icon"><UiIcon name="assistant" /></span>
+            <span class="assistant-panel-label">
+              <strong>{{ t('学习助手') }}</strong>
+              <small v-if="problemTitle" :title="problemTitle">{{ problemTitle }}</small>
+            </span>
           </button>
           <div class="assistant-panel-actions">
             <RouterLink
@@ -143,6 +148,7 @@ async function toggle() {
               :title="t('在完整页面继续对话')"
             >
               <UiIcon name="expand" />
+              <span>{{ t('展开完整对话') }}</span>
             </RouterLink>
             <button
               type="button"
@@ -155,7 +161,7 @@ async function toggle() {
           </div>
         </header>
         <div class="assistant-panel-body">
-          <LearningAgent embedded floating />
+          <LearningAgent embedded floating :context-problem-version="problemVersion" />
         </div>
       </section>
       <button
@@ -187,11 +193,11 @@ async function toggle() {
   place-items: center;
   width: 3rem;
   height: 3rem;
-  border: 1px solid var(--line);
+  border: 1px solid var(--accent-border);
   border-radius: 50%;
-  background: var(--surface);
+  background: var(--accent-bg);
   color: var(--accent-ink);
-  box-shadow: 0 4px 18px #0002;
+  box-shadow: 0 5px 20px rgb(0 0 0 / 14%);
   font-size: 1.5rem;
 }
 .assistant-panel {
@@ -203,10 +209,10 @@ async function toggle() {
   width: min(29rem, calc(100% - max(16px, 2 * var(--assistant-inset))));
   height: min(39rem, calc(100dvh - 5.5rem));
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: 16px;
   background: var(--surface);
   color: var(--strong-ink);
-  box-shadow: 0 12px 36px #0003;
+  box-shadow: 0 14px 44px rgb(0 0 0 / 20%);
   overflow: hidden;
 }
 .assistant-panel--positioned {
@@ -221,43 +227,76 @@ async function toggle() {
 }
 .assistant-panel-bar {
   justify-content: space-between;
-  padding: 0.5rem 0.75rem;
+  padding: 0.65rem 0.75rem;
+  background: var(--surface-raised);
   border-bottom: 1px solid var(--line);
 }
 .assistant-panel-grip {
   flex: 1;
   display: flex;
   align-items: center;
-  gap: 0.35rem;
+  gap: 0.55rem;
   min-width: 0;
   padding: 0;
   border: 0;
   background: transparent;
   color: inherit;
   font: inherit;
-  font-weight: 650;
+  text-align: start;
   cursor: grab;
   touch-action: none;
   user-select: none;
+}
+.assistant-panel-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 2.25rem;
+  aspect-ratio: 1;
+  border-radius: 9px;
+  background: var(--accent-bg);
+  color: var(--accent-ink);
+  font-size: 1.2rem;
+}
+.assistant-panel-label {
+  display: grid;
+  min-width: 0;
+  line-height: 1.4;
+}
+.assistant-panel-label small {
+  overflow: hidden;
+  color: var(--secondary-ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .assistant-panel.dragging .assistant-panel-grip {
   cursor: grabbing;
 }
 .assistant-panel-actions :is(a, button) {
-  display: grid;
-  place-items: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
   min-width: 2rem;
   min-height: 2rem;
-  padding: 0;
+  padding: 0 0.45rem;
   border: 0;
   border-radius: 0.4rem;
   background: transparent;
   color: var(--secondary-ink);
 }
-.assistant-panel-actions :is(a, button):hover,
-.assistant-launcher-button:hover {
+.assistant-panel-actions a {
+  background: var(--surface);
+  color: var(--accent-ink);
+  font-size: 0.82rem;
+  white-space: nowrap;
+}
+.assistant-panel-actions :is(a, button):hover {
   background: var(--accent-bg);
   color: var(--accent-ink);
+}
+.assistant-launcher-button:hover {
+  background: var(--surface);
 }
 .assistant-panel-body {
   flex: 1;

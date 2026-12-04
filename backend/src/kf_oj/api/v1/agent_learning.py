@@ -7,7 +7,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
-from kf_oj.api.dependencies import current_principal, unsafe_principal
+from kf_oj.api.dependencies import Assistant, current_principal, unsafe_principal
 from kf_oj.contracts.agent_api import (
     AgentConversationPage,
     AgentHistoryPage,
@@ -35,6 +35,7 @@ from kf_oj.contracts.agent_api import (
     UpdatePersonalMistake,
 )
 from kf_oj.contracts.agent_learning import AgentExecution, AgentLearningInput, UpdateRunFeedback
+from kf_oj.contracts.assistant_api import AssistantAvailability
 from kf_oj.contracts.diagnostic_batch import (
     BatchDiagnosticOptions,
     BatchDiagnosticView,
@@ -96,6 +97,11 @@ async def _writer(principal: Annotated[Principal, Depends(unsafe_principal)], ag
 
 Reader = Annotated[Principal, Depends(_reader)]
 Writer = Annotated[Principal, Depends(_writer)]
+
+
+@router.get("/availability")
+async def assistant_availability(principal: Reader, service: Assistant) -> AssistantAvailability:
+    return AssistantAvailability(available=await service.runtime_model() is not None)
 
 
 _DIAGNOSTIC_UNAVAILABLE_DETAILS = {

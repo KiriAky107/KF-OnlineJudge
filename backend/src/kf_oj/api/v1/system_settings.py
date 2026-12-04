@@ -1,15 +1,15 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException
 
-from kf_oj.api.dependencies import current_principal, identity_service, unsafe_principal
+from kf_oj.api.dependencies import Assistant, current_principal, identity_service, unsafe_principal
 from kf_oj.contracts.assistant_api import AdminAssistantApi, AssistantApiProbe, SaveAssistantApi
 from kf_oj.contracts.site import SiteBranding, SiteSettings
 from kf_oj.core.secret_cipher import SecretCipherUnavailable
 from kf_oj.infra.model_endpoint import ModelEndpointBlocked
 from kf_oj.modules.identity.public import AdministrationDenied, Principal
 from kf_oj.modules.identity.service import IdentityService
-from kf_oj.modules.learning.assistant_api import AssistantApi, AssistantKeyReplacementRequired
+from kf_oj.modules.learning.assistant_api import AssistantKeyReplacementRequired
 
 router = APIRouter(tags=["system-settings"])
 admin = APIRouter(
@@ -22,16 +22,6 @@ admin = APIRouter(
 Identity = Annotated[IdentityService, Depends(identity_service)]
 Reader = Annotated[Principal, Depends(current_principal)]
 Writer = Annotated[Principal, Depends(unsafe_principal)]
-
-
-def assistant_api(request: Request) -> AssistantApi:
-    service = getattr(request.app.state, "assistant_api", None)
-    if service is None:
-        raise HTTPException(503, "model settings unavailable")
-    return service
-
-
-Assistant = Annotated[AssistantApi, Depends(assistant_api)]
 
 
 async def result(operation):

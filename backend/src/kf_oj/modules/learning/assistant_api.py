@@ -100,13 +100,15 @@ class AssistantApi:
         async with self.sessions() as db:
             row = await db.get(AssistantApiRow, 1)
             if row.enabled is not None:
-                if not row.enabled:
+                if not (row.enabled and row.base_url and row.model):
                     return None
                 config = self._view(row)
                 try:
                     credential = self._credential(row)
                 except SecretCipherUnavailable:
                     # An unreadable override fails closed without sending data to another provider.
+                    return None
+                if credential is None:
                     return None
                 return self._model(
                     config.base_url,

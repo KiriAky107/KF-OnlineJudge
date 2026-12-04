@@ -6,6 +6,7 @@ from fastapi import Depends, HTTPException, Request
 from kf_oj.core.settings import Settings
 from kf_oj.modules.identity.public import AuthenticationFailed, Principal
 from kf_oj.modules.identity.service import IdentityService
+from kf_oj.modules.learning.assistant_api import AssistantApi
 
 SESSION_COOKIE = "kf_session"
 
@@ -15,6 +16,16 @@ def identity_service(request: Request) -> IdentityService:
     if service is None:
         raise HTTPException(503, "identity service unavailable")
     return service
+
+
+def assistant_api(request: Request) -> AssistantApi:
+    service = getattr(request.app.state, "assistant_api", None)
+    if service is None:
+        raise HTTPException(503, "model settings unavailable")
+    return service
+
+
+Assistant = Annotated[AssistantApi, Depends(assistant_api)]
 
 
 def trusted_origin(request: Request) -> None:

@@ -56,6 +56,7 @@ import DifficultyTag from '../components/DifficultyTag.vue'
 import StatementMarkdown from '../components/StatementMarkdown.vue'
 import JudgementStatus from '../components/JudgementStatus.vue'
 import ProblemDock from '../components/ProblemDock.vue'
+import FloatingAssistant from '../components/FloatingAssistant.vue'
 import { useSiteTheme } from '../composables/useSiteTheme'
 
 import EditorSkeleton from '../components/EditorSkeleton.vue'
@@ -817,6 +818,12 @@ onBeforeUnmount(() => {
       ><el-button>{{ t('返回题库') }}</el-button></RouterLink
     ></EmptyState
   >
+  <FloatingAssistant
+    v-if="problem && !versionId"
+    :key="problem.version_id"
+    :problem-version="problem.version_id"
+    :problem-title="problem.title"
+  />
 </template>
 <style>
 .app-main:has(.problem-workspace) {

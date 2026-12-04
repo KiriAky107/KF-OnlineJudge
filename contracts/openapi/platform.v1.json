@@ -1075,6 +1075,20 @@
         "title": "AssistantApiProbe",
         "type": "object"
       },
+      "AssistantAvailability": {
+        "additionalProperties": false,
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "available"
+        ],
+        "title": "AssistantAvailability",
+        "type": "object"
+      },
       "AuthoringCase": {
         "additionalProperties": false,
         "properties": {
@@ -22150,6 +22164,27 @@
         "summary": "Manifest",
         "tags": [
           "worker artifacts"
+        ]
+      }
+    },
+    "/api/v1/learning/agent/availability": {
+      "get": {
+        "operationId": "assistant_availability_api_v1_learning_agent_availability_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistantAvailability"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Assistant Availability",
+        "tags": [
+          "learning-agent"
         ]
       }
     },
