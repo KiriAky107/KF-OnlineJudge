@@ -151,6 +151,7 @@ pub enum LimitKind {
     Stderr,
     FileSize,
     WorkdirSize,
+    AnswerFile,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -180,6 +181,9 @@ pub enum LimitEvidence {
     WorkdirSize {
         observed_bytes: u64,
     },
+    AnswerFile {
+        observed_bytes: u64,
+    },
 }
 
 impl LimitEvidence {
@@ -193,6 +197,7 @@ impl LimitEvidence {
             Self::Stderr { .. } => LimitKind::Stderr,
             Self::FileSize { .. } => LimitKind::FileSize,
             Self::WorkdirSize { .. } => LimitKind::WorkdirSize,
+            Self::AnswerFile { .. } => LimitKind::AnswerFile,
         }
     }
 }
@@ -297,11 +302,13 @@ impl ExecutionReport {
                 .checked_add(artifact.bytes)
                 .ok_or(ReportError("artifacts"))?;
             if !(spec.spec().outputs.contains(&artifact.path)
+                || spec.spec().answer_file.as_ref() == Some(&artifact.path)
                 || (spec.spec().profile == crate::spec::ExecutionProfile::JavaCompile
                     && kf_contracts::judging_v2::class_name(&artifact.path)))
                 || !artifact_paths.insert(artifact.path.as_str())
                 || !artifact_id(&artifact.artifact_id)
                 || artifact.bytes > limits.file_bytes
+                || (spec.spec().answer_file.is_some() && artifact.bytes > limits.stdout_bytes)
                 || (java_classes && artifact.bytes == 0)
                 || artifact_bytes > limits.workdir_bytes
             {
@@ -315,6 +322,8 @@ impl ExecutionReport {
                 || matches!(observation.evidence, LimitEvidence::WallTime { observed_us }
                     if observed_us > observation.at_wall_time_us)
                 || !self.confirmed(&observation.evidence, limits)
+                || (observation.evidence.kind() == LimitKind::AnswerFile
+                    && (spec.spec().answer_file.is_none() || !self.artifacts.is_empty()))
             {
                 return Err(ReportError("limit_evidence"));
             }
@@ -414,6 +423,14 @@ impl ExecutionReport {
                 primary: primary.evidence.kind(),
             });
         }
+        if spec.spec().answer_file.is_some()
+            && matches!(self.termination, Termination::Signaled { signal, .. }
+                if i32::from(signal) == rustix::process::Signal::XFSZ.as_raw())
+        {
+            return Ok(ExecutionOutcome::LimitExceeded {
+                primary: LimitKind::AnswerFile,
+            });
+        }
         Ok(match self.termination {
             Termination::Exited { code } => ExecutionOutcome::Exited { code },
             Termination::Signaled {
@@ -475,6 +492,7 @@ impl ExecutionReport {
             }
             LimitEvidence::FileSize { observed_bytes } => observed_bytes > limits.file_bytes,
             LimitEvidence::WorkdirSize { observed_bytes } => observed_bytes > limits.workdir_bytes,
+            LimitEvidence::AnswerFile { observed_bytes } => observed_bytes > limits.stdout_bytes,
         }
     }
 }

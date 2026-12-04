@@ -501,6 +501,9 @@ onBeforeUnmount(() => {
             {{ t('内存限制：') }}
             {{ runLimits ? runLimits.memory_bytes / 1048576 + ' MiB' : t('未提供') }}</span
           ><span>{{ t('精确字节比较') }}</span>
+          <span v-if="problem.io_mode === 'file'">
+            {{ t('文件 IO：{0} / {1}', problem.input_file ?? '', problem.output_file ?? '') }}
+          </span>
         </div>
         <div class="detail-prose">
           <p v-if="problem.source" class="small muted">{{ t('来源：{0}', problem.source) }}</p>
@@ -537,7 +540,17 @@ onBeforeUnmount(() => {
             </div>
           </div>
           <h2>{{ t('提交说明') }}</h2>
-          <p>
+          <p v-if="problem.io_mode === 'file'">
+            {{
+              t(
+                '从 {0} 读取输入并将答案写入 {1}。支持语言：{2}。隐藏测试数据不会公开。',
+                problem.input_file ?? '',
+                problem.output_file ?? '',
+                problem.languages.join(' / '),
+              )
+            }}
+          </p>
+          <p v-else>
             {{
               t(
                 '使用标准输入 / 标准输出。支持语言：{0}。隐藏测试数据不会公开。',

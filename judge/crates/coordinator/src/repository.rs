@@ -72,7 +72,7 @@ impl Repository {
         };
         let eid: Uuid = e.get("id");
         // Execution envelopes share the queue, but self-tests never become submissions.
-        let h=t.query_opt("SELECT s.id,s.problem_version_id,s.language,s.source_digest,a.bytes,v.judging_schema_version,v.languages,v.language_configurations,v.toolchain,v.compile_limits,v.run_limits,v.job_wall_time_us FROM (SELECT id,problem_version_id,language,source_digest FROM submissions WHERE id=$1 AND NOT $2 UNION ALL SELECT id,problem_version_id,language,source_digest FROM self_tests WHERE id=$1 AND $2) s JOIN problem_versions v ON v.id=s.problem_version_id JOIN artifacts a ON a.digest=s.source_digest AND a.state='ready' WHERE v.published_at IS NOT NULL",&[&sid,&is_self_test]).await?.ok_or(Error::Invalid)?;
+        let h=t.query_opt("SELECT s.id,s.problem_version_id,s.language,s.source_digest,a.bytes,v.judging_schema_version,v.languages,v.language_configurations,v.toolchain,v.compile_limits,v.run_limits,v.job_wall_time_us,v.io_mode,v.input_file,v.output_file FROM (SELECT id,problem_version_id,language,source_digest FROM submissions WHERE id=$1 AND NOT $2 UNION ALL SELECT id,problem_version_id,language,source_digest FROM self_tests WHERE id=$1 AND $2) s JOIN problem_versions v ON v.id=s.problem_version_id JOIN artifacts a ON a.digest=s.source_digest AND a.state='ready' WHERE v.published_at IS NOT NULL",&[&sid,&is_self_test]).await?.ok_or(Error::Invalid)?;
         let vid: Uuid = h.get("problem_version_id");
         let rows = if is_self_test {
             // No hidden-case query or hidden artifact enters a self-test grant.
@@ -158,6 +158,9 @@ impl Repository {
                 schema_version: v2::SchemaVersion,
                 kind: ManifestKind::Value,
                 self_test: is_self_test,
+                io_mode: as_wire(json!(h.get::<_, String>("io_mode")))?,
+                input_file: h.get("input_file"),
+                output_file: h.get("output_file"),
                 evaluation_id: identifier(eid),
                 submission_id: identifier(sid),
                 problem_version_id: identifier(vid),

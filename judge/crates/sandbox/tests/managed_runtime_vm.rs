@@ -121,6 +121,7 @@ impl Fixture {
                 .into(),
             }],
             stdin_artifact: None,
+            answer_file: None,
             outputs: vec![],
             limits,
         }

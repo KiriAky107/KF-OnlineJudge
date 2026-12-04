@@ -58,6 +58,22 @@ class ProblemVersion(CreatedAt, Base):
         CheckConstraint("job_wall_time_us BETWEEN 1000 AND 3600000000", name="job_wall"),
         CheckConstraint("judging_schema_version IN (1,2)", name="judging_schema"),
         CheckConstraint(
+            "(io_mode = 'stdio' AND input_file IS NULL AND output_file IS NULL) OR "
+            "(io_mode = 'file' AND judging_schema_version = 2 "
+            "AND input_file IS NOT NULL AND output_file IS NOT NULL "
+            'AND lower(input_file COLLATE "C") <> lower(output_file COLLATE "C"))',
+            name="io_configuration",
+        ),
+        *(
+            CheckConstraint(
+                f"{field} COLLATE \"C\" ~ '^[A-Za-z0-9._-]{{1,64}}$' AND "
+                f'{field} COLLATE "C" !~* \'(^[.]$|[.][.]|^main$|^a[.]out$|'
+                "[.](c|cc|cpp|cxx|h|hpp|py|pyc|java|class|exe|o|obj|jar)$)'",
+                name=field,
+            )
+            for field in ("input_file", "output_file")
+        ),
+        CheckConstraint(
             "oi_case_points IS NULL OR (array_ndims(oi_case_points) = 1 "
             "AND cardinality(oi_case_points) BETWEEN 1 AND 256 "
             "AND array_lower(oi_case_points, 1) = 1 "
@@ -86,6 +102,9 @@ class ProblemVersion(CreatedAt, Base):
     source: Mapped[str | None] = mapped_column(String(160))
     languages: Mapped[list[str]] = mapped_column(JSONB)
     judging_schema_version: Mapped[int] = mapped_column(SmallInteger, server_default="1")
+    io_mode: Mapped[str] = mapped_column(String(5), server_default="stdio")
+    input_file: Mapped[str | None] = mapped_column(String(64))
+    output_file: Mapped[str | None] = mapped_column(String(64))
     language_configurations: Mapped[list[dict] | None] = mapped_column(JSONB(none_as_null=True))
     toolchain: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
     compile_limits: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))

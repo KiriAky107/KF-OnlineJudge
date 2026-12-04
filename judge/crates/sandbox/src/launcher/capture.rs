@@ -40,6 +40,13 @@ impl CaptureLease {
             .limits
             .stdout_bytes
             .checked_add(spec.spec().limits.stderr_bytes)
+            .and_then(|bytes| {
+                bytes.checked_add(if spec.spec().answer_file.is_some() {
+                    spec.spec().limits.stdout_bytes
+                } else {
+                    0
+                })
+            })
             .ok_or_else(|| io::Error::other("capture overflow"))?;
         let size = total
             .max(1)

@@ -54,6 +54,7 @@ fn insufficient_actual_cpu_refuses_before_image_execution() {
             path: "main.py".into(),
         }],
         stdin_artifact: None,
+        answer_file: None,
         outputs: vec![],
         limits,
     };

@@ -82,6 +82,7 @@ impl AuthorizedJob {
                         path: m.language.contract().source_name.into(),
                     }],
                     stdin_artifact: None,
+                    answer_file: None,
                     outputs: vec![],
                     limits: budget,
                 }
@@ -128,6 +129,22 @@ impl AuthorizedJob {
             v2::Language::Java21 => P::JavaRun,
         };
         let budget = limits(&self.manifest.run_limits);
+        let mut inputs: Vec<_> = program
+            .files
+            .iter()
+            .enumerate()
+            .map(|(i, f)| InputArtifact {
+                artifact_id: program_artifact_id(i),
+                path: f.path.clone(),
+            })
+            .collect();
+        let file_io = self.manifest.file_io();
+        if let Some((input, _)) = file_io {
+            inputs.push(InputArtifact {
+                artifact_id: "stdin".into(),
+                path: input.into(),
+            });
+        }
         checked(ExecutionSpec {
             schema_version: kf_contracts::SchemaVersion,
             runtime_identity: Some(self.manifest.toolchain.clone()),
@@ -140,16 +157,9 @@ impl AuthorizedJob {
             },
             env: Default::default(),
             cwd: ".".into(),
-            inputs: program
-                .files
-                .iter()
-                .enumerate()
-                .map(|(i, f)| InputArtifact {
-                    artifact_id: program_artifact_id(i),
-                    path: f.path.clone(),
-                })
-                .collect(),
-            stdin_artifact: Some("stdin".into()),
+            inputs,
+            stdin_artifact: file_io.is_none().then(|| "stdin".into()),
+            answer_file: file_io.map(|(_, output)| output.into()),
             outputs: vec![],
             limits: budget,
         })

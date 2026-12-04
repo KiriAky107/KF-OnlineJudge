@@ -4543,6 +4543,14 @@ export interface components {
              * @default []
              */
             cases: components["schemas"]["AuthoringCase"][];
+            /** Input File */
+            input_file?: string | null;
+            /**
+             * Io Mode
+             * @default stdio
+             * @enum {string}
+             */
+            io_mode: "stdio" | "file";
             /** Languages */
             languages: components["schemas"]["Language-Input"][];
             /** Memory Limit Mb */
@@ -4553,6 +4561,8 @@ export interface components {
              * Format: uuid
              */
             operation_id: string;
+            /** Output File */
+            output_file?: string | null;
             /**
              * Samples
              * @default []
@@ -6404,6 +6414,14 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Input File */
+            input_file?: string | null;
+            /**
+             * Io Mode
+             * @default stdio
+             * @enum {string}
+             */
+            io_mode: "stdio" | "file";
             /**
              * Language Configurations
              * @default []
@@ -6411,6 +6429,8 @@ export interface components {
             language_configurations: components["schemas"]["PublicLanguageConfiguration"][];
             /** Languages */
             languages: components["schemas"]["kf_oj__contracts__judging_v2__Language"][];
+            /** Output File */
+            output_file?: string | null;
             /** Revision */
             revision: number;
             run_limits: components["schemas"]["RunLimits"] | null;
@@ -7197,6 +7217,14 @@ export interface components {
             expected_active_version_id: string;
             /** Expected Metadata Revision */
             expected_metadata_revision: number;
+            /** Input File */
+            input_file?: string | null;
+            /**
+             * Io Mode
+             * @default stdio
+             * @enum {string}
+             */
+            io_mode: "stdio" | "file";
             /** Languages */
             languages?: components["schemas"]["Language-Input"][] | null;
             /** Memory Limit Mb */
@@ -7207,6 +7235,8 @@ export interface components {
              * Format: uuid
              */
             operation_id: string;
+            /** Output File */
+            output_file?: string | null;
             /** Samples */
             samples: components["schemas"]["PublicSample"][];
             /**

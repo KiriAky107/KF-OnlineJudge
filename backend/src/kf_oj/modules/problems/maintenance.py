@@ -9,6 +9,7 @@ from uuid import uuid4, uuid5
 
 from sqlalchemy import func, or_, select, text
 
+from kf_oj.contracts import judging_v2 as v2
 from kf_oj.contracts.admin_problems import CandidatePreview
 from kf_oj.contracts.judging import ArtifactReference, TestCase
 from kf_oj.contracts.problem_learning import LearningMetadataView
@@ -21,6 +22,7 @@ from kf_oj.contracts.problem_maintenance import (
     MaintainedVersionPage,
     MaintenanceReceipt,
     ProblemEditor,
+    ReviseProblem,
     TestCaseInfo,
     TestCasePreview,
 )
@@ -303,12 +305,15 @@ class ProblemMaintenance:
             return MaintenanceReceipt.model_validate(row.receipt)
 
     async def _replay(self, session, principal, action, body, target):
+        request = body.model_dump(mode="json")
+        if isinstance(body, ReviseProblem) and "io_mode" in body.model_fields_set:
+            request["io_mode"] = body.io_mode
         digest = hashlib.sha256(
             json.dumps(
                 {
                     "action": action,
                     "target": str(target),
-                    "request": body.model_dump(mode="json"),
+                    "request": request,
                 },
                 sort_keys=True,
                 separators=(",", ":"),
@@ -519,8 +524,20 @@ class ProblemMaintenance:
             )
             cases, names, points, blobs = author_cases(self.artifacts.store, requested, retained)
             projection = replace(original, version_id=version_id, cases=cases)
-            if request.languages:
-                projection = configure_languages(projection, request.languages, self.policy)
+            if "io_mode" in request.model_fields_set:
+                projection = replace(
+                    projection,
+                    io_mode=request.io_mode,
+                    input_file=request.input_file,
+                    output_file=request.output_file,
+                )
+            if request.languages or (
+                projection.io_mode == "file" and projection.judging_schema_version == 1
+            ):
+                languages = request.languages or tuple(
+                    v2.Language(lang) for lang in original.languages
+                )
+                projection = configure_languages(projection, languages, self.policy)
             projection = configure_run_limits(projection, request, self.policy)
             for blob_digest in sorted(blobs):
                 await self.artifacts.put(session, *blobs[blob_digest])

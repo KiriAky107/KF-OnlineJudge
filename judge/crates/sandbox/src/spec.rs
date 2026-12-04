@@ -187,6 +187,8 @@ pub struct ExecutionSpec {
     #[serde(default)]
     pub inputs: Vec<InputArtifact>,
     pub stdin_artifact: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answer_file: Option<String>,
     #[serde(default)]
     pub outputs: Vec<String>,
     pub limits: ResourceLimits,
@@ -478,7 +480,7 @@ impl ExecutionSpec {
         }
         if self.inputs.len()
             > if self.profile == ExecutionProfile::JavaRun {
-                kf_contracts::judging_v2::MAX_CLASS_FILES
+                kf_contracts::judging_v2::MAX_CLASS_FILES + usize::from(self.answer_file.is_some())
             } else {
                 64
             }
@@ -509,6 +511,23 @@ impl ExecutionSpec {
         }
         if let Some(stdin) = &self.stdin_artifact {
             identifier(stdin, "stdin_artifact")?;
+        }
+        if let Some(answer) = &self.answer_file
+            && (!matches!(
+                self.profile,
+                ExecutionProfile::Native | ExecutionProfile::PythonRun | ExecutionProfile::JavaRun
+            ) || self.cwd != "."
+                || (self.profile == ExecutionProfile::Native && self.argv[0] != "/work/main")
+                || self.stdin_artifact.is_some()
+                || self.limits.stdout_bytes > self.limits.file_bytes
+                || !self.outputs.is_empty()
+                || input_paths.iter().any(|input| overlaps(input, answer))
+                || !self.inputs.last().is_some_and(|input| {
+                    input.artifact_id == "stdin"
+                        && kf_contracts::judging_v2::valid_io_filenames(&input.path, answer)
+                }))
+        {
+            return Err(error("answer_file", ValidationCode::ConflictingPath));
         }
         let mut output_paths = BTreeSet::new();
         for output in &self.outputs {

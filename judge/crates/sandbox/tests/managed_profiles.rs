@@ -282,6 +282,7 @@ fn request(profile: ExecutionProfile) -> ExecutionSpec {
             }]
         },
         stdin_artifact: None,
+        answer_file: None,
         outputs: vec![],
         limits,
     }

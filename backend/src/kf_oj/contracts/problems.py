@@ -5,6 +5,7 @@ from pydantic import Field
 from kf_oj.contracts.difficulty import DifficultyLevel
 from kf_oj.contracts.judging import Identifier, Label, RunLimits, Verdict, WireModel
 from kf_oj.contracts.judging_v2 import Language, PreparationKind, runtime_contract
+from kf_oj.contracts.problem_io import IOMode, ProblemIO
 
 
 class PublicSample(WireModel):
@@ -62,7 +63,8 @@ class PublicLanguageConfiguration(WireModel):
         )
 
 
-class ProblemDetail(ProblemSummary):
+class ProblemDetail(ProblemSummary, ProblemIO):
+    io_mode: IOMode = "stdio"
     difficulty_level: DifficultyLevel | None = Field(
         default=None, exclude_if=lambda value: value is None
     )

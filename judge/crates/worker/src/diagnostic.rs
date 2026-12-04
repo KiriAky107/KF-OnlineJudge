@@ -138,6 +138,7 @@ impl PublicSampleInput {
                 path: "main".into(),
             }],
             stdin_artifact: Some("stdin".into()),
+            answer_file: None,
             outputs: vec![],
             limits: limits(&self.configuration.run_limits),
         };

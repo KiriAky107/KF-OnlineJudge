@@ -235,6 +235,43 @@ pub(crate) struct OutputPlan {
     java_classes: bool,
 }
 
+pub(crate) enum AnswerSnapshot {
+    Missing,
+    Present(OutputSnapshot),
+    Exceeded(u64),
+}
+
+pub(crate) fn snapshot_answer(
+    work: &OwnedFd,
+    path: &str,
+    ceiling: u64,
+) -> io::Result<AnswerSnapshot> {
+    let fd = match rustix::fs::openat2(
+        work,
+        path,
+        OFlags::PATH | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+        Mode::empty(),
+        RESOLVE,
+    ) {
+        Ok(fd) => fd,
+        Err(rustix::io::Errno::NOENT | rustix::io::Errno::LOOP | rustix::io::Errno::XDEV) => {
+            return Ok(AnswerSnapshot::Missing);
+        }
+        Err(err) => return Err(err.into()),
+    };
+    let stat = rustix::fs::fstat(&fd)?;
+    let Ok(bytes) = regular(&stat, None) else {
+        return Ok(AnswerSnapshot::Missing);
+    };
+    if bytes > ceiling {
+        return Ok(AnswerSnapshot::Exceeded(bytes));
+    }
+    Ok(AnswerSnapshot::Present(OutputSnapshot {
+        path: path.to_owned(),
+        file: copy_snapshot(fd, &stat, bytes, false)?,
+    }))
+}
+
 impl OutputPlan {
     pub(crate) fn for_spec(spec: &ValidatedSpec) -> Self {
         Self {
@@ -404,8 +441,19 @@ fn snapshot(
     if bytes > budget.file_bytes || bytes > budget.remaining_bytes {
         return Err(refused("artifact byte budget"));
     }
+    let file = copy_snapshot(fd, &before, bytes, executable)?;
+    budget.remaining_bytes -= bytes;
+    Ok(file)
+}
+
+fn copy_snapshot(
+    fd: OwnedFd,
+    before: &Stat,
+    bytes: u64,
+    executable: bool,
+) -> io::Result<SnapshotFile> {
     let mut source = readonly_handle(&fd)?;
-    if !unchanged(&before, &rustix::fs::fstat(&source)?) {
+    if !unchanged(before, &rustix::fs::fstat(&source)?) {
         return Err(refused("artifact changed before copy"));
     }
     let mut target = File::from(rustix::fs::memfd_create(
@@ -427,7 +475,7 @@ fn snapshot(
         target.write_all(&buffer[..length])?;
         remaining -= length as u64;
     }
-    if source.read(&mut buffer[..1])? != 0 || !unchanged(&before, &rustix::fs::fstat(&source)?) {
+    if source.read(&mut buffer[..1])? != 0 || !unchanged(before, &rustix::fs::fstat(&source)?) {
         return Err(refused("artifact changed during copy"));
     }
     rustix::fs::fchmod(
@@ -440,7 +488,6 @@ fn snapshot(
     }
     let file = readonly_handle(&target)?;
     drop(target);
-    budget.remaining_bytes -= bytes;
     Ok(SnapshotFile { file, bytes })
 }
 

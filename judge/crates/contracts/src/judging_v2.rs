@@ -236,8 +236,57 @@ impl LanguageConfiguration {
         Ok(())
     }
 }
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IoMode {
+    #[default]
+    Stdio,
+    File,
+}
+
+impl IoMode {
+    fn is_stdio(&self) -> bool {
+        *self == Self::Stdio
+    }
+}
+
+pub fn valid_io_filenames(input: &str, output: &str) -> bool {
+    fn valid(name: &str) -> bool {
+        let lower = name.to_ascii_lowercase();
+        (1..=64).contains(&name.len())
+            && name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+            && name != "."
+            && !name.contains("..")
+            && !matches!(lower.as_str(), "main" | "a.out")
+            && !lower.rsplit_once('.').is_some_and(|(_, extension)| {
+                matches!(
+                    extension,
+                    "c" | "cc"
+                        | "cpp"
+                        | "cxx"
+                        | "h"
+                        | "hpp"
+                        | "py"
+                        | "pyc"
+                        | "java"
+                        | "class"
+                        | "exe"
+                        | "o"
+                        | "obj"
+                        | "jar"
+                )
+            })
+    }
+    valid(input) && valid(output) && !input.eq_ignore_ascii_case(output)
+}
+
 validated_struct!(JobManifest {
     #[serde(default, skip_serializing_if = "v1::is_false")] self_test: bool,
+    #[serde(default, skip_serializing_if = "IoMode::is_stdio")] io_mode: IoMode,
+    #[serde(default, skip_serializing_if = "Option::is_none")] input_file: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] output_file: Option<String>,
     schema_version: SchemaVersion, kind: ManifestKind, evaluation_id: Identifier,
     submission_id: Identifier, problem_version_id: Identifier, language: Language,
     toolchain: RuntimeIdentity, source: ArtifactReference, cases: Vec<TestCase>,
@@ -488,6 +537,10 @@ fn measure(value: Option<u64>) -> Validation {
 }
 
 impl JobManifest {
+    pub fn file_io(&self) -> Option<(&str, &str)> {
+        self.input_file.as_deref().zip(self.output_file.as_deref())
+    }
+
     pub fn package_bytes(&self) -> u64 {
         self.source.bytes
             + self
@@ -497,6 +550,15 @@ impl JobManifest {
                 .sum::<u64>()
     }
     pub fn validate(&self) -> Validation {
+        match (
+            self.io_mode,
+            self.input_file.as_deref(),
+            self.output_file.as_deref(),
+        ) {
+            (IoMode::Stdio, None, None) => (),
+            (IoMode::File, Some(input), Some(output)) if valid_io_filenames(input, output) => (),
+            _ => return Err("invalid file IO configuration"),
+        }
         if self.self_test
             && (self.cases.len() != 1
                 || self.cases[0].case_id != self.submission_id

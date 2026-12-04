@@ -149,12 +149,17 @@ pub(crate) fn validate(spec: &ExecutionSpec) -> Result<(), &'static str> {
     {
         return Err("managed profile differs from trusted command");
     }
+    let inputs = if spec.answer_file.is_some() {
+        spec.inputs.split_last().ok_or("missing file input")?.1
+    } else {
+        &spec.inputs
+    };
     if spec.profile == P::JavaRun {
-        if spec.inputs.is_empty()
-            || spec.inputs.len() > v2::MAX_CLASS_FILES
-            || !spec.inputs.iter().any(|f| f.path == "Main.class")
-            || spec.inputs.iter().any(|f| !v2::class_name(&f.path))
-            || spec.inputs.windows(2).any(|f| f[0].path >= f[1].path)
+        if inputs.is_empty()
+            || inputs.len() > v2::MAX_CLASS_FILES
+            || !inputs.iter().any(|f| f.path == "Main.class")
+            || inputs.iter().any(|f| !v2::class_name(&f.path))
+            || inputs.windows(2).any(|f| f[0].path >= f[1].path)
         {
             return Err("invalid Java class input set");
         }
@@ -164,7 +169,7 @@ pub(crate) fn validate(spec: &ExecutionSpec) -> Result<(), &'static str> {
         } else {
             "main.py"
         };
-        if spec.inputs.len() != 1 || spec.inputs[0].path != expected {
+        if inputs.len() != 1 || inputs[0].path != expected {
             return Err("managed profile requires fixed source");
         }
     }

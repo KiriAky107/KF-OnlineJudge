@@ -51,6 +51,7 @@ fn spec(image: &RegisteredImage, id: &str, profile: ExecutionProfile) -> Executi
             .into(),
         }],
         stdin_artifact: None,
+        answer_file: None,
         outputs: vec![],
         limits,
     }

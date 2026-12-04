@@ -72,6 +72,7 @@ pub(crate) fn classify(o: &Observation, expected: &[u8]) -> Verdict {
                 Verdict::WrongAnswer
             }
         }
+        ExecutionKind::MissingOutput => Verdict::WrongAnswer,
         ExecutionKind::Exited { .. } | ExecutionKind::Signaled | ExecutionKind::OtherLimit => {
             Verdict::RuntimeError
         }

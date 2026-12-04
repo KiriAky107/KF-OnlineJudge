@@ -4,6 +4,12 @@ export const enUS = {
   创建并发布题目: 'Create and publish',
   保留现有配置: 'Keep current limits',
   评测配置: 'Judging configuration',
+  'IO 模式': 'I/O mode',
+  '标准 IO': 'Standard I/O',
+  '文件 IO': 'File I/O',
+  输入文件名: 'Input filename',
+  输出文件名: 'Output filename',
+  '文件 IO：{0} / {1}': 'File I/O: {0} / {1}',
   '时间限制（ms）': 'Time limit (ms)',
   '内存限制（MB）': 'Memory limit (MB)',
   节点默认值: 'Node default',
@@ -2360,6 +2366,8 @@ export const enUS = {
   提交说明: 'Submission guidelines',
   '使用标准输入 / 标准输出。支持语言：{0}。隐藏测试数据不会公开。':
     'Use standard input and output. Supported languages: {0}. Hidden test data is private.',
+  '从 {0} 读取输入并将答案写入 {1}。支持语言：{2}。隐藏测试数据不会公开。':
+    'Read input from {0} and write the answer to {1}. Supported languages: {2}. Hidden test data is private.',
   查看个人提交记录: 'View my submissions',
   题目讨论与题解: 'Problem discussions and editorials',
   编程语言: 'Programming language',

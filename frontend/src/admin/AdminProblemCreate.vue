@@ -37,6 +37,9 @@ const metadata = ref<components['schemas']['LearningMetadataUpdate']>({
 })
 const time = ref<number | ''>('')
 const memory = ref<number | ''>('')
+const ioMode = ref<NonNullable<components['schemas']['CreateProblem']['io_mode']>>('stdio')
+const inputFile = ref('')
+const outputFile = ref('')
 const visibility = ref<Visibility>(props.inContest ? 'contest_only' : 'public')
 const languages = ref<ProblemLanguage[]>(['cpp20'])
 const testDraft = ref(emptyTestDraft())
@@ -81,6 +84,9 @@ async function publish() {
       source: source.value.trim() || undefined,
       time_limit_ms: time.value === '' ? undefined : time.value,
       memory_limit_mb: memory.value === '' ? undefined : memory.value,
+      io_mode: ioMode.value,
+      input_file: ioMode.value === 'file' ? inputFile.value : undefined,
+      output_file: ioMode.value === 'file' ? outputFile.value : undefined,
       metadata: metadata.value,
       samples: samples.value,
       test_cases: testDraft.value.mode === 'files' ? (testDraft.value.files as UploadedCase[]) : [],
@@ -140,6 +146,9 @@ async function publish() {
         v-model="languages"
         v-model:time="time"
         v-model:memory="memory"
+        v-model:io-mode="ioMode"
+        v-model:input-file="inputFile"
+        v-model:output-file="outputFile"
         :disabled="busy"
       />
       <ProblemStatementFields

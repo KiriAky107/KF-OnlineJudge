@@ -38,6 +38,7 @@ pub mod native {
                     path: "main".into(),
                 }],
                 stdin_artifact: request.stdin_artifact.clone(),
+                answer_file: None,
                 outputs: vec![],
                 limits: ResourceLimits::for_profile(ExecutionProfile::Native),
             };

@@ -9,6 +9,7 @@ from pydantic import Field, StrictBool, field_validator, model_validator
 from kf_oj.contracts.admin_problems import CandidatePreview
 from kf_oj.contracts.judging import Identifier, Label, Version, WireModel
 from kf_oj.contracts.judging_v2 import Language
+from kf_oj.contracts.problem_io import ProblemIO
 from kf_oj.contracts.problem_learning import LearningMetadataUpdate, LearningMetadataView
 from kf_oj.contracts.problems import ProblemDetail, ProblemSummary, PublicSample
 
@@ -86,7 +87,7 @@ class TestCasePreview(WireModel):
     output_prefix: str
 
 
-class AuthoringFields(WireModel):
+class AuthoringFields(ProblemIO):
     source: ProblemSource | None = Field(default=None, exclude_if=lambda value: value is None)
     time_limit_ms: Annotated[int, Field(strict=True, ge=1, le=60000)] | None = Field(
         default=None, exclude_if=lambda value: value is None

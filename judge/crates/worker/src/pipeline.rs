@@ -129,7 +129,7 @@ pub(crate) fn kind(o: ExecutionOutcome) -> ExecutionKind {
             primary: LimitKind::CpuTime | LimitKind::WallTime,
         } => ExecutionKind::TimeLimit,
         ExecutionOutcome::LimitExceeded {
-            primary: LimitKind::Stdout | LimitKind::Stderr,
+            primary: LimitKind::Stdout | LimitKind::Stderr | LimitKind::AnswerFile,
         } => ExecutionKind::OutputLimit,
         ExecutionOutcome::LimitExceeded { .. } => ExecutionKind::OtherLimit,
         ExecutionOutcome::Cancelled => ExecutionKind::Cancelled,
@@ -171,6 +171,7 @@ pub(crate) fn gnu_compiler_spec(
             path: name.into(),
         }],
         stdin_artifact: None,
+        answer_file: None,
         outputs: vec!["main".into()],
         limits: limits(budget),
     })
@@ -437,6 +438,7 @@ impl<A: ArtifactPort> RunPort for Attempt<'_, A> {
                 path: "main".into(),
             }],
             stdin_artifact: Some("stdin".into()),
+            answer_file: None,
             outputs: vec![],
             limits: limits(b),
         };

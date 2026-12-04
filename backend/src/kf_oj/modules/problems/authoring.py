@@ -21,8 +21,10 @@ def configure_languages(version, languages, policy):
         raise ValueError("duplicate language")
     legacy = policy.legacy if isinstance(policy, v2.AdmissionRegistry) else policy
     multi = policy.multi_runtime if isinstance(policy, v2.AdmissionRegistry) else policy
-    if (version.toolchain or not isinstance(multi, v2.AdmissionPolicy)) and all(
-        lang.value in ("c17", "cpp20") for lang in languages
+    if (
+        version.io_mode == "stdio"
+        and (version.toolchain or not isinstance(multi, v2.AdmissionPolicy))
+        and all(lang.value in ("c17", "cpp20") for lang in languages)
     ):
         if version.toolchain:
             return replace(version, languages=tuple(v1.Language(lang.value) for lang in languages))
@@ -158,7 +160,19 @@ async def direct_version(db, problem, request, artifacts, policy):
     ):
         raise ValueError("invalid public text")
     cases, names, _, blobs = author_cases(artifacts.store, request.test_cases or request.cases, {})
-    version = JudgingVersion(uuid4(), problem.id, (), None, None, None, None, cases)
+    version = JudgingVersion(
+        uuid4(),
+        problem.id,
+        (),
+        None,
+        None,
+        None,
+        None,
+        cases,
+        io_mode=request.io_mode,
+        input_file=request.input_file,
+        output_file=request.output_file,
+    )
     version = configure_languages(version, request.languages, policy)
     version = configure_run_limits(version, request, policy)
     for digest in sorted(blobs):

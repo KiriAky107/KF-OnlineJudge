@@ -211,6 +211,28 @@
       "title": "Evaluation Id",
       "type": "string"
     },
+    "input_file": {
+      "anyOf": [
+        {
+          "pattern": "^[A-Za-z0-9._-]{1,64}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Input File"
+    },
+    "io_mode": {
+      "default": "stdio",
+      "enum": [
+        "stdio",
+        "file"
+      ],
+      "title": "Io Mode",
+      "type": "string"
+    },
     "job_wall_time_us": {
       "maximum": 3600000000,
       "minimum": 1000,
@@ -224,6 +246,19 @@
     },
     "language": {
       "$ref": "#/$defs/Language"
+    },
+    "output_file": {
+      "anyOf": [
+        {
+          "pattern": "^[A-Za-z0-9._-]{1,64}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Output File"
     },
     "problem_version_id": {
       "format": "uuid",

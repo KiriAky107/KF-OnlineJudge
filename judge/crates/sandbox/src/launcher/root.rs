@@ -131,11 +131,20 @@ impl RootedTarget {
     pub(crate) fn final_outputs(
         &self,
         work: &rustix::fd::OwnedFd,
-    ) -> io::Result<Vec<crate::artifacts::OutputSnapshot>> {
+    ) -> io::Result<(Vec<crate::artifacts::OutputSnapshot>, Option<u64>)> {
         if !self.cgroup().is_empty()? {
             return Err(io::Error::other("export requires empty task"));
         }
-        self.outputs.collect(work)
+        let request = self.request.spec();
+        if let Some(path) = &request.answer_file {
+            use crate::artifacts::{AnswerSnapshot, snapshot_answer};
+            return match snapshot_answer(work, path, request.limits.stdout_bytes)? {
+                AnswerSnapshot::Missing => Ok((Vec::new(), None)),
+                AnswerSnapshot::Present(output) => Ok((vec![output], None)),
+                AnswerSnapshot::Exceeded(bytes) => Ok((Vec::new(), Some(bytes))),
+            };
+        }
+        Ok((self.outputs.collect(work)?, None))
     }
     pub(crate) fn finish_resources(&mut self) -> io::Result<()> {
         self.target.prepared.cgroup.remove_empty()?;

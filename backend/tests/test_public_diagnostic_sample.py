@@ -16,10 +16,11 @@ def test_diagnostic_uses_the_requested_advertised_sample_without_reading_judge_c
         assert selected == version and admission is True and contest is False
         return (
             SimpleNamespace(
+                io_mode="stdio",
                 public_samples=[
                     {"input": "MQo=", "output": "Mg0K"},
                     {"input": "", "output": "AA=="},
-                ]
+                ],
             ),
             object(),
         )
@@ -45,7 +46,7 @@ def test_diagnostic_rejects_unavailable_or_invalid_public_sample(monkeypatch, ro
     async def public_version(*_args, **_kwargs):
         if rows is None:
             return None
-        return SimpleNamespace(public_samples=rows), object()
+        return SimpleNamespace(io_mode="stdio", public_samples=rows), object()
 
     monkeypatch.setattr(repository, "public_version", public_version)
     with pytest.raises(ProblemUnavailable):

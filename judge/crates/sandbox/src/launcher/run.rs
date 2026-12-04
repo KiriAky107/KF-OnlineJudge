@@ -519,7 +519,15 @@ pub(crate) fn execute(
         Vec::new()
     } else {
         match target.root().final_outputs(&work) {
-            Ok(s) => s,
+            Ok((outputs, exceeded)) => {
+                if let Some(observed_bytes) = exceeded {
+                    limits.push(LimitObservation {
+                        at_wall_time_us: wall(&usage),
+                        evidence: LimitEvidence::AnswerFile { observed_bytes },
+                    });
+                }
+                outputs
+            }
             Err(e) => {
                 errors.push(error(
                     ExecutionStage::ArtifactExport,

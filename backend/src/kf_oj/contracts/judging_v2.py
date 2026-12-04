@@ -7,6 +7,7 @@ from typing import Annotated, Literal, Self
 from pydantic import BeforeValidator, Field, model_validator
 
 from kf_oj.contracts import judging as v1
+from kf_oj.contracts.problem_io import ProblemIO
 
 Version = Annotated[Literal[2], BeforeValidator(v1.integer_version)]
 MAX_CLASS_FILES = 256
@@ -148,7 +149,7 @@ class LanguageConfiguration(v1.WireModel):
         return self
 
 
-class JobManifest(v1.JobManifest):
+class JobManifest(v1.JobManifest, ProblemIO):
     schema_version: Version
     language: Language
     toolchain: RuntimeIdentity

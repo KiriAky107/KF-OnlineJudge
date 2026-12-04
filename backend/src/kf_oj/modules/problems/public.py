@@ -7,6 +7,7 @@ from uuid import UUID
 from kf_oj.contracts import judging as v1
 from kf_oj.contracts import judging_v2 as v2
 from kf_oj.contracts.judging_versions import Manifest
+from kf_oj.contracts.problem_io import IOMode
 from kf_oj.contracts.problems import (
     ProblemDetail,
     ProblemSummary,
@@ -51,6 +52,9 @@ def project_problem_detail(problem, version, difficulty_level=None) -> ProblemDe
         **problem_summary(problem, version).model_dump(),
         statement=version.statement,
         source=version.source,
+        io_mode=version.io_mode,
+        input_file=version.input_file,
+        output_file=version.output_file,
         samples=tuple(PublicSample.model_validate(s) for s in version.public_samples),
         difficulty_level=difficulty_level,
         run_limits=(
@@ -79,11 +83,17 @@ class JudgingVersion:
     cases: tuple[v1.TestCase, ...]
     judging_schema_version: int = 1
     language_configurations: tuple[v2.LanguageConfiguration, ...] = ()
+    io_mode: IOMode = "stdio"
+    input_file: str | None = None
+    output_file: str | None = None
 
     def storage_configuration(self):
         return dict(
             languages=[v.value for v in self.languages],
             judging_schema_version=self.judging_schema_version,
+            io_mode=self.io_mode,
+            input_file=self.input_file,
+            output_file=self.output_file,
             language_configurations=[
                 v.model_dump(mode="json") for v in self.language_configurations
             ]
@@ -122,7 +132,7 @@ class JudgingVersion:
             comparison="exact_bytes",
         )
         if self.judging_schema_version == 1:
-            if self.language_configurations:
+            if self.language_configurations or self.io_mode != "stdio":
                 raise ProblemUnavailable("inconsistent legacy version")
             return v1.JobManifest(
                 **fields,
@@ -146,6 +156,9 @@ class JudgingVersion:
         configuration = next(c for c in self.language_configurations if c.language == language)
         return v2.JobManifest(
             **fields,
+            io_mode=self.io_mode,
+            input_file=self.input_file,
+            output_file=self.output_file,
             **configuration.model_dump(exclude={"language"}),
         )
 
@@ -298,7 +311,8 @@ async def diagnostic_version_available(session, version_id: UUID) -> bool:
     """Check that a currently enabled, published version can still run a diagnostic."""
     from .repository import public_version
 
-    return await public_version(session, version_id, admission=True) is not None
+    row = await public_version(session, version_id, admission=True)
+    return row is not None and row[0].io_mode == "stdio"
 
 
 async def public_diagnostic_sample(
@@ -313,7 +327,7 @@ async def public_diagnostic_sample(
     if ordinal < 0:
         raise ProblemUnavailable("public sample unavailable")
     row = await public_version(session, version_id, admission=True, contest=contest)
-    if row is None or ordinal >= len(row[0].public_samples):
+    if row is None or row[0].io_mode != "stdio" or ordinal >= len(row[0].public_samples):
         raise ProblemUnavailable("public sample unavailable")
     try:
         sample = PublicSample.model_validate(row[0].public_samples[ordinal])

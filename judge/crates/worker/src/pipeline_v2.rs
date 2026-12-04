@@ -335,17 +335,8 @@ impl<A: ArtifactPort> engine::RunPort for RuntimeAttempt<'_, A> {
                 .report
                 .classify(&validated)
                 .map_err(|_| failure(v1::FailureCode::SandboxUnavailable, false))?;
-            let mut stdout = Vec::new();
-            result
-                .stdout
-                .reader()
-                .map_err(artifact_error)?
-                .take(budget.stdout_bytes + 1)
-                .read_to_end(&mut stdout)
-                .map_err(artifact_error)?;
-            if stdout.len() as u64 > budget.stdout_bytes {
-                return Err(failure(v1::FailureCode::ArtifactUnavailable, true));
-            }
+            let file_io = validated.spec().answer_file.is_some();
+            let (kind, stdout) = case_output(&result, kind(outcome), file_io, budget.stdout_bytes)?;
             let mut stderr = Vec::new();
             if self.authorized.manifest().self_test {
                 result
@@ -359,16 +350,51 @@ impl<A: ArtifactPort> engine::RunPort for RuntimeAttempt<'_, A> {
             Ok(Observation {
                 stderr,
                 stdout_truncated: self.authorized.manifest().self_test
+                    && !file_io
                     && result.report.stdout.truncated,
                 stderr_truncated: self.authorized.manifest().self_test
                     && result.report.stderr.truncated,
-                kind: kind(outcome),
+                kind,
                 stdout,
                 cpu_time_us: metric(&result.report.usage.cpu_time_us),
                 memory_peak_bytes: metric(&result.report.usage.memory_peak_bytes),
             })
         })
     }
+}
+
+fn case_output(
+    result: &kf_sandbox::rpc::Executed,
+    kind: kf_engine::ExecutionKind,
+    file_io: bool,
+    ceiling: u64,
+) -> Result<(kf_engine::ExecutionKind, Vec<u8>), old::StageFailure> {
+    use kf_engine::ExecutionKind;
+
+    let output = if file_io {
+        let Some(output) = result.outputs.first() else {
+            let kind = if kind == (ExecutionKind::Exited { code: 0 }) {
+                ExecutionKind::MissingOutput
+            } else {
+                kind
+            };
+            return Ok((kind, Vec::new()));
+        };
+        &output.file
+    } else {
+        &result.stdout
+    };
+    let mut bytes = Vec::new();
+    output
+        .reader()
+        .map_err(artifact_error)?
+        .take(ceiling + 1)
+        .read_to_end(&mut bytes)
+        .map_err(artifact_error)?;
+    if bytes.len() as u64 > ceiling {
+        return Err(failure(v1::FailureCode::ArtifactUnavailable, true));
+    }
+    Ok((kind, bytes))
 }
 impl<A: ArtifactPort> old::ExpectedPort for RuntimeAttempt<'_, A> {
     fn expected(&mut self, case: &v1::TestCase) -> Result<Vec<u8>, old::StageFailure> {
@@ -628,7 +654,9 @@ pub fn measure_diagnostic_local(
             ExecutionKind::MemoryLimit => BoundaryOutcome::MemoryLimit,
             ExecutionKind::OutputLimit => BoundaryOutcome::OutputLimit,
             ExecutionKind::OtherLimit => BoundaryOutcome::OtherLimit,
-            ExecutionKind::Cancelled | ExecutionKind::InfrastructureFailure => {
+            ExecutionKind::MissingOutput
+            | ExecutionKind::Cancelled
+            | ExecutionKind::InfrastructureFailure => {
                 return Err(refused());
             }
         };
@@ -704,5 +732,89 @@ mod publication_tests {
         fs::remove_file(parent.join("foreign/.owner")).unwrap();
         fs::remove_dir(parent.join("foreign")).unwrap();
         fs::remove_dir(parent).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kf_engine::{Case, CaseRequest, ExecutionKind, Verdict};
+    use kf_sandbox::{artifacts::OutputSnapshot, rpc::Executed};
+
+    #[test]
+    fn file_io_compares_the_answer_file_and_requires_its_presence() {
+        struct Run(Option<Observation>);
+        impl kf_engine::ExecutionPort for Run {
+            fn execute(&mut self, _: &CaseRequest) -> Result<Observation, kf_engine::PortError> {
+                Ok(self.0.take().unwrap())
+            }
+        }
+        for (answer, expected, kind, verdict) in [
+            (
+                Some(&b"answer\0\xff"[..]),
+                &b"answer\0\xff"[..],
+                ExecutionKind::Exited { code: 0 },
+                Verdict::Accepted,
+            ),
+            (
+                Some(&b"wrong"[..]),
+                &b"stdout"[..],
+                ExecutionKind::Exited { code: 0 },
+                Verdict::WrongAnswer,
+            ),
+            (
+                Some(&b""[..]),
+                &b""[..],
+                ExecutionKind::Exited { code: 0 },
+                Verdict::Accepted,
+            ),
+            (
+                None,
+                &b""[..],
+                ExecutionKind::Exited { code: 0 },
+                Verdict::WrongAnswer,
+            ),
+            (
+                None,
+                &b""[..],
+                ExecutionKind::OutputLimit,
+                Verdict::OutputLimitExceeded,
+            ),
+        ] {
+            let exported = Executed {
+                report: serde_json::from_str(include_str!(
+                    "../../sandbox/tests/fixtures/outcome.exited.json"
+                ))
+                .unwrap(),
+                stdout: SnapshotFile::from_bytes(b"stdout").unwrap(),
+                stderr: SnapshotFile::from_bytes(b"").unwrap(),
+                outputs: answer
+                    .map(|bytes| OutputSnapshot {
+                        path: "example.out".into(),
+                        file: SnapshotFile::from_bytes(bytes).unwrap(),
+                    })
+                    .into_iter()
+                    .collect(),
+            };
+            let (kind, stdout) = case_output(&exported, kind, true, 12).unwrap();
+            let mut run = Run(Some(Observation {
+                kind,
+                stdout,
+                stderr: vec![],
+                stdout_truncated: false,
+                stderr_truncated: false,
+                cpu_time_us: None,
+                memory_peak_bytes: None,
+            }));
+            let cases = [Case {
+                request: CaseRequest {
+                    run_id: "case".into(),
+                    program_artifact: "program".into(),
+                    stdin_artifact: None,
+                },
+                expected: expected.into(),
+            }];
+            assert_eq!(kf_engine::judge(&mut run, &cases).unwrap().verdict, verdict);
+        }
     }
 }

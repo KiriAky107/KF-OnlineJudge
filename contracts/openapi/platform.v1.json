@@ -3579,6 +3579,27 @@
             "title": "Cases",
             "type": "array"
           },
+          "input_file": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9._-]{1,64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input File"
+          },
+          "io_mode": {
+            "default": "stdio",
+            "enum": [
+              "stdio",
+              "file"
+            ],
+            "title": "Io Mode",
+            "type": "string"
+          },
           "languages": {
             "items": {
               "$ref": "#/components/schemas/Language-Input"
@@ -3615,6 +3636,18 @@
             "format": "uuid",
             "title": "Operation Id",
             "type": "string"
+          },
+          "output_file": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9._-]{1,64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output File"
           },
           "samples": {
             "default": [],
@@ -8870,6 +8903,27 @@
             "title": "Id",
             "type": "string"
           },
+          "input_file": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9._-]{1,64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input File"
+          },
+          "io_mode": {
+            "default": "stdio",
+            "enum": [
+              "stdio",
+              "file"
+            ],
+            "title": "Io Mode",
+            "type": "string"
+          },
           "language_configurations": {
             "default": [],
             "items": {
@@ -8884,6 +8938,18 @@
             },
             "title": "Languages",
             "type": "array"
+          },
+          "output_file": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9._-]{1,64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output File"
           },
           "revision": {
             "title": "Revision",
@@ -10773,6 +10839,27 @@
             "title": "Expected Metadata Revision",
             "type": "integer"
           },
+          "input_file": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9._-]{1,64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input File"
+          },
+          "io_mode": {
+            "default": "stdio",
+            "enum": [
+              "stdio",
+              "file"
+            ],
+            "title": "Io Mode",
+            "type": "string"
+          },
           "languages": {
             "anyOf": [
               {
@@ -10809,6 +10896,18 @@
             "format": "uuid",
             "title": "Operation Id",
             "type": "string"
+          },
+          "output_file": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9._-]{1,64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output File"
           },
           "samples": {
             "items": {

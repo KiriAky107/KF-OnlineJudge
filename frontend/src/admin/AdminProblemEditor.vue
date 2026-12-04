@@ -48,6 +48,9 @@ const samplesValid = ref(true)
 const testDraft = ref(emptyTestDraft())
 const time = ref<number | ''>('')
 const memory = ref<number | ''>('')
+const ioMode = ref<NonNullable<components['schemas']['ReviseProblem']['io_mode']>>('stdio')
+const inputFile = ref('')
+const outputFile = ref('')
 const draftGeneration = ref(0)
 const reviewSamples = computed(() =>
   samples.value.map(({ input, output }) => ({
@@ -101,6 +104,9 @@ async function load() {
     const value = await api.editor(problemId, controller.signal)
     editor.value = value
     languages.value = [...value.detail.languages]
+    ioMode.value = value.detail.io_mode ?? 'stdio'
+    inputFile.value = value.detail.input_file ?? ''
+    outputFile.value = value.detail.output_file ?? ''
     title.value = value.detail.title
     statement.value = value.detail.statement
     source.value = value.detail.source ?? ''
@@ -150,6 +156,9 @@ async function publish() {
       source: source.value.trim(),
       time_limit_ms: time.value === '' ? undefined : time.value,
       memory_limit_mb: memory.value === '' ? undefined : memory.value,
+      io_mode: ioMode.value,
+      input_file: ioMode.value === 'file' ? inputFile.value : undefined,
+      output_file: ioMode.value === 'file' ? outputFile.value : undefined,
       languages: languages.value,
       statement: statement.value,
       samples: samples.value,
@@ -247,6 +256,9 @@ onUnmounted(() => controller.abort())
           v-model="languages"
           v-model:time="time"
           v-model:memory="memory"
+          v-model:io-mode="ioMode"
+          v-model:input-file="inputFile"
+          v-model:output-file="outputFile"
           :time-placeholder="currentTime"
           :memory-placeholder="currentMemory"
           :disabled="!editable"

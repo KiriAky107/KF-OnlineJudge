@@ -16,6 +16,7 @@ pub struct Case {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ExecutionKind {
     Exited { code: u8 },
+    MissingOutput,
     Signaled,
     TimeLimit,
     MemoryLimit,
@@ -88,6 +89,7 @@ pub fn judge(port: &mut impl ExecutionPort, cases: &[Case]) -> Result<Judgement,
                             Verdict::WrongAnswer
                         }
                     }
+                    ExecutionKind::MissingOutput => Verdict::WrongAnswer,
                     ExecutionKind::Exited { .. }
                     | ExecutionKind::Signaled
                     | ExecutionKind::OtherLimit => Verdict::RuntimeError,

@@ -199,6 +199,28 @@
       "title": "Expected Metadata Revision",
       "type": "integer"
     },
+    "input_file": {
+      "anyOf": [
+        {
+          "pattern": "^[A-Za-z0-9._-]{1,64}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Input File"
+    },
+    "io_mode": {
+      "default": "stdio",
+      "enum": [
+        "stdio",
+        "file"
+      ],
+      "title": "Io Mode",
+      "type": "string"
+    },
     "languages": {
       "anyOf": [
         {
@@ -237,6 +259,19 @@
       "format": "uuid",
       "title": "Operation Id",
       "type": "string"
+    },
+    "output_file": {
+      "anyOf": [
+        {
+          "pattern": "^[A-Za-z0-9._-]{1,64}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Output File"
     },
     "samples": {
       "items": {

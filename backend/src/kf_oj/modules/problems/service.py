@@ -308,4 +308,7 @@ class ProblemService:
                 v2.LanguageConfiguration.model_validate(c)
                 for c in version.language_configurations or ()
             ),
+            io_mode=version.io_mode,
+            input_file=version.input_file,
+            output_file=version.output_file,
         )
