@@ -525,6 +525,7 @@ class IdentityService:
             profile_private=account.profile_private,
             signature=account.signature,
             email=account.email,
+            contest_temp_key=account.contest_temp_key,
         )
 
     async def require_problem_maintenance(self, session, principal: Principal) -> None:

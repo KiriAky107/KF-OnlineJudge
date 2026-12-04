@@ -2072,6 +2072,17 @@
       "ConfirmContestRegistration": {
         "additionalProperties": false,
         "properties": {
+          "captcha_code": {
+            "format": "password",
+            "title": "Captcha Code",
+            "type": "string",
+            "writeOnly": true
+          },
+          "captcha_id": {
+            "format": "uuid",
+            "title": "Captcha Id",
+            "type": "string"
+          },
           "password": {
             "anyOf": [
               {
@@ -2088,6 +2099,10 @@
             "title": "Password"
           }
         },
+        "required": [
+          "captcha_id",
+          "captcha_code"
+        ],
         "title": "ConfirmContestRegistration",
         "type": "object"
       },
@@ -2757,15 +2772,40 @@
       "ContestRegistration": {
         "additionalProperties": false,
         "properties": {
+          "can_cancel": {
+            "title": "Can Cancel",
+            "type": "boolean"
+          },
           "confirmed": {
             "title": "Confirmed",
             "type": "boolean"
           }
         },
         "required": [
-          "confirmed"
+          "confirmed",
+          "can_cancel"
         ],
         "title": "ContestRegistration",
+        "type": "object"
+      },
+      "ContestRegistrationCaptcha": {
+        "additionalProperties": false,
+        "properties": {
+          "captcha_id": {
+            "format": "uuid",
+            "title": "Captcha Id",
+            "type": "string"
+          },
+          "image_data_url": {
+            "title": "Image Data Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "captcha_id",
+          "image_data_url"
+        ],
+        "title": "ContestRegistrationCaptcha",
         "type": "object"
       },
       "ContestRegistrations": {
@@ -19017,6 +19057,52 @@
       }
     },
     "/api/v1/contests/{key}/registration": {
+      "delete": {
+        "operationId": "cancel_registration_api_v1_contests__key__registration_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContestRegistration"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "A regular account is required. Contest accounts cannot cancel."
+          },
+          "409": {
+            "description": "The contest has already started."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Registration",
+        "tags": [
+          "contest-schedule"
+        ]
+      },
       "get": {
         "operationId": "registration_api_v1_contests__key__registration_get",
         "parameters": [
@@ -19074,18 +19160,11 @@
           "content": {
             "application/json": {
               "schema": {
-                "anyOf": [
-                  {
-                    "$ref": "#/components/schemas/ConfirmContestRegistration"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "title": "Body"
+                "$ref": "#/components/schemas/ConfirmContestRegistration"
               }
             }
-          }
+          },
+          "required": true
         },
         "responses": {
           "200": {
@@ -19101,6 +19180,58 @@
           "403": {
             "description": "Access denied. A restricted network returns contest_ip_not_allowed."
           },
+          "409": {
+            "description": "Registration is closed."
+          },
+          "422": {
+            "description": "Invalid request or incorrect, expired, or used CAPTCHA."
+          }
+        },
+        "summary": "Confirm",
+        "tags": [
+          "contest-schedule"
+        ]
+      }
+    },
+    "/api/v1/contests/{key}/registration-captcha": {
+      "post": {
+        "operationId": "registration_captcha_api_v1_contests__key__registration_captcha_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContestRegistrationCaptcha"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access denied. A restricted network returns contest_ip_not_allowed."
+          },
+          "409": {
+            "description": "Registration is closed."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -19112,7 +19243,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Confirm",
+        "summary": "Registration Captcha",
         "tags": [
           "contest-schedule"
         ]

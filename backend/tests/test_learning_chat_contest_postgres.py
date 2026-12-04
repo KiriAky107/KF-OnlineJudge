@@ -16,6 +16,7 @@ from test_submission_create import setup_app
 from kf_oj.contracts.learning import LearningParameters
 from kf_oj.contracts.submissions import CreateSubmission
 from kf_oj.infra.responses_model import ResponsesLearningHint
+from kf_oj.modules.contests import captcha
 from kf_oj.modules.contests import public as contests
 from kf_oj.modules.learning.agent_tool_policy import REVIEW_EVALUATION_READS_PER_WINDOW
 from kf_oj.modules.learning.agent_worker import LearningWorker
@@ -27,6 +28,7 @@ ORIGIN = "http://localhost:5173"
 
 def test_free_form_chat_consent_and_contest_access(postgres_url, tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("KF_OJ_LEARNING_MEMBER_MAX_HINT_LEVEL", "L1")
+    monkeypatch.setattr(captcha, "generate_code", lambda: "AB234")
     legacy_marker = "fixture-legacy-evaluation-private-marker"
 
     async def exercise():
@@ -507,8 +509,13 @@ def test_free_form_chat_consent_and_contest_access(postgres_url, tmp_path, monke
                 }
                 created = await alice.post("/api/v1/admin/contest-schedules", json=schedule)
                 assert created.status_code == 201, created.text
-                registered = await alice.put("/api/v1/contests/chat-contest/registration")
-                assert registered.json() == {"confirmed": True}
+                challenge = await alice.post("/api/v1/contests/chat-contest/registration-captcha")
+                assert challenge.status_code == 200, challenge.text
+                registered = await alice.put(
+                    "/api/v1/contests/chat-contest/registration",
+                    json={"captcha_id": challenge.json()["captcha_id"], "captcha_code": "AB234"},
+                )
+                assert registered.json() == {"confirmed": True, "can_cancel": False}
                 access = "/api/v1/contests/agent-access"
                 assert (await alice.get(access)).json()["blocked_until"] is None
                 queued = await alice.post(endpoint, json=question("开赛前排队的问题"))

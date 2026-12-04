@@ -2,7 +2,7 @@
 
 from datetime import UTC, datetime, timedelta
 from hmac import compare_digest
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from pydantic import SecretStr
 from sqlalchemy import delete, func, select, true
@@ -11,10 +11,13 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from sqlalchemy.orm import undefer
 
 from kf_oj.contracts.contests import (
+    ConfirmContestRegistration,
     ContestAccountBatch,
     ContestEditorPolicy,
     ContestPolicyDetail,
     ContestRegistrant,
+    ContestRegistration,
+    ContestRegistrationCaptcha,
     ContestRegistrations,
     ContestSchedule,
     ContestSettings,
@@ -27,7 +30,13 @@ from kf_oj.contracts.contests import (
 from kf_oj.contracts.contests import ContestEditorProblem as PublicEditorProblem
 from kf_oj.contracts.problems import ProblemDetail
 from kf_oj.core.secret_cipher import SecretCipher
-from kf_oj.modules.contests.models import ContestEditorProblem, ContestEntrant, ScheduledContest
+from kf_oj.modules.contests import captcha
+from kf_oj.modules.contests.models import (
+    ContestEditorProblem,
+    ContestEntrant,
+    RegistrationCaptcha,
+    ScheduledContest,
+)
 from kf_oj.modules.contests.public import (
     ContestAccessDenied,
     freeze_at,
@@ -55,6 +64,10 @@ class ScheduleUnavailable(LookupError):
 
 
 class ScheduleConflict(ValueError):
+    pass
+
+
+class InvalidRegistrationCaptcha(ValueError):
     pass
 
 
@@ -254,48 +267,144 @@ class ContestSchedules:
                 await self._set_problems(db, body.key, body.version_ids)
             return ContestSchedule.model_validate(values)
 
-    async def registration(
+    @staticmethod
+    def _registration_status(
+        principal: Principal, contest: ScheduledContest, confirmed: bool
+    ) -> ContestRegistration:
+        return ContestRegistration(
+            confirmed=confirmed,
+            can_cancel=(
+                confirmed
+                and principal.role == "user"
+                and principal.contest_temp_key != contest.key
+                and datetime.now(UTC) < contest.starts_at
+            ),
+        )
+
+    async def registration(self, principal: Principal, key: str) -> ContestRegistration:
+        async with self.sessions.begin() as db:
+            contest = await self._contest(db, key)
+            await self.identity.require_active_session(db, principal)
+            return self._registration_status(
+                principal, contest, await is_entrant(db, principal, key)
+            )
+
+    async def _registration_contest(self, db, principal, key, client_ip, *, password=False):
+        contest = await db.get(
+            ScheduledContest,
+            key,
+            with_for_update={"read": True},
+            options=(undefer(ScheduledContest.password_ciphertext),) if password else None,
+        )
+        if contest is None:
+            raise ScheduleUnavailable
+        await self.identity.require_active_session(db, principal)
+        now = datetime.now(UTC)
+        require_contest_ip(contest, principal, client_ip, now)
+        if contest.registration_mode == "contest_accounts_only":
+            raise ContestAccessDenied("contest_accounts_only")
+        if contest.ends_at <= now:
+            raise ScheduleConflict("contest has already ended")
+        return contest
+
+    async def issue_registration_captcha(
+        self, principal: Principal, key: str, client_ip: str | None
+    ) -> ContestRegistrationCaptcha:
+        captcha_id = uuid4()
+        code = captcha.generate_code()
+        image = captcha.render_captcha(code)
+        async with self.sessions.begin() as db:
+            await self._registration_contest(db, principal, key, client_ip)
+            await db.execute(
+                delete(RegistrationCaptcha).where(RegistrationCaptcha.expires_at <= func.now())
+            )
+            values = {
+                "captcha_id": captcha_id,
+                "code_digest": captcha.code_digest(captcha_id, code),
+                "expires_at": func.clock_timestamp() + timedelta(minutes=5),
+            }
+            await db.execute(
+                insert(RegistrationCaptcha)
+                .values(account_id=principal.account_id, contest_key=key, **values)
+                .on_conflict_do_update(index_elements=["account_id", "contest_key"], set_=values)
+            )
+        return ContestRegistrationCaptcha(captcha_id=captcha_id, image_data_url=image)
+
+    async def confirm_registration(
         self,
         principal: Principal,
         key: str,
-        *,
-        confirm=False,
-        client_ip: str | None = None,
-        password: SecretStr | None = None,
-    ) -> bool:
+        client_ip: str | None,
+        body: ConfirmContestRegistration,
+    ) -> ContestRegistration:
+        async with self.sessions.begin() as db:
+            contest = await self._registration_contest(db, principal, key, client_ip, password=True)
+            challenge = (
+                await db.execute(
+                    delete(RegistrationCaptcha)
+                    .where(
+                        RegistrationCaptcha.account_id == principal.account_id,
+                        RegistrationCaptcha.contest_key == key,
+                        RegistrationCaptcha.captcha_id == body.captcha_id,
+                    )
+                    .returning(RegistrationCaptcha.code_digest, RegistrationCaptcha.expires_at)
+                )
+            ).one_or_none()
+            code = body.captcha_code.get_secret_value()
+            if (
+                challenge is not None
+                and challenge.expires_at > datetime.now(UTC)
+                and code.isascii()
+                and compare_digest(
+                    challenge.code_digest,
+                    captcha.code_digest(body.captcha_id, code),
+                )
+            ):
+                if await is_entrant(db, principal, key):
+                    return self._registration_status(principal, contest, True)
+                if contest.registration_mode == "password" and (
+                    body.password is None
+                    or not compare_digest(
+                        body.password.get_secret_value().encode(),
+                        self.password_cipher.decrypt(contest.password_ciphertext.encode()).encode(),
+                    )
+                ):
+                    failure = ContestAccessDenied("contest_password_incorrect")
+                else:
+                    await db.execute(
+                        insert(ContestEntrant)
+                        .values(account_id=principal.account_id, contest_key=key)
+                        .on_conflict_do_nothing()
+                    )
+                    return self._registration_status(principal, contest, True)
+            else:
+                failure = InvalidRegistrationCaptcha()
+        # Commit consumption even when the answer or contest password is incorrect.
+        raise failure
+
+    async def cancel_registration(self, principal: Principal, key: str) -> ContestRegistration:
         async with self.sessions.begin() as db:
             contest = await db.get(
                 ScheduledContest,
                 key,
-                with_for_update={"read": True} if confirm else None,
-                options=(undefer(ScheduledContest.password_ciphertext),) if confirm else None,
+                with_for_update={"read": True},
             )
             if contest is None:
                 raise ScheduleUnavailable
             await self.identity.require_active_session(db, principal)
-            now = datetime.now(UTC)
-            if confirm:
-                require_contest_ip(contest, principal, client_ip, now)
-            if await is_entrant(db, principal, key):
-                return True
-            if not confirm:
-                return False
-            if contest.registration_mode == "contest_accounts_only":
-                raise ContestAccessDenied("contest_accounts_only")
-            if contest.ends_at <= now:
-                raise ScheduleConflict("contest has already ended")
-            if contest.registration_mode == "password":
-                if password is None or not compare_digest(
-                    password.get_secret_value().encode(),
-                    self.password_cipher.decrypt(contest.password_ciphertext.encode()).encode(),
-                ):
-                    raise ContestAccessDenied("contest_password_incorrect")
+            if principal.contest_temp_key == key:
+                raise ContestAccessDenied("contest_temp_account_cannot_cancel")
+            if principal.role != "user":
+                raise ContestAccessDenied("contest_cancel_requires_regular_account")
             await db.execute(
-                insert(ContestEntrant)
-                .values(account_id=principal.account_id, contest_key=key)
-                .on_conflict_do_nothing()
+                delete(ContestEntrant).where(
+                    ContestEntrant.account_id == principal.account_id,
+                    ContestEntrant.contest_key == key,
+                )
             )
-            return True
+            if contest.starts_at <= datetime.now(UTC):
+                raise ScheduleConflict("contest_registration_cancellation_closed")
+            return ContestRegistration(confirmed=False, can_cancel=False)
 
     async def registrations(self, key: str, offset: int, limit: int) -> ContestRegistrations:
         async with self.sessions() as db:

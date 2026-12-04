@@ -1301,6 +1301,24 @@ export interface paths {
         /** Confirm */
         put: operations["confirm_api_v1_contests__key__registration_put"];
         post?: never;
+        /** Cancel Registration */
+        delete: operations["cancel_registration_api_v1_contests__key__registration_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/contests/{key}/registration-captcha": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Registration Captcha */
+        post: operations["registration_captcha_api_v1_contests__key__registration_captcha_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3875,6 +3893,16 @@ export interface components {
         };
         /** ConfirmContestRegistration */
         ConfirmContestRegistration: {
+            /**
+             * Captcha Code
+             * Format: password
+             */
+            captcha_code: string;
+            /**
+             * Captcha Id
+             * Format: uuid
+             */
+            captcha_id: string;
             /** Password */
             password?: string | null;
         };
@@ -4160,8 +4188,20 @@ export interface components {
         };
         /** ContestRegistration */
         ContestRegistration: {
+            /** Can Cancel */
+            can_cancel: boolean;
             /** Confirmed */
             confirmed: boolean;
+        };
+        /** ContestRegistrationCaptcha */
+        ContestRegistrationCaptcha: {
+            /**
+             * Captcha Id
+             * Format: uuid
+             */
+            captcha_id: string;
+            /** Image Data Url */
+            image_data_url: string;
         };
         /** ContestRegistrations */
         ContestRegistrations: {
@@ -11766,9 +11806,9 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: {
+        requestBody: {
             content: {
-                "application/json": components["schemas"]["ConfirmContestRegistration"] | null;
+                "application/json": components["schemas"]["ConfirmContestRegistration"];
             };
         };
         responses: {
@@ -11783,6 +11823,102 @@ export interface operations {
             };
             /** @description Access denied. A restricted network returns contest_ip_not_allowed. */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Registration is closed. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request or incorrect, expired, or used CAPTCHA. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    cancel_registration_api_v1_contests__key__registration_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContestRegistration"];
+                };
+            };
+            /** @description A regular account is required. Contest accounts cannot cancel. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The contest has already started. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    registration_captcha_api_v1_contests__key__registration_captcha_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContestRegistrationCaptcha"];
+                };
+            };
+            /** @description Access denied. A restricted network returns contest_ip_not_allowed. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Registration is closed. */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -106,3 +106,17 @@ class ContestEntrant(Base):
     registered_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), server_default=func.clock_timestamp()
     )
+
+
+class RegistrationCaptcha(Base):
+    __tablename__ = "contest_registration_captchas"
+
+    account_id: Mapped[UUID] = mapped_column(
+        ForeignKey("accounts.id", ondelete="CASCADE"), primary_key=True
+    )
+    contest_key: Mapped[str] = mapped_column(
+        ForeignKey("scheduled_contests.key", ondelete="CASCADE"), primary_key=True
+    )
+    captcha_id: Mapped[UUID]
+    code_digest: Mapped[str] = mapped_column(String(64))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)

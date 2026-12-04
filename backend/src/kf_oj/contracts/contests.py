@@ -133,9 +133,17 @@ class ContestSchedule(ContestScheduleFields):
 
 class ContestRegistration(WireModel):
     confirmed: bool
+    can_cancel: bool
+
+
+class ContestRegistrationCaptcha(WireModel):
+    captcha_id: UUID
+    image_data_url: str
 
 
 class ConfirmContestRegistration(WireModel):
+    captcha_id: UUID
+    captcha_code: SecretStr
     password: ContestPassword | None = None
 
 

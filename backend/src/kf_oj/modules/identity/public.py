@@ -24,6 +24,7 @@ class Principal:
     profile_private: bool = False
     signature: str | None = None
     email: str | None = field(default=None, repr=False)
+    contest_temp_key: str | None = None
 
     @property
     def is_administrator(self) -> bool:

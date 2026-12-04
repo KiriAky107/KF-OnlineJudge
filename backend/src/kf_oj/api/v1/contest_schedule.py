@@ -1,3 +1,4 @@
+from collections.abc import Awaitable
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -18,6 +19,7 @@ from kf_oj.contracts.contests import (
     ContestEditorProblem,
     ContestPolicyDetail,
     ContestRegistration,
+    ContestRegistrationCaptcha,
     ContestRegistrations,
     ContestResolver,
     ContestSchedule,
@@ -32,7 +34,12 @@ from kf_oj.contracts.contests import (
 from kf_oj.contracts.problems import ProblemDetail
 from kf_oj.core.secret_cipher import SecretCipherUnavailable
 from kf_oj.modules.contests.public import ContestAccessDenied, agent_access
-from kf_oj.modules.contests.schedule import ContestSchedules, ScheduleConflict, ScheduleUnavailable
+from kf_oj.modules.contests.schedule import (
+    ContestSchedules,
+    InvalidRegistrationCaptcha,
+    ScheduleConflict,
+    ScheduleUnavailable,
+)
 from kf_oj.modules.identity.public import (
     AdministrationDenied,
     AuthenticationFailed,
@@ -175,27 +182,10 @@ async def contest_problem(
         raise HTTPException(404, "contest problem unavailable") from None
 
 
-async def registration_result(
-    response: Response,
-    schedules: ContestSchedules,
-    principal: Principal,
-    key: str,
-    *,
-    confirm=False,
-    client_ip: str | None = None,
-    body: ConfirmContestRegistration | None = None,
-) -> ContestRegistration:
+async def registration_result[T](response: Response, operation: Awaitable[T]) -> T:
     response.headers["Cache-Control"] = "no-store"
     try:
-        return ContestRegistration(
-            confirmed=await schedules.registration(
-                principal,
-                key,
-                confirm=confirm,
-                client_ip=client_ip,
-                password=body.password if body is not None else None,
-            )
-        )
+        return await operation
     except ContestAccessDenied as error:
         raise HTTPException(403, str(error)) from None
     except AuthenticationFailed:
@@ -204,17 +194,42 @@ async def registration_result(
         raise HTTPException(404, "contest unavailable") from None
     except ScheduleConflict as error:
         raise HTTPException(409, str(error)) from None
+    except InvalidRegistrationCaptcha:
+        raise HTTPException(422, "contest_registration_captcha_invalid") from None
     except SecretCipherUnavailable:
         raise HTTPException(503, "contest_password_key_unavailable") from None
 
 
 @router.get("/contests/{key}/registration", response_model=ContestRegistration)
 async def registration(key: str, response: Response, principal: Reader, schedules: Schedules):
-    return await registration_result(response, schedules, principal, key)
+    return await registration_result(response, schedules.registration(principal, key))
+
+
+@router.post(
+    "/contests/{key}/registration-captcha",
+    response_model=ContestRegistrationCaptcha,
+    responses={
+        200: {"headers": {"Cache-Control": {"schema": {"type": "string", "const": "no-store"}}}},
+        **ACCESS_DENIED,
+        409: {"description": "Registration is closed."},
+    },
+)
+async def registration_captcha(
+    key: str, response: Response, principal: Writer, schedules: Schedules, client_ip: ClientIP
+):
+    return await registration_result(
+        response, schedules.issue_registration_captcha(principal, key, client_ip)
+    )
 
 
 @router.put(
-    "/contests/{key}/registration", response_model=ContestRegistration, responses=ACCESS_DENIED
+    "/contests/{key}/registration",
+    response_model=ContestRegistration,
+    responses={
+        **ACCESS_DENIED,
+        409: {"description": "Registration is closed."},
+        422: {"description": "Invalid request or incorrect, expired, or used CAPTCHA."},
+    },
 )
 async def confirm(
     key: str,
@@ -222,17 +237,25 @@ async def confirm(
     principal: Writer,
     schedules: Schedules,
     client_ip: ClientIP,
-    body: ConfirmContestRegistration | None = None,
+    body: ConfirmContestRegistration,
 ):
     return await registration_result(
-        response,
-        schedules,
-        principal,
-        key,
-        confirm=True,
-        client_ip=client_ip,
-        body=body,
+        response, schedules.confirm_registration(principal, key, client_ip, body)
     )
+
+
+@router.delete(
+    "/contests/{key}/registration",
+    response_model=ContestRegistration,
+    responses={
+        403: {"description": "A regular account is required. Contest accounts cannot cancel."},
+        409: {"description": "The contest has already started."},
+    },
+)
+async def cancel_registration(
+    key: str, response: Response, principal: Writer, schedules: Schedules
+):
+    return await registration_result(response, schedules.cancel_registration(principal, key))
 
 
 @router.get("/contests/{key}/registrations", response_model=ContestRegistrations)

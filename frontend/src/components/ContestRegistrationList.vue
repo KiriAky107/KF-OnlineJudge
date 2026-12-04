@@ -16,6 +16,13 @@ const loading = ref(true)
 const error = useFeedback()
 
 watch(
+  () => props.confirmed,
+  () => {
+    page.value = 1
+  },
+)
+
+watch(
   [page, () => props.confirmed],
   async (_, __, cleanup) => {
     const request = new AbortController()

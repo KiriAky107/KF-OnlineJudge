@@ -9,6 +9,7 @@ from test_maintenance_authority import set_administrator
 from test_submission_create import setup_app
 
 from kf_oj.infra.clangd_completion import SemanticCandidate
+from kf_oj.modules.contests import captcha
 
 ORIGIN = "http://localhost:5173"
 POLICY = "/api/v1/admin/contest-schedules/editor-cup/editor-policy"
@@ -18,6 +19,8 @@ PROBLEMS = "/api/v1/contests/editor-cup/editor-problems"
 def test_editor_policy_controls_registered_accounts_and_assigned_versions(
     postgres_url, tmp_path, monkeypatch
 ):
+    monkeypatch.setattr(captcha, "generate_code", lambda: "AB234")
+
     async def exercise():
         app, engine, module = await setup_app(postgres_url, tmp_path)
         monkeypatch.setattr(module, "build_engine", lambda _: engine)
@@ -101,8 +104,18 @@ def test_editor_policy_controls_registered_accounts_and_assigned_versions(
                         "titles": {str(version): (await app.state.problems.detail(version)).title},
                         "password": None,
                     }
-                    response = await entrant.put("/api/v1/contests/editor-cup/registration")
-                    assert response.json() == {"confirmed": True}
+                    challenge = await entrant.post(
+                        "/api/v1/contests/editor-cup/registration-captcha"
+                    )
+                    assert challenge.status_code == 200, challenge.text
+                    response = await entrant.put(
+                        "/api/v1/contests/editor-cup/registration",
+                        json={
+                            "captcha_id": challenge.json()["captcha_id"],
+                            "captcha_code": "AB234",
+                        },
+                    )
+                    assert response.json() == {"confirmed": True, "can_cancel": True}
                     assert (await entrant.get(PROBLEMS)).json() == []
                     assert (await entrant.get(editor)).json() == {"enabled": True}
 

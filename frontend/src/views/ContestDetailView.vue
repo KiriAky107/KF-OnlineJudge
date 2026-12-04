@@ -1,7 +1,15 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage, ElMessageBox, ElProgress, ElRadioGroup, ElRadioButton } from 'element-plus'
+import {
+  ElDialog,
+  ElMessage,
+  ElMessageBox,
+  ElProgress,
+  ElRadioGroup,
+  ElRadioButton,
+} from 'element-plus'
+import 'element-plus/es/components/dialog/style/css'
 import 'element-plus/es/components/progress/style/css'
 import { api } from '../api/client'
 import type { components } from '../api/generated/schema'
@@ -37,7 +45,16 @@ const key = String(route.params.id)
 const params = { path: { key } }
 const contest = ref<ContestSchedule>()
 const confirmed = ref(false)
+const canCancel = ref(false)
+const registrationDialog = ref(false)
 const registering = ref(false)
+const cancelling = ref(false)
+const captcha = ref<components['schemas']['ContestRegistrationCaptcha']>()
+const captchaLoading = ref(false)
+const captchaError = useFeedback()
+const registrationError = useFeedback()
+const captchaCode = ref('')
+const contestPassword = ref('')
 const loading = ref(true)
 const error = useFeedback()
 const now = useContestClock()
@@ -142,6 +159,7 @@ watch(
     cleanup(() => request.abort())
     contest.value = undefined
     confirmed.value = registering.value = live.value = false
+    canCancel.value = registrationDialog.value = cancelling.value = captchaLoading.value = false
     sequence.value = undefined
     error.value = ''
     loading.value = true
@@ -152,6 +170,7 @@ watch(
         : undefined
       if (signal.aborted) return
       confirmed.value = registration?.confirmed ?? false
+      canCancel.value = registration?.can_cancel ?? false
       contest.value = schedule
     } catch (cause) {
       if (!signal.aborted) error.value = () => errorText(cause)
@@ -290,38 +309,94 @@ watch(
   { immediate: true },
 )
 
-async function confirm() {
-  if (registering.value) return
+function openRegistration() {
+  registrationError.value = ''
+  contestPassword.value = ''
+  registrationDialog.value = true
+  void refreshCaptcha()
+}
+
+async function refreshCaptcha() {
   const signal = sessionSignal
+  captcha.value = undefined
+  captchaCode.value = ''
+  captchaError.value = ''
+  captchaLoading.value = true
+  try {
+    const challenge = unwrap(
+      await api.POST('/api/v1/contests/{key}/registration-captcha', {
+        params,
+        headers: csrfHeaders(),
+        signal,
+      }),
+    )
+    if (!signal.aborted) captcha.value = challenge
+  } catch (cause) {
+    if (!signal.aborted) captchaError.value = () => errorText(cause)
+  } finally {
+    if (!signal.aborted) captchaLoading.value = false
+  }
+}
+
+function applyRegistration(registration: components['schemas']['ContestRegistration']) {
+  confirmed.value = registration.confirmed
+  canCancel.value = registration.can_cancel
+  notifyContestRegistration()
+}
+
+async function confirm() {
+  if (registering.value || !captcha.value || !captchaCode.value.trim()) return
+  const signal = sessionSignal
+  registrationError.value = ''
   registering.value = true
   try {
-    let password: string | undefined
-    if (contest.value?.registration_mode === 'password') {
-      const result = await ElMessageBox.prompt(t('请输入比赛密码。'), t('确认参赛'), {
-        inputType: 'password',
-        inputValidator: (value) =>
-          (value.length > 0 && value.length <= 128) || t('请输入比赛密码。'),
-        confirmButtonText: t('确认'),
-        cancelButtonText: t('取消'),
-      })
-      if (signal.aborted) return
-      password = result.value
-    }
     const registration = unwrap(
       await api.PUT('/api/v1/contests/{key}/registration', {
         params,
-        body: password === undefined ? undefined : { password },
+        body: {
+          captcha_id: captcha.value.captcha_id,
+          captcha_code: captchaCode.value.trim(),
+          password: contestPassword.value || undefined,
+        },
         headers: csrfHeaders(),
         signal,
       }),
     )
     if (signal.aborted) return
-    confirmed.value = registration.confirmed
-    if (registration.confirmed) notifyContestRegistration()
+    applyRegistration(registration)
+    registrationDialog.value = false
+  } catch (cause) {
+    if (!signal.aborted) {
+      registrationError.value = () => errorText(cause)
+      void refreshCaptcha()
+    }
+  } finally {
+    if (!signal.aborted) registering.value = false
+  }
+}
+
+async function cancelRegistration() {
+  const signal = sessionSignal
+  cancelling.value = true
+  try {
+    await ElMessageBox.confirm(t('确定取消本场比赛的报名吗？'), t('取消报名'), {
+      type: 'warning',
+      confirmButtonText: t('确认取消报名'),
+      cancelButtonText: t('保留报名'),
+    })
+    if (signal.aborted) return
+    const registration = unwrap(
+      await api.DELETE('/api/v1/contests/{key}/registration', {
+        params,
+        headers: csrfHeaders(),
+        signal,
+      }),
+    )
+    if (!signal.aborted) applyRegistration(registration)
   } catch (cause) {
     if (cause !== 'cancel' && cause !== 'close' && !signal.aborted) showActionError(cause)
   } finally {
-    if (!signal.aborted) registering.value = false
+    if (!signal.aborted) cancelling.value = false
   }
 }
 
@@ -414,18 +489,27 @@ async function unfreeze() {
           </div>
         </div>
         <div class="contest-participation">
-          <el-tag v-if="confirmed" type="success" effect="plain">{{ t('已确认参赛') }}</el-tag>
+          <template v-if="confirmed">
+            <el-tag type="success" effect="plain">{{ t('已确认参赛') }}</el-tag>
+            <el-button
+              v-if="canCancel && !started"
+              :loading="cancelling"
+              @click="cancelRegistration"
+            >
+              {{ t('取消报名') }}
+            </el-button>
+          </template>
           <template v-else-if="!ended">
             <el-button
-              v-if="user"
+              v-if="user && contest.registration_mode !== 'contest_accounts_only'"
               type="primary"
               size="large"
-              :loading="registering"
-              @click="confirm"
+              :disabled="captchaLoading"
+              @click="openRegistration"
             >
               {{ t('确认参赛') }}
             </el-button>
-            <LoginPrompt v-else>{{ t('登录后参赛') }}</LoginPrompt>
+            <LoginPrompt v-else-if="!user">{{ t('登录后参赛') }}</LoginPrompt>
             <p v-if="contest.registration_mode === 'contest_accounts_only'">
               {{ t('本场比赛仅限专属临时赛号参赛。') }}
             </p>
@@ -448,6 +532,74 @@ async function unfreeze() {
         </div>
       </div>
     </section>
+
+    <ElDialog
+      v-model="registrationDialog"
+      :title="t('确认参赛')"
+      width="min(420px, calc(100% - 2rem))"
+      :close-on-click-modal="!registering"
+      :close-on-press-escape="!registering"
+      :show-close="!registering"
+    >
+      <el-form label-position="top" @submit.prevent="confirm">
+        <el-form-item
+          v-if="contest.registration_mode === 'password'"
+          :label="t('比赛密码')"
+          for="contest-registration-password"
+        >
+          <el-input
+            id="contest-registration-password"
+            v-model="contestPassword"
+            type="password"
+            maxlength="128"
+            :disabled="registering"
+          />
+        </el-form-item>
+        <div class="contest-captcha">
+          <button
+            v-if="captcha"
+            type="button"
+            :aria-label="t('刷新图形验证码')"
+            :title="t('刷新图形验证码')"
+            :disabled="registering"
+            @click="refreshCaptcha"
+          >
+            <img :src="captcha.image_data_url" :alt="t('图形验证码')" width="176" height="60" />
+          </button>
+          <p v-else-if="captchaLoading" role="status">{{ t('正在加载图形验证码…') }}</p>
+          <el-button v-else @click="refreshCaptcha">{{ t('刷新图形验证码') }}</el-button>
+        </div>
+        <p v-if="captchaError" role="alert">{{ captchaError }}</p>
+        <el-form-item :label="t('图形验证码')" for="contest-registration-captcha">
+          <el-input
+            id="contest-registration-captcha"
+            v-model="captchaCode"
+            autocomplete="off"
+            autocapitalize="characters"
+            maxlength="5"
+            :disabled="registering"
+          />
+        </el-form-item>
+        <p v-if="registrationError" role="alert">{{ registrationError }}</p>
+        <div class="contest-dialog-actions">
+          <el-button :disabled="registering" @click="registrationDialog = false">
+            {{ t('取消') }}
+          </el-button>
+          <el-button
+            type="primary"
+            native-type="submit"
+            :loading="registering"
+            :disabled="
+              !captcha ||
+              !captchaCode.trim() ||
+              (contest.registration_mode === 'password' && !contestPassword)
+            "
+          >
+            {{ t('确认') }}
+          </el-button>
+        </div>
+      </el-form>
+    </ElDialog>
 
     <section class="panel contest-sections">
       <div class="panel-body">
@@ -706,6 +858,21 @@ async function unfreeze() {
 </template>
 
 <style scoped>
+.contest-captcha button {
+  display: block;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  overflow: hidden;
+  cursor: pointer;
+}
+.contest-captcha img {
+  display: block;
+}
+.contest-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+}
 .contest-problem-nav {
   display: flex;
   align-items: center;
