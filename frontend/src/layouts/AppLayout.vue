@@ -10,11 +10,13 @@ import LocaleToggle from '../components/LocaleToggle.vue'
 import ThemeToggle from '../components/ThemeToggle.vue'
 import UiIcon from '../components/UiIcon.vue'
 import FloatingAssistant from '../components/FloatingAssistant.vue'
+import { loadSiteBranding, siteName } from '../composables/useSiteBranding'
 import { useSession } from '../composables/useSession'
 import { assistantRouteName } from '../lib/assistantNavigation'
 const { user, refresh } = useSession()
 onMounted(() => {
   void refresh().catch(() => {})
+  void loadSiteBranding().catch(() => {})
 })
 const route = useRoute()
 const brandLogo =
@@ -101,7 +103,7 @@ const showFloatingAssistant = computed(
           >
             <UiIcon name="menu" />
           </button>
-          <RouterLink to="/" class="brand header-brand" :aria-label="t('KF OnlineJudge 首页')">
+          <RouterLink to="/" class="brand header-brand" :aria-label="t('{0} 首页', siteName)">
             <img :src="brandLogo" alt="" width="158" height="36" />
           </RouterLink>
           <nav class="main-nav" :aria-label="t('主导航')">
@@ -190,7 +192,7 @@ const showFloatingAssistant = computed(
         <RouterLink
           to="/"
           class="brand header-brand"
-          :aria-label="t('KF OnlineJudge 首页')"
+          :aria-label="t('{0} 首页', siteName)"
           @click="closeMobile"
         >
           <img :src="brandLogo" alt="" width="158" height="36" />
@@ -268,7 +270,7 @@ const showFloatingAssistant = computed(
         </div>
       </div>
       <div class="footer-bottom">
-        <span>© 2026 KF OnlineJudge</span>
+        <span>© 2026 {{ siteName }}</span>
         <template v-if="activePath === '/about'">
           <span>{{ t('示例数据 · 备案信息待填写') }}</span
           ><span>{{ t('编程 · 练习 · 成长') }}</span>

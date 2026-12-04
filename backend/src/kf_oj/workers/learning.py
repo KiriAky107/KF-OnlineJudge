@@ -11,9 +11,9 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from kf_oj.core.settings import Settings
 from kf_oj.infra.db.session import build_engine, build_session_factory
-from kf_oj.infra.responses_model import ResponsesLearningHint
 from kf_oj.modules.learning.agent_model_budget import AgentModelLimits
 from kf_oj.modules.learning.agent_worker import LearningWorker
+from kf_oj.modules.learning.assistant_api import AssistantApi
 from kf_oj.modules.learning.hint_policy import HintPolicy
 
 
@@ -42,21 +42,11 @@ async def serve(settings: Settings, *, check: bool, once: bool) -> None:
     )
     try:
         await verify_role(engine)
-        model = None
-        if settings.learning_model_base_url and settings.learning_model_name:
-            model = ResponsesLearningHint(
-                settings.learning_model_base_url,
-                settings.learning_model_name,
-                settings.learning_model_api_key,
-                reasoning_effort=settings.learning_model_reasoning_effort,
-                chat_reasoning_effort=settings.learning_chat_reasoning_effort,
-                review_mcp=settings.learning_review_mcp_enabled,
-                context_bytes=settings.learning_model_context_bytes,
-                record_usage=settings.learning_model_record_usage,
-            )
+        sessions = build_session_factory(engine)
+        assistant_api = AssistantApi(sessions, settings)
         worker = LearningWorker(
-            build_session_factory(engine),
-            model=model,
+            sessions,
+            model_provider=assistant_api.runtime_model,
             model_limits=AgentModelLimits(
                 account_per_hour=settings.learning_model_account_calls_per_hour,
                 service_per_hour=settings.learning_model_service_calls_per_hour,

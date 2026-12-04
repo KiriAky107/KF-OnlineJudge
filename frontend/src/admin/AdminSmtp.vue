@@ -122,7 +122,6 @@ const expiryToken = '{{ expires_minutes }}'
 <template>
   <div class="admin-management">
     <header class="admin-page-heading">
-      <h1>{{ t('注册邮件设置') }}</h1>
       <p>{{ t('配置注册、绑定邮箱和修改密码的验证码投递。') }}</p>
     </header>
     <form v-if="draft" class="admin-real-panel mail-form" @submit.prevent="save(draft)">

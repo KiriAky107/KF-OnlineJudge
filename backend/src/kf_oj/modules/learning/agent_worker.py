@@ -1,6 +1,7 @@
 """Process one claimed learning job at a time."""
 
 import asyncio
+from collections.abc import Awaitable, Callable
 from contextlib import suppress
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -9,7 +10,7 @@ from kf_oj.contracts.diagnostic_batch import RegisteredBatchOffer
 from kf_oj.modules.identity.public import Principal, accepted_session_access
 from kf_oj.modules.learning.agent_application import AgentLearning
 from kf_oj.modules.learning.agent_model_budget import DEFAULT_MODEL_LIMITS, AgentModelLimits
-from kf_oj.modules.learning.agent_queue import AgentQueue
+from kf_oj.modules.learning.agent_queue import AgentLease, AgentQueue
 from kf_oj.modules.learning.hint_policy import DEFAULT_HINT_POLICY, HintPolicy
 from kf_oj.modules.skills.public import load_builtin_skills
 from kf_oj.runtime.model import LearningHintModel
@@ -22,22 +23,22 @@ class LearningWorker:
         sessions: async_sessionmaker[AsyncSession],
         model: LearningHintModel | None = None,
         *,
+        model_provider: Callable[[], Awaitable[LearningHintModel | None]] | None = None,
         model_limits: AgentModelLimits = DEFAULT_MODEL_LIMITS,
         hint_policy: HintPolicy = DEFAULT_HINT_POLICY,
         review_batch_offers: tuple[RegisteredBatchOffer, ...] = (),
     ) -> None:
         self._sessions = sessions
         self._model = model
+        self._model_provider = model_provider
         self._model_limits = model_limits
         self._hint_policy = hint_policy
         self._review_batch_offers = review_batch_offers
         self._queue = AgentQueue(sessions)
         self._catalog = load_builtin_skills()
 
-    async def run_once(self) -> bool:
-        lease = await self._queue.claim()
-        if lease is None:
-            return False
+    async def _execute(self, lease: AgentLease) -> None:
+        model = await self._model_provider() if self._model_provider else self._model
         identity = accepted_session_access(lease.owner_id, lease.receipt)
         actor = Principal(
             lease.owner_id, "", authorization_version=lease.receipt.authorization_version
@@ -46,15 +47,19 @@ class LearningWorker:
             self._sessions,
             identity,
             self._catalog,
-            model=self._model,
+            model=model,
             model_limits=self._model_limits,
             hint_policy=self._hint_policy,
             claim=lease.run,
             review_batch_offers=self._review_batch_offers,
         )
-        running = asyncio.create_task(
-            learning.execute_claimed(actor, lease.run.run_id, lease.run.revision)
-        )
+        await learning.execute_claimed(actor, lease.run.run_id, lease.run.revision)
+
+    async def run_once(self) -> bool:
+        lease = await self._queue.claim()
+        if lease is None:
+            return False
+        running = asyncio.create_task(self._execute(lease))
         try:
             while True:
                 finished, _ = await asyncio.wait({running}, timeout=5)

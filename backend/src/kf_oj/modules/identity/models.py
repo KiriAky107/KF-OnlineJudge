@@ -146,6 +146,7 @@ class RegistrationSettings(Base):
 
     id: Mapped[int] = mapped_column(SmallInteger, primary_key=True, autoincrement=False)
     enabled: Mapped[bool | None]
+    site_name: Mapped[str] = mapped_column(String(64), server_default="KF OnlineJudge")
 
 
 class BatchSettings(Base):

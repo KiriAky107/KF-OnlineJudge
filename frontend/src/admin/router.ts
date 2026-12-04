@@ -27,8 +27,8 @@ export const adminRouter = createRouter({
     { path: '/carousel', component: () => import('./AdminCarousel.vue') },
     { path: '/accounts', redirect: '/users' },
     { path: '/users', component: () => import('./AdminUsers.vue') },
-    { path: '/settings', component: () => import('./AdminSmtp.vue') },
-    { path: '/smtp', redirect: '/settings' },
+    { path: '/settings', component: () => import('./AdminSystemSettings.vue') },
+    { path: '/smtp', redirect: { path: '/settings', query: { tab: 'smtp' } } },
     {
       path: '/contests/new',
       meta: { title: '新建比赛' },

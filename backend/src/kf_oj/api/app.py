@@ -32,6 +32,7 @@ from kf_oj.api.v1.skill_drafts import router as skill_draft_router
 from kf_oj.api.v1.skill_publications import router as skill_publication_router
 from kf_oj.api.v1.submissions import admin_router as admin_submission_router
 from kf_oj.api.v1.submissions import router as submission_router
+from kf_oj.api.v1.system_settings import router as system_settings_router
 from kf_oj.api.v1.teams import router as team_router
 from kf_oj.api.v1.training_management import router as training_management_router
 from kf_oj.api.v1.worker_artifacts import router as worker_router
@@ -49,6 +50,7 @@ from kf_oj.modules.contests.schedule import ContestSchedules
 from kf_oj.modules.contests.service import ContestRatings
 from kf_oj.modules.identity.service import IdentityService
 from kf_oj.modules.learning.agent_application import AgentLearning
+from kf_oj.modules.learning.assistant_api import AssistantApi
 from kf_oj.modules.learning.diagnostic_queue import DiagnosticQueue
 from kf_oj.modules.learning.hint_policy import HintPolicy
 from kf_oj.modules.learning.observations import LearningObservations
@@ -96,6 +98,7 @@ def create_app(
                     smtp_key=settings.smtp_encryption_key,
                     public_registration_enabled=settings.public_registration_enabled,
                 )
+                app.state.assistant_api = AssistantApi(app.state.sessions, settings)
                 app.state.coordinator = (
                     CoordinatorControl(
                         settings.coordinator_url, settings.coordinator_token.get_secret_value()
@@ -303,6 +306,7 @@ def create_app(
     app.include_router(editor_router, prefix="/api/v1")
     app.include_router(admin_accounts_router, prefix="/api/v1")
     app.include_router(admin_mail_router, prefix="/api/v1")
+    app.include_router(system_settings_router, prefix="/api/v1")
     app.include_router(identity_router, prefix="/api/v1")
     app.include_router(training_management_router, prefix="/api/v1")
     app.include_router(learning_router, prefix="/api/v1")

@@ -97,6 +97,91 @@
         "title": "AccountSecurityPolicy",
         "type": "object"
       },
+      "AdminAssistantApi": {
+        "additionalProperties": false,
+        "properties": {
+          "api_key_hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api Key Hint"
+          },
+          "api_type": {
+            "default": "openai_compatible",
+            "enum": [
+              "openai_compatible",
+              "custom"
+            ],
+            "title": "Api Type",
+            "type": "string"
+          },
+          "base_url": {
+            "default": "",
+            "maxLength": 512,
+            "title": "Base Url",
+            "type": "string"
+          },
+          "configured": {
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "enabled": {
+            "default": false,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "has_api_key": {
+            "title": "Has Api Key",
+            "type": "boolean"
+          },
+          "max_tokens": {
+            "default": 2048,
+            "maximum": 65536.0,
+            "minimum": 16.0,
+            "title": "Max Tokens",
+            "type": "integer"
+          },
+          "model": {
+            "default": "",
+            "maxLength": 96,
+            "pattern": "^[^\\x00-\\x1f\\x7f]*$",
+            "title": "Model",
+            "type": "string"
+          },
+          "temperature": {
+            "anyOf": [
+              {
+                "maximum": 2.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temperature"
+          },
+          "timeout_seconds": {
+            "default": 30,
+            "maximum": 120.0,
+            "minimum": 1.0,
+            "title": "Timeout Seconds",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "configured",
+          "has_api_key",
+          "api_key_hint"
+        ],
+        "title": "AdminAssistantApi",
+        "type": "object"
+      },
       "AdminNotice": {
         "additionalProperties": false,
         "properties": {
@@ -960,6 +1045,34 @@
           "bytes"
         ],
         "title": "ArtifactReference",
+        "type": "object"
+      },
+      "AssistantApiProbe": {
+        "additionalProperties": false,
+        "properties": {
+          "elapsed_ms": {
+            "title": "Elapsed Ms",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "connected",
+              "unconfigured",
+              "blocked",
+              "timeout",
+              "unreachable",
+              "rejected",
+              "invalid_response"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "elapsed_ms"
+        ],
+        "title": "AssistantApiProbe",
         "type": "object"
       },
       "AuthoringCase": {
@@ -11514,6 +11627,87 @@
         "title": "RunState",
         "type": "string"
       },
+      "SaveAssistantApi": {
+        "additionalProperties": false,
+        "properties": {
+          "api_key": {
+            "anyOf": [
+              {
+                "format": "password",
+                "maxLength": 4096,
+                "minLength": 1,
+                "type": "string",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api Key"
+          },
+          "api_type": {
+            "default": "openai_compatible",
+            "enum": [
+              "openai_compatible",
+              "custom"
+            ],
+            "title": "Api Type",
+            "type": "string"
+          },
+          "base_url": {
+            "default": "",
+            "maxLength": 512,
+            "title": "Base Url",
+            "type": "string"
+          },
+          "clear_api_key": {
+            "default": false,
+            "title": "Clear Api Key",
+            "type": "boolean"
+          },
+          "enabled": {
+            "default": false,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "max_tokens": {
+            "default": 2048,
+            "maximum": 65536.0,
+            "minimum": 16.0,
+            "title": "Max Tokens",
+            "type": "integer"
+          },
+          "model": {
+            "default": "",
+            "maxLength": 96,
+            "pattern": "^[^\\x00-\\x1f\\x7f]*$",
+            "title": "Model",
+            "type": "string"
+          },
+          "temperature": {
+            "anyOf": [
+              {
+                "maximum": 2.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temperature"
+          },
+          "timeout_seconds": {
+            "default": 30,
+            "maximum": 120.0,
+            "minimum": 1.0,
+            "title": "Timeout Seconds",
+            "type": "integer"
+          }
+        },
+        "title": "SaveAssistantApi",
+        "type": "object"
+      },
       "SaveNotice": {
         "additionalProperties": false,
         "properties": {
@@ -11972,6 +12166,23 @@
         "title": "SettleContest",
         "type": "object"
       },
+      "SiteBranding": {
+        "additionalProperties": false,
+        "properties": {
+          "site_name": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+            "title": "Site Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "site_name"
+        ],
+        "title": "SiteBranding",
+        "type": "object"
+      },
       "SiteNotice": {
         "additionalProperties": false,
         "properties": {
@@ -12015,6 +12226,28 @@
           "created_at"
         ],
         "title": "SiteNotice",
+        "type": "object"
+      },
+      "SiteSettings": {
+        "additionalProperties": false,
+        "properties": {
+          "public_registration_enabled": {
+            "title": "Public Registration Enabled",
+            "type": "boolean"
+          },
+          "site_name": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+            "title": "Site Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "site_name",
+          "public_registration_enabled"
+        ],
+        "title": "SiteSettings",
         "type": "object"
       },
       "SkillBindingView": {
@@ -18854,6 +19087,180 @@
         ]
       }
     },
+    "/api/v1/admin/settings/assistant-api": {
+      "get": {
+        "operationId": "read_assistant_api_api_v1_admin_settings_assistant_api_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminAssistantApi"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Session required"
+          },
+          "403": {
+            "description": "Super administrator required"
+          }
+        },
+        "summary": "Read Assistant Api",
+        "tags": [
+          "system-settings"
+        ]
+      },
+      "put": {
+        "operationId": "save_assistant_api_api_v1_admin_settings_assistant_api_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveAssistantApi"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminAssistantApi"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Session required"
+          },
+          "403": {
+            "description": "Super administrator required"
+          },
+          "409": {
+            "description": "Changing the destination requires replacing or clearing the key"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Assistant Api",
+        "tags": [
+          "system-settings"
+        ]
+      }
+    },
+    "/api/v1/admin/settings/assistant-api/test": {
+      "post": {
+        "operationId": "test_assistant_api_api_v1_admin_settings_assistant_api_test_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistantApiProbe"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Session required"
+          },
+          "403": {
+            "description": "Super administrator required"
+          }
+        },
+        "summary": "Test Assistant Api",
+        "tags": [
+          "system-settings"
+        ]
+      }
+    },
+    "/api/v1/admin/settings/site": {
+      "get": {
+        "operationId": "read_site_settings_api_v1_admin_settings_site_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SiteSettings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Session required"
+          },
+          "403": {
+            "description": "Super administrator required"
+          }
+        },
+        "summary": "Read Site Settings",
+        "tags": [
+          "system-settings"
+        ]
+      },
+      "put": {
+        "operationId": "save_site_settings_api_v1_admin_settings_site_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SiteSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SiteSettings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Session required"
+          },
+          "403": {
+            "description": "Super administrator required"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Site Settings",
+        "tags": [
+          "system-settings"
+        ]
+      }
+    },
     "/api/v1/admin/skill-reports": {
       "get": {
         "operationId": "skill_report_reviews_api_v1_admin_skill_reports_get",
@@ -25036,6 +25443,27 @@
         "summary": "Detail",
         "tags": [
           "self-tests"
+        ]
+      }
+    },
+    "/api/v1/site/branding": {
+      "get": {
+        "operationId": "site_branding_api_v1_site_branding_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SiteBranding"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Site Branding",
+        "tags": [
+          "system-settings"
         ]
       }
     },

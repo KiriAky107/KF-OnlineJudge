@@ -1,0 +1,62 @@
+"""Validate configured model destinations and pin public DNS results for the connection."""
+
+import asyncio
+import socket
+from ipaddress import ip_address
+from urllib.parse import urlsplit
+
+import httpx
+
+
+class ModelEndpointBlocked(ValueError):
+    pass
+
+
+def responses_endpoint(base_url: str, *, custom: bool = False) -> str:
+    return base_url if custom else f"{base_url.rstrip('/')}/responses"
+
+
+def validate_endpoint(endpoint: str, trusted_endpoint: str | None) -> None:
+    try:
+        parts = urlsplit(endpoint)
+        url = httpx.URL(endpoint)
+        if (
+            not parts.hostname
+            or parts.username is not None
+            or parts.password is not None
+            or "?" in endpoint
+            or "#" in endpoint
+            or "\\" in endpoint
+            or any(ord(char) <= 32 or ord(char) == 127 for char in endpoint)
+            or not url.host
+            or parts.port == 0
+            or (parts.scheme != "https" and endpoint != trusted_endpoint)
+        ):
+            raise ValueError
+    except (ValueError, httpx.InvalidURL):
+        raise ModelEndpointBlocked("invalid model endpoint") from None
+
+
+async def model_destination(
+    endpoint: str, trusted_endpoint: str | None
+) -> tuple[str | httpx.URL, dict[str, str], dict[str, str]]:
+    validate_endpoint(endpoint, trusted_endpoint)
+    if endpoint == trusted_endpoint:
+        return endpoint, {}, {}
+    url = httpx.URL(endpoint)
+    hostname = url.raw_host.decode("ascii")
+    resolved = await asyncio.get_running_loop().getaddrinfo(
+        hostname, url.port or 443, type=socket.SOCK_STREAM
+    )
+    addresses = [ip_address(entry[4][0]) for entry in resolved]
+    if not addresses or any(
+        not address.is_global or address.is_multicast or address.is_reserved
+        for address in addresses
+    ):
+        raise ModelEndpointBlocked("model endpoint must resolve to public addresses")
+    # Keep the original HTTP authority and certificate identity while connecting to a vetted IP.
+    return (
+        url.copy_with(host=str(addresses[0])),
+        {"Host": url.netloc.decode("ascii")},
+        {"sni_hostname": hostname},
+    )

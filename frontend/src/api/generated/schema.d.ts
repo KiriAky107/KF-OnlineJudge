@@ -812,6 +812,59 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/settings/assistant-api": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Assistant Api */
+        get: operations["read_assistant_api_api_v1_admin_settings_assistant_api_get"];
+        /** Save Assistant Api */
+        put: operations["save_assistant_api_api_v1_admin_settings_assistant_api_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/settings/assistant-api/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Test Assistant Api */
+        post: operations["test_assistant_api_api_v1_admin_settings_assistant_api_test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/settings/site": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Site Settings */
+        get: operations["read_site_settings_api_v1_admin_settings_site_get"];
+        /** Save Site Settings */
+        put: operations["save_site_settings_api_v1_admin_settings_site_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/skill-reports": {
         parameters: {
             query?: never;
@@ -2678,6 +2731,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/site/branding": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Site Branding */
+        get: operations["site_branding_api_v1_site_branding_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/submissions": {
         parameters: {
             query?: never;
@@ -3276,6 +3346,48 @@ export interface components {
             /** Email Verification Required */
             email_verification_required: boolean;
         };
+        /** AdminAssistantApi */
+        AdminAssistantApi: {
+            /** Api Key Hint */
+            api_key_hint: string | null;
+            /**
+             * Api Type
+             * @default openai_compatible
+             * @enum {string}
+             */
+            api_type: "openai_compatible" | "custom";
+            /**
+             * Base Url
+             * @default
+             */
+            base_url: string;
+            /** Configured */
+            configured: boolean;
+            /**
+             * Enabled
+             * @default false
+             */
+            enabled: boolean;
+            /** Has Api Key */
+            has_api_key: boolean;
+            /**
+             * Max Tokens
+             * @default 2048
+             */
+            max_tokens: number;
+            /**
+             * Model
+             * @default
+             */
+            model: string;
+            /** Temperature */
+            temperature?: number | null;
+            /**
+             * Timeout Seconds
+             * @default 30
+             */
+            timeout_seconds: number;
+        };
         /** AdminNotice */
         AdminNotice: {
             /** Body */
@@ -3572,6 +3684,16 @@ export interface components {
             bytes: number;
             /** Digest */
             digest: string;
+        };
+        /** AssistantApiProbe */
+        AssistantApiProbe: {
+            /** Elapsed Ms */
+            elapsed_ms: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "connected" | "unconfigured" | "blocked" | "timeout" | "unreachable" | "rejected" | "invalid_response";
         };
         /** AuthoringCase */
         AuthoringCase: {
@@ -7498,6 +7620,49 @@ export interface components {
          * @enum {string}
          */
         RunState: "queued" | "running" | "retry_wait" | "cancel_requested" | "cancelled" | "succeeded" | "failed";
+        /** SaveAssistantApi */
+        SaveAssistantApi: {
+            /** Api Key */
+            api_key?: string | null;
+            /**
+             * Api Type
+             * @default openai_compatible
+             * @enum {string}
+             */
+            api_type: "openai_compatible" | "custom";
+            /**
+             * Base Url
+             * @default
+             */
+            base_url: string;
+            /**
+             * Clear Api Key
+             * @default false
+             */
+            clear_api_key: boolean;
+            /**
+             * Enabled
+             * @default false
+             */
+            enabled: boolean;
+            /**
+             * Max Tokens
+             * @default 2048
+             */
+            max_tokens: number;
+            /**
+             * Model
+             * @default
+             */
+            model: string;
+            /** Temperature */
+            temperature?: number | null;
+            /**
+             * Timeout Seconds
+             * @default 30
+             */
+            timeout_seconds: number;
+        };
         /** SaveNotice */
         SaveNotice: {
             /** Body */
@@ -7692,6 +7857,11 @@ export interface components {
             /** Title */
             title: string;
         };
+        /** SiteBranding */
+        SiteBranding: {
+            /** Site Name */
+            site_name: string;
+        };
         /** SiteNotice */
         SiteNotice: {
             /** Body */
@@ -7710,6 +7880,13 @@ export interface components {
             id: string;
             /** Title */
             title: string;
+        };
+        /** SiteSettings */
+        SiteSettings: {
+            /** Public Registration Enabled */
+            public_registration_enabled: boolean;
+            /** Site Name */
+            site_name: string;
         };
         /** SkillBindingView */
         SkillBindingView: {
@@ -11228,6 +11405,209 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["MaintainedProblem"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_assistant_api_api_v1_admin_settings_assistant_api_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminAssistantApi"];
+                };
+            };
+            /** @description Session required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Super administrator required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    save_assistant_api_api_v1_admin_settings_assistant_api_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveAssistantApi"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminAssistantApi"];
+                };
+            };
+            /** @description Session required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Super administrator required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Changing the destination requires replacing or clearing the key */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    test_assistant_api_api_v1_admin_settings_assistant_api_test_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantApiProbe"];
+                };
+            };
+            /** @description Session required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Super administrator required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    read_site_settings_api_v1_admin_settings_site_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SiteSettings"];
+                };
+            };
+            /** @description Session required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Super administrator required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    save_site_settings_api_v1_admin_settings_site_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SiteSettings"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SiteSettings"];
+                };
+            };
+            /** @description Session required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Super administrator required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -15622,6 +16002,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    site_branding_api_v1_site_branding_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SiteBranding"];
                 };
             };
         };

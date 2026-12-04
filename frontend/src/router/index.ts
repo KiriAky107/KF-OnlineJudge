@@ -2,6 +2,7 @@ import { watchEffect } from 'vue'
 import { t } from '../i18n/index.ts'
 import { trackNavigation } from '../router/progress'
 import { createRouter, createWebHistory } from 'vue-router'
+import { siteName } from '../composables/useSiteBranding'
 import { useSession } from '../composables/useSession'
 import { assistantRouteName } from '../lib/assistantNavigation'
 import { contestProblemLink } from '../lib/contest'
@@ -220,5 +221,5 @@ router.beforeEach(async (to) => {
   }
 })
 watchEffect(() => {
-  document.title = `${t(router.currentRoute.value.meta.title ?? '首页')} · KF OnlineJudge`
+  document.title = `${t(router.currentRoute.value.meta.title ?? '首页')} · ${siteName.value}`
 })

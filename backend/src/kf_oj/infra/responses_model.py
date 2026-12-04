@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 import httpx
 from pydantic import SecretStr
 
+from kf_oj.contracts.assistant_api import AssistantApiProbe
 from kf_oj.contracts.learning_model import (
     CHAT_MODEL_REQUEST_SECONDS,
     DEFAULT_MODEL_CONTEXT_BYTES,
@@ -35,6 +36,7 @@ from kf_oj.contracts.learning_model import (
     SourceExcerptReview,
 )
 from kf_oj.infra.model_context import fit_model_context, fit_tool_continuation
+from kf_oj.infra.model_endpoint import ModelEndpointBlocked, model_destination, responses_endpoint
 from kf_oj.infra.review_mcp import review_session
 
 _LOG = logging.getLogger(__name__)
@@ -78,17 +80,67 @@ def _add_usage(
     )
 
 
-async def _json_response(response: httpx.Response) -> dict:
+async def _json_response(
+    response: httpx.Response, *, max_bytes: int = _MAX_RESPONSE_JSON_BYTES
+) -> dict:
     response.raise_for_status()
     body = bytearray()
     async for chunk in response.aiter_bytes():
         body.extend(chunk)
-        if len(body) > _MAX_RESPONSE_JSON_BYTES:
+        if len(body) > max_bytes:
             raise ValueError("response too large")
     result = json.loads(body)
     if not isinstance(result, dict) or result.get("object") != "response":
         raise ValueError("invalid Responses envelope")
     return result
+
+
+async def probe_responses(
+    endpoint: str,
+    model: str,
+    credential: SecretStr | None,
+    temperature: float | None,
+    timeout_seconds: int,
+    trusted_endpoint: str | None,
+) -> AssistantApiProbe:
+    start = monotonic()
+    status = "connected"
+    request = {"model": model, "input": "Reply OK.", "max_output_tokens": 16, "store": False}
+    if temperature is not None:
+        request["temperature"] = temperature
+    try:
+        async with (
+            asyncio.timeout(timeout_seconds),
+            httpx.AsyncClient(
+                follow_redirects=False, trust_env=False, timeout=timeout_seconds
+            ) as client,
+        ):
+            url, headers, extensions = await model_destination(endpoint, trusted_endpoint)
+            if credential:
+                headers["Authorization"] = f"Bearer {credential.get_secret_value()}"
+            async with client.stream(
+                "POST",
+                url,
+                headers=headers,
+                extensions=extensions,
+                json=request,
+            ) as response:
+                result = await _json_response(response, max_bytes=64 * 1024)
+            if result.get("status") not in {"completed", "incomplete"} or not isinstance(
+                result.get("output"), list
+            ):
+                status = "invalid_response"
+    except ModelEndpointBlocked:
+        status = "blocked"
+    except (TimeoutError, httpx.TimeoutException):
+        status = "timeout"
+    except httpx.HTTPStatusError:
+        status = "rejected"
+    except (OSError, httpx.HTTPError):
+        status = "unreachable"
+    except (RecursionError, TypeError, ValueError):
+        status = "invalid_response"
+    return AssistantApiProbe(status=status, elapsed_ms=round((monotonic() - start) * 1000))
 
 
 async def _read_review_tools(
@@ -273,10 +325,21 @@ class ResponsesLearningHint:
         review_mcp: bool = False,
         context_bytes: int = DEFAULT_MODEL_CONTEXT_BYTES,
         record_usage: bool = True,
+        temperature: float | None = None,
+        max_tokens: int | None = None,
+        timeout_seconds: int | None = None,
+        custom_endpoint: bool = False,
+        guarded_endpoint: bool = False,
+        trusted_endpoint: str | None = None,
     ) -> None:
         if not MIN_MODEL_CONTEXT_BYTES <= context_bytes <= MAX_MODEL_CONTEXT_BYTES:
             raise ValueError("invalid model context budget")
-        self._endpoint = f"{base_url.rstrip('/')}/responses"
+        self._endpoint = responses_endpoint(base_url, custom=custom_endpoint)
+        self._guarded_endpoint = guarded_endpoint
+        self._trusted_endpoint = trusted_endpoint
+        self._temperature = temperature
+        self._max_tokens = max_tokens
+        self._timeout_seconds = timeout_seconds
         self._model = model
         self._credential = credential
         self._context_bytes = context_bytes
@@ -295,6 +358,7 @@ class ResponsesLearningHint:
                 endpoint.scheme in {"http", "https"}
                 and endpoint.hostname is not None
                 and ip_address(endpoint.hostname).is_loopback
+                and (not guarded_endpoint or self._endpoint == trusted_endpoint)
                 and endpoint.username is None
                 and endpoint.password is None
             )
@@ -489,7 +553,7 @@ class ResponsesLearningHint:
             isinstance(content, (ReviewModelFacts, SourceExcerptModelFacts))
             and content.question is not None
         )
-        request_seconds = (
+        request_seconds = self._timeout_seconds or (
             CHAT_MODEL_REQUEST_SECONDS
             if open_chat
             else REVIEW_MODEL_REQUEST_SECONDS
@@ -502,6 +566,10 @@ class ResponsesLearningHint:
             "input": text,
             "store": False,
         }
+        if self._temperature is not None:
+            request["temperature"] = self._temperature
+        if self._max_tokens is not None:
+            request["max_output_tokens"] = self._max_tokens
         conversational_reply = open_chat or typed_review
         if on_output is not None:
             request["stream"] = True
@@ -527,11 +595,20 @@ class ResponsesLearningHint:
                 httpx.AsyncClient(
                     follow_redirects=False,
                     trust_env=False,
-                    timeout=httpx.Timeout(10, read=request_seconds if typed_review else 45)
-                    if conversational_reply
-                    else 10,
+                    timeout=self._timeout_seconds
+                    or (
+                        httpx.Timeout(10, read=request_seconds if typed_review else 45)
+                        if conversational_reply
+                        else 10
+                    ),
                 ) as client,
             ):
+                url, extensions = self._endpoint, {}
+                if self._guarded_endpoint:
+                    url, authority, extensions = await model_destination(
+                        url, self._trusted_endpoint
+                    )
+                    headers.update(authority)
                 if resources:
                     async with review_session(resources) as session:
                         available = await session.list_tools()
@@ -548,7 +625,7 @@ class ResponsesLearningHint:
                     request["tool_choice"] = "auto"
                 fit_model_context(request, self._context_bytes, chat=chat)
                 async with client.stream(
-                    "POST", self._endpoint, json=request, headers=headers
+                    "POST", url, json=request, headers=headers, extensions=extensions
                 ) as response:
                     if on_output is not None and response.headers.get(
                         "content-type", ""
@@ -580,7 +657,7 @@ class ResponsesLearningHint:
                                 usage=initial_usage,
                             )
                         async with client.stream(
-                            "POST", self._endpoint, json=request, headers=headers
+                            "POST", url, json=request, headers=headers, extensions=extensions
                         ) as response:
                             if on_output is not None and response.headers.get(
                                 "content-type", ""
@@ -678,7 +755,7 @@ class ResponsesLearningHint:
             raise ModelHintUnavailable(
                 "Responses request timed out", code="model_timeout", usage=usage
             ) from None
-        except httpx.HTTPError:
+        except (httpx.HTTPError, OSError):
             raise ModelHintUnavailable(
                 "Responses endpoint could not be reached", usage=usage
             ) from None

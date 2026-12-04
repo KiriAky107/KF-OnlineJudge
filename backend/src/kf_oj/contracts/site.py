@@ -8,6 +8,20 @@ from kf_oj.contracts.judging import WireModel
 
 CAROUSEL_IMAGE_BYTE_LIMIT = 5 * 1024 * 1024
 
+
+class SiteBranding(WireModel):
+    site_name: Annotated[
+        str,
+        StringConstraints(
+            strip_whitespace=True, min_length=1, max_length=64, pattern=r"^[^\x00-\x1f\x7f]+$"
+        ),
+    ]
+
+
+class SiteSettings(SiteBranding):
+    public_registration_enabled: bool
+
+
 RankingOrder = Literal["acm", "oi", "cf", "solved", "rating"]
 
 

@@ -26,6 +26,7 @@ from kf_oj.contracts.identity import (
     RegisterRequest,
     RegistrationPolicy,
 )
+from kf_oj.contracts.site import SiteBranding, SiteSettings
 from kf_oj.modules.identity import repository
 from kf_oj.modules.identity.authority import (
     AccountMissing,
@@ -200,6 +201,24 @@ class IdentityService:
             if body is not None:
                 row.enabled = body.enabled
             return PublicRegistration(enabled=self._registration_enabled(row))
+
+    async def site_branding(self) -> SiteBranding:
+        async with self.sessions() as db:
+            row = await db.get(RegistrationSettings, 1)
+            return SiteBranding(site_name=row.site_name)
+
+    async def site_settings(
+        self, principal: Principal, body: SiteSettings | None = None
+    ) -> SiteSettings:
+        async with self.sessions.begin() as db:
+            await self.require_super_admin(db, principal)
+            row = await db.get(RegistrationSettings, 1, with_for_update=body is not None)
+            if body is not None:
+                row.site_name = body.site_name
+                row.enabled = body.public_registration_enabled
+            return SiteSettings(
+                site_name=row.site_name, public_registration_enabled=self._registration_enabled(row)
+            )
 
     async def send_registration_code(self, email: str, peer: str) -> None:
         async with self.sessions.begin() as db:

@@ -31,6 +31,7 @@ class Settings(BaseSettings):
     learning_model_base_url: str | None = None
     learning_model_name: str | None = Field(default=None, min_length=1, max_length=96)
     learning_model_api_key: SecretStr | None = None
+    learning_model_encryption_key: SecretStr | None = None
     learning_model_reasoning_effort: Literal["none"] | None = None
     learning_chat_reasoning_effort: Literal["none", "low", "high"] | None = None
     learning_chat_max_hint_level: ProgressiveHintLevel = "L3"

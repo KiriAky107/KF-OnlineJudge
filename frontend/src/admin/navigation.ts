@@ -35,7 +35,7 @@ export const adminGroups = computed(() => [
     title: t('系统设置'),
     sections: [
       { id: 'carousel', title: t('首页轮播图'), icon: 'picture' },
-      { id: 'settings', title: t('注册邮件设置'), icon: 'settings' },
+      { id: 'settings', title: t('系统设置'), icon: 'settings' },
     ],
   },
 ])
