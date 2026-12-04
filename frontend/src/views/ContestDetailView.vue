@@ -1,58 +1,148 @@
 <script setup lang="ts">
-import { useFeedback } from '../i18n/feedback'
-import { t } from '../i18n'
-import { showActionError } from '../lib/actionError'
-import LoginPrompt from '../components/LoginPrompt.vue'
 import { computed, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
+import { ElMessage, ElMessageBox, ElProgress, ElRadioGroup, ElRadioButton } from 'element-plus'
+import 'element-plus/es/components/progress/style/css'
 import { api } from '../api/client'
 import type { components } from '../api/generated/schema'
-import { csrfHeaders, errorText, unwrap } from '../api/transport'
-import PageHeading from '../components/PageHeading.vue'
-import PanelCard from '../components/PanelCard.vue'
-import { notifyContestRegistration } from '../composables/useContestAgentAccess'
+import { ApiError, csrfHeaders, errorText, unwrap } from '../api/transport'
 import { useSession } from '../composables/useSession'
+import { notifyContestRegistration } from '../composables/useContestAgentAccess'
+import { t } from '../i18n'
+import { useFeedback } from '../i18n/feedback'
+import { showActionError } from '../lib/actionError'
+import {
+  contestFrozen,
+  contestProblemLabel,
+  contestProblemLink,
+  unfreezeContest,
+  useContestClock,
+  type ContestSchedule,
+} from '../lib/contest'
 import { displayTime } from '../lib/presentation'
+import ContestResolver from '../components/ContestResolver.vue'
+import ContestStandingsTable from '../components/ContestStandingsTable.vue'
+import JudgementStatus from '../components/JudgementStatus.vue'
+import LoginPrompt from '../components/LoginPrompt.vue'
+import PageHeading from '../components/PageHeading.vue'
 
+type Problem = components['schemas']['ContestEditorProblem']
+type Submission = components['schemas']['ContestSubmission']
 const route = useRoute()
+const router = useRouter()
 const { user } = useSession()
-const key = computed(() => String(route.params.id))
-const contest = ref<components['schemas']['ContestSchedule']>()
+const key = String(route.params.id)
+const params = { path: { key } }
+const contest = ref<ContestSchedule>()
 const confirmed = ref(false)
-const acknowledging = ref(false)
+const registering = ref(false)
 const loading = ref(true)
-const busy = ref(false)
 const error = useFeedback()
-const workbenchProblems = ref<components['schemas']['ContestEditorProblem'][]>([])
-const workbenchError = useFeedback()
-const ended = computed(() => contest.value && Date.parse(contest.value.ends_at) <= Date.now())
-let request = new AbortController()
+const now = useContestClock()
+const starts = computed(() => Date.parse(contest.value?.starts_at ?? ''))
+const ends = computed(() => Date.parse(contest.value?.ends_at ?? ''))
+const started = computed(() => now.value >= starts.value)
+const ended = computed(() => now.value >= ends.value)
+const frozen = computed(() => contest.value && contestFrozen(contest.value, now.value))
+const isOi = computed(() => contest.value?.format === 'oi')
+const admin = computed(() => user.value?.role === 'admin' || user.value?.role === 'super_admin')
+const hiddenOi = computed(() => isOi.value && !ended.value && !admin.value)
+const hasNetworkLimit = computed(() => Boolean(contest.value?.allowed_ip_cidrs?.length))
+const restrictions = computed(() => [
+  ...(contest.value?.agent_disabled ? [t('禁用学习 Agent')] : []),
+  ...(contest.value?.discussion_disabled ? [t('禁用讨论与题解')] : []),
+  ...(contest.value?.semantic_completion_enabled === false ? [t('禁用语义补全')] : []),
+])
+const status = computed(() => {
+  if (ended.value) return contest.value?.allow_upsolving ? t('已结束 · 补题中') : t('已结束')
+  if (frozen.value) return t('封榜中')
+  return started.value ? t('进行中') : t('未开始')
+})
+const remaining = computed(() => {
+  const seconds = Math.max(
+    0,
+    Math.ceil(((started.value ? ends.value : starts.value) - now.value) / 1000),
+  )
+  const clock = [Math.floor(seconds / 3600) % 24, Math.floor(seconds / 60) % 60, seconds % 60]
+    .map((unit) => String(unit).padStart(2, '0'))
+    .join(':')
+  const days = Math.floor(seconds / 86400)
+  return days ? t('{0} 天 {1}', days, clock) : clock
+})
+const progress = computed(() =>
+  Math.max(0, Math.min(100, ((now.value - starts.value) / (ends.value - starts.value)) * 100)),
+)
+
+const tabs = ['overview', 'problems', 'submissions', 'standings'] as const
+type Tab = (typeof tabs)[number]
+const tab = computed({
+  get: () => tabs.find((name) => name === route.query.tab) ?? 'overview',
+  set: (name: Tab) => {
+    void router.replace({ query: { tab: name === 'overview' ? undefined : name } })
+  },
+})
+const live = ref(false)
+const board = ref<components['schemas']['ContestStandings']>()
+const problems = ref<Problem[]>([])
+const submissions = ref<Submission[]>([])
+const nextAfter = ref<string | null>(null)
+const panelError = useFeedback()
+const boardError = useFeedback()
+const panelLoading = ref(false)
+const boardLoading = ref(false)
+const unfreezing = ref(false)
+const resolverLoading = ref(false)
+const sequence = ref<components['schemas']['ContestResolver']>()
+const revision = ref(0)
+let sessionSignal: AbortSignal
+let panelSignal: AbortSignal
+const problemStatuses = {
+  solved: '赛时通过',
+  upsolved: '补题通过',
+  unsolved: '未通过',
+} as const
+const labels = computed(
+  () =>
+    new Map([
+      ...(board.value?.version_ids.map((id, index) => [id, contestProblemLabel(index)] as const) ??
+        []),
+      ...problems.value.map((problem) => [problem.version_id, problem.label] as const),
+    ]),
+)
+const problemCounts = computed(() => {
+  const counts = new Map<string, { passed: number; attempts: number }>()
+  if (!board.value) return counts
+  for (const id of board.value.version_ids) counts.set(id, { passed: 0, attempts: 0 })
+  for (const row of board.value.rows) {
+    for (const cell of row.cells) {
+      const count = counts.get(cell.version_id)!
+      count.passed += Number(cell.solved === true)
+      count.attempts += cell.attempts + (board.value.format === 'acm' ? cell.pending : 0)
+    }
+  }
+  return counts
+})
 
 watch(
-  [key, () => user.value?.id],
-  async ([contestKey, account], _, cleanup) => {
-    request.abort()
-    request = new AbortController()
-    const current = request
-    cleanup(() => current.abort())
-    const signal = current.signal
-    loading.value = true
-    busy.value = false
-    error.value = ''
-    confirmed.value = false
-    acknowledging.value = false
+  () => user.value?.id,
+  async (account, _, cleanup) => {
+    const request = new AbortController()
+    const { signal } = request
+    sessionSignal = signal
+    cleanup(() => request.abort())
     contest.value = undefined
+    confirmed.value = registering.value = live.value = false
+    sequence.value = undefined
+    error.value = ''
+    loading.value = true
     try {
-      const params = { path: { key: contestKey } }
       const schedule = unwrap(await api.GET('/api/v1/contests/{key}', { params, signal }))
+      const registration = account
+        ? unwrap(await api.GET('/api/v1/contests/{key}/registration', { params, signal }))
+        : undefined
       if (signal.aborted) return
+      confirmed.value = registration?.confirmed ?? false
       contest.value = schedule
-      if (account) {
-        const registration = unwrap(
-          await api.GET('/api/v1/contests/{key}/registration', { params, signal }),
-        )
-        if (!signal.aborted) confirmed.value = registration.confirmed
-      }
     } catch (cause) {
       if (!signal.aborted) error.value = () => errorText(cause)
     } finally {
@@ -62,108 +152,594 @@ watch(
   { immediate: true },
 )
 
-watch([contest, confirmed], ([schedule, joined], _, cleanup) => {
-  workbenchProblems.value = []
-  workbenchError.value = ''
-  if (!schedule || !joined) return
-  const controller = new AbortController()
-  let timer: ReturnType<typeof setTimeout> | undefined
-  cleanup(() => {
-    controller.abort()
-    clearTimeout(timer)
-  })
-  async function load() {
-    if (!schedule || controller.signal.aborted) return
-    const delay = Date.parse(schedule.starts_at) - Date.now()
-    if (delay > 0) {
-      timer = setTimeout(load, Math.min(delay + 250, 2_147_483_647))
-      return
-    }
-    try {
-      const rows = unwrap(
-        await api.GET('/api/v1/contests/{key}/editor-problems', {
-          params: { path: { key: schedule.key } },
-          signal: controller.signal,
-        }),
-      )
-      if (!controller.signal.aborted) workbenchProblems.value = rows
-    } catch (cause) {
-      if (!controller.signal.aborted) workbenchError.value = () => errorText(cause)
-    }
+function reportPanelError(cause: unknown, target: typeof panelError) {
+  target.value = () => errorText(cause)
+  if (cause instanceof ApiError && cause.reason === 'contest_ip_not_allowed') showActionError(cause)
+}
+
+async function loadSubmissions(signal: AbortSignal, after?: string) {
+  panelLoading.value = true
+  panelError.value = ''
+  try {
+    const result = unwrap(
+      await api.GET('/api/v1/contests/{key}/submissions', {
+        params: { ...params, query: { after } },
+        signal,
+      }),
+    )
+    if (signal.aborted) return
+    submissions.value = after ? [...submissions.value, ...result.items] : result.items
+    nextAfter.value = result.next_after
+  } catch (cause) {
+    if (!signal.aborted) reportPanelError(cause, panelError)
+  } finally {
+    if (!signal.aborted) panelLoading.value = false
   }
-  void load()
-})
+}
+
+watch(
+  [tab, () => Boolean(contest.value), started, ended, frozen, confirmed, revision],
+  async ([current, ready, hasStarted], _, cleanup) => {
+    const request = new AbortController()
+    const { signal } = request
+    panelSignal = signal
+    cleanup(() => request.abort())
+    problems.value = []
+    submissions.value = []
+    nextAfter.value = null
+    panelLoading.value = false
+    panelError.value = ''
+    if (!ready || !user.value) return
+    if (current === 'submissions') {
+      const labelsRequest = hasStarted
+        ? api
+            .GET('/api/v1/contests/{key}/editor-problems', { params, signal })
+            .then(unwrap)
+            .then((rows) => {
+              if (!signal.aborted) problems.value = rows
+            })
+            .catch(() => {
+              /* Submission access and errors are reported by their own endpoint. */
+            })
+        : undefined
+      await Promise.all([loadSubmissions(signal), labelsRequest])
+    } else if (
+      current === 'problems' &&
+      hasStarted &&
+      (confirmed.value || admin.value || (ended.value && contest.value?.allow_upsolving))
+    ) {
+      panelLoading.value = true
+      try {
+        const rows = unwrap(
+          await api.GET('/api/v1/contests/{key}/editor-problems', { params, signal }),
+        )
+        if (!signal.aborted) problems.value = rows
+      } catch (cause) {
+        if (!signal.aborted) reportPanelError(cause, panelError)
+      } finally {
+        if (!signal.aborted) panelLoading.value = false
+      }
+    }
+  },
+  { immediate: true },
+)
+
+watch(
+  [tab, () => Boolean(contest.value), started, ended, frozen, confirmed, live, revision],
+  ([current, ready], _, cleanup) => {
+    const request = new AbortController()
+    const { signal } = request
+    let timer: number
+    cleanup(() => {
+      request.abort()
+      window.clearTimeout(timer)
+    })
+    board.value = undefined
+    boardError.value = ''
+    boardLoading.value = false
+    if (
+      !ready ||
+      !['problems', 'standings'].includes(current) ||
+      (current === 'problems' &&
+        (!started.value || !user.value || (!confirmed.value && !admin.value && !ended.value)))
+    )
+      return
+
+    async function refresh() {
+      if (signal.aborted) return
+      try {
+        const result = unwrap(
+          await api.GET('/api/v1/contests/{key}/standings', {
+            params: {
+              ...params,
+              query: { live: current === 'standings' && admin.value && live.value },
+            },
+            signal,
+          }),
+        )
+        if (signal.aborted) return
+        board.value = result
+        boardError.value = ''
+        if (
+          frozen.value &&
+          !result.frozen &&
+          !(current === 'standings' && admin.value && live.value)
+        ) {
+          const schedule = unwrap(await api.GET('/api/v1/contests/{key}', { params, signal }))
+          if (!signal.aborted) contest.value = schedule
+        }
+        timer = window.setTimeout(refresh, 15000)
+      } catch (cause) {
+        if (!signal.aborted) {
+          board.value = undefined
+          if (current === 'standings') reportPanelError(cause, boardError)
+        }
+      } finally {
+        if (!signal.aborted) boardLoading.value = false
+      }
+    }
+
+    boardLoading.value = true
+    void refresh()
+  },
+  { immediate: true },
+)
 
 async function confirm() {
-  if (!acknowledging.value || busy.value) return
-  const { signal } = request
-  busy.value = true
-  error.value = ''
+  const signal = sessionSignal
+  registering.value = true
   try {
     const registration = unwrap(
       await api.PUT('/api/v1/contests/{key}/registration', {
-        params: { path: { key: key.value } },
+        params,
         headers: csrfHeaders(),
         signal,
       }),
     )
     if (signal.aborted) return
     confirmed.value = registration.confirmed
-    acknowledging.value = false
     if (registration.confirmed) notifyContestRegistration()
   } catch (cause) {
     if (!signal.aborted) showActionError(cause)
   } finally {
-    if (!signal.aborted) busy.value = false
+    if (!signal.aborted) registering.value = false
+  }
+}
+
+async function openResolver() {
+  const signal = sessionSignal
+  resolverLoading.value = true
+  try {
+    const result = unwrap(await api.GET('/api/v1/contests/{key}/resolver', { params, signal }))
+    if (!signal.aborted) sequence.value = result
+  } catch (cause) {
+    if (!signal.aborted) showActionError(cause)
+  } finally {
+    resolverLoading.value = false
+  }
+}
+
+function closeResolver() {
+  sequence.value = undefined
+  if (route.query.resolver) void router.replace({ query: { tab: 'standings' } })
+}
+
+watch(
+  () => route.query.resolver === '1' && Boolean(board.value) && ended.value && frozen.value,
+  (open) => {
+    if (open) void openResolver()
+  },
+)
+
+async function unfreeze() {
+  const signal = sessionSignal
+  unfreezing.value = true
+  try {
+    await ElMessageBox.confirm(t('确认公开完整榜单？'), t('解封榜单'), {
+      type: 'warning',
+      confirmButtonText: t('确认'),
+      cancelButtonText: t('取消'),
+    })
+    const { unfrozen_at } = await unfreezeContest(key, signal)
+    if (signal.aborted) return
+    contest.value!.unfrozen_at = unfrozen_at
+    closeResolver()
+    live.value = false
+    ElMessage.success(t('榜单已解封。'))
+  } catch (cause) {
+    if (cause !== 'cancel' && cause !== 'close' && !signal.aborted) showActionError(cause)
+  } finally {
+    unfreezing.value = false
   }
 }
 </script>
 
 <template>
-  <PageHeading :title="contest?.title ?? t('比赛')">
+  <PageHeading :title="t('比赛详情')">
     <RouterLink class="el-button" to="/contests">{{ t('返回比赛列表') }}</RouterLink>
   </PageHeading>
   <p v-if="error" role="alert">{{ error }}</p>
-  <p v-if="loading" role="status">{{ t('正在读取比赛…') }}</p>
-  <PanelCard v-else-if="contest" :title="t('比赛时间与参赛确认')" icon="contests">
-    <dl class="details-list">
-      <div>
-        <dt>{{ t('开始时间') }}</dt>
-        <dd>{{ displayTime(contest.starts_at) }}</dd>
+  <p v-else-if="loading" role="status">{{ t('正在读取比赛…') }}</p>
+  <template v-else-if="contest">
+    <section class="contest-hero panel">
+      <div class="contest-hero-top">
+        <div>
+          <div class="contest-tags">
+            <el-tag effect="dark">{{ contest.contest_format }}</el-tag>
+            <el-tag v-if="contest.is_rated" type="warning" effect="plain">Rated</el-tag>
+            <el-tag
+              :type="frozen ? 'warning' : ended || started ? 'success' : 'info'"
+              effect="plain"
+            >
+              {{ status }}
+            </el-tag>
+            <el-tag v-if="ended && frozen" type="warning" effect="plain">{{ t('封榜中') }}</el-tag>
+          </div>
+          <h2>{{ contest.title }}</h2>
+          <div class="contest-tags">
+            <el-tag type="info" effect="plain">{{
+              contest.public_standings ? t('外榜开放') : t('仅参赛者可看榜')
+            }}</el-tag>
+            <el-tag v-if="hasNetworkLimit" type="warning" effect="plain">{{
+              t('赛时 IP 限制')
+            }}</el-tag>
+            <el-tag v-if="restrictions.length" type="info" effect="plain">{{
+              t('赛时防作弊')
+            }}</el-tag>
+          </div>
+        </div>
+        <div class="contest-participation">
+          <el-tag v-if="confirmed" type="success" effect="plain">{{ t('已确认参赛') }}</el-tag>
+          <template v-else-if="!ended">
+            <el-button
+              v-if="user"
+              type="primary"
+              size="large"
+              :loading="registering"
+              @click="confirm"
+            >
+              {{ t('确认参赛') }}
+            </el-button>
+            <LoginPrompt v-else>{{ t('登录后参赛') }}</LoginPrompt>
+          </template>
+        </div>
       </div>
-      <div>
-        <dt>{{ t('结束时间') }}</dt>
-        <dd>{{ displayTime(contest.ends_at) }}</dd>
+      <div class="contest-timing">
+        <div class="contest-timing-label">
+          <span>{{ ended ? t('比赛已结束') : started ? t('距比赛结束') : t('距比赛开始') }}</span>
+          <strong v-if="!ended">{{ remaining }}</strong>
+        </div>
+        <ElProgress
+          :percentage="Math.floor(progress)"
+          :show-text="false"
+          :aria-label="t('比赛进度')"
+        />
+        <div class="contest-dates">
+          <time :datetime="contest.starts_at">{{ displayTime(contest.starts_at) }}</time>
+          <time :datetime="contest.ends_at">{{ displayTime(contest.ends_at) }}</time>
+        </div>
       </div>
-    </dl>
-    <p>{{ t('赛制 · {0}', contest.contest_format) }}</p>
-    <p v-if="contest.agent_disabled">{{ t('参赛期间暂停使用学习助手。') }}</p>
-    <p v-if="contest.discussion_disabled">{{ t('参赛期间暂停使用讨论与题解。') }}</p>
-    <p v-if="contest.semantic_completion_enabled === false">
-      {{ t('比赛期间，比赛题目仅提供基础补全。') }}
-    </p>
-    <p v-if="confirmed" role="status">
-      <el-tag type="success">{{ t('已确认参赛') }}</el-tag>
-    </p>
-    <p v-else-if="ended">{{ t('比赛已结束。') }}</p>
-    <LoginPrompt v-else-if="!user">{{ t('登录后参赛') }}</LoginPrompt>
-    <form v-else class="stack native-form" @submit.prevent="confirm">
-      <label><input v-model="acknowledging" type="checkbox" /> {{ t('我确认参加这场比赛') }}</label>
-      <div>
-        <el-button type="primary" native-type="submit" :disabled="!acknowledging" :loading="busy">
-          {{ t('确认参赛') }}
-        </el-button>
+    </section>
+
+    <section class="panel contest-sections">
+      <div class="panel-body">
+        <el-tabs v-model="tab" :aria-label="t('比赛内容')">
+          <el-tab-pane :label="t('概览')" name="overview">
+            <div class="contest-overview">
+              <section>
+                <h3>{{ t('比赛说明') }}</h3>
+                <p>{{ t('{0} 采用 {1} 赛制。', contest.title, contest.contest_format) }}</p>
+                <p>
+                  {{
+                    contest.allow_upsolving
+                      ? t('比赛结束后可补题，补题提交单独标记。')
+                      : t('本场比赛未开放赛后补题。')
+                  }}
+                </p>
+                <h3>{{ t('比赛规则') }}</h3>
+                <p v-if="isOi">{{ t('按各题得分之和排名，赛中对选手隐藏判定和分数。') }}</p>
+                <p v-else>
+                  {{ t('按通过题数排名，同题数按总罚时排名。通过前的每次计罚提交增加 20 分钟。') }}
+                </p>
+                <p v-if="contest.freeze_minutes">
+                  {{ t('结束前 {0} 分钟封榜，封榜提交以 ? 标记。', contest.freeze_minutes) }}
+                </p>
+              </section>
+              <section>
+                <h3>{{ t('赛制与访问限制') }}</h3>
+                <dl class="contest-facts">
+                  <div>
+                    <dt>{{ t('赛制') }}</dt>
+                    <dd>{{ contest.contest_format }}</dd>
+                  </div>
+                  <div>
+                    <dt>{{ t('计入 CF 评分（Rated）') }}</dt>
+                    <dd>{{ contest.is_rated ? t('开启') : t('关闭') }}</dd>
+                  </div>
+                  <div v-if="isOi">
+                    <dt>{{ t('OI 取分策略') }}</dt>
+                    <dd>
+                      {{ contest.oi_scoring_mode === 'last' ? t('最后一次有效提交') : t('最高分') }}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>{{ t('外榜') }}</dt>
+                    <dd>{{ contest.public_standings ? t('开放') : t('仅参赛者可看榜') }}</dd>
+                  </div>
+                  <div>
+                    <dt>{{ t('赛时网络') }}</dt>
+                    <dd>{{ hasNetworkLimit ? t('仅允许白名单内的 IP 地址') : t('不限') }}</dd>
+                  </div>
+                  <div>
+                    <dt>{{ t('赛时防作弊') }}</dt>
+                    <dd>
+                      <span v-for="item in restrictions" :key="item">{{ item }}</span
+                      ><span v-if="!restrictions.length">{{ t('无额外限制') }}</span>
+                    </dd>
+                  </div>
+                </dl>
+              </section>
+            </div>
+          </el-tab-pane>
+
+          <el-tab-pane :label="t('题目列表')" name="problems">
+            <p v-if="!started">{{ t('比赛开始后开放赛题。') }}</p>
+            <LoginPrompt v-else-if="!user">{{ t('登录后查看赛题') }}</LoginPrompt>
+            <p v-else-if="!confirmed && !admin && !(ended && contest.allow_upsolving)">
+              {{ t('确认参赛后可查看赛题。') }}
+            </p>
+            <p v-else-if="panelError" role="alert">{{ panelError }}</p>
+            <p v-else-if="panelLoading" role="status">{{ t('正在读取赛题…') }}</p>
+            <template v-else>
+              <el-table :data="problems" :empty-text="t('暂无赛题')">
+                <el-table-column prop="label" :label="t('题号')" width="88" />
+                <el-table-column :label="t('标题')" min-width="170">
+                  <template #default="{ row }">
+                    <RouterLink class="table-link" :to="contestProblemLink(row.version_id, key)">{{
+                      row.title
+                    }}</RouterLink>
+                  </template>
+                </el-table-column>
+                <el-table-column :label="t('我的状态')" min-width="140">
+                  <template #default="{ row }">
+                    <el-tag
+                      :type="
+                        hiddenOi || row.status === 'unsolved'
+                          ? 'info'
+                          : row.status === 'solved'
+                            ? 'success'
+                            : 'warning'
+                      "
+                      effect="plain"
+                    >
+                      {{
+                        hiddenOi
+                          ? t('赛中隐藏')
+                          : t(problemStatuses[row.status as Problem['status']])
+                      }}
+                    </el-tag>
+                  </template>
+                </el-table-column>
+                <el-table-column :label="t('通过 / 提交')" min-width="135">
+                  <template #default="{ row }">
+                    {{ !isOi ? (problemCounts.get(row.version_id)?.passed ?? '—') : '—' }} /
+                    {{ problemCounts.get(row.version_id)?.attempts ?? '—' }}
+                  </template>
+                </el-table-column>
+              </el-table>
+              <p class="contest-note">
+                {{
+                  isOi
+                    ? t('统计使用榜单记录的正式提交次数。OI 榜单未提供通过数。')
+                    : t('统计使用榜单中的通过人数与计入榜单的提交次数。')
+                }}
+              </p>
+            </template>
+          </el-tab-pane>
+
+          <el-tab-pane :label="t('提交记录')" name="submissions">
+            <LoginPrompt v-if="!user">{{ t('登录后查看比赛提交') }}</LoginPrompt>
+            <template v-else>
+              <div class="contest-board-controls">
+                <el-button :disabled="panelLoading" @click="revision++">{{ t('刷新') }}</el-button>
+              </div>
+              <p v-if="panelError" role="alert">{{ panelError }}</p>
+              <p v-if="panelLoading && !submissions.length" role="status">
+                {{ t('正在读取提交记录…') }}
+              </p>
+              <el-table v-else :data="submissions" :empty-text="t('暂无比赛提交')">
+                <el-table-column :label="t('题号')" min-width="100">
+                  <template #default="{ row }">
+                    <RouterLink
+                      class="table-link"
+                      :to="contestProblemLink(row.problem_version_id, key)"
+                      >{{ labels.get(row.problem_version_id) ?? t('题目') }}</RouterLink
+                    >
+                  </template>
+                </el-table-column>
+                <el-table-column v-if="admin" :label="t('选手')" prop="submitter" min-width="110" />
+                <el-table-column :label="t('判定')" min-width="182">
+                  <template #default="{ row }">
+                    <el-tag v-if="row.result_hidden" type="info" effect="plain">{{
+                      t('结果已隐藏')
+                    }}</el-tag>
+                    <RouterLink v-else :to="'/submissions/' + row.submission_id">
+                      <JudgementStatus
+                        :verdict="row.verdict"
+                        :state="row.state"
+                        :language="row.language"
+                      />
+                    </RouterLink>
+                  </template>
+                </el-table-column>
+                <el-table-column v-if="isOi" :label="t('得分')" min-width="95">
+                  <template #default="{ row }">{{ row.score ?? '—' }}</template>
+                </el-table-column>
+                <el-table-column :label="t('提交时间')" min-width="170">
+                  <template #default="{ row }">{{ displayTime(row.created_at) }}</template>
+                </el-table-column>
+                <el-table-column :label="t('提交类型')" min-width="135">
+                  <template #default="{ row }">
+                    <el-tag v-if="row.upsolving" type="warning" effect="plain">{{
+                      t('赛后补题')
+                    }}</el-tag>
+                    <span v-else>{{ t('正式比赛') }}</span>
+                  </template>
+                </el-table-column>
+              </el-table>
+              <el-button
+                v-if="nextAfter"
+                class="contest-load-more"
+                :loading="panelLoading"
+                @click="loadSubmissions(panelSignal, nextAfter)"
+                >{{ t('加载更多') }}</el-button
+              >
+            </template>
+          </el-tab-pane>
+
+          <el-tab-pane :label="t('实时榜单与滚榜')" name="standings">
+            <div class="contest-board-controls">
+              <ElRadioGroup v-if="admin && frozen" v-model="live" :aria-label="t('榜单视角')">
+                <ElRadioButton :value="false">{{ t('封榜视角') }}</ElRadioButton>
+                <ElRadioButton :value="true">{{ t('实时榜') }}</ElRadioButton>
+              </ElRadioGroup>
+              <el-button
+                v-if="ended && frozen && board"
+                type="primary"
+                :loading="resolverLoading"
+                @click="openResolver"
+                >{{ t('进入滚榜') }}</el-button
+              >
+              <el-button v-if="admin && frozen" :loading="unfreezing" @click="unfreeze">{{
+                t('解封榜单')
+              }}</el-button>
+              <el-button :disabled="boardLoading" @click="revision++">{{ t('刷新') }}</el-button>
+            </div>
+            <p v-if="boardError" role="alert">{{ boardError }}</p>
+            <p v-else-if="boardLoading" role="status">{{ t('正在读取榜单…') }}</p>
+            <template v-else-if="board">
+              <p v-if="board.format === 'oi' && !ended && !live" class="contest-note">
+                {{ t('比赛结束后公开 OI 成绩。') }}
+              </p>
+              <p v-else-if="board.frozen" class="contest-note">
+                {{ t('封榜中，标有 ? 的提交等待揭晓。') }}
+              </p>
+              <ContestStandingsTable :board="board" />
+            </template>
+          </el-tab-pane>
+        </el-tabs>
       </div>
-    </form>
-  </PanelCard>
-  <p v-if="workbenchError" role="alert">{{ workbenchError }}</p>
-  <PanelCard v-if="workbenchProblems.length" :title="t('比赛题目')" icon="problems">
-    <ul class="contest-problem-list">
-      <li v-for="item in workbenchProblems" :key="item.version_id">
-        <RouterLink :to="'/problems/' + item.version_id"
-          >{{ item.label }} · {{ item.title }}</RouterLink
-        >
-      </li>
-    </ul>
-  </PanelCard>
+    </section>
+    <ContestResolver
+      v-if="sequence"
+      :sequence="sequence"
+      :title="contest.title"
+      :administrator="admin"
+      :unfreezing="unfreezing"
+      @close="closeResolver"
+      @unfreeze="unfreeze"
+    />
+  </template>
 </template>
+
+<style scoped>
+.contest-hero {
+  padding: clamp(1rem, 3vw, 2rem);
+  margin-block-end: 1rem;
+  border-top: 3px solid var(--accent-border);
+  background: linear-gradient(110deg, var(--accent-bg), var(--surface) 75%);
+}
+.contest-hero-top,
+.contest-tags,
+.contest-dates,
+.contest-timing-label,
+.contest-board-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+}
+.contest-hero-top,
+.contest-dates,
+.contest-timing-label {
+  justify-content: space-between;
+}
+.contest-hero-top {
+  gap: 1rem;
+}
+.contest-hero h2 {
+  font-size: clamp(1.5rem, 3.5vw, 2.45rem);
+  margin: 0.55rem 0 0.8rem;
+  overflow-wrap: anywhere;
+}
+.contest-timing {
+  margin-block-start: 1.4rem;
+}
+.contest-timing-label {
+  margin-block-end: 0.5rem;
+  color: var(--secondary-ink);
+}
+.contest-timing-label strong {
+  font-variant-numeric: tabular-nums;
+  font-size: 1.25rem;
+  color: var(--accent-ink);
+}
+.contest-dates,
+.contest-note {
+  color: var(--muted);
+  font-size: 0.85rem;
+  margin-block-start: 0.55rem;
+}
+.contest-overview {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  gap: 1rem;
+}
+.contest-overview section {
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface-soft);
+}
+.contest-overview h3 {
+  margin: 0 0 0.65rem;
+}
+.contest-overview p:last-child {
+  margin-bottom: 0;
+}
+.contest-facts {
+  margin: 0;
+}
+.contest-facts > div {
+  display: grid;
+  grid-template-columns: minmax(7rem, 1fr) 1.1fr;
+  gap: 0.75rem;
+  padding: 0.55rem 0;
+  border-bottom: 1px solid var(--line);
+}
+.contest-facts > div:last-child {
+  border-bottom: 0;
+}
+.contest-facts dt {
+  color: var(--muted);
+}
+.contest-facts dd {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0;
+}
+.contest-board-controls {
+  margin-block-end: 0.85rem;
+}
+.contest-board-controls .el-button + .el-button {
+  margin: 0;
+}
+.contest-load-more {
+  margin-block-start: 0.8rem;
+}
+@media (prefers-reduced-motion: reduce) {
+  .contest-timing :deep(.el-progress-bar__inner) {
+    transition: none;
+  }
+}
+</style>

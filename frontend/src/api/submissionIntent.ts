@@ -6,6 +6,7 @@ export type SubmissionInput = {
   problem_version_id: string
   language: components['schemas']['kf_oj__contracts__judging_v2__Language']
   source: string
+  contest_key?: string
 }
 type Intent = { fingerprint: string; key: string; submissionId?: string }
 
@@ -21,7 +22,10 @@ export function submissionIntent(storage: Pick<Storage, 'getItem' | 'setItem'>, 
         if (!bytes.length || bytes.length > 262144)
           throw new Error(t('源码必须为 1 至 262144 字节。'))
         const fingerprint = sha256Fingerprint(new TextEncoder().encode(JSON.stringify(snapshot)))
-        const location = prefix + snapshot.problem_version_id
+        const location =
+          prefix +
+          snapshot.problem_version_id +
+          (snapshot.contest_key ? ':' + snapshot.contest_key : '')
         let intent: Intent
         try {
           const raw: unknown = JSON.parse(storage.getItem(location) ?? 'null')

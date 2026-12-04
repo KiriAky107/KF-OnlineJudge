@@ -1,6 +1,10 @@
 import { ElMessage } from 'element-plus'
-import { errorText } from '../api/transport'
+import { ApiError, errorText } from '../api/transport'
 
 export function showActionError(cause: unknown) {
+  if (cause instanceof ApiError && cause.reason === 'contest_ip_not_allowed') {
+    ElMessage.warning(errorText(cause))
+    return
+  }
   ElMessage.error(typeof cause === 'string' ? cause : errorText(cause))
 }

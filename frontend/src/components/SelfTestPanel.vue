@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { useFeedback } from '../i18n/feedback'
 import { locale, t } from '../i18n'
-import { ElMessage } from 'element-plus'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api/client'
+import { showActionError } from '../lib/actionError'
 import { judgingFailure } from '../lib/judgingFailures'
 import { csrfHeaders, errorText, unwrap } from '../api/transport'
 import { activeJudgementPolling, boundedPoll } from '../api/polling'
@@ -21,6 +21,7 @@ const props = defineProps<{
   source: string
   requestedSample?: number | null
   requestedDiagnostic?: string
+  contestKey?: string
 }>()
 const emit = defineEmits<{
   run: []
@@ -167,6 +168,7 @@ async function run() {
     language: props.language,
     source: props.source,
     stdin: input.value,
+    contest_key: props.contestKey,
     public_sample_ordinal: sampleIndex.value ?? undefined,
     diagnostic_request_id: sampleIndex.value === null ? undefined : sampleDiagnostic.value,
   }
@@ -198,7 +200,7 @@ async function run() {
   } catch (cause) {
     if (current === generation) {
       emit('rejected', cause)
-      ElMessage.error(errorText(cause))
+      showActionError(cause)
       tab.value = 'input'
       running.value = false
     }

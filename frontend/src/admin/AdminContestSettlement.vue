@@ -4,6 +4,13 @@ import { t } from '../i18n'
 import { displayTime } from '../lib/presentation'
 import { showActionError } from '../lib/actionError'
 import { onBeforeUnmount, ref, watch } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import {
+  contestFrozen,
+  unfreezeContest,
+  useContestClock,
+  type ContestSchedule,
+} from '../lib/contest'
 import { api } from '../api/client'
 import type { components } from '../api/generated/schema'
 import { csrfHeaders, errorText, unwrap } from '../api/transport'
@@ -14,8 +21,10 @@ const ended = ref('')
 const standings = ref('')
 const result = ref<components['schemas']['ContestSettlement']>()
 const busy = ref(false)
+const now = useContestClock()
+const activeAction = ref('')
 const status = ref<'' | 'upcoming' | 'running' | 'ended'>('')
-const contests = ref<components['schemas']['ContestSchedule'][]>([])
+const contests = ref<ContestSchedule[]>([])
 const loading = ref(false),
   error = useFeedback()
 watch(
@@ -42,6 +51,36 @@ watch(
 )
 const controller = new AbortController()
 onBeforeUnmount(() => controller.abort())
+
+async function manage(row: ContestSchedule, action: 'unfreeze' | 'settle') {
+  activeAction.value = row.key + action
+  try {
+    await ElMessageBox.confirm(
+      action === 'unfreeze' ? t('确认公开完整榜单？') : t('确认按本场正式榜单结算 CF 评分？'),
+      row.title,
+      { type: 'warning', confirmButtonText: t('确认'), cancelButtonText: t('取消') },
+    )
+    if (action === 'unfreeze') {
+      const { unfrozen_at } = await unfreezeContest(row.key, controller.signal)
+      row.unfrozen_at = unfrozen_at
+      ElMessage.success(t('榜单已解封。'))
+    } else {
+      const settled = unwrap(
+        await api.POST('/api/v1/admin/contest-settlements', {
+          body: { key: row.key, title: row.title, ended_at: row.ends_at },
+          headers: csrfHeaders(),
+          signal: controller.signal,
+        }),
+      )
+      ElMessage.success(t('「{0}」已结算 {1} 位选手。', settled.title, settled.participants))
+    }
+  } catch (cause) {
+    if (cause !== 'cancel' && cause !== 'close' && !controller.signal.aborted)
+      showActionError(cause)
+  } finally {
+    activeAction.value = ''
+  }
+}
 
 async function settle() {
   if (busy.value) return
@@ -114,11 +153,43 @@ async function settle() {
               <td>
                 {{ row.title }}<small>{{ row.key }}</small>
               </td>
-              <td>{{ row.contest_format }}</td>
+              <td>
+                {{ row.contest_format }}
+                <el-tag v-if="row.is_rated" size="small" effect="plain">Rated</el-tag>
+              </td>
               <td>{{ displayTime(row.starts_at) }}</td>
               <td>{{ displayTime(row.ends_at) }}</td>
               <td>
-                <RouterLink :to="'/contests/' + row.key + '/edit'">{{ t('管理比赛') }}</RouterLink>
+                <div class="contest-row-actions">
+                  <RouterLink :to="'/contests/' + row.key + '/edit'">{{
+                    t('管理比赛')
+                  }}</RouterLink>
+                  <template v-if="contestFrozen(row, now)">
+                    <el-button
+                      link
+                      type="primary"
+                      :disabled="Boolean(activeAction)"
+                      :loading="activeAction === row.key + 'unfreeze'"
+                      @click="manage(row, 'unfreeze')"
+                      >{{ t('解封榜单') }}</el-button
+                    >
+                    <a
+                      v-if="Date.parse(row.ends_at) <= now"
+                      :href="'/contests/' + row.key + '?tab=standings&resolver=1'"
+                    >
+                      {{ t('进入滚榜') }}
+                    </a>
+                  </template>
+                  <el-button
+                    v-if="row.is_rated && Date.parse(row.ends_at) <= now"
+                    link
+                    type="primary"
+                    :disabled="Boolean(activeAction)"
+                    :loading="activeAction === row.key + 'settle'"
+                    @click="manage(row, 'settle')"
+                    >{{ t('触发 CF 结算') }}</el-button
+                  >
+                </div>
               </td>
             </tr>
           </tbody>
@@ -159,8 +230,13 @@ form label {
   gap: 0.4rem;
   max-width: 40rem;
 }
-.contest-completion-toggle {
+.contest-row-actions {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.75rem;
+}
+.contest-row-actions .el-button + .el-button {
+  margin: 0;
 }
 </style>

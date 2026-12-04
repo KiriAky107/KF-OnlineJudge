@@ -2,6 +2,7 @@
 import { useFeedback } from '../i18n/feedback'
 import { t } from '../i18n'
 import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
+import { ElInputNumber } from 'element-plus'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api/client'
 import type { components } from '../api/generated/schema'
@@ -9,12 +10,23 @@ import { adminProblems, type ManagedProblem } from '../api/adminProblems'
 import { csrfHeaders, errorText, unwrap } from '../api/transport'
 import { showActionError } from '../lib/actionError'
 import { displayTime } from '../lib/presentation'
+import { useContestClock } from '../lib/contest'
 import AdminProblemCreate from './AdminProblemCreate.vue'
 
 const key = String(useRoute().params.key ?? '')
 const router = useRouter()
 const contest = ref<components['schemas']['ContestSchedule']>()
-const event = ref({ key, title: '', starts: '', ends: '', format: 'ACM' as 'ACM' | 'OI' })
+const event = ref({ key, title: '', starts: '', ends: '' })
+const settings = ref({
+  format: 'acm' as 'acm' | 'oi',
+  is_rated: false,
+  oi_scoring_mode: 'best' as 'best' | 'last',
+  freeze_minutes: 0,
+  public_standings: true,
+  allow_upsolving: true,
+})
+const networks = ref('')
+const now = useContestClock()
 const noSemantic = ref(true),
   noAgent = ref(true),
   noDiscussion = ref(true)
@@ -29,7 +41,7 @@ const creating = ref(false),
 const error = useFeedback(),
   saved = useFeedback()
 const fixed = computed(() =>
-  Boolean(contest.value && Date.parse(contest.value.starts_at) <= Date.now()),
+  Boolean(contest.value && Date.parse(contest.value.starts_at) <= now.value),
 )
 const controller = new AbortController()
 const { signal } = controller
@@ -73,6 +85,15 @@ onMounted(async () => {
           .then(unwrap),
       ])
       contest.value = schedule
+      settings.value = {
+        format: policy.format ?? 'acm',
+        is_rated: policy.is_rated ?? false,
+        oi_scoring_mode: policy.oi_scoring_mode ?? 'best',
+        freeze_minutes: policy.freeze_minutes ?? 0,
+        public_standings: policy.public_standings ?? true,
+        allow_upsolving: policy.allow_upsolving ?? true,
+      }
+      networks.value = (policy.allowed_ip_cidrs ?? []).join('\n')
       noSemantic.value = !policy.semantic_completion_enabled
       noAgent.value = policy.agent_disabled ?? true
       noDiscussion.value = policy.discussion_disabled ?? true
@@ -108,6 +129,11 @@ async function save() {
   saved.value = ''
   try {
     const policy = {
+      ...settings.value,
+      allowed_ip_cidrs: networks.value
+        .split(/\r?\n/)
+        .map((entry) => entry.trim())
+        .filter(Boolean),
       semantic_completion_enabled: !noSemantic.value,
       agent_disabled: noAgent.value,
       discussion_disabled: noDiscussion.value,
@@ -130,11 +156,11 @@ async function save() {
         await api.POST('/api/v1/admin/contest-schedules', {
           body: {
             ...policy,
+            contest_format: policy.format === 'oi' ? 'OI' : 'ACM',
             key: form.key.trim(),
             title: form.title.trim(),
             starts_at: new Date(form.starts).toISOString(),
             ends_at: new Date(form.ends).toISOString(),
-            contest_format: form.format,
           },
           headers,
           signal,
@@ -160,7 +186,7 @@ async function save() {
       <form id="contest-form" class="admin-real-panel" @submit.prevent="save">
         <h2>{{ t('基本信息与时间赛制') }}</h2>
         <template v-if="contest"
-          ><strong>{{ contest.title }} · {{ contest.contest_format }}</strong>
+          ><strong>{{ contest.title }}</strong>
           <p>
             {{
               t(
@@ -183,13 +209,6 @@ async function save() {
           /></label>
           <label>{{ t('比赛名称') }}<input v-model="event.title" required maxlength="120" /></label>
           <label
-            >{{ t('赛制')
-            }}<select v-model="event.format">
-              <option>ACM</option>
-              <option>OI</option>
-            </select></label
-          >
-          <label
             >{{ t('开始时间（设备时区）')
             }}<input v-model="event.starts" type="datetime-local" required
           /></label>
@@ -198,6 +217,61 @@ async function save() {
             }}<input v-model="event.ends" type="datetime-local" required :min="event.starts"
           /></label>
         </div>
+        <div class="contest-settings">
+          <el-form-item :label="t('赛制')">
+            <el-select v-model="settings.format" :aria-label="t('赛制')" :disabled="fixed">
+              <el-option label="ACM" value="acm" />
+              <el-option label="OI" value="oi" />
+            </el-select>
+          </el-form-item>
+          <el-form-item v-if="settings.format === 'oi'" :label="t('OI 取分策略')">
+            <el-select
+              v-model="settings.oi_scoring_mode"
+              :aria-label="t('OI 取分策略')"
+              :disabled="fixed"
+            >
+              <el-option :label="t('最高分')" value="best" />
+              <el-option :label="t('最后一次有效提交')" value="last" />
+            </el-select>
+          </el-form-item>
+          <el-form-item :label="t('封榜时长（分钟）')">
+            <ElInputNumber
+              v-model="settings.freeze_minutes"
+              :aria-label="t('封榜时长（分钟）')"
+              :min="0"
+              :max="2147483647"
+              :precision="0"
+              :value-on-clear="0"
+              :disabled="fixed"
+            />
+            <span class="contest-field-hint">{{ t('0 表示不封榜') }}</span>
+          </el-form-item>
+        </div>
+        <div class="contest-settings">
+          <el-form-item :label="t('计入 CF 评分（Rated）')">
+            <el-switch v-model="settings.is_rated" :aria-label="t('计入 CF 评分（Rated）')" />
+          </el-form-item>
+          <el-form-item :label="t('开启外榜')">
+            <el-switch v-model="settings.public_standings" :aria-label="t('开启外榜')" />
+          </el-form-item>
+          <el-form-item :label="t('允许赛后补题')">
+            <el-switch v-model="settings.allow_upsolving" :aria-label="t('允许赛后补题')" />
+          </el-form-item>
+        </div>
+        <el-form-item :label="t('赛时 IP / CIDR 白名单')">
+          <el-input
+            v-model="networks"
+            :aria-label="t('赛时 IP / CIDR 白名单')"
+            type="textarea"
+            :rows="3"
+          />
+          <span class="contest-field-hint">{{
+            t('每行填写一个 IP 地址或 CIDR 网段，留空不限。')
+          }}</span>
+        </el-form-item>
+        <p v-if="fixed" class="contest-field-hint">
+          {{ t('开赛后，赛制、取分策略和封榜时长已锁定。') }}
+        </p>
       </form>
       <section class="admin-real-panel">
         <h2>{{ t('赛时防作弊') }}</h2>
@@ -280,6 +354,16 @@ async function save() {
 <style scoped>
 .contest-fields {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+}
+.contest-settings {
+  display: grid;
+  gap: 0 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+}
+.contest-field-hint {
+  color: var(--muted);
+  font-size: 0.85rem;
+  margin-inline-start: 0.5rem;
 }
 .contest-options {
   gap: 24px;
