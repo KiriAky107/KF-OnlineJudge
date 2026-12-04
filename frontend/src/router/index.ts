@@ -4,6 +4,7 @@ import { trackNavigation } from '../router/progress'
 import { createRouter, createWebHistory } from 'vue-router'
 import { useSession } from '../composables/useSession'
 import { assistantRouteName } from '../lib/assistantNavigation'
+import { contestProblemLink } from '../lib/contest'
 
 const assistantQueryKeys = new Set(['helpRun', 'trainingRun', 'assistantTab'])
 export const router = createRouter({
@@ -90,6 +91,7 @@ export const router = createRouter({
     },
     {
       path: '/contests/:id',
+      name: 'contest-detail',
       meta: { title: '比赛详情' },
       component: () => import('../views/ContestDetailView.vue'),
     },
@@ -197,6 +199,11 @@ export const router = createRouter({
 trackNavigation(router)
 router.beforeEach(async (to) => {
   if (to.path === '/about' && to.hash === '#system') return '/about/developers#system'
+  const { contest_key: contestKey, ...query } = to.query
+  if (to.name === 'problem-workspace' && typeof contestKey === 'string' && contestKey) {
+    const target = contestProblemLink(String(to.params.id), contestKey)
+    return { ...target, query: { ...query, ...target.query }, hash: to.hash }
+  }
   if (
     to.name === 'profile-notes' ||
     to.name === 'notifications' ||

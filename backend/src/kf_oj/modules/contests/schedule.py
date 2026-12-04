@@ -1,6 +1,7 @@
 """Publish contest windows and allow authenticated accounts to confirm participation."""
 
 from datetime import UTC, datetime
+from uuid import UUID
 
 from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
@@ -15,6 +16,7 @@ from kf_oj.contracts.contests import (
     PublishContest,
 )
 from kf_oj.contracts.contests import ContestEditorProblem as PublicEditorProblem
+from kf_oj.contracts.problems import ProblemDetail
 from kf_oj.modules.contests.models import ContestEditorProblem, ContestEntrant, ScheduledContest
 from kf_oj.modules.contests.public import (
     ContestAccessDenied,
@@ -30,7 +32,7 @@ from kf_oj.modules.contests.standings import (
     require_standings_access,
 )
 from kf_oj.modules.identity.public import AdministrationPort, Principal
-from kf_oj.modules.problems.public import editor_problem_titles
+from kf_oj.modules.problems.public import ProblemUnavailable, editor_problem_titles, problem_detail
 from kf_oj.modules.submissions.public import contest_submission_page
 
 
@@ -128,6 +130,15 @@ class ContestSchedules:
             for i, v in enumerate(versions)
         )
 
+    @staticmethod
+    async def _can_read_problems(db, contest, principal, client_ip, now) -> bool:
+        if now < contest.starts_at:
+            return False
+        if now >= contest.ends_at:
+            return contest.allow_upsolving
+        require_contest_ip(contest, principal, client_ip, now)
+        return principal.is_administrator or await is_entrant(db, principal, contest.key)
+
     async def editor_problems(
         self, principal: Principal, key: str, client_ip: str | None = None
     ) -> tuple[PublicEditorProblem, ...]:
@@ -135,13 +146,8 @@ class ContestSchedules:
             await self.identity.require_active_session(db, principal)
             contest = await db.get(ScheduledContest, key)
             now = datetime.now(UTC)
-            if contest is None or contest.starts_at > now:
-                return ()
-            require_contest_ip(contest, principal, client_ip, now)
-            if not (
-                principal.is_administrator
-                or await is_entrant(db, principal, key)
-                or (now >= contest.ends_at and contest.allow_upsolving)
+            if contest is None or not await self._can_read_problems(
+                db, contest, principal, client_ip, now
             ):
                 return ()
             versions = await contest_versions(db, key)
@@ -157,6 +163,19 @@ class ContestSchedules:
                 for i, v in enumerate(versions)
                 if v in titles
             )
+
+    async def problem_detail(
+        self, principal: Principal, key: str, version_id: UUID, client_ip: str | None
+    ) -> ProblemDetail:
+        async with self.sessions.begin() as db:
+            await self.identity.require_active_session(db, principal)
+            contest = await self._contest(db, key)
+            now = datetime.now(UTC)
+            if not await self._can_read_problems(db, contest, principal, client_ip, now):
+                raise ContestAccessDenied("contest_problem_unavailable")
+            if await db.get(ContestEditorProblem, (key, version_id)) is None:
+                raise ProblemUnavailable("problem version unavailable")
+            return await problem_detail(db, version_id, contest=True)
 
     async def publish(self, principal: Principal, body: PublishContest) -> ContestSchedule:
         async with self.sessions.begin() as db:

@@ -25,7 +25,7 @@ export function contestFrozen(contest: ContestSchedule, now: number) {
 }
 
 export function contestProblemLink(id: string, key: string) {
-  return { name: 'problem-workspace', params: { id }, query: { contest_key: key } }
+  return { name: 'contest-detail', params: { id: key }, query: { tab: 'problems', problem: id } }
 }
 
 export function contestProblemLabel(index: number) {

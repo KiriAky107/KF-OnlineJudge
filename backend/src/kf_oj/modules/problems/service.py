@@ -23,8 +23,6 @@ from kf_oj.contracts.problems import (
     CatalogProblem,
     ProblemDetail,
     ProblemPage,
-    ProblemSummary,
-    PublicLanguageConfiguration,
     PublicSample,
 )
 from kf_oj.infra.artifacts.models import Artifact
@@ -35,7 +33,12 @@ from kf_oj.modules.problems.import_format import ImportEnvelope, ProblemImport
 from kf_oj.modules.problems.learning_models import ProblemLearningMetadata
 from kf_oj.modules.problems.local_files import LocalImportFiles
 from kf_oj.modules.problems.models import Problem, ProblemVersion
-from kf_oj.modules.problems.public import JudgingVersion, ProblemUnavailable
+from kf_oj.modules.problems.public import (
+    JudgingVersion,
+    ProblemUnavailable,
+    problem_detail,
+    problem_summary,
+)
 from kf_oj.modules.problems.publication import admit_version, publish_version
 from kf_oj.modules.submissions.public import catalog_statistics
 
@@ -121,17 +124,6 @@ class ProblemService:
             )
         return version_id
 
-    @staticmethod
-    def _summary(problem, version) -> ProblemSummary:
-        return ProblemSummary(
-            id=problem.id,
-            slug=problem.slug,
-            version_id=version.id,
-            revision=version.revision,
-            title=version.title,
-            languages=tuple(version.languages),
-        )
-
     async def list(
         self,
         *,
@@ -212,7 +204,7 @@ class ProblemService:
             verdicts = stats.verdict_counts if stats else {}
             items.append(
                 CatalogProblem(
-                    **self._summary(problem, version).model_dump(),
+                    **problem_summary(problem, version).model_dump(),
                     difficulty=metadata.difficulty if metadata else None,
                     difficulty_level=levels.get(metadata.difficulty_key or metadata.difficulty)
                     if metadata
@@ -230,37 +222,9 @@ class ProblemService:
         async with self.sessions() as session:
             return tuple((await difficulty_levels(session)).values())
 
-    async def detail(self, version_id: UUID, *, account_id=None) -> ProblemDetail:
+    async def detail(self, version_id: UUID) -> ProblemDetail:
         async with self.sessions() as session:
-            row = await repository.public_version(session, version_id, account_id=account_id)
-            if row is None:
-                raise ProblemUnavailable("problem version unavailable")
-            version, problem = row
-            metadata = await session.get(ProblemLearningMetadata, version.id)
-            key = (metadata.difficulty_key or metadata.difficulty) if metadata else None
-            levels = await difficulty_levels(session, {key}) if key else {}
-            return self._detail(problem, version).model_copy(
-                update={"difficulty_level": levels.get(key)}
-            )
-
-    @classmethod
-    def _detail(cls, problem, version):
-        return ProblemDetail(
-            **cls._summary(problem, version).model_dump(),
-            statement=version.statement,
-            samples=tuple(PublicSample.model_validate(s) for s in version.public_samples),
-            run_limits=(
-                RunLimits.model_validate(version.run_limits)
-                if version.judging_schema_version == 1
-                else None
-            ),
-            language_configurations=tuple(
-                PublicLanguageConfiguration.from_configuration(
-                    v2.LanguageConfiguration.model_validate(c)
-                )
-                for c in version.language_configurations or ()
-            ),
-        )
+            return await problem_detail(session, version_id)
 
     async def for_submission(
         self, session, version_id: UUID, *, account_id=None, contest=False

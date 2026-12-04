@@ -7,10 +7,59 @@ from uuid import UUID
 from kf_oj.contracts import judging as v1
 from kf_oj.contracts import judging_v2 as v2
 from kf_oj.contracts.judging_versions import Manifest
+from kf_oj.contracts.problems import (
+    ProblemDetail,
+    ProblemSummary,
+    PublicLanguageConfiguration,
+    PublicSample,
+)
 
 
 class ProblemUnavailable(ValueError):
     pass
+
+
+def problem_summary(problem, version) -> ProblemSummary:
+    return ProblemSummary(
+        id=problem.id,
+        slug=problem.slug,
+        version_id=version.id,
+        revision=version.revision,
+        title=version.title,
+        languages=tuple(version.languages),
+    )
+
+
+async def problem_detail(session, version_id: UUID, *, contest: bool = False) -> ProblemDetail:
+    """Project a published version for the catalog or an already authorized contest."""
+    from .difficulty import difficulty_levels
+    from .learning_models import ProblemLearningMetadata
+    from .repository import public_version
+
+    row = await public_version(session, version_id, contest=contest)
+    if row is None:
+        raise ProblemUnavailable("problem version unavailable")
+    version, problem = row
+    metadata = await session.get(ProblemLearningMetadata, version.id)
+    key = (metadata.difficulty_key or metadata.difficulty) if metadata else None
+    levels = await difficulty_levels(session, {key}) if key else {}
+    return ProblemDetail(
+        **problem_summary(problem, version).model_dump(),
+        statement=version.statement,
+        samples=tuple(PublicSample.model_validate(s) for s in version.public_samples),
+        difficulty_level=levels.get(key),
+        run_limits=(
+            v1.RunLimits.model_validate(version.run_limits)
+            if version.judging_schema_version == 1
+            else None
+        ),
+        language_configurations=tuple(
+            PublicLanguageConfiguration.from_configuration(
+                v2.LanguageConfiguration.model_validate(c)
+            )
+            for c in version.language_configurations or ()
+        ),
+    )
 
 
 @dataclass(frozen=True)
@@ -248,19 +297,17 @@ async def diagnostic_version_available(session, version_id: UUID) -> bool:
 
 
 async def public_diagnostic_sample(
-    session, version_id: UUID, ordinal: int, *, account_id=None
+    session, version_id: UUID, ordinal: int, *, contest: bool = False
 ) -> PublicDiagnosticSample:
     """Resolve an advertised sample by zero-based ordinal while holding the admission lock."""
     from base64 import b64decode
     from binascii import Error
 
-    from kf_oj.contracts.problems import PublicSample
-
     from .repository import public_version
 
     if ordinal < 0:
         raise ProblemUnavailable("public sample unavailable")
-    row = await public_version(session, version_id, admission=True, account_id=account_id)
+    row = await public_version(session, version_id, admission=True, contest=contest)
     if row is None or ordinal >= len(row[0].public_samples):
         raise ProblemUnavailable("public sample unavailable")
     try:

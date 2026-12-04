@@ -92,13 +92,18 @@ class SelfTestService:
             return self._response(*row)
 
     @staticmethod
-    async def _sample_metadata(session, principal, request: CreateSelfTest, stdin: bytes) -> dict:
+    async def _sample_metadata(
+        session, principal, request: CreateSelfTest, stdin: bytes, *, contest: bool
+    ) -> dict:
         ordinal = request.public_sample_ordinal
         if ordinal is None:
             return {}
         try:
             sample = await public_diagnostic_sample(
-                session, request.problem_version_id, ordinal, account_id=principal.account_id
+                session,
+                request.problem_version_id,
+                ordinal,
+                contest=contest,
             )
         except ProblemUnavailable:
             return {}
@@ -203,7 +208,9 @@ class SelfTestService:
                 raise SubmissionBusy("account pending submission capacity exhausted")
             if total >= 64:
                 raise SubmissionBusy("pending submission capacity exhausted")
-            sample_metadata = await self._sample_metadata(session, principal, request, input_bytes)
+            sample_metadata = await self._sample_metadata(
+                session, principal, request, input_bytes, contest=contest_key is not None
+            )
             # Bytes fsync before metadata/ref transaction. Rollback may leave collectable bytes,
             # but cannot leave an evaluation that refers to non-durable bytes.
             payloads = {

@@ -3,7 +3,6 @@ import { useFeedback } from '../i18n/feedback'
 import { t } from '../i18n'
 import { sample } from '../lib/publicSample'
 import { displayRuntimeVersion } from '../lib/presentation'
-import { contestProblemLink, type ContestSchedule } from '../lib/contest'
 import { showActionError } from '../lib/actionError'
 import {
   editorFontSize,
@@ -60,9 +59,8 @@ import ProblemDock from '../components/ProblemDock.vue'
 import { useSiteTheme } from '../composables/useSiteTheme'
 
 import EditorSkeleton from '../components/EditorSkeleton.vue'
-import LoginPrompt from '../components/LoginPrompt.vue'
 
-const props = defineProps<{ versionId?: string; trainingId?: string }>()
+const props = defineProps<{ versionId?: string; trainingId?: string; contestKey?: string }>()
 const CodeEditor = defineAsyncComponent({
   loader: () => import('../components/CodeEditor.vue'),
   loadingComponent: EditorSkeleton,
@@ -84,19 +82,12 @@ const id = props.versionId ?? String(route.params.id)
 const problem = ref<components['schemas']['ProblemDetail'] | null>(null)
 const { language, code, state, save } = useCodeDraft(id)
 const session = useSession()
-const contestKey =
-  !props.versionId && typeof route.query.contest_key === 'string'
-    ? route.query.contest_key
-    : undefined
-const contest = ref<ContestSchedule>()
-const contestProblems = ref<components['schemas']['ContestEditorProblem'][]>([])
-const contestLoginRequired = ref(false)
-const contestBack = { path: '/contests/' + contestKey, query: { tab: 'problems' } }
+const contestKey = props.contestKey
 const dock = ref<InstanceType<typeof ProblemDock>>()
 watch(
   [dock, () => route.query.panel],
   ([workspace, panel]) => {
-    if (!props.versionId && panel === 'notes') workspace?.open('notes')
+    if ((!props.versionId || contestKey) && panel === 'notes') workspace?.open('notes')
   },
   { flush: 'post' },
 )
@@ -266,32 +257,18 @@ const draftText = computed(
 async function load() {
   loading.value = true
   error.value = ''
-  contestLoginRequired.value = false
   try {
-    if (contestKey) {
-      const params = { path: { key: contestKey } }
-      const signal = request.signal
-      contest.value = unwrap(await api.GET('/api/v1/contests/{key}', { params, signal }))
-      if (!(await session.refresh())) {
-        if (alive) contestLoginRequired.value = true
-        return
-      }
-      if (!alive) return
-      const rows = unwrap(
-        await api.GET('/api/v1/contests/{key}/editor-problems', { params, signal }),
-      )
-      if (!alive) return
-      contestProblems.value = rows
-      if (!rows.some((item) => item.version_id === id)) {
-        error.value = () => t('当前无法从这场比赛访问该题。')
-        return
-      }
-    }
+    const signal = request.signal
     const data = unwrap(
-      await api.GET('/api/v1/problems/versions/{version_id}', {
-        params: { path: { version_id: id } },
-        signal: request.signal,
-      }),
+      contestKey
+        ? await api.GET('/api/v1/contests/{key}/problems/{version_id}', {
+            params: { path: { key: contestKey, version_id: id } },
+            signal,
+          })
+        : await api.GET('/api/v1/problems/versions/{version_id}', {
+            params: { path: { version_id: id } },
+            signal,
+          }),
     )
     if (alive) problem.value = data
   } catch (cause) {
@@ -483,24 +460,6 @@ onBeforeUnmount(() => {
 })
 </script>
 <template>
-  <nav v-if="contestKey" class="contest-context" :aria-label="t('比赛题目导航')">
-    <strong>{{ contest?.title ?? t('比赛') }}</strong>
-    <div class="contest-context-problems">
-      <RouterLink
-        v-for="item in contestProblems"
-        :key="item.version_id"
-        class="el-button el-button--small"
-        :class="{ 'el-button--primary': item.version_id === id }"
-        :aria-current="item.version_id === id ? 'page' : undefined"
-        :title="item.title"
-        :to="contestProblemLink(item.version_id, contestKey)"
-        >{{ item.label }}</RouterLink
-      >
-    </div>
-    <RouterLink class="el-button el-button--small contest-context-back" :to="contestBack">
-      {{ t('返回比赛') }}
-    </RouterLink>
-  </nav>
   <ProblemDock
     v-if="problem"
     ref="dock"
@@ -511,10 +470,8 @@ onBeforeUnmount(() => {
   >
     <template #toolbar>
       <div class="workspace-identity">
-        <RouterLink v-if="!versionId && !contestKey" class="text-link" to="/problems">{{
-          t('题库')
-        }}</RouterLink>
-        <span v-if="!versionId && !contestKey" aria-hidden="true">/</span>
+        <RouterLink v-if="!versionId" class="text-link" to="/problems">{{ t('题库') }}</RouterLink>
+        <span v-if="!versionId" aria-hidden="true">/</span>
         <span>{{ problem.title }}</span>
       </div>
     </template>
@@ -837,7 +794,6 @@ onBeforeUnmount(() => {
       />
     </template>
   </ProblemDock>
-  <LoginPrompt v-else-if="contestLoginRequired">{{ t('登录后查看赛题') }}</LoginPrompt>
   <EmptyState
     v-else
     :title="loading ? t('正在加载题目…') : t('题目暂时无法读取')"
@@ -869,35 +825,6 @@ onBeforeUnmount(() => {
 }
 .embedded-workspace {
   --workspace-height: max(34rem, calc(100svh - 245px));
-}
-.contest-context {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 0.55rem 0.75rem;
-  margin-block-end: 0.5rem;
-  padding: 0.55rem 0.8rem;
-  border: 1px solid var(--line);
-  border-inline-start: 3px solid var(--accent-border);
-  border-radius: var(--radius);
-  background: var(--accent-bg);
-}
-.contest-context strong {
-  overflow-wrap: anywhere;
-}
-.contest-context-problems {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.35rem;
-}
-.contest-context-problems .el-button + .el-button {
-  margin: 0;
-}
-.contest-context-back {
-  margin-inline-start: auto;
-}
-.contest-context + .problem-workspace {
-  --workspace-height: max(34rem, calc(100svh - 146px));
 }
 .workspace-identity {
   display: flex;

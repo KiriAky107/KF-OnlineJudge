@@ -1,4 +1,5 @@
 from typing import Annotated, Literal
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 
@@ -8,6 +9,7 @@ from kf_oj.api.dependencies import (
     optional_principal,
     unsafe_principal,
 )
+from kf_oj.api.v1.problems import with_execution_availability
 from kf_oj.contracts.contests import (
     ContestAgentAccess,
     ContestEditorPolicy,
@@ -21,9 +23,11 @@ from kf_oj.contracts.contests import (
     ContestUnfreeze,
     PublishContest,
 )
+from kf_oj.contracts.problems import ProblemDetail
 from kf_oj.modules.contests.public import ContestAccessDenied, agent_access
 from kf_oj.modules.contests.schedule import ContestSchedules, ScheduleConflict, ScheduleUnavailable
 from kf_oj.modules.identity.public import AdministrationDenied, AuthenticationFailed, Principal
+from kf_oj.modules.problems.public import ProblemUnavailable
 
 router = APIRouter(tags=["contest-schedule"])
 
@@ -125,6 +129,32 @@ async def editor_problems(
         raise HTTPException(403, str(error)) from None
     except AuthenticationFailed:
         raise HTTPException(401, "authentication required") from None
+
+
+@router.get(
+    "/contests/{key}/problems/{version_id}",
+    response_model=ProblemDetail,
+    responses={**ACCESS_DENIED, 404: {"description": "Contest or problem version unavailable."}},
+)
+async def contest_problem(
+    key: str,
+    version_id: UUID,
+    request: Request,
+    response: Response,
+    principal: Reader,
+    schedules: Schedules,
+    client_ip: ClientIP,
+) -> ProblemDetail:
+    response.headers["Cache-Control"] = "private, no-store"
+    try:
+        detail = await schedules.problem_detail(principal, key, version_id, client_ip)
+        return with_execution_availability(request, detail)
+    except ContestAccessDenied as error:
+        raise HTTPException(403, str(error)) from None
+    except AuthenticationFailed:
+        raise HTTPException(401, "authentication required") from None
+    except (ScheduleUnavailable, ProblemUnavailable):
+        raise HTTPException(404, "contest problem unavailable") from None
 
 
 async def registration_result(

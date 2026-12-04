@@ -18454,6 +18454,64 @@
         ]
       }
     },
+    "/api/v1/contests/{key}/problems/{version_id}": {
+      "get": {
+        "operationId": "contest_problem_api_v1_contests__key__problems__version_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Version Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "Access denied. A restricted network returns contest_ip_not_allowed."
+          },
+          "404": {
+            "description": "Contest or problem version unavailable."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Contest Problem",
+        "tags": [
+          "contest-schedule"
+        ]
+      }
+    },
     "/api/v1/contests/{key}/registration": {
       "get": {
         "operationId": "registration_api_v1_contests__key__registration_get",
@@ -22748,6 +22806,9 @@
               }
             },
             "description": "Successful Response"
+          },
+          "404": {
+            "description": "Public problem version unavailable."
           },
           "422": {
             "content": {

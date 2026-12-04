@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox, ElProgress, ElRadioGroup, ElRadioButton } from 'element-plus'
 import 'element-plus/es/components/progress/style/css'
@@ -28,6 +28,7 @@ import PageHeading from '../components/PageHeading.vue'
 
 type Problem = components['schemas']['ContestEditorProblem']
 type Submission = components['schemas']['ContestSubmission']
+const ProblemWorkspaceView = defineAsyncComponent(() => import('./ProblemDetailView.vue'))
 const route = useRoute()
 const router = useRouter()
 const { user } = useSession()
@@ -46,6 +47,11 @@ const ended = computed(() => now.value >= ends.value)
 const frozen = computed(() => contest.value && contestFrozen(contest.value, now.value))
 const isOi = computed(() => contest.value?.format === 'oi')
 const admin = computed(() => user.value?.role === 'admin' || user.value?.role === 'super_admin')
+const canViewProblems = computed(
+  () =>
+    started.value &&
+    (ended.value ? contest.value?.allow_upsolving : confirmed.value || admin.value),
+)
 const hiddenOi = computed(() => isOi.value && !ended.value && !admin.value)
 const hasNetworkLimit = computed(() => Boolean(contest.value?.allowed_ip_cidrs?.length))
 const restrictions = computed(() => [
@@ -84,6 +90,9 @@ const tab = computed({
 const live = ref(false)
 const board = ref<components['schemas']['ContestStandings']>()
 const problems = ref<Problem[]>([])
+const selectedProblem = computed(() =>
+  problems.value.find((problem) => problem.version_id === route.query.problem),
+)
 const submissions = ref<Submission[]>([])
 const nextAfter = ref<string | null>(null)
 const panelError = useFeedback()
@@ -203,11 +212,7 @@ watch(
             })
         : undefined
       await Promise.all([loadSubmissions(signal), labelsRequest])
-    } else if (
-      current === 'problems' &&
-      hasStarted &&
-      (confirmed.value || admin.value || (ended.value && contest.value?.allow_upsolving))
-    ) {
+    } else if (current === 'problems' && canViewProblems.value) {
       panelLoading.value = true
       try {
         const rows = unwrap(
@@ -240,8 +245,7 @@ watch(
     if (
       !ready ||
       !['problems', 'standings'].includes(current) ||
-      (current === 'problems' &&
-        (!started.value || !user.value || (!confirmed.value && !admin.value && !ended.value)))
+      (current === 'problems' && (!user.value || !canViewProblems.value))
     )
       return
 
@@ -485,12 +489,39 @@ async function unfreeze() {
           <el-tab-pane :label="t('题目列表')" name="problems">
             <p v-if="!started">{{ t('比赛开始后开放赛题。') }}</p>
             <LoginPrompt v-else-if="!user">{{ t('登录后查看赛题') }}</LoginPrompt>
-            <p v-else-if="!confirmed && !admin && !(ended && contest.allow_upsolving)">
-              {{ t('确认参赛后可查看赛题。') }}
+            <p v-else-if="!canViewProblems">
+              {{ ended ? t('本场比赛未开放赛后补题。') : t('确认参赛后可查看赛题。') }}
             </p>
             <p v-else-if="panelError" role="alert">{{ panelError }}</p>
             <p v-else-if="panelLoading" role="status">{{ t('正在读取赛题…') }}</p>
+            <template v-else-if="tab === 'problems' && selectedProblem">
+              <nav class="contest-problem-nav" :aria-label="t('比赛题目导航')">
+                <RouterLink
+                  v-for="item in problems"
+                  :key="item.version_id"
+                  class="el-button el-button--small"
+                  :class="{ 'el-button--primary': item === selectedProblem }"
+                  :aria-current="item === selectedProblem ? 'page' : undefined"
+                  :title="item.title"
+                  :to="contestProblemLink(item.version_id, key)"
+                  >{{ item.label }}</RouterLink
+                >
+                <RouterLink
+                  class="el-button el-button--small contest-problem-back"
+                  :to="{ query: { tab: 'problems' } }"
+                  >{{ t('返回题目列表') }}</RouterLink
+                >
+              </nav>
+              <ProblemWorkspaceView
+                :key="selectedProblem.version_id"
+                :version-id="selectedProblem.version_id"
+                :contest-key="key"
+              />
+            </template>
             <template v-else>
+              <p v-if="tab === 'problems' && route.query.problem" class="small muted" role="status">
+                {{ t('该题目当前无法打开，请从下方重新选择。') }}
+              </p>
               <el-table :data="problems" :empty-text="t('暂无赛题')">
                 <el-table-column prop="label" :label="t('题号')" width="88" />
                 <el-table-column :label="t('标题')" min-width="170">
@@ -643,6 +674,19 @@ async function unfreeze() {
 </template>
 
 <style scoped>
+.contest-problem-nav {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-block-end: 0.5rem;
+}
+.contest-problem-nav .el-button + .el-button {
+  margin: 0;
+}
+.contest-problem-nav .contest-problem-back {
+  margin-inline-start: auto;
+}
 .contest-hero {
   padding: clamp(1rem, 3vw, 2rem);
   margin-block-end: 1rem;

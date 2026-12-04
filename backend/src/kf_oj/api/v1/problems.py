@@ -1,12 +1,10 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi import APIRouter, HTTPException, Query, Request, Response
 
-from kf_oj.api.dependencies import optional_principal
 from kf_oj.contracts.difficulty import DifficultyKey, DifficultyLevel
 from kf_oj.contracts.problems import CatalogOverview, ProblemDetail, ProblemDifficulty, ProblemPage
-from kf_oj.modules.identity.public import Principal
 from kf_oj.modules.problems.public import ProblemUnavailable
 from kf_oj.modules.problems.service import ProblemService
 
@@ -52,23 +50,26 @@ async def random_problem(request: Request, response: Response) -> UUID | None:
     return await service(request).random_version()
 
 
-@router.get("/versions/{version_id}", response_model=ProblemDetail)
+def with_execution_availability(request: Request, detail: ProblemDetail) -> ProblemDetail:
+    available = all(
+        getattr(request.app.state, name, None) is not None for name in ("self_tests", "submissions")
+    )
+    return detail.model_copy(update={"execution_available": available})
+
+
+@router.get(
+    "/versions/{version_id}",
+    response_model=ProblemDetail,
+    responses={404: {"description": "Public problem version unavailable."}},
+)
 async def problem_version(
     version_id: UUID,
     request: Request,
     response: Response,
-    principal: Annotated[Principal | None, Depends(optional_principal)],
 ) -> ProblemDetail:
     response.headers["Cache-Control"] = "private, no-store"
     try:
-        detail = await service(request).detail(
-            version_id, account_id=principal.account_id if principal else None
-        )
-        execution_available = all(
-            getattr(request.app.state, name, None) is not None
-            for name in ("self_tests", "submissions")
-        )
-        return detail.model_copy(update={"execution_available": execution_available})
+        return with_execution_availability(request, await service(request).detail(version_id))
     except ProblemUnavailable:
         raise HTTPException(404, "problem version unavailable") from None
 
