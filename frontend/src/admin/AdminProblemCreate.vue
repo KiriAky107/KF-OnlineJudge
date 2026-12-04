@@ -1,128 +1,166 @@
 <script setup lang="ts">
 import { t } from '../i18n'
-import { ref, onBeforeUnmount } from 'vue'
+import { ref, onBeforeUnmount, computed } from 'vue'
 import { useRouter } from 'vue-router'
-import { api } from '../api/client'
+import { adminBulkApi } from '../api/client'
 import { csrfHeaders, unwrap } from '../api/transport'
-import { showActionError } from '../lib/actionError'
+import { useFeedback } from '../i18n/feedback'
+import { errorText } from '../api/transport'
 import { newRequestId } from '../lib/requestCrypto'
 import { visibilityNames, type Visibility, type ProblemLanguage } from './problemSettings'
 import ProblemJudgingSettings from './ProblemJudgingSettings.vue'
-import StatementAuthor from './StatementAuthor.vue'
+import ProblemMetadataFields from './ProblemMetadataFields.vue'
+import ProblemStatementFields from './ProblemStatementFields.vue'
+import ProblemTestData from './ProblemTestData.vue'
+import {
+  emptyTestDraft,
+  encoder,
+  maintenanceDetail,
+  type PublicSample,
+  type UploadedCase,
+} from './problemAuthoring'
 import type { ManagedProblem } from '../api/adminProblems'
+import type { components } from '../api/generated/schema'
 
 const props = defineProps<{ inContest?: boolean }>()
 const emit = defineEmits<{ created: [problem: ManagedProblem]; cancel: [] }>()
 const router = useRouter()
-const slug = ref(''),
-  title = ref(''),
-  statement = ref('')
+const slug = ref('')
+const title = ref('')
+const statement = ref('')
+const source = ref('')
+const samples = ref<PublicSample[]>([])
+const samplesValid = ref(true)
+const metadata = ref<components['schemas']['LearningMetadataUpdate']>({
+  tags: [],
+  difficulty: null,
+})
+const time = ref<number | ''>('')
+const memory = ref<number | ''>('')
 const visibility = ref<Visibility>(props.inContest ? 'contest_only' : 'public')
 const languages = ref<ProblemLanguage[]>(['cpp20'])
-const cases = ref([{ input: '', output: '' }])
+const testDraft = ref(emptyTestDraft())
+const uploading = ref(false)
 const busy = ref(false)
+const error = useFeedback()
 const controller = new AbortController()
-let intent = '',
-  operation = ''
+const hasCases = computed(() =>
+  testDraft.value.mode === 'files'
+    ? testDraft.value.files.length > 0
+    : testDraft.value.manual.length > 0,
+)
+let intent = ''
+let operation = ''
 onBeforeUnmount(() => controller.abort())
+
 async function publish() {
-  if (busy.value || !languages.value.length) return
+  if (
+    busy.value ||
+    uploading.value ||
+    !languages.value.length ||
+    !samplesValid.value ||
+    !hasCases.value
+  )
+    return
   busy.value = true
+  error.value = ''
   try {
+    if (
+      !title.value.trim() ||
+      !statement.value.trim() ||
+      encoder.encode(statement.value).length > 262144
+    ) {
+      throw new Error(t('请输入标题和题面，题面最多 256 KiB。'))
+    }
     const body = {
       slug: slug.value.trim(),
       title: title.value.trim(),
       statement: statement.value,
       visibility: visibility.value,
       languages: languages.value,
-      cases: cases.value,
+      source: source.value.trim() || undefined,
+      time_limit_ms: time.value === '' ? undefined : time.value,
+      memory_limit_mb: memory.value === '' ? undefined : memory.value,
+      metadata: metadata.value,
+      samples: samples.value,
+      test_cases: testDraft.value.mode === 'files' ? (testDraft.value.files as UploadedCase[]) : [],
+      cases: testDraft.value.mode === 'manual' ? testDraft.value.manual : [],
     }
     const fingerprint = JSON.stringify(body)
     if (intent !== fingerprint) {
       operation = newRequestId()
       intent = fingerprint
     }
-    const receipt = unwrap(
-      await api.POST('/api/v1/admin/problems', {
-        body: { ...body, operation_id: operation },
-        headers: csrfHeaders(),
-        signal: controller.signal,
-      }),
-    )
+    const result = await adminBulkApi.POST('/api/v1/admin/problems', {
+      body: { ...body, operation_id: operation },
+      headers: csrfHeaders(),
+      signal: controller.signal,
+    })
+    maintenanceDetail(result)
+    const receipt = unwrap(result)
     if (props.inContest) emit('created', receipt.problem)
     else await router.push({ name: 'admin-problem-editor', params: { id: receipt.problem.id } })
   } catch (cause) {
-    if (!controller.signal.aborted) showActionError(cause)
+    if (!controller.signal.aborted) error.value = () => errorText(cause)
   } finally {
     busy.value = false
   }
 }
 </script>
+
 <template>
-  <form class="admin-management" @submit.prevent="publish">
+  <form class="admin-management problem-authoring-form" @submit.prevent="publish">
     <header class="admin-page-heading">
+      <RouterLink v-if="!inContest" to="/problems" class="text-link">{{
+        t('返回题目维护')
+      }}</RouterLink>
       <h1>{{ inContest ? t('新建赛题') : t('新建题目') }}</h1>
     </header>
-    <section class="admin-real-panel">
-      <h2>{{ t('基本信息') }}</h2>
-      <div class="admin-fields">
-        <label
-          >{{ t('题目标识')
-          }}<input v-model="slug" required pattern="[a-z0-9][a-z0-9_\-]{0,63}" maxlength="64"
-        /></label>
-        <label>{{ t('题目标题') }}<input v-model="title" required maxlength="160" /></label>
-        <label v-if="!inContest"
-          >{{ t('可见性')
-          }}<select v-model="visibility">
-            <option v-for="(name, id) in visibilityNames" :key="id" :value="id">{{ name }}</option>
-          </select></label
-        >
-      </div>
-      <h3>{{ t('题目描述') }}</h3>
-      <StatementAuthor v-model="statement" publishing />
-    </section>
-    <section class="admin-real-panel">
-      <h2>{{ t('隐藏测试数据') }}</h2>
-      <div v-for="(item, i) in cases" :key="i" class="admin-fields">
-        <label
-          >{{ t('测试 {0} 输入', i + 1)
-          }}<textarea v-model="item.input" maxlength="65536" rows="3" />
-        </label>
-        <label
-          >{{ t('期望输出') }}<textarea v-model="item.output" maxlength="65536" rows="3" />
-        </label>
-        <button v-if="cases.length > 1" type="button" @click="cases.splice(i, 1)">
-          {{ t('移除测试') }}
-        </button>
-      </div>
-      <button
-        type="button"
-        :disabled="cases.length >= 16"
-        @click="cases.push({ input: '', output: '' })"
-      >
-        {{ t('添加测试点') }}
-      </button>
-    </section>
-    <section class="admin-real-panel">
-      <h2>{{ t('判题配置') }}</h2>
-      <ProblemJudgingSettings v-model="languages" :disabled="busy" />
-    </section>
-    <div class="admin-actions">
-      <button
-        class="admin-link-button admin-primary"
-        type="submit"
-        :disabled="busy || !statement.trim() || !languages.length"
-      >
-        {{ inContest ? t('创建并加入赛题') : t('创建题目') }}
-      </button>
-      <button
-        v-if="inContest"
-        type="button"
-        class="admin-link-button"
+    <fieldset :disabled="busy">
+      <section class="admin-real-panel">
+        <h2>{{ t('基本信息') }}</h2>
+        <div class="admin-fields">
+          <label
+            >{{ t('题号 / Slug')
+            }}<input v-model="slug" required pattern="[a-z0-9][a-z0-9_\-]{0,63}" maxlength="64"
+          /></label>
+          <label>{{ t('题目标题') }}<input v-model="title" required maxlength="160" /></label>
+          <label>
+            {{ t('可见性') }}
+            <select v-model="visibility" :aria-label="t('可见性')" :disabled="inContest">
+              <option v-for="(name, id) in visibilityNames" :key="id" :value="id">
+                {{ name }}
+              </option>
+            </select>
+          </label>
+          <ProblemMetadataFields v-model="metadata" v-model:source="source" :disabled="busy" />
+        </div>
+      </section>
+      <ProblemJudgingSettings
+        v-model="languages"
+        v-model:time="time"
+        v-model:memory="memory"
         :disabled="busy"
-        @click="emit('cancel')"
+      />
+      <ProblemStatementFields
+        v-model:statement="statement"
+        v-model:samples="samples"
+        v-model:valid="samplesValid"
+        :disabled="busy"
+      />
+      <ProblemTestData v-model="testDraft" v-model:uploading="uploading" :disabled="busy" />
+    </fieldset>
+    <p v-if="error" class="admin-feedback" role="alert">{{ error }}</p>
+    <div class="admin-actions">
+      <button v-if="inContest" type="button" :disabled="busy" @click="emit('cancel')">
+        {{ t('取消') }}
+      </button>
+      <button
+        class="admin-primary"
+        type="submit"
+        :disabled="busy || uploading || !languages.length || !samplesValid || !hasCases"
       >
-        {{ t('取消新建') }}
+        {{ busy ? t('正在发布…') : t('创建并发布题目') }}
       </button>
     </div>
   </form>

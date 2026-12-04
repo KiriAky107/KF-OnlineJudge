@@ -65,7 +65,7 @@ def render(release_id: str, value: dict) -> bytes:
         rf"|trainings(/{uuid}(/items/{uuid}(/feedback)?)?)?)$"
     )
     self_test_detail = rf"^/api/v1/self-tests/{uuid}$"
-    problem_revision = rf"^/api/v1/admin/problems/{uuid}/revisions$"
+    problem_authoring = rf"^/api/v1/admin/(problems/{uuid}/revisions|problem-test-files/prepare)$"
     contest = (
         r"^/api/v1/contests/[a-z0-9][a-z0-9_-]{0,79}"
         r"(/(registration|editor-problems|standings|resolver|unfreeze|submissions))?$"
@@ -172,8 +172,13 @@ http {
         location ~ "SELF_TEST_DETAIL" {
             PROXY
         }
-        location ~ "PROBLEM_REVISION" {
-            client_max_body_size 4m;
+        location = /api/v1/admin/problems {
+            client_max_body_size 16m;
+            limit_except GET POST { deny all; }
+            PROXY
+        }
+        location ~ "PROBLEM_AUTHORING" {
+            client_max_body_size 16m;
             limit_except POST { deny all; }
             PROXY
         }
@@ -216,7 +221,7 @@ http {
         .replace("RELEASE", release_id)
         .replace("UPLOAD", upload)
         .replace("SELF_TEST_DETAIL", self_test_detail)
-        .replace("PROBLEM_REVISION", problem_revision)
+        .replace("PROBLEM_AUTHORING", problem_authoring)
         .replace("LEARNING", learning)
         .replace("CONTEST", contest)
         .replace("PROXY", proxy)

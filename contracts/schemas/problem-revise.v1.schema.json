@@ -1,8 +1,44 @@
 {
   "$defs": {
+    "AuthoringCase": {
+      "additionalProperties": false,
+      "properties": {
+        "input": {
+          "maxLength": 65536,
+          "title": "Input",
+          "type": "string"
+        },
+        "output": {
+          "maxLength": 65536,
+          "title": "Output",
+          "type": "string"
+        }
+      },
+      "required": [
+        "input",
+        "output"
+      ],
+      "title": "AuthoringCase",
+      "type": "object"
+    },
     "DifficultyKey": {
       "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$",
       "type": "string"
+    },
+    "ExistingTestCase": {
+      "additionalProperties": false,
+      "properties": {
+        "case_id": {
+          "format": "uuid",
+          "title": "Case Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "case_id"
+      ],
+      "title": "ExistingTestCase",
+      "type": "object"
     },
     "Language": {
       "enum": [
@@ -109,6 +145,44 @@
       ],
       "title": "PublicSample",
       "type": "object"
+    },
+    "TestFile": {
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "maxLength": 11184812,
+          "title": "Data",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 128,
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "data"
+      ],
+      "title": "TestFile",
+      "type": "object"
+    },
+    "UploadedTestCase": {
+      "additionalProperties": false,
+      "properties": {
+        "input_file": {
+          "$ref": "#/$defs/TestFile"
+        },
+        "output_file": {
+          "$ref": "#/$defs/TestFile"
+        }
+      },
+      "required": [
+        "input_file",
+        "output_file"
+      ],
+      "title": "UploadedTestCase",
+      "type": "object"
     }
   },
   "$id": "urn:kf-oj:problem-revise:v1",
@@ -142,6 +216,20 @@
       "default": null,
       "title": "Languages"
     },
+    "memory_limit_mb": {
+      "anyOf": [
+        {
+          "maximum": 2048,
+          "minimum": 1,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Memory Limit Mb"
+    },
     "metadata": {
       "$ref": "#/$defs/LearningMetadataUpdate"
     },
@@ -164,11 +252,66 @@
       "title": "Schema Version",
       "type": "integer"
     },
+    "source": {
+      "anyOf": [
+        {
+          "maxLength": 160,
+          "pattern": "^[^\\x00-\\x1f\\x7f]*$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Source"
+    },
     "statement": {
       "maxLength": 262144,
       "minLength": 1,
       "title": "Statement",
       "type": "string"
+    },
+    "test_cases": {
+      "anyOf": [
+        {
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ExistingTestCase"
+              },
+              {
+                "$ref": "#/$defs/UploadedTestCase"
+              },
+              {
+                "$ref": "#/$defs/AuthoringCase"
+              }
+            ]
+          },
+          "maxItems": 256,
+          "minItems": 1,
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Test Cases"
+    },
+    "time_limit_ms": {
+      "anyOf": [
+        {
+          "maximum": 60000,
+          "minimum": 1,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Time Limit Ms"
     },
     "title": {
       "maxLength": 160,

@@ -43,11 +43,16 @@ async def problem_detail(session, version_id: UUID, *, contest: bool = False) ->
     metadata = await session.get(ProblemLearningMetadata, version.id)
     key = (metadata.difficulty_key or metadata.difficulty) if metadata else None
     levels = await difficulty_levels(session, {key}) if key else {}
+    return project_problem_detail(problem, version, levels.get(key))
+
+
+def project_problem_detail(problem, version, difficulty_level=None) -> ProblemDetail:
     return ProblemDetail(
         **problem_summary(problem, version).model_dump(),
         statement=version.statement,
+        source=version.source,
         samples=tuple(PublicSample.model_validate(s) for s in version.public_samples),
-        difficulty_level=levels.get(key),
+        difficulty_level=difficulty_level,
         run_limits=(
             v1.RunLimits.model_validate(version.run_limits)
             if version.judging_schema_version == 1

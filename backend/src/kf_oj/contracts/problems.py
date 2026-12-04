@@ -67,6 +67,9 @@ class ProblemDetail(ProblemSummary):
         default=None, exclude_if=lambda value: value is None
     )
     statement: str
+    source: Annotated[str, Field(max_length=160)] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     samples: tuple[PublicSample, ...]
     run_limits: RunLimits | None
     language_configurations: tuple[PublicLanguageConfiguration, ...] = ()

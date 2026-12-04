@@ -1371,7 +1371,7 @@ def test_proxy_cache_locations_preserve_their_own_security_headers():
     # assets and all API boundaries; a server-only header cannot pass.
     blocks = re.findall(r"^        location ([^\n]+) \{\n(.*?)^        \}", contents, re.M | re.S)
     cached = [(location, body) for location, body in blocks if "add_header Cache-Control" in body]
-    assert len(cached) == 15
+    assert len(cached) == 16
     assert {
         location for location, _ in cached if location.startswith("/admin/") or location == "/"
     } == {
@@ -1397,15 +1397,20 @@ def test_proxy_cache_locations_preserve_their_own_security_headers():
         return False
 
     test_id = "12345678-1234-4234-8234-123456789abc"
-    revision_path = f"/api/v1/admin/problems/{test_id}/revisions"
-    revision_limits = [
-        body
-        for location, body in api_routes
-        if location.startswith('~ "') and re.fullmatch(location[3:-1], revision_path)
-    ]
-    assert len(revision_limits) == 1
-    assert "client_max_body_size 4m;" in revision_limits[0]
-    assert "limit_except POST { deny all; }" in revision_limits[0]
+    for path in (
+        f"/api/v1/admin/problems/{test_id}/revisions",
+        "/api/v1/admin/problem-test-files/prepare",
+    ):
+        (limits,) = (
+            body
+            for location, body in api_routes
+            if location.startswith('~ "') and re.fullmatch(location[3:-1], path)
+        )
+        assert "client_max_body_size 16m;" in limits
+        assert "limit_except POST { deny all; }" in limits
+    create_limits = dict(api_routes)["= /api/v1/admin/problems"]
+    assert "client_max_body_size 16m;" in create_limits
+    assert "limit_except GET POST { deny all; }" in create_limits
     carousel_upload = dict(api_routes)["= /api/v1/admin/carousel/images"]
     assert "client_max_body_size 5m;" in carousel_upload
     assert "limit_except POST { deny all; }" in carousel_upload

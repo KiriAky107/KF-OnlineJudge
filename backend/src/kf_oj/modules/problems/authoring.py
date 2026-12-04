@@ -5,9 +5,15 @@ from uuid import uuid4
 
 from kf_oj.contracts import judging as v1
 from kf_oj.contracts import judging_v2 as v2
+from kf_oj.contracts.problem_maintenance import (
+    TEST_UPLOAD_BYTES,
+    ExistingTestCase,
+    UploadedTestCase,
+)
 from kf_oj.modules.problems.models import ProblemVersion
 from kf_oj.modules.problems.public import JudgingVersion
 from kf_oj.modules.problems.publication import admit_judging_version
+from kf_oj.modules.problems.test_files import TestDataError, uploaded_bytes
 
 
 def configure_languages(version, languages, policy):
@@ -67,6 +73,83 @@ def configure_languages(version, languages, policy):
     )
 
 
+def configure_run_limits(version, request, policy):
+    def limits(run):
+        cpu = run.cpu_time_us if request.time_limit_ms is None else request.time_limit_ms * 1000
+        memory = (
+            run.memory_bytes
+            if request.memory_limit_mb is None
+            else request.memory_limit_mb * 1024**2
+        )
+        return v1.RunLimits.model_validate(
+            run.model_dump()
+            | {
+                "cpu_time_us": cpu,
+                "wall_time_us": max(run.wall_time_us, cpu),
+                "memory_bytes": memory,
+                "stack_bytes": min(run.stack_bytes, memory),
+            }
+        )
+
+    if request.time_limit_ms is not None or request.memory_limit_mb is not None:
+        if version.run_limits is not None:
+            version = replace(version, run_limits=limits(version.run_limits))
+        else:
+            version = replace(
+                version,
+                language_configurations=tuple(
+                    config.model_copy(update={"run_limits": limits(config.run_limits)})
+                    for config in version.language_configurations
+                ),
+            )
+    try:
+        admit_judging_version(policy, version)
+    except ValueError:
+        raise TestDataError(
+            "Test data or judging limits exceed the configured node policy."
+        ) from None
+    return version
+
+
+def author_cases(store, requested, retained):
+    blobs, cases, names, points = {}, [], [], []
+    seen = set()
+    total = 0
+    for item in requested:
+        if isinstance(item, ExistingTestCase):
+            if item.case_id in seen or item.case_id not in retained:
+                raise TestDataError(
+                    "An existing test case is duplicated or belongs to another version."
+                )
+            seen.add(item.case_id)
+            old, filenames, weight = retained[item.case_id]
+            cases.append(old.model_copy(update={"case_id": uuid4()}))
+            names.append(filenames)
+            points.append(weight)
+            continue
+
+        if isinstance(item, UploadedTestCase):
+            data = uploaded_bytes(item)
+            filenames = item.input_file.name, item.output_file.name
+        else:
+            data = item.input.encode(), item.output.encode()
+            if max(map(len, data)) > 65536:
+                raise TestDataError("A manual input or output exceeds 64 KiB.")
+            filenames = None, None
+        total += sum(map(len, data))
+        if total > TEST_UPLOAD_BYTES:
+            raise TestDataError("Total new test data exceeds 8 MiB.")
+        refs = []
+        for raw in data:
+            ref = store.reference(raw)
+            blobs[ref.digest] = (raw, ref)
+            refs.append(ref)
+        cases.append(v1.TestCase(case_id=uuid4(), input=refs[0], expected=refs[1]))
+        names.append(filenames)
+        points.append(1)
+    return tuple(cases), tuple(names), points, blobs
+
+
 async def direct_version(db, problem, request, artifacts, policy):
     if (
         not request.title.strip()
@@ -74,27 +157,23 @@ async def direct_version(db, problem, request, artifacts, policy):
         or len(request.statement.encode()) > 262144
     ):
         raise ValueError("invalid public text")
-    blobs = {}
-    cases = []
-    for test in request.cases:
-        refs = []
-        for value in (test.input, test.output):
-            data = value.encode()
-            ref = artifacts.store.reference(data)
-            blobs[ref.digest] = (data, ref)
-            refs.append(ref)
-        cases.append(v1.TestCase(case_id=uuid4(), input=refs[0], expected=refs[1]))
-    version = JudgingVersion(uuid4(), problem.id, (), None, None, None, None, tuple(cases))
+    cases, names, _, blobs = author_cases(artifacts.store, request.test_cases or request.cases, {})
+    version = JudgingVersion(uuid4(), problem.id, (), None, None, None, None, cases)
     version = configure_languages(version, request.languages, policy)
-    admit_judging_version(policy, version)
+    version = configure_run_limits(version, request, policy)
     for digest in sorted(blobs):
         await artifacts.put(db, *blobs[digest])
-    return ProblemVersion(
-        id=version.version_id,
-        problem_id=problem.id,
-        title=request.title.strip(),
-        statement=request.statement,
-        comparison="exact_bytes",
-        public_samples=[],
-        **version.storage_configuration(),
-    ), cases
+    return (
+        ProblemVersion(
+            id=version.version_id,
+            problem_id=problem.id,
+            title=request.title.strip(),
+            statement=request.statement,
+            source=request.source.strip() or None if request.source is not None else None,
+            comparison="exact_bytes",
+            public_samples=[sample.model_dump(mode="json") for sample in request.samples],
+            **version.storage_configuration(),
+        ),
+        cases,
+        names,
+    )

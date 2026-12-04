@@ -83,6 +83,7 @@ class ProblemVersion(CreatedAt, Base):
     revision: Mapped[int] = mapped_column(Integer)
     title: Mapped[str] = mapped_column(String(160))
     statement: Mapped[str] = mapped_column(Text)
+    source: Mapped[str | None] = mapped_column(String(160))
     languages: Mapped[list[str]] = mapped_column(JSONB)
     judging_schema_version: Mapped[int] = mapped_column(SmallInteger, server_default="1")
     language_configurations: Mapped[list[dict] | None] = mapped_column(JSONB(none_as_null=True))
@@ -117,4 +118,6 @@ class ProblemCase(Base):
     position: Mapped[int]
     input_digest: Mapped[str] = mapped_column(String(64))
     expected_digest: Mapped[str] = mapped_column(String(64))
+    input_name: Mapped[str | None] = mapped_column(String(128))
+    output_name: Mapped[str | None] = mapped_column(String(128))
     artifact_state: Mapped[str] = mapped_column(String(8), Computed("'ready'", persisted=True))

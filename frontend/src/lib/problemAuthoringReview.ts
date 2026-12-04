@@ -4,7 +4,7 @@ const reader = new MarkdownIt('commonmark')
 const sectionLabels = {
   input: /^(?:输入(?:格式|说明|描述)?|input(?: format| specification| description)?)$/,
   output: /^(?:输出(?:格式|说明|描述)?|output(?: format| specification| description)?)$/,
-  constraints: /^(?:数据范围(?:与约定)?|约束(?:条件)?|限制(?:条件)?|constraints?|limits?)$/,
+  constraints: /^(?:数据范围(?:与约定|与提示)?|约束(?:条件)?|限制(?:条件)?|constraints?|limits?)$/,
 } as const
 type Section = keyof typeof sectionLabels
 type Side = 'input' | 'output'

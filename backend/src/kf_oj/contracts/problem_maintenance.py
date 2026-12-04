@@ -4,7 +4,7 @@ import base64
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import Field, StrictBool, model_validator
+from pydantic import Field, StrictBool, field_validator, model_validator
 
 from kf_oj.contracts.admin_problems import CandidatePreview
 from kf_oj.contracts.judging import Identifier, Label, Version, WireModel
@@ -34,6 +34,12 @@ AuditAction = Literal[
 
 Visibility = Literal["public", "hidden", "contest_only"]
 LanguageSelection = Annotated[tuple[Language, ...], Field(min_length=1, max_length=4)]
+TEST_FILE_BYTES = 1024**2
+TEST_UPLOAD_BYTES = 8 * 1024**2
+TEST_PREVIEW_BYTES = 512
+TestFilename = Annotated[str, Field(max_length=128)]
+TestData = Annotated[str, Field(max_length=4 * ((TEST_UPLOAD_BYTES + 2) // 3))]
+ProblemSource = Annotated[str, Field(max_length=160, pattern=r"^[^\x00-\x1f\x7f]*$")]
 
 
 class SetProblemVisibility(WireModel):
@@ -45,13 +51,85 @@ class AuthoringCase(WireModel):
     output: Annotated[str, Field(max_length=65536)]
 
 
-class CreateProblem(SetProblemVisibility):
+class TestFile(WireModel):
+    name: TestFilename
+    data: TestData
+
+
+class TestFileUpload(WireModel):
+    files: Annotated[tuple[TestFile, ...], Field(max_length=512)] = ()
+    archive: TestData | None = None
+
+
+class UploadedTestCase(WireModel):
+    input_file: TestFile
+    output_file: TestFile
+
+
+class PreparedTestCases(WireModel):
+    cases: Annotated[tuple[UploadedTestCase, ...], Field(min_length=1, max_length=256)]
+
+
+class ExistingTestCase(WireModel):
+    case_id: Identifier
+
+
+class TestCaseInfo(ExistingTestCase):
+    input_name: str
+    output_name: str
+    input_bytes: int
+    output_bytes: int
+
+
+class TestCasePreview(WireModel):
+    input_prefix: str
+    output_prefix: str
+
+
+class AuthoringFields(WireModel):
+    source: ProblemSource | None = Field(default=None, exclude_if=lambda value: value is None)
+    time_limit_ms: Annotated[int, Field(strict=True, ge=1, le=60000)] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    memory_limit_mb: Annotated[int, Field(strict=True, ge=1, le=2048)] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+
+    @field_validator("samples", check_fields=False)
+    @classmethod
+    def validate_samples(cls, samples):
+        for sample in samples:
+            for encoded in (sample.input, sample.output):
+                raw = base64.b64decode(encoded, validate=True)
+                if len(raw) > 65536 or base64.b64encode(raw).decode("ascii") != encoded:
+                    raise ValueError("invalid public sample")
+        return samples
+
+
+class CreateProblem(SetProblemVisibility, AuthoringFields):
     operation_id: Identifier
     slug: Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,63}$")]
     title: Annotated[str, Field(min_length=1, max_length=160, pattern=r"^[^\x00]*$")]
     statement: Annotated[str, Field(min_length=1, max_length=262144, pattern=r"^[^\x00]*$")]
     languages: LanguageSelection
-    cases: Annotated[tuple[AuthoringCase, ...], Field(min_length=1, max_length=16)]
+    cases: Annotated[tuple[AuthoringCase, ...], Field(max_length=16)] = Field(
+        default=(), exclude_if=lambda value: not value
+    )
+    test_cases: Annotated[tuple[UploadedTestCase, ...], Field(max_length=256)] = Field(
+        default=(), exclude_if=lambda value: not value
+    )
+    samples: Annotated[tuple[PublicSample, ...], Field(max_length=10)] = Field(
+        default=(), exclude_if=lambda value: not value
+    )
+    metadata: LearningMetadataUpdate | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+
+    @model_validator(mode="after")
+    def one_case_mode(self):
+        if bool(self.cases) == bool(self.test_cases):
+            raise ValueError("choose manual or uploaded test cases")
+        return self
 
 
 class MaintainedProblem(WireModel):
@@ -95,9 +173,10 @@ class ProblemEditor(WireModel):
     detail: ProblemDetail
     metadata: LearningMetadataView
     case_count: Annotated[int, Field(ge=1, le=256)]
+    test_cases: tuple[TestCaseInfo, ...] = ()
 
 
-class ReviseProblem(WireModel):
+class ReviseProblem(AuthoringFields):
     schema_version: Version = 1
     operation_id: Identifier
     expected_active_version_id: Identifier
@@ -109,6 +188,13 @@ class ReviseProblem(WireModel):
     statement: Annotated[str, Field(min_length=1, max_length=262144)]
     samples: Annotated[tuple[PublicSample, ...], Field(max_length=10)]
     metadata: LearningMetadataUpdate
+    test_cases: (
+        Annotated[
+            tuple[ExistingTestCase | UploadedTestCase | AuthoringCase, ...],
+            Field(min_length=1, max_length=256),
+        ]
+        | None
+    ) = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def bounded_content(self):
@@ -119,11 +205,6 @@ class ReviseProblem(WireModel):
             or len(self.statement.encode("utf-8")) > 262144
         ):
             raise ValueError("invalid public text")
-        for sample in self.samples:
-            for encoded in (sample.input, sample.output):
-                raw = base64.b64decode(encoded, validate=True)
-                if len(raw) > 65536 or base64.b64encode(raw).decode("ascii") != encoded:
-                    raise ValueError("invalid public sample")
         return self
 
 

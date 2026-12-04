@@ -65,16 +65,17 @@ async def publish_version(session, problem, manifest, preview, version_id, cases
         oi_case_points=None if manifest.oi_case_points is None else list(manifest.oi_case_points),
         public_samples=[s.model_dump(mode="json") for s in preview.samples],
     )
-    return await persist_published_version(session, problem, version, cases)
+    names = tuple((case.input_file, case.expected_file) for case in manifest.cases)
+    return await persist_published_version(session, problem, version, cases, names)
 
 
-async def persist_published_version(session, problem, version, cases):
+async def persist_published_version(session, problem, version, cases, names):
     if not problem.enabled:
         raise ProblemUnavailable("problem disabled")
     version.revision = await repository.next_revision(session, problem.id)
     session.add(version)
     await session.flush()
-    for position, case in enumerate(cases):
+    for position, (case, (input_name, output_name)) in enumerate(zip(cases, names, strict=True)):
         session.add(
             ProblemCase(
                 id=case.case_id,
@@ -82,6 +83,8 @@ async def persist_published_version(session, problem, version, cases):
                 position=position,
                 input_digest=case.input.digest,
                 expected_digest=case.expected.digest,
+                input_name=input_name,
+                output_name=output_name,
             )
         )
     await session.flush()

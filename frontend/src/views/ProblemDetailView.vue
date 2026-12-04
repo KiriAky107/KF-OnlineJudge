@@ -503,7 +503,8 @@ onBeforeUnmount(() => {
           ><span>{{ t('精确字节比较') }}</span>
         </div>
         <div class="detail-prose">
-          <h2>{{ t('题目描述') }}</h2>
+          <p v-if="problem.source" class="small muted">{{ t('来源：{0}', problem.source) }}</p>
+          <h2 v-if="!problem.statement.startsWith('## 题目描述\n')">{{ t('题目描述') }}</h2>
           <StatementMarkdown :source="problem.statement" />
           <div v-for="(item, index) in problem.samples" :key="index" class="sample-grid">
             <div>

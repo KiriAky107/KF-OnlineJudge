@@ -170,7 +170,14 @@ class ArtifactStore:
 
     def verify(self, reference: ArtifactReference) -> None:
         """Verify publication inputs with a 64 KiB buffer, without exposing hidden bytes."""
+        self.verified_prefix(reference, 0)
+
+    def verified_prefix(self, reference: ArtifactReference, maximum: int) -> bytes:
+        """Return only the requested prefix after checking the full artifact."""
         ArtifactReference.model_validate(reference)
+        if not 0 <= maximum <= 65536:
+            raise ValueError("invalid artifact prefix bound")
+        prefix = bytearray()
         with self.exclusive():
             try:
                 descriptor = os.open(
@@ -190,6 +197,7 @@ class ArtifactStore:
                         if not data:
                             raise ArtifactError("artifact digest or length mismatch")
                         digest.update(data)
+                        prefix.extend(data[: max(0, maximum - len(prefix))])
                         remaining -= len(data)
                     after = os.fstat(source.fileno())
                     if (
@@ -212,6 +220,7 @@ class ArtifactStore:
                         raise ArtifactError("artifact input changed")
             except OSError:
                 raise ArtifactError("artifact unavailable") from None
+        return bytes(prefix)
 
     def put_file(self, source: int, expected: ArtifactReference) -> ArtifactReference:
         """Adopt a validated private FD without buffering a hidden testcase in memory."""

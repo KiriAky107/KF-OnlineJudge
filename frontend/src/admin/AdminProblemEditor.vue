@@ -1,52 +1,73 @@
 <script setup lang="ts">
 import { useFeedback } from '../i18n/feedback'
-import { difficultyName } from '../lib/presentation'
 import { t } from '../i18n'
-import { showActionError } from '../lib/actionError'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { adminProblems as api } from '../api/adminProblems'
 import type { components } from '../api/generated/schema'
-import { ApiError, errorText, unwrap } from '../api/transport'
-import { api as platform } from '../api/client'
+import { ApiError, csrfHeaders, errorText, unwrap } from '../api/transport'
+import { adminBulkApi } from '../api/client'
 import { useSession } from '../composables/useSession'
 import ProblemAuthoringReview from './ProblemAuthoringReview.vue'
+import { decodeAuthoringSample } from '../lib/problemAuthoringReview'
 import { sha256Fingerprint } from '../lib/requestCrypto'
 import { languageNames, type ProblemLanguage } from './problemSettings'
 import ProblemJudgingSettings from './ProblemJudgingSettings.vue'
-import StatementAuthor from './StatementAuthor.vue'
+import ProblemMetadataFields from './ProblemMetadataFields.vue'
+import ProblemStatementFields from './ProblemStatementFields.vue'
+import ProblemTestData from './ProblemTestData.vue'
+import {
+  emptyTestDraft,
+  encoder,
+  maintenanceDetail,
+  revisionCases,
+  type PublicSample,
+} from './problemAuthoring'
 import { loadIntent, mutationIntent, saveIntent, type MutationIntent } from './intents'
 
 const problemId = String(useRoute().params.id)
 const session = useSession()
 const controller = new AbortController()
-const encoder = new TextEncoder()
-const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
 const editor = ref<components['schemas']['ProblemEditor']>()
 const loading = ref(false)
 const busy = ref(false)
+const uploading = ref(false)
 const conflict = ref(false)
 const error = useFeedback()
 const receipt = ref<components['schemas']['MaintenanceReceipt']>()
 const title = ref('')
 const statement = ref('')
-const difficulty = ref('')
-const levels = ref<components['schemas']['DifficultyLevel'][]>([])
-const tags = ref('')
+const source = ref('')
+const metadata = ref<components['schemas']['LearningMetadataUpdate']>({
+  tags: [],
+  difficulty: null,
+})
 const prerequisites = ref('')
-type SampleField = { text: string; binary?: string }
-const samples = ref<{ key: number; input: SampleField; output: SampleField }[]>([])
+const samples = ref<PublicSample[]>([])
+const samplesValid = ref(true)
+const testDraft = ref(emptyTestDraft())
+const time = ref<number | ''>('')
+const memory = ref<number | ''>('')
+const draftGeneration = ref(0)
 const reviewSamples = computed(() =>
   samples.value.map(({ input, output }) => ({
-    input: input.binary === undefined ? input.text : null,
-    output: output.binary === undefined ? output.text : null,
+    input: decodeAuthoringSample(input),
+    output: decodeAuthoringSample(output),
   })),
 )
-let sampleKey = 0
 let intent = loadIntent<MutationIntent>('revision')
 
 const editable = computed(
   () => editor.value?.enabled && !conflict.value && !loading.value && !busy.value,
+)
+const canPublish = computed(
+  () =>
+    editable.value &&
+    !uploading.value &&
+    samplesValid.value &&
+    languages.value.length > 0 &&
+    revisionCases(testDraft.value).length > 0 &&
+    revisionCases(testDraft.value).length <= 256,
 )
 const languages = ref<ProblemLanguage[]>([])
 const limits = computed(() => {
@@ -64,59 +85,39 @@ const limits = computed(() => {
         run: item.run_limits,
       }))
 })
-
-function readSample(value: string): SampleField {
-  try {
-    return { text: decoder.decode(Uint8Array.from(atob(value), (char) => char.charCodeAt(0))) }
-  } catch {
-    return { text: '', binary: value }
-  }
-}
-function encodeSample(field: SampleField) {
-  if (field.binary !== undefined) return field.binary
-  const bytes = encoder.encode(field.text)
-  if (bytes.length > 65536) throw new Error(t('单个样例输入或输出最多 64 KiB。'))
-  let binary = ''
-  for (const byte of bytes) binary += String.fromCharCode(byte)
-  return btoa(binary)
-}
-function addSample() {
-  samples.value.push({ key: sampleKey++, input: { text: '' }, output: { text: '' } })
-}
-function labels(input: string) {
-  return [
-    ...new Set(
-      input
-        .split(/[,，]/)
-        .map((value) => value.trim())
-        .filter(Boolean),
-    ),
-  ]
-}
+const currentTime = computed(() => {
+  const values = [...new Set(limits.value.map(({ run }) => run.cpu_time_us / 1000))]
+  return values.length === 1 ? String(values[0]) : t('保留现有配置')
+})
+const currentMemory = computed(() => {
+  const values = [...new Set(limits.value.map(({ run }) => run.memory_bytes / 1048576))]
+  return values.length === 1 ? String(values[0]) : t('保留现有配置')
+})
 
 async function load() {
   loading.value = true
   error.value = ''
   try {
-    const [value, settings] = await Promise.all([
-      api.editor(problemId, controller.signal),
-      platform
-        .GET('/api/v1/problems/difficulty-levels', { signal: controller.signal })
-        .then(unwrap),
-    ])
-    levels.value = settings
+    const value = await api.editor(problemId, controller.signal)
     editor.value = value
     languages.value = [...value.detail.languages]
     title.value = value.detail.title
     statement.value = value.detail.statement
-    difficulty.value = value.metadata.difficulty_key ?? value.metadata.difficulty ?? ''
-    tags.value = value.metadata.tags.join(', ')
+    source.value = value.detail.source ?? ''
+    metadata.value = {
+      difficulty: value.metadata.difficulty,
+      difficulty_key: value.metadata.difficulty_key,
+      tags: value.metadata.tags,
+    }
     prerequisites.value = (value.metadata.prerequisite_tags ?? []).join(', ')
-    samples.value = value.detail.samples.map((sample) => ({
-      key: sampleKey++,
-      input: readSample(sample.input),
-      output: readSample(sample.output),
-    }))
+    samples.value = [...value.detail.samples]
+    samplesValid.value = true
+    testDraft.value = emptyTestDraft(value.test_cases ?? [])
+    if (value.case_count) testDraft.value.manual = []
+    uploading.value = false
+    time.value = ''
+    memory.value = ''
+    draftGeneration.value++
     conflict.value = false
   } catch (cause) {
     if (!controller.signal.aborted) error.value = () => errorText(cause)
@@ -128,7 +129,7 @@ async function load() {
 async function publish() {
   const current = editor.value
   const user = session.user.value
-  if (!current || !user || !editable.value) return
+  if (!current || !user || !canPublish.value) return
   busy.value = true
   error.value = ''
   receipt.value = undefined
@@ -140,47 +141,53 @@ async function publish() {
     ) {
       throw new Error(t('请输入标题和题面，题面最多 256 KiB。'))
     }
+    const inherited = current.metadata.prerequisite_tags ?? []
     const body = {
       schema_version: 1 as const,
       expected_active_version_id: current.detail.version_id,
       expected_metadata_revision: current.metadata.revision,
       title: title.value.trim(),
+      source: source.value.trim(),
+      time_limit_ms: time.value === '' ? undefined : time.value,
+      memory_limit_mb: memory.value === '' ? undefined : memory.value,
       languages: languages.value,
       statement: statement.value,
-      samples: samples.value.map(({ input, output }) => ({
-        encoding: 'base64' as const,
-        input: encodeSample(input),
-        output: encodeSample(output),
-      })),
+      samples: samples.value,
+      test_cases: revisionCases(testDraft.value),
       metadata: {
-        tags:
-          tags.value === current.metadata.tags.join(', ')
-            ? current.metadata.tags
-            : labels(tags.value),
-        difficulty: levels.value.find((level) => level.key === difficulty.value)?.tier ?? null,
-        difficulty_key: difficulty.value || undefined,
+        ...metadata.value,
         prerequisite_tags:
-          prerequisites.value === (current.metadata.prerequisite_tags ?? []).join(', ')
-            ? (current.metadata.prerequisite_tags ?? [])
-            : labels(prerequisites.value),
+          prerequisites.value === inherited.join(', ')
+            ? inherited
+            : [
+                ...new Set(
+                  prerequisites.value
+                    .split(/[,，]/)
+                    .map((value) => value.trim())
+                    .filter(Boolean),
+                ),
+              ],
       },
     }
     const fingerprint = sha256Fingerprint(encoder.encode(JSON.stringify({ problemId, body })))
     intent = mutationIntent(intent, user.id, fingerprint)
     saveIntent('revision', intent)
-    receipt.value = await api.revise(
-      problemId,
-      { ...body, operation_id: intent.operation_id },
-      controller.signal,
-    )
+    const result = await adminBulkApi.POST('/api/v1/admin/problems/{problem_id}/revisions', {
+      params: { path: { problem_id: problemId } },
+      body: { ...body, operation_id: intent.operation_id },
+      headers: csrfHeaders(),
+      signal: controller.signal,
+    })
+    maintenanceDetail(result)
+    receipt.value = unwrap(result)
     await load()
   } catch (cause) {
     if (controller.signal.aborted) return
     if (cause instanceof ApiError && cause.reason === 'maintenance precondition conflict') {
       conflict.value = true
-      showActionError(t('当前版本或学习元数据已变更。请先复制需要保留的修改，再载入最新版本。'))
+      error.value = () => t('当前版本或学习元数据已变更。请先复制需要保留的修改，再载入最新版本。')
     } else {
-      showActionError(cause)
+      error.value = () => errorText(cause)
     }
   } finally {
     busy.value = false
@@ -199,7 +206,6 @@ onUnmounted(() => controller.abort())
       <p v-if="editor">{{ t('{0} · 当前版本 {1}', editor.detail.slug, editor.detail.revision) }}</p>
     </header>
     <p v-if="loading" role="status">{{ t('正在读取题目…') }}</p>
-    <p v-if="error" class="admin-feedback" role="alert">{{ error }}</p>
     <p v-if="receipt" class="admin-feedback" role="status">
       {{ t('已发布版本 {0}。', receipt.problem.revision) }}
       <a
@@ -218,133 +224,70 @@ onUnmounted(() => controller.abort())
     >
       {{ t('载入最新版本') }}
     </button>
+    <p v-if="!editor && error" class="admin-feedback" role="alert">{{ error }}</p>
     <p v-if="editor && !editor.enabled" class="admin-feedback">
       {{ t('请先恢复题目，再发布新版本。') }}
     </p>
-    <form v-if="editor" class="revision-form" @submit.prevent="publish">
-      <fieldset :disabled="busy || !editor.enabled">
+    <form v-if="editor" class="admin-management problem-authoring-form" @submit.prevent="publish">
+      <fieldset :disabled="!editable">
         <section class="admin-real-panel">
           <h2>{{ t('基本信息') }}</h2>
-          <label>{{ t('标题') }}<input v-model="title" maxlength="160" required /></label>
-          <div class="revision-grid">
-            <label
-              >{{ t('难度') }}
-              <select v-model="difficulty">
-                <option value="">{{ t('未标注') }}</option>
-                <option v-for="level in levels" :key="level.key" :value="level.key">
-                  {{ difficultyName(level) }} · {{ level.score }}
-                </option>
-              </select>
-            </label>
-            <RouterLink
-              v-if="session.user.value?.role !== 'problem_admin'"
-              class="text-link"
-              to="/problem-difficulties"
-              >{{ t('管理难度档位') }}</RouterLink
-            >
-            <label>{{ t('知识点（逗号分隔）') }}<input v-model="tags" /></label>
+          <div class="admin-fields">
+            <label>{{ t('题号 / Slug') }}<input :value="editor.detail.slug" readonly /></label>
+            <label>{{ t('题目标题') }}<input v-model="title" maxlength="160" required /></label>
+            <ProblemMetadataFields
+              v-model="metadata"
+              v-model:source="source"
+              :disabled="!editable"
+            />
             <label>{{ t('先修知识点（逗号分隔）') }}<input v-model="prerequisites" /></label>
           </div>
         </section>
-        <section class="admin-real-panel">
-          <h2>{{ t('题目描述') }}</h2>
-          <StatementAuthor v-model="statement" publishing />
-        </section>
-        <section class="admin-real-panel">
-          <h2>{{ t('公开样例') }}</h2>
-          <div v-for="(sample, index) in samples" :key="sample.key" class="revision-sample">
-            <div class="admin-actions">
-              <strong>{{ t('样例 {0}', index + 1) }}</strong>
-              <button type="button" @click="samples.splice(index, 1)">{{ t('移除此样例') }}</button>
-            </div>
-            <div class="sample-grid">
-              <label
-                >{{ t('样例输入') }}
-                <textarea
-                  v-model="sample.input.text"
-                  :readonly="sample.input.binary !== undefined"
-                  :placeholder="sample.input.binary !== undefined ? t('二进制数据') : ''"
-                  rows="4"
-                />
-              </label>
-              <label
-                >{{ t('样例输出') }}
-                <textarea
-                  v-model="sample.output.text"
-                  :readonly="sample.output.binary !== undefined"
-                  :placeholder="sample.output.binary !== undefined ? t('二进制数据') : ''"
-                  rows="4"
-                />
-              </label>
-            </div>
-          </div>
-          <button type="button" :disabled="samples.length >= 10" @click="addSample">
-            {{ t('添加样例') }}
-          </button>
-        </section>
+        <ProblemJudgingSettings
+          v-model="languages"
+          v-model:time="time"
+          v-model:memory="memory"
+          :time-placeholder="currentTime"
+          :memory-placeholder="currentMemory"
+          :disabled="!editable"
+        >
+          <p v-if="limits.length > 1" class="admin-muted">
+            {{
+              limits
+                .map(({ language, run }) =>
+                  t(
+                    '{0} · CPU {1} ms · 内存 {2} MiB',
+                    language,
+                    run.cpu_time_us / 1000,
+                    run.memory_bytes / 1048576,
+                  ),
+                )
+                .join(' / ')
+            }}
+          </p>
+        </ProblemJudgingSettings>
+        <ProblemStatementFields
+          :key="draftGeneration"
+          v-model:statement="statement"
+          v-model:samples="samples"
+          v-model:valid="samplesValid"
+          :disabled="!editable"
+        />
+        <ProblemTestData
+          :key="'test-' + draftGeneration"
+          v-model="testDraft"
+          v-model:uploading="uploading"
+          :disabled="!editable"
+          :version-id="editor.detail.version_id"
+        />
       </fieldset>
       <ProblemAuthoringReview :statement="statement" :samples="reviewSamples" />
-      <section class="admin-real-panel">
-        <h2>{{ t('判题配置') }}</h2>
-        <p>{{ t('{0} 个隐藏测试点。当前版本的运行限额如下。', editor.case_count) }}</p>
-        <ProblemJudgingSettings v-model="languages" :disabled="!editable" />
-        <ul>
-          <li v-for="{ language, run } in limits" :key="language">
-            {{
-              t(
-                '{0} · CPU {1} ms · 内存 {2} MiB',
-                language,
-                run.cpu_time_us / 1000,
-                run.memory_bytes / 1048576,
-              )
-            }}
-          </li>
-        </ul>
-      </section>
-      <div class="admin-actions revision-submit">
-        <button class="admin-primary" type="submit" :disabled="!editable || !languages.length">
+      <p v-if="error" class="admin-feedback" role="alert">{{ error }}</p>
+      <div class="admin-actions">
+        <button class="admin-primary" type="submit" :disabled="!canPublish">
           {{ busy ? t('正在发布…') : t('发布新版本') }}
         </button>
       </div>
     </form>
   </div>
 </template>
-
-<style scoped>
-.revision-form fieldset {
-  min-width: 0;
-  border: 0;
-  margin: 0;
-  padding: 0;
-}
-.revision-form label {
-  display: grid;
-  gap: 0.4rem;
-}
-.revision-grid,
-.sample-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
-  gap: 0.8rem;
-}
-.revision-grid {
-  margin-block-start: 0.8rem;
-}
-.revision-sample {
-  border-bottom: 1px solid var(--el-border-color);
-  margin-block: 0.85rem;
-  padding-block-end: 0.85rem;
-}
-.sample-grid textarea {
-  width: 100%;
-  resize: vertical;
-  padding: 0.65rem;
-  border: 1px solid var(--el-border-color);
-  border-radius: var(--el-border-radius-base);
-  font-family: monospace;
-}
-.revision-submit {
-  justify-content: flex-end;
-  padding-block: 0.85rem;
-}
-</style>

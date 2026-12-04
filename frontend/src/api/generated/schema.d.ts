@@ -585,6 +585,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/problem-test-files/prepare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Prepare Test Cases */
+        post: operations["prepare_test_cases_api_v1_admin_problem_test_files_prepare_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/problem-versions/{version_id}/learning-metadata": {
         parameters: {
             query?: never;
@@ -596,6 +613,23 @@ export interface paths {
         get: operations["learning_metadata_api_v1_admin_problem_versions__version_id__learning_metadata_get"];
         /** Update Learning Metadata */
         put: operations["update_learning_metadata_api_v1_admin_problem_versions__version_id__learning_metadata_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/problem-versions/{version_id}/test-cases/{case_id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Test Case Preview */
+        get: operations["test_case_preview_api_v1_admin_problem_versions__version_id__test_cases__case_id__preview_get"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -4504,19 +4538,39 @@ export interface components {
         };
         /** CreateProblem */
         CreateProblem: {
-            /** Cases */
+            /**
+             * Cases
+             * @default []
+             */
             cases: components["schemas"]["AuthoringCase"][];
             /** Languages */
             languages: components["schemas"]["Language-Input"][];
+            /** Memory Limit Mb */
+            memory_limit_mb?: number | null;
+            metadata?: components["schemas"]["LearningMetadataUpdate"] | null;
             /**
              * Operation Id
              * Format: uuid
              */
             operation_id: string;
+            /**
+             * Samples
+             * @default []
+             */
+            samples: components["schemas"]["PublicSample"][];
             /** Slug */
             slug: string;
+            /** Source */
+            source?: string | null;
             /** Statement */
             statement: string;
+            /**
+             * Test Cases
+             * @default []
+             */
+            test_cases: components["schemas"]["UploadedTestCase"][];
+            /** Time Limit Ms */
+            time_limit_ms?: number | null;
             /** Title */
             title: string;
             /**
@@ -5142,6 +5196,14 @@ export interface components {
          * @enum {string}
          */
         EvaluationState: "queued" | "claimed" | "compiling" | "running" | "cancelling" | "finished" | "cancelled" | "failed";
+        /** ExistingTestCase */
+        ExistingTestCase: {
+            /**
+             * Case Id
+             * Format: uuid
+             */
+            case_id: string;
+        };
         /**
          * FailureCode
          * @enum {string}
@@ -6317,6 +6379,11 @@ export interface components {
          * @enum {string}
          */
         PreparationKind: "compile" | "syntax_check";
+        /** PreparedTestCases */
+        PreparedTestCases: {
+            /** Cases */
+            cases: components["schemas"]["UploadedTestCase"][];
+        };
         /** PrerequisiteGap */
         PrerequisiteGap: {
             /** Affected Candidates */
@@ -6351,6 +6418,8 @@ export interface components {
             samples: components["schemas"]["PublicSample"][];
             /** Slug */
             slug: string;
+            /** Source */
+            source?: string | null;
             /** Statement */
             statement: string;
             /** Title */
@@ -6369,6 +6438,11 @@ export interface components {
             /** Enabled */
             enabled: boolean;
             metadata: components["schemas"]["LearningMetadataView"];
+            /**
+             * Test Cases
+             * @default []
+             */
+            test_cases: components["schemas"]["TestCaseInfo"][];
         };
         /** ProblemImportCapabilities */
         ProblemImportCapabilities: {
@@ -7125,6 +7199,8 @@ export interface components {
             expected_metadata_revision: number;
             /** Languages */
             languages?: components["schemas"]["Language-Input"][] | null;
+            /** Memory Limit Mb */
+            memory_limit_mb?: number | null;
             metadata: components["schemas"]["LearningMetadataUpdate"];
             /**
              * Operation Id
@@ -7139,8 +7215,14 @@ export interface components {
              * @constant
              */
             schema_version: 1;
+            /** Source */
+            source?: string | null;
             /** Statement */
             statement: string;
+            /** Test Cases */
+            test_cases?: (components["schemas"]["ExistingTestCase"] | components["schemas"]["UploadedTestCase"] | components["schemas"]["AuthoringCase"])[] | null;
+            /** Time Limit Ms */
+            time_limit_ms?: number | null;
             /** Title */
             title: string;
         };
@@ -8287,6 +8369,46 @@ export interface components {
             expected: components["schemas"]["ArtifactReference"];
             input: components["schemas"]["ArtifactReference"];
         };
+        /** TestCaseInfo */
+        TestCaseInfo: {
+            /**
+             * Case Id
+             * Format: uuid
+             */
+            case_id: string;
+            /** Input Bytes */
+            input_bytes: number;
+            /** Input Name */
+            input_name: string;
+            /** Output Bytes */
+            output_bytes: number;
+            /** Output Name */
+            output_name: string;
+        };
+        /** TestCasePreview */
+        TestCasePreview: {
+            /** Input Prefix */
+            input_prefix: string;
+            /** Output Prefix */
+            output_prefix: string;
+        };
+        /** TestFile */
+        TestFile: {
+            /** Data */
+            data: string;
+            /** Name */
+            name: string;
+        };
+        /** TestFileUpload */
+        TestFileUpload: {
+            /** Archive */
+            archive?: string | null;
+            /**
+             * Files
+             * @default []
+             */
+            files: components["schemas"]["TestFile"][];
+        };
         /** Toolchain */
         Toolchain: {
             /**
@@ -8800,6 +8922,11 @@ export interface components {
         UploadedDiscussionImage: {
             /** Image Url */
             image_url: string;
+        };
+        /** UploadedTestCase */
+        UploadedTestCase: {
+            input_file: components["schemas"]["TestFile"];
+            output_file: components["schemas"]["TestFile"];
         };
         /** ValidationError */
         ValidationError: {
@@ -10238,6 +10365,39 @@ export interface operations {
             };
         };
     };
+    prepare_test_cases_api_v1_admin_problem_test_files_prepare_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TestFileUpload"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreparedTestCases"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     learning_metadata_api_v1_admin_problem_versions__version_id__learning_metadata_get: {
         parameters: {
             query?: never;
@@ -10291,6 +10451,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LearningMetadataView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    test_case_preview_api_v1_admin_problem_versions__version_id__test_cases__case_id__preview_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                version_id: string;
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TestCasePreview"];
                 };
             };
             /** @description Validation Error */

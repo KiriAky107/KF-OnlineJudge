@@ -22,16 +22,20 @@ from kf_oj.contracts.problem_maintenance import (
     MaintainedVersionPage,
     MaintenanceAuditPage,
     MaintenanceReceipt,
+    PreparedTestCases,
     ProblemEditor,
     PublishCandidate,
     ReviseProblem,
     SetProblemVisibility,
+    TestCasePreview,
+    TestFileUpload,
     Visibility,
 )
 from kf_oj.infra.artifacts.store import ArtifactError
 from kf_oj.modules.identity.public import AdministrationDenied, MaintenanceDenied, Principal
 from kf_oj.modules.problems.imports import ImportConflict, ImportMissing, ImportUnavailable
 from kf_oj.modules.problems.public import ProblemUnavailable
+from kf_oj.modules.problems.test_files import TestDataError
 
 router = APIRouter(prefix="/admin", tags=["problem-maintenance"])
 
@@ -54,6 +58,8 @@ async def operation(awaitable):
         raise HTTPException(404, "maintenance object unavailable") from None
     except (ImportUnavailable, ArtifactError, ProblemUnavailable, OSError, DBAPIError):
         raise HTTPException(503, "problem maintenance unavailable") from None
+    except TestDataError as error:
+        raise HTTPException(422, str(error)) from None
     except ValueError:
         raise HTTPException(422, "invalid maintenance request") from None
 
@@ -99,6 +105,28 @@ async def create_problem(
     principal: Annotated[Principal, Depends(maintenance_writer)],
 ):
     return await operation(service(request).create(principal, body))
+
+
+@router.post("/problem-test-files/prepare", response_model=PreparedTestCases)
+async def prepare_test_cases(
+    body: TestFileUpload,
+    request: Request,
+    principal: Annotated[Principal, Depends(maintenance_writer)],
+):
+    return await operation(service(request).prepare_test_cases(principal, body))
+
+
+@router.get(
+    "/problem-versions/{version_id}/test-cases/{case_id}/preview",
+    response_model=TestCasePreview,
+)
+async def test_case_preview(
+    version_id: UUID,
+    case_id: UUID,
+    request: Request,
+    principal: Annotated[Principal, Depends(maintenance_reader)],
+):
+    return await operation(service(request).test_case_preview(principal, version_id, case_id))
 
 
 @router.put("/problems/{problem_id}/visibility", response_model=MaintainedProblem)

@@ -13,17 +13,26 @@ from kf_oj.contracts.admin_problems import CandidatePreview
 from kf_oj.contracts.judging import ArtifactReference, TestCase
 from kf_oj.contracts.problem_learning import LearningMetadataView
 from kf_oj.contracts.problem_maintenance import (
+    TEST_PREVIEW_BYTES,
+    ExistingTestCase,
     MaintainedProblem,
     MaintainedProblemPage,
     MaintainedVersion,
     MaintainedVersionPage,
     MaintenanceReceipt,
     ProblemEditor,
+    TestCaseInfo,
+    TestCasePreview,
 )
 from kf_oj.modules.identity.public import MaintenanceDenied, ProblemMaintenancePort
 from kf_oj.modules.operations.public import MaintenanceAuditPort
 from kf_oj.modules.problems import repository
-from kf_oj.modules.problems.authoring import configure_languages, direct_version
+from kf_oj.modules.problems.authoring import (
+    author_cases,
+    configure_languages,
+    configure_run_limits,
+    direct_version,
+)
 from kf_oj.modules.problems.candidate_validation import validate_candidate
 from kf_oj.modules.problems.difficulty import save_difficulty, select_difficulty_key
 from kf_oj.modules.problems.import_format import ImportEnvelope
@@ -36,13 +45,14 @@ from kf_oj.modules.problems.imports import ImportConflict, ImportMissing, Import
 from kf_oj.modules.problems.learning_models import ProblemLearningMetadata
 from kf_oj.modules.problems.maintenance_models import ProblemMaintenanceOperation
 from kf_oj.modules.problems.models import Problem, ProblemCase, ProblemVersion
+from kf_oj.modules.problems.public import problem_summary, project_problem_detail
 from kf_oj.modules.problems.publication import (
-    admit_judging_version,
     admit_version,
     persist_published_version,
     publish_version,
 )
 from kf_oj.modules.problems.service import ProblemService
+from kf_oj.modules.problems.test_files import encode, prepare_test_cases
 
 
 def project_problem(problem, version):
@@ -67,6 +77,24 @@ def project_learning_metadata(version_id, row):
         difficulty_key=row.difficulty_key if row else None,
         revision=row.revision if row else 0,
     )
+
+
+async def save_version_metadata(session, version_id, body, inherited=None):
+    key = await select_difficulty_key(session, body, inherited)
+    prerequisites = body.prerequisite_tags
+    if prerequisites is None:
+        prerequisites = inherited.prerequisite_tags if inherited else ()
+    if body.tags or prerequisites or body.difficulty is not None:
+        session.add(
+            ProblemLearningMetadata(
+                problem_version_id=version_id,
+                tags=list(body.tags),
+                prerequisite_tags=list(prerequisites),
+                difficulty=body.difficulty,
+                difficulty_key=key,
+                revision=1,
+            )
+        )
 
 
 class ProblemMaintenance:
@@ -193,7 +221,7 @@ class ProblemMaintenance:
             return MaintainedVersionPage(
                 items=tuple(
                     MaintainedVersion(
-                        **ProblemService._summary(problem, v).model_dump(),
+                        **problem_summary(problem, v).model_dump(),
                         published_at=v.published_at,
                         case_count=n,
                     )
@@ -211,14 +239,60 @@ class ProblemMaintenance:
             if version is None or version.published_at is None:
                 raise ImportMissing("published version unavailable")
             metadata = await session.get(ProblemLearningMetadata, version.id)
-            case_count = await session.scalar(
-                select(func.count()).where(ProblemCase.version_id == version.id)
+            cases = await repository.ordered_cases(session, version.id)
+            judging = await ProblemService._judging_version(session, (version, problem))
+            entries = tuple(
+                TestCaseInfo(
+                    case_id=row.id,
+                    input_name=row.input_name or f"{row.position + 1}.in",
+                    output_name=row.output_name or f"{row.position + 1}.out",
+                    input_bytes=case.input.bytes,
+                    output_bytes=case.expected.bytes,
+                )
+                for row, case in zip(cases, judging.cases, strict=True)
             )
             return ProblemEditor(
                 enabled=problem.enabled,
-                detail=ProblemService._detail(problem, version),
+                detail=project_problem_detail(problem, version),
                 metadata=project_learning_metadata(version.id, metadata),
-                case_count=case_count,
+                case_count=len(entries),
+                test_cases=entries,
+            )
+
+    async def prepare_test_cases(self, principal, body):
+        if self._publishing.locked():
+            raise ImportUnavailable("publication unavailable")
+        async with self._publishing:
+            async with self.transaction(principal):
+                pass
+            task = asyncio.create_task(asyncio.to_thread(prepare_test_cases, body))
+            try:
+                return await asyncio.shield(task)
+            except asyncio.CancelledError:
+                await task
+                raise
+
+    async def test_case_preview(self, principal, version_id, case_id):
+        if self.artifacts is None or self._publishing.locked():
+            raise ImportUnavailable("test preview unavailable")
+        async with self._publishing, self.transaction(principal) as session:
+            row = await repository.published_version(session, version_id)
+            if row is None:
+                raise ImportMissing("published version unavailable")
+            projection = await ProblemService._judging_version(session, row)
+            case = next((case for case in projection.cases if case.case_id == case_id), None)
+            if case is None:
+                raise ImportMissing("test case unavailable")
+            store = self.artifacts.store
+            return TestCasePreview(
+                input_prefix=encode(
+                    await asyncio.to_thread(store.verified_prefix, case.input, TEST_PREVIEW_BYTES)
+                ),
+                output_prefix=encode(
+                    await asyncio.to_thread(
+                        store.verified_prefix, case.expected, TEST_PREVIEW_BYTES
+                    )
+                ),
             )
 
     async def receipt(self, principal, operation_id):
@@ -398,8 +472,12 @@ class ProblemMaintenance:
             problem = Problem(id=uuid4(), slug=request.slug, visibility=request.visibility)
             db.add(problem)
             await db.flush()
-            version, cases = await direct_version(db, problem, request, self.artifacts, self.policy)
-            await persist_published_version(db, problem, version, cases)
+            version, cases, names = await direct_version(
+                db, problem, request, self.artifacts, self.policy
+            )
+            await persist_published_version(db, problem, version, cases, names)
+            if request.metadata is not None:
+                await save_version_metadata(db, version.id, request.metadata)
             return await self._record(
                 db, principal, request, "publish", digest, problem, version, version.id
             )
@@ -430,41 +508,37 @@ class ProblemMaintenance:
                 raise ImportConflict("learning metadata changed")
             original = await ProblemService._judging_version(session, (previous, problem))
             version_id = uuid4()
-            cases = tuple(
-                case.model_copy(update={"case_id": uuid5(version_id, str(case.case_id))})
-                for case in original.cases
+            rows = await repository.ordered_cases(session, previous.id)
+            weights = previous.oi_case_points or [1] * len(rows)
+            retained = {
+                row.id: (case, (row.input_name, row.output_name), weight)
+                for row, case, weight in zip(rows, original.cases, weights, strict=True)
+            }
+            requested = request.test_cases or tuple(
+                ExistingTestCase(case_id=row.id) for row in rows
             )
+            cases, names, points, blobs = author_cases(self.artifacts.store, requested, retained)
             projection = replace(original, version_id=version_id, cases=cases)
             if request.languages:
                 projection = configure_languages(projection, request.languages, self.policy)
-            admit_judging_version(self.policy, projection)
+            projection = configure_run_limits(projection, request, self.policy)
+            for blob_digest in sorted(blobs):
+                await self.artifacts.put(session, *blobs[blob_digest])
             version = ProblemVersion(
                 id=version_id,
                 problem_id=problem.id,
                 title=request.title.strip(),
                 statement=request.statement,
+                source=previous.source
+                if request.source is None
+                else request.source.strip() or None,
                 public_samples=[sample.model_dump(mode="json") for sample in request.samples],
                 **projection.storage_configuration(),
                 comparison=previous.comparison,
-                oi_case_points=previous.oi_case_points,
+                oi_case_points=points if previous.oi_case_points is not None else None,
             )
-            await persist_published_version(session, problem, version, cases)
-            tags, difficulty = request.metadata.tags, request.metadata.difficulty
-            difficulty_key = await select_difficulty_key(session, request.metadata, metadata)
-            prerequisites = request.metadata.prerequisite_tags
-            if prerequisites is None:
-                prerequisites = inherited.prerequisite_tags
-            if tags or prerequisites or difficulty is not None:
-                session.add(
-                    ProblemLearningMetadata(
-                        problem_version_id=version.id,
-                        tags=list(tags),
-                        prerequisite_tags=list(prerequisites),
-                        difficulty=difficulty,
-                        difficulty_key=difficulty_key,
-                        revision=1,
-                    )
-                )
+            await persist_published_version(session, problem, version, cases, names)
+            await save_version_metadata(session, version.id, request.metadata, metadata)
             return await self._record(
                 session, principal, request, "publish", digest, problem, version, version.id
             )

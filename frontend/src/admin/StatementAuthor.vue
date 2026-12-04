@@ -10,7 +10,7 @@ import StatementMarkdown from '../components/StatementMarkdown.vue'
 const limit = 256 * 1024
 const rasterTypes = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
 const encoder = new TextEncoder()
-defineProps<{ publishing?: boolean }>()
+defineProps<{ publishing?: boolean; externalPreview?: boolean }>()
 const source = defineModel<string>({ default: '' })
 const imageUrl = ref('')
 const imageAlt = ref('')
@@ -158,7 +158,11 @@ function download() {
           {{ t('下载 statement.md') }}
         </button>
       </div>
-      <section v-if="source.trim()" class="author-preview" :aria-label="t('题面预览')">
+      <section
+        v-if="!externalPreview && source.trim()"
+        class="author-preview"
+        :aria-label="t('题面预览')"
+      >
         <h3>{{ t('题面预览') }}</h3>
         <StatementMarkdown :source="source" />
       </section>

@@ -3571,11 +3571,11 @@
         "additionalProperties": false,
         "properties": {
           "cases": {
+            "default": [],
             "items": {
               "$ref": "#/components/schemas/AuthoringCase"
             },
             "maxItems": 16,
-            "minItems": 1,
             "title": "Cases",
             "type": "array"
           },
@@ -3588,15 +3588,60 @@
             "title": "Languages",
             "type": "array"
           },
+          "memory_limit_mb": {
+            "anyOf": [
+              {
+                "maximum": 2048.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memory Limit Mb"
+          },
+          "metadata": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LearningMetadataUpdate"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "operation_id": {
             "format": "uuid",
             "title": "Operation Id",
             "type": "string"
           },
+          "samples": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/PublicSample"
+            },
+            "maxItems": 10,
+            "title": "Samples",
+            "type": "array"
+          },
           "slug": {
             "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
             "title": "Slug",
             "type": "string"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "pattern": "^[^\\x00-\\x1f\\x7f]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
           },
           "statement": {
             "maxLength": 262144,
@@ -3604,6 +3649,28 @@
             "pattern": "^[^\\x00]*$",
             "title": "Statement",
             "type": "string"
+          },
+          "test_cases": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/UploadedTestCase"
+            },
+            "maxItems": 256,
+            "title": "Test Cases",
+            "type": "array"
+          },
+          "time_limit_ms": {
+            "anyOf": [
+              {
+                "maximum": 60000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time Limit Ms"
           },
           "title": {
             "maxLength": 160,
@@ -3628,8 +3695,7 @@
           "slug",
           "title",
           "statement",
-          "languages",
-          "cases"
+          "languages"
         ],
         "title": "CreateProblem",
         "type": "object"
@@ -5300,6 +5366,21 @@
         ],
         "title": "EvaluationState",
         "type": "string"
+      },
+      "ExistingTestCase": {
+        "additionalProperties": false,
+        "properties": {
+          "case_id": {
+            "format": "uuid",
+            "title": "Case Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "case_id"
+        ],
+        "title": "ExistingTestCase",
+        "type": "object"
       },
       "FailureCode": {
         "enum": [
@@ -8700,6 +8781,25 @@
         "title": "PreparationKind",
         "type": "string"
       },
+      "PreparedTestCases": {
+        "additionalProperties": false,
+        "properties": {
+          "cases": {
+            "items": {
+              "$ref": "#/components/schemas/UploadedTestCase"
+            },
+            "maxItems": 256,
+            "minItems": 1,
+            "title": "Cases",
+            "type": "array"
+          }
+        },
+        "required": [
+          "cases"
+        ],
+        "title": "PreparedTestCases",
+        "type": "object"
+      },
       "PrerequisiteGap": {
         "additionalProperties": false,
         "properties": {
@@ -8811,6 +8911,18 @@
             "title": "Slug",
             "type": "string"
           },
+          "source": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
           "statement": {
             "title": "Statement",
             "type": "string"
@@ -8857,6 +8969,14 @@
           },
           "metadata": {
             "$ref": "#/components/schemas/LearningMetadataView"
+          },
+          "test_cases": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/TestCaseInfo"
+            },
+            "title": "Test Cases",
+            "type": "array"
           }
         },
         "required": [
@@ -10669,6 +10789,19 @@
             ],
             "title": "Languages"
           },
+          "memory_limit_mb": {
+            "anyOf": [
+              {
+                "maximum": 2048.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memory Limit Mb"
+          },
           "metadata": {
             "$ref": "#/components/schemas/LearningMetadataUpdate"
           },
@@ -10691,11 +10824,63 @@
             "title": "Schema Version",
             "type": "integer"
           },
+          "source": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "pattern": "^[^\\x00-\\x1f\\x7f]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
           "statement": {
             "maxLength": 262144,
             "minLength": 1,
             "title": "Statement",
             "type": "string"
+          },
+          "test_cases": {
+            "anyOf": [
+              {
+                "items": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ExistingTestCase"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UploadedTestCase"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthoringCase"
+                    }
+                  ]
+                },
+                "maxItems": 256,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Test Cases"
+          },
+          "time_limit_ms": {
+            "anyOf": [
+              {
+                "maximum": 60000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time Limit Ms"
           },
           "title": {
             "maxLength": 160,
@@ -13733,6 +13918,109 @@
         "title": "TestCase",
         "type": "object"
       },
+      "TestCaseInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "case_id": {
+            "format": "uuid",
+            "title": "Case Id",
+            "type": "string"
+          },
+          "input_bytes": {
+            "title": "Input Bytes",
+            "type": "integer"
+          },
+          "input_name": {
+            "title": "Input Name",
+            "type": "string"
+          },
+          "output_bytes": {
+            "title": "Output Bytes",
+            "type": "integer"
+          },
+          "output_name": {
+            "title": "Output Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "case_id",
+          "input_name",
+          "output_name",
+          "input_bytes",
+          "output_bytes"
+        ],
+        "title": "TestCaseInfo",
+        "type": "object"
+      },
+      "TestCasePreview": {
+        "additionalProperties": false,
+        "properties": {
+          "input_prefix": {
+            "title": "Input Prefix",
+            "type": "string"
+          },
+          "output_prefix": {
+            "title": "Output Prefix",
+            "type": "string"
+          }
+        },
+        "required": [
+          "input_prefix",
+          "output_prefix"
+        ],
+        "title": "TestCasePreview",
+        "type": "object"
+      },
+      "TestFile": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "maxLength": 11184812,
+            "title": "Data",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 128,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "data"
+        ],
+        "title": "TestFile",
+        "type": "object"
+      },
+      "TestFileUpload": {
+        "additionalProperties": false,
+        "properties": {
+          "archive": {
+            "anyOf": [
+              {
+                "maxLength": 11184812,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archive"
+          },
+          "files": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/TestFile"
+            },
+            "maxItems": 512,
+            "title": "Files",
+            "type": "array"
+          }
+        },
+        "title": "TestFileUpload",
+        "type": "object"
+      },
       "Toolchain": {
         "additionalProperties": false,
         "properties": {
@@ -15173,6 +15461,23 @@
           "image_url"
         ],
         "title": "UploadedDiscussionImage",
+        "type": "object"
+      },
+      "UploadedTestCase": {
+        "additionalProperties": false,
+        "properties": {
+          "input_file": {
+            "$ref": "#/components/schemas/TestFile"
+          },
+          "output_file": {
+            "$ref": "#/components/schemas/TestFile"
+          }
+        },
+        "required": [
+          "input_file",
+          "output_file"
+        ],
+        "title": "UploadedTestCase",
         "type": "object"
       },
       "ValidationError": {
@@ -17015,6 +17320,47 @@
         ]
       }
     },
+    "/api/v1/admin/problem-test-files/prepare": {
+      "post": {
+        "operationId": "prepare_test_cases_api_v1_admin_problem_test_files_prepare_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TestFileUpload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreparedTestCases"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Prepare Test Cases",
+        "tags": [
+          "problem-maintenance"
+        ]
+      }
+    },
     "/api/v1/admin/problem-versions/{version_id}/learning-metadata": {
       "get": {
         "operationId": "learning_metadata_api_v1_admin_problem_versions__version_id__learning_metadata_get",
@@ -17104,6 +17450,59 @@
           }
         },
         "summary": "Update Learning Metadata",
+        "tags": [
+          "problem-maintenance"
+        ]
+      }
+    },
+    "/api/v1/admin/problem-versions/{version_id}/test-cases/{case_id}/preview": {
+      "get": {
+        "operationId": "test_case_preview_api_v1_admin_problem_versions__version_id__test_cases__case_id__preview_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Version Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "case_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Case Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestCasePreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Test Case Preview",
         "tags": [
           "problem-maintenance"
         ]
