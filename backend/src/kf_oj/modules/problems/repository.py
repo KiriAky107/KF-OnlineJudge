@@ -49,7 +49,7 @@ def readable_visibility(account_id, version_id):
 
 
 async def public_version(
-    session: AsyncSession, version_id: UUID, *, account_id=None, admission=False
+    session: AsyncSession, version_id: UUID, *, account_id=None, admission=False, contest=False
 ):
     query = (
         select(ProblemVersion, Problem)
@@ -58,7 +58,9 @@ async def public_version(
             ProblemVersion.id == version_id,
             ProblemVersion.published_at.is_not(None),
             Problem.enabled.is_(True),
-            readable_visibility(account_id, version_id),
+            Problem.visibility.in_(("public", "contest_only"))
+            if contest
+            else readable_visibility(account_id, version_id),
         )
     )
     if admission:

@@ -350,3 +350,26 @@ class SubmissionEvidencePort(Protocol):
         comparison: bool,
         collect_control_flow: bool = False,
     ) -> SubmissionCodeEvidence | None: ...
+
+
+@dataclass(frozen=True, slots=True)
+class ContestAttempt:
+    account_id: UUID
+    version_id: UUID
+    created_at: datetime
+    verdict: Verdict | None
+    pending: bool
+    score: int | None
+    upsolving: bool
+
+
+async def contest_attempts(session, key, starts_at, ends_at, *, scoring, account_id=None):
+    from .contest_queries import attempts
+
+    return await attempts(session, key, starts_at, ends_at, scoring=scoring, account_id=account_id)
+
+
+async def contest_submission_page(session, key, principal, after, limit, *, scoring, hidden):
+    from .contest_queries import page
+
+    return await page(session, key, principal, after, limit, scoring=scoring, hidden=hidden)

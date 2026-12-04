@@ -1,9 +1,15 @@
+from ipaddress import ip_network
+from json import dumps
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import AwareDatetime, Field, model_validator
+from pydantic import AwareDatetime, ConfigDict, Field, field_validator, model_validator
 
-from kf_oj.contracts.judging import WireModel
+from kf_oj.contracts.judging import Verdict, WireModel
+from kf_oj.contracts.submissions import PublicCaseResult, SubmissionSummary
+
+ContestKey = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,79}$")]
+ContestFormat = Literal["acm", "oi"]
 
 
 class Standing(WireModel):
@@ -12,16 +18,18 @@ class Standing(WireModel):
 
 
 class SettleContest(WireModel):
-    key: Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,79}$")]
+    key: ContestKey
     title: Annotated[str, Field(min_length=1, max_length=120)]
     ended_at: AwareDatetime
-    standings: Annotated[tuple[Standing, ...], Field(min_length=2, max_length=512)]
+    standings: Annotated[tuple[Standing, ...], Field(min_length=2, max_length=512)] | None = None
 
     @model_validator(mode="after")
     def valid_standings(self):
-        if not self.title.strip() or len({row.username for row in self.standings}) != len(
-            self.standings
-        ):
+        if not self.title.strip():
+            raise ValueError("contest requires a title")
+        if self.standings is None:
+            return self
+        if len({row.username for row in self.standings}) != len(self.standings):
             raise ValueError("contest requires a title and distinct entrants")
         ordered = sorted(row.rank for row in self.standings)
         for place, rank in enumerate(ordered, 1):
@@ -54,21 +62,69 @@ class ContestRating(WireModel):
     history: tuple[RatingChange, ...]
 
 
-class ContestSchedule(WireModel):
-    key: Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,79}$")]
+def _optional_settings_schema(schema):
+    # The generated client treats a schema default as a required property on requests.
+    for name in ContestSettings.model_fields:
+        field = schema["properties"][name]
+        default = field.pop("default")
+        field["description"] = f"New contests default to {dumps(default)}."
+
+
+class ContestSettings(WireModel):
+    model_config = ConfigDict(json_schema_extra=_optional_settings_schema)
+
+    format: ContestFormat = "acm"
+    is_rated: bool = False
+    oi_scoring_mode: Literal["best", "last"] = "best"
+    freeze_minutes: Annotated[int, Field(ge=0, le=2_147_483_647)] = 0
+    public_standings: bool = True
+    allow_upsolving: bool = True
+    allowed_ip_cidrs: tuple[str, ...] = ()
+
+    @field_validator("allowed_ip_cidrs")
+    @classmethod
+    def validate_ip_networks(cls, entries: tuple[str, ...]) -> tuple[str, ...]:
+        for entry in entries:
+            # Keep single addresses and CIDRs as entered while validating both at the boundary.
+            ip_network(entry, strict=False)
+        return entries
+
+
+class ContestScheduleFields(ContestSettings):
+    key: ContestKey
     title: Annotated[str, Field(min_length=1, max_length=120)]
     starts_at: AwareDatetime
     ends_at: AwareDatetime
-    contest_format: Literal["ACM", "OI"] = "ACM"
+    contest_format: Literal["ACM", "OI"] = Field(default="ACM", deprecated=True)
     agent_disabled: bool = True
     discussion_disabled: bool = True
     semantic_completion_enabled: bool = True
+
+    @model_validator(mode="before")
+    @classmethod
+    def normalize_format(cls, values):
+        if isinstance(values, dict):
+            values = dict(values)
+            legacy = values.get("contest_format")
+            if "format" not in values and legacy in ("ACM", "OI"):
+                values["format"] = legacy.lower()
+            if values.get("format") in ("acm", "oi"):
+                uppercase = values["format"].upper()
+                if "contest_format" not in values:
+                    values["contest_format"] = uppercase
+                elif legacy in ("ACM", "OI") and legacy != uppercase:
+                    raise ValueError("format and contest_format must agree")
+        return values
 
     @model_validator(mode="after")
     def ordered_window(self):
         if not self.title.strip() or self.starts_at >= self.ends_at:
             raise ValueError("contest end must follow its start")
         return self
+
+
+class ContestSchedule(ContestScheduleFields):
+    unfrozen_at: AwareDatetime | None = None
 
 
 class ContestRegistration(WireModel):
@@ -85,11 +141,11 @@ class ContestProblemSelection(WireModel):
         return self
 
 
-class PublishContest(ContestSchedule, ContestProblemSelection):
+class PublishContest(ContestScheduleFields, ContestProblemSelection):
     version_ids: Annotated[tuple[UUID, ...], Field(max_length=24)] = ()
 
 
-class ContestEditorPolicy(ContestProblemSelection):
+class ContestEditorPolicy(ContestProblemSelection, ContestSettings):
     semantic_completion_enabled: bool
     agent_disabled: bool = True
     discussion_disabled: bool = True
@@ -103,6 +159,68 @@ class ContestEditorProblem(WireModel):
     label: str
     version_id: UUID
     title: str
+    status: Literal["unsolved", "solved", "upsolved"] = "unsolved"
+
+
+class ContestProblemCell(WireModel):
+    version_id: UUID
+    solved: bool | None
+    attempts: int
+    pending: int
+    frozen: bool
+    first_blood: bool
+    penalty_minutes: int | None
+    score: int | None
+    verdict: Verdict | None
+
+
+class ContestStandingRow(WireModel):
+    account_id: UUID
+    username: str
+    rank: int
+    solved: int | None
+    penalty_minutes: int | None
+    score: int | None
+    cells: tuple[ContestProblemCell, ...]
+
+
+class ContestStandings(WireModel):
+    format: ContestFormat
+    frozen: bool
+    freeze_at: AwareDatetime | None
+    version_ids: tuple[UUID, ...]
+    rows: tuple[ContestStandingRow, ...]
+
+
+class ContestReveal(WireModel):
+    from_position: int
+    to_position: int
+    version_id: UUID
+    row: ContestStandingRow
+
+
+class ContestResolver(WireModel):
+    initial: ContestStandings
+    events: tuple[ContestReveal, ...]
+
+
+class ContestUnfreeze(WireModel):
+    unfrozen_at: AwareDatetime
+
+
+class ContestCaseResult(PublicCaseResult):
+    points: int
+
+
+class ContestSubmission(SubmissionSummary):
+    score: int | None
+    cases: tuple[ContestCaseResult, ...] | None
+    result_hidden: bool
+
+
+class ContestSubmissionPage(WireModel):
+    items: tuple[ContestSubmission, ...]
+    next_after: str | None
 
 
 class ContestAgentAccess(WireModel):

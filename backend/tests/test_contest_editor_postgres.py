@@ -85,9 +85,18 @@ def test_editor_policy_controls_registered_accounts_and_assigned_versions(
                     assert (await admin.put(POLICY, json=unknown)).status_code == 409
                     saved = await admin.put(POLICY, json=policy)
                     assert saved.status_code == 200, saved.text
-                    assert (await admin.get(POLICY)).json() == policy | {
+                    defaults = {
                         "agent_disabled": True,
                         "discussion_disabled": True,
+                        "format": "acm",
+                        "is_rated": False,
+                        "oi_scoring_mode": "best",
+                        "freeze_minutes": 0,
+                        "public_standings": True,
+                        "allow_upsolving": True,
+                        "allowed_ip_cidrs": [],
+                    }
+                    assert (await admin.get(POLICY)).json() == policy | defaults | {
                         "titles": {str(version): (await app.state.problems.detail(version)).title},
                     }
                     response = await entrant.put("/api/v1/contests/editor-cup/registration")
@@ -120,10 +129,7 @@ def test_editor_policy_controls_registered_accounts_and_assigned_versions(
                     assert calls[0][-1] == warmups[0][-1]
 
                     change = policy | {"semantic_completion_enabled": True}
-                    assert (await admin.put(POLICY, json=change)).json() == change | {
-                        "agent_disabled": True,
-                        "discussion_disabled": True,
-                    }
+                    assert (await admin.put(POLICY, json=change)).json() == change | defaults
                     assert (await entrant.post(editor, json=payload)).json()[0][
                         "name"
                     ] == "push_back"

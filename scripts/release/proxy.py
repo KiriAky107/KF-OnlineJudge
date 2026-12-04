@@ -66,6 +66,10 @@ def render(release_id: str, value: dict) -> bytes:
     )
     self_test_detail = rf"^/api/v1/self-tests/{uuid}$"
     problem_revision = rf"^/api/v1/admin/problems/{uuid}/revisions$"
+    contest = (
+        r"^/api/v1/contests/[a-z0-9][a-z0-9_-]{0,79}"
+        r"(/(registration|editor-problems|standings|resolver|unfreeze|submissions))?$"
+    )
     proxy = """
             proxy_pass http://127.0.0.1:8000;
             proxy_http_version 1.1;
@@ -179,6 +183,9 @@ http {
         location ~ ^/api/v1/discussions(/|$) {
             PROXY
         }
+        location ~ "CONTEST" {
+            PROXY
+        }
         location ~ ^/api/v1/((auth|problems|submissions|admin)(/|$)|(contests|rankings|notices)$) {
             PROXY
         }
@@ -211,6 +218,7 @@ http {
         .replace("SELF_TEST_DETAIL", self_test_detail)
         .replace("PROBLEM_REVISION", problem_revision)
         .replace("LEARNING", learning)
+        .replace("CONTEST", contest)
         .replace("PROXY", proxy)
     ).encode()
 

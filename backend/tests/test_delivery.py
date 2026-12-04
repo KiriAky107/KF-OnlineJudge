@@ -1371,7 +1371,7 @@ def test_proxy_cache_locations_preserve_their_own_security_headers():
     # assets and all API boundaries; a server-only header cannot pass.
     blocks = re.findall(r"^        location ([^\n]+) \{\n(.*?)^        \}", contents, re.M | re.S)
     cached = [(location, body) for location, body in blocks if "add_header Cache-Control" in body]
-    assert len(cached) == 14
+    assert len(cached) == 15
     assert {
         location for location, _ in cached if location.startswith("/admin/") or location == "/"
     } == {
@@ -1419,6 +1419,10 @@ def test_proxy_cache_locations_preserve_their_own_security_headers():
         "/api/v1/discussions/tags",
         f"/api/v1/discussions/images/{'a' * 64}",
         f"/api/v1/discussions/{test_id}/comments",
+        "/api/v1/contests/fixture-cup/standings",
+        "/api/v1/contests/fixture-cup/resolver",
+        "/api/v1/contests/fixture-cup/unfreeze",
+        "/api/v1/contests/fixture-cup/submissions",
         "/api/v1/self-tests",
         f"/api/v1/self-tests/{test_id}",
         "/api/v1/learning/overview",

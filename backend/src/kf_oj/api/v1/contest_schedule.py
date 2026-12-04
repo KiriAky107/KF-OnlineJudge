@@ -1,18 +1,27 @@
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 
-from kf_oj.api.dependencies import current_principal, unsafe_principal
+from kf_oj.api.dependencies import (
+    contest_client_ip,
+    current_principal,
+    optional_principal,
+    unsafe_principal,
+)
 from kf_oj.contracts.contests import (
     ContestAgentAccess,
     ContestEditorPolicy,
     ContestEditorProblem,
     ContestPolicyDetail,
     ContestRegistration,
+    ContestResolver,
     ContestSchedule,
+    ContestStandings,
+    ContestSubmissionPage,
+    ContestUnfreeze,
     PublishContest,
 )
-from kf_oj.modules.contests.public import agent_access
+from kf_oj.modules.contests.public import ContestAccessDenied, agent_access
 from kf_oj.modules.contests.schedule import ContestSchedules, ScheduleConflict, ScheduleUnavailable
 from kf_oj.modules.identity.public import AdministrationDenied, AuthenticationFailed, Principal
 
@@ -29,6 +38,12 @@ def service(request: Request) -> ContestSchedules:
 Schedules = Annotated[ContestSchedules, Depends(service)]
 Reader = Annotated[Principal, Depends(current_principal)]
 Writer = Annotated[Principal, Depends(unsafe_principal)]
+Visitor = Annotated[Principal | None, Depends(optional_principal)]
+ClientIP = Annotated[str | None, Depends(contest_client_ip)]
+
+ACCESS_DENIED = {
+    403: {"description": "Access denied. A restricted network returns contest_ip_not_allowed."}
+}
 
 
 @router.get("/contests", response_model=tuple[ContestSchedule, ...])
@@ -95,11 +110,19 @@ async def save_editor_policy(
     return await editor_policy_result(schedules, principal, key, body)
 
 
-@router.get("/contests/{key}/editor-problems", response_model=tuple[ContestEditorProblem, ...])
-async def editor_problems(key: str, response: Response, principal: Reader, schedules: Schedules):
+@router.get(
+    "/contests/{key}/editor-problems",
+    response_model=tuple[ContestEditorProblem, ...],
+    responses=ACCESS_DENIED,
+)
+async def editor_problems(
+    key: str, response: Response, principal: Reader, schedules: Schedules, client_ip: ClientIP
+):
     response.headers["Cache-Control"] = "no-store"
     try:
-        return await schedules.editor_problems(principal, key)
+        return await schedules.editor_problems(principal, key, client_ip)
+    except ContestAccessDenied as error:
+        raise HTTPException(403, str(error)) from None
     except AuthenticationFailed:
         raise HTTPException(401, "authentication required") from None
 
@@ -111,12 +134,17 @@ async def registration_result(
     key: str,
     *,
     confirm=False,
+    client_ip: str | None = None,
 ) -> ContestRegistration:
     response.headers["Cache-Control"] = "no-store"
     try:
         return ContestRegistration(
-            confirmed=await schedules.registration(principal, key, confirm=confirm)
+            confirmed=await schedules.registration(
+                principal, key, confirm=confirm, client_ip=client_ip
+            )
         )
+    except ContestAccessDenied as error:
+        raise HTTPException(403, str(error)) from None
     except AuthenticationFailed:
         raise HTTPException(401, "authentication required") from None
     except ScheduleUnavailable:
@@ -130,6 +158,102 @@ async def registration(key: str, response: Response, principal: Reader, schedule
     return await registration_result(response, schedules, principal, key)
 
 
-@router.put("/contests/{key}/registration", response_model=ContestRegistration)
-async def confirm(key: str, response: Response, principal: Writer, schedules: Schedules):
-    return await registration_result(response, schedules, principal, key, confirm=True)
+@router.put(
+    "/contests/{key}/registration", response_model=ContestRegistration, responses=ACCESS_DENIED
+)
+async def confirm(
+    key: str, response: Response, principal: Writer, schedules: Schedules, client_ip: ClientIP
+):
+    return await registration_result(
+        response, schedules, principal, key, confirm=True, client_ip=client_ip
+    )
+
+
+@router.get("/contests/{key}/standings", response_model=ContestStandings, responses=ACCESS_DENIED)
+async def standings(
+    key: str,
+    response: Response,
+    principal: Visitor,
+    schedules: Schedules,
+    client_ip: ClientIP,
+    live: Annotated[
+        bool, Query(description="Reveal the real-time board (administrator only).")
+    ] = False,
+):
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        return await schedules.standings(key, principal, client_ip, live=live)
+    except ContestAccessDenied as error:
+        raise HTTPException(403, str(error)) from None
+    except ScheduleUnavailable:
+        raise HTTPException(404, "contest unavailable") from None
+
+
+@router.get(
+    "/contests/{key}/resolver",
+    response_model=ContestResolver,
+    responses={**ACCESS_DENIED, 409: {"description": "Contest must be ended and frozen."}},
+)
+async def resolver(
+    key: str,
+    response: Response,
+    principal: Visitor,
+    schedules: Schedules,
+    client_ip: ClientIP,
+):
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        return await schedules.resolver(key, principal, client_ip)
+    except ContestAccessDenied as error:
+        raise HTTPException(403, str(error)) from None
+    except ScheduleUnavailable:
+        raise HTTPException(404, "contest unavailable") from None
+    except ScheduleConflict as error:
+        raise HTTPException(409, str(error)) from None
+
+
+@router.post(
+    "/contests/{key}/unfreeze",
+    response_model=ContestUnfreeze,
+    responses={
+        403: {"description": "Administrator required."},
+        409: {"description": "Contest is not frozen."},
+    },
+)
+async def unfreeze(key: str, response: Response, principal: Writer, schedules: Schedules):
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        return await schedules.unfreeze(principal, key)
+    except AdministrationDenied:
+        raise HTTPException(403, "administrator required") from None
+    except AuthenticationFailed:
+        raise HTTPException(401, "authentication required") from None
+    except ScheduleUnavailable:
+        raise HTTPException(404, "contest unavailable") from None
+    except ScheduleConflict as error:
+        raise HTTPException(409, str(error)) from None
+
+
+@router.get(
+    "/contests/{key}/submissions",
+    response_model=ContestSubmissionPage,
+    responses=ACCESS_DENIED,
+)
+async def submissions(
+    key: str,
+    response: Response,
+    principal: Reader,
+    schedules: Schedules,
+    client_ip: ClientIP,
+    after: Annotated[str | None, Query(max_length=128)] = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+):
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        return await schedules.submissions(principal, key, client_ip, after, limit)
+    except ContestAccessDenied as error:
+        raise HTTPException(403, str(error)) from None
+    except ScheduleUnavailable:
+        raise HTTPException(404, "contest unavailable") from None
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from None

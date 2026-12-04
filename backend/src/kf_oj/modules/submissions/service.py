@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 from sqlalchemy import func, select, text, update
@@ -13,6 +14,7 @@ from kf_oj.infra.artifacts.models import Artifact
 from kf_oj.infra.artifacts.repository import ArtifactRepository
 from kf_oj.infra.artifacts.store import ArtifactError
 from kf_oj.infra.messaging.models import Outbox
+from kf_oj.modules.contests.public import require_contest_retry_ip, submission_contest
 from kf_oj.modules.identity.public import AdministrationDenied, AdministrationPort, Principal
 from kf_oj.modules.problems.public import ProblemPort, ProblemUnavailable
 from kf_oj.modules.submissions.models import Evaluation, SelfTest, Submission
@@ -52,27 +54,29 @@ class SubmissionService:
             language=submission.language,
             state=evaluation.state,
             created_at=submission.created_at,
+            contest_key=submission.contest_key,
+            upsolving=submission.upsolving,
         )
 
-    async def create(self, principal: Principal, request: CreateSubmission) -> SubmissionCreated:
+    async def create(
+        self, principal: Principal, request: CreateSubmission, *, client_ip: str | None = None
+    ) -> SubmissionCreated:
         # Validate even trusted non-HTTP callers. No path or argv is accepted.
         request = CreateSubmission.model_validate(
             request.model_dump(exclude={"language"}) | {"language": request.language}
         )
         source = request.source.encode("utf-8")
+        request_fields = [
+            str(request.problem_version_id),
+            request.language.value,
+            hashlib.sha256(source).hexdigest(),
+        ]
+        if request.contest_key is not None:
+            request_fields.append(request.contest_key)
         request_digest = hashlib.sha256(
-            json.dumps(
-                [
-                    str(request.problem_version_id),
-                    request.language.value,
-                    hashlib.sha256(source).hexdigest(),
-                ],
-                separators=(",", ":"),
-            ).encode()
+            json.dumps(request_fields, separators=(",", ":")).encode()
         ).hexdigest()
-        if self.admission is None:
-            raise AdmissionUnavailable("judge")
-        ready = await self.judge_ready()
+        ready = self.admission is not None and await self.judge_ready()
         async with self.sessions.begin() as session:
             # Bounded pending capacity and per-account idempotency serialize across API processes.
             # Two-key namespace is separate from artifact/slug advisory locks.
@@ -88,13 +92,26 @@ class SubmissionService:
                     )
                 )
             ).one_or_none()
+            now = datetime.now(UTC)
             if existing is not None:
+                await require_contest_retry_ip(
+                    session, existing[0].contest_key, principal, client_ip, now
+                )
                 if existing[0].request_digest != request_digest:
                     raise IdempotencyConflict("idempotency key belongs to another request")
                 return self._response(*existing)
+            contest_key, upsolving = await submission_contest(
+                session, principal, request.problem_version_id, request.contest_key, client_ip, now
+            )
+            if self.admission is None:
+                raise AdmissionUnavailable("judge")
+            contest_access = {"contest": True} if contest_key is not None else {}
             try:
                 version = await self.problems.for_submission(
-                    session, request.problem_version_id, account_id=principal.account_id
+                    session,
+                    request.problem_version_id,
+                    account_id=principal.account_id,
+                    **contest_access,
                 )
             except ProblemUnavailable:
                 raise AdmissionUnavailable("problem") from None
@@ -118,6 +135,9 @@ class SubmissionService:
                 source_digest=reference.digest,
                 idempotency_key=request.idempotency_key,
                 request_digest=request_digest,
+                contest_key=contest_key,
+                upsolving=upsolving,
+                created_at=now,
             )
             session.add(submission)
             await session.flush()

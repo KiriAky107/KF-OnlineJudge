@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+from datetime import UTC, datetime
 from uuid import uuid4
 
 from sqlalchemy import func, select, text
@@ -12,6 +13,7 @@ from kf_oj.contracts.judging_versions import decode_report
 from kf_oj.contracts.self_tests import CreateSelfTest, SelfTestDetail
 from kf_oj.infra.artifacts.repository import ArtifactRepository
 from kf_oj.infra.messaging.models import Outbox
+from kf_oj.modules.contests.public import submission_contest
 from kf_oj.modules.identity.public import Principal
 from kf_oj.modules.learning.public import linked_public_sample_diagnostic
 from kf_oj.modules.problems.public import ProblemPort, ProblemUnavailable, public_diagnostic_sample
@@ -113,7 +115,9 @@ class SelfTestService:
             "diagnostic_request_id": reference,
         }
 
-    async def create(self, principal: Principal, request: CreateSelfTest) -> SelfTestDetail:
+    async def create(
+        self, principal: Principal, request: CreateSelfTest, *, client_ip: str | None = None
+    ) -> SelfTestDetail:
         # Validate even trusted non-HTTP callers. No path or argv is accepted.
         request = CreateSelfTest.model_validate(
             request.model_dump(exclude={"language"}) | {"language": request.language}
@@ -131,16 +135,24 @@ class SelfTestService:
         if request.public_sample_ordinal is not None:
             request_fields.append(str(request.public_sample_ordinal))
             request_fields.append(str(request.diagnostic_request_id or ""))
+        if request.contest_key is not None:
+            request_fields.extend(("contest", request.contest_key))
         request_digest = hashlib.sha256(
             json.dumps(request_fields, separators=(",", ":")).encode()
         ).hexdigest()
-        if self.admission is None:
-            raise AdmissionUnavailable("judge")
-        ready = await self.judge_ready()
+        ready = self.admission is not None and await self.judge_ready()
         async with self.sessions.begin() as session:
             # Bounded pending capacity and per-account idempotency serialize across API processes.
             # Two-key namespace is separate from artifact/slug advisory locks.
             await session.execute(text("SELECT pg_advisory_xact_lock(1262907470, 0)"))
+            contest_key, _ = await submission_contest(
+                session,
+                principal,
+                request.problem_version_id,
+                request.contest_key,
+                client_ip,
+                datetime.now(UTC),
+            )
             existing = (
                 await session.execute(
                     select(SelfTest, Evaluation)
@@ -155,9 +167,15 @@ class SelfTestService:
                 if existing[0].request_digest != request_digest:
                     raise IdempotencyConflict("idempotency key belongs to another request")
                 return self._response(*existing)
+            if self.admission is None:
+                raise AdmissionUnavailable("judge")
+            contest_access = {"contest": True} if contest_key is not None else {}
             try:
                 version = await self.problems.for_self_test(
-                    session, request.problem_version_id, account_id=principal.account_id
+                    session,
+                    request.problem_version_id,
+                    account_id=principal.account_id,
+                    **contest_access,
                 )
             except ProblemUnavailable:
                 raise AdmissionUnavailable("problem") from None

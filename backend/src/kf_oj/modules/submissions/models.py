@@ -14,6 +14,7 @@ from sqlalchemy import (
     Index,
     String,
     UniqueConstraint,
+    false,
     func,
     text,
 )
@@ -38,6 +39,19 @@ class Submission(CreatedAt, Base):
         ForeignKeyConstraint(
             ["source_digest", "artifact_state"], ["artifacts.digest", "artifacts.state"]
         ),
+        ForeignKeyConstraint(
+            ["contest_key", "problem_version_id"],
+            ["contest_editor_problems.contest_key", "contest_editor_problems.version_id"],
+            name="fk_submissions_contest_problem",
+        ),
+        CheckConstraint("NOT upsolving OR contest_key IS NOT NULL", name="upsolving_contest"),
+        Index(
+            "ix_submissions_contest_history",
+            "contest_key",
+            "created_at",
+            "id",
+            postgresql_where=text("contest_key IS NOT NULL"),
+        ),
         Index("ix_submissions_account_history", "account_id", "created_at", "id"),
         Index("ix_submissions_problem_id", "problem_id"),
         Index(
@@ -58,6 +72,8 @@ class Submission(CreatedAt, Base):
     artifact_state: Mapped[str] = mapped_column(String(8), Computed("'ready'", persisted=True))
     idempotency_key: Mapped[UUID]
     request_digest: Mapped[str] = mapped_column(String(64))
+    contest_key: Mapped[str | None] = mapped_column(String(80))
+    upsolving: Mapped[bool] = mapped_column(server_default=false())
 
 
 class SelfTest(CreatedAt, Base):

@@ -24,6 +24,7 @@ class CreateSubmission(WireModel):
     problem_version_id: Identifier
     language: Language
     idempotency_key: Identifier
+    contest_key: Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,79}$")] | None = None
     source: Annotated[
         str, Field(strict=True, min_length=1, max_length=MAX_SOURCE_BYTES, repr=False)
     ]
@@ -45,6 +46,8 @@ class SubmissionCreated(WireModel):
     language: Language
     state: EvaluationState
     created_at: datetime
+    contest_key: str | None = None
+    upsolving: bool = False
 
 
 class QueueSubmissionRejudge(WireModel):

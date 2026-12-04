@@ -6,7 +6,7 @@ from datetime import UTC, datetime, time, timedelta
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import Date, and_, cast, func, null, select, tuple_, union_all
+from sqlalchemy import Date, and_, cast, false, func, null, select, tuple_, union_all
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
@@ -37,6 +37,7 @@ from kf_oj.contracts.submissions import (
 from kf_oj.infra.artifacts.models import Artifact
 from kf_oj.infra.artifacts.repository import ArtifactRepository
 from kf_oj.infra.artifacts.store import ArtifactError
+from kf_oj.modules.contests.public import hide_contest_result, uses_last_oi_score
 from kf_oj.modules.identity.public import Principal, submission_account_names
 from kf_oj.modules.problems.public import learning_version_labels, oi_scoring_versions
 from kf_oj.modules.submissions.models import CaseResult, Evaluation, JudgeAttempt, Submission
@@ -60,6 +61,14 @@ VERIFIED_RESULT = and_(
 VERIFIED_ACCEPTANCE = and_(VERIFIED_RESULT, Evaluation.verdict == Verdict.ACCEPTED)
 
 
+def verified_attempt():
+    return JudgeAttempt, and_(
+        JudgeAttempt.id == Evaluation.current_attempt_id,
+        JudgeAttempt.cleanup_complete.is_(True),
+        JudgeAttempt.report_digest == Evaluation.final_report_digest,
+    )
+
+
 def oi_submission_scores():
     scoring = oi_scoring_versions()
     points = scoring.c.case_points[CaseResult.position + 1]
@@ -68,18 +77,22 @@ def oi_submission_scores():
             Submission.account_id,
             Submission.problem_id,
             func.coalesce(func.sum(points), 0).label("points"),
+            uses_last_oi_score(Submission.contest_key).label("uses_last"),
+            func.row_number()
+            .over(
+                partition_by=(
+                    Submission.account_id,
+                    Submission.contest_key,
+                    Submission.problem_version_id,
+                ),
+                order_by=(Submission.created_at.desc(), Submission.id.desc()),
+            )
+            .label("contest_order"),
         )
         .select_from(Submission)
         .join(Evaluation, and_(Evaluation.submission_id == Submission.id, Evaluation.is_current))
         .join(scoring, scoring.c.id == Submission.problem_version_id)
-        .join(
-            JudgeAttempt,
-            and_(
-                JudgeAttempt.id == Evaluation.current_attempt_id,
-                JudgeAttempt.cleanup_complete.is_(True),
-                JudgeAttempt.report_digest == Evaluation.final_report_digest,
-            ),
-        )
+        .join(*verified_attempt())
         .outerjoin(
             CaseResult,
             and_(
@@ -88,20 +101,35 @@ def oi_submission_scores():
                 CaseResult.verdict == Verdict.ACCEPTED,
             ),
         )
-        .where(VERIFIED_RESULT)
-        .group_by(Submission.account_id, Submission.problem_id, Evaluation.id)
+        .where(
+            VERIFIED_RESULT,
+            ~Submission.upsolving,
+            ~hidden_result_at(datetime.now(UTC)),
+            (Submission.contest_key.is_(None))
+            | Evaluation.verdict.not_in(
+                (Verdict.COMPILATION_ERROR, Verdict.SYSTEM_ERROR, Verdict.CANCELLED)
+            ),
+        )
+        .group_by(Submission.id, Evaluation.id)
+    )
+
+
+def eligible_oi_scores(query):
+    submissions = query.subquery()
+    return (
+        select(submissions.c.account_id, submissions.c.problem_id, submissions.c.points)
+        .where(~submissions.c.uses_last | (submissions.c.contest_order == 1))
+        .subquery()
     )
 
 
 async def _oi_score(session, account_id: UUID, as_of: datetime) -> int | None:
-    submissions = (
-        oi_submission_scores()
-        .where(
+    submissions = eligible_oi_scores(
+        oi_submission_scores().where(
             Submission.account_id == account_id,
             Submission.created_at <= as_of,
             Evaluation.updated_at <= as_of,
         )
-        .subquery()
     )
     best = (
         select(func.max(submissions.c.points).label("points"))
@@ -118,7 +146,11 @@ async def catalog_counts(session, problem_ids: tuple[UUID, ...]) -> dict[UUID, C
     verdicts = tuple(
         verdict for verdict in Verdict if verdict not in (Verdict.CANCELLED, Verdict.SYSTEM_ERROR)
     )
-    trusted = and_(Evaluation.state == "finished", Evaluation.final_report_digest.is_not(None))
+    trusted = and_(
+        Evaluation.state == "finished",
+        Evaluation.final_report_digest.is_not(None),
+        ~hidden_result_at(datetime.now(UTC)),
+    )
     query = (
         select(
             Submission.problem_id,
@@ -165,8 +197,18 @@ def cursor_decode(value: str) -> tuple[datetime, UUID]:
         raise ValueError("invalid history cursor") from None
 
 
+def hidden_result_at(now: datetime):
+    return hide_contest_result(
+        Submission.contest_key, Submission.created_at, Submission.upsolving, now
+    )
+
+
+def hidden_for(principal: Principal):
+    return false() if principal.is_administrator else hidden_result_at(datetime.now(UTC))
+
+
 def summary(
-    submission: Submission, evaluation: Evaluation, submitter: str | None = None
+    submission: Submission, evaluation: Evaluation, submitter: str | None = None, *, hidden=False
 ) -> SubmissionSummary:
     terminal = evaluation.state in {"finished", "failed", "cancelled"}
     return SubmissionSummary(
@@ -175,12 +217,14 @@ def summary(
         evaluation_id=evaluation.id,
         problem_version_id=submission.problem_version_id,
         language=submission.language,
-        state=evaluation.state,
+        state="queued" if hidden else evaluation.state,
         created_at=submission.created_at,
-        updated_at=evaluation.updated_at,
-        attempts=evaluation.attempts_count,
-        verdict=evaluation.verdict if terminal else None,
-        failure_code=evaluation.failure_code,
+        contest_key=submission.contest_key,
+        upsolving=submission.upsolving,
+        updated_at=submission.created_at if hidden else evaluation.updated_at,
+        attempts=0 if hidden else evaluation.attempts_count,
+        verdict=evaluation.verdict if terminal and not hidden else None,
+        failure_code=None if hidden else evaluation.failure_code,
     )
 
 
@@ -237,16 +281,16 @@ class SubmissionQueries:
         if after is not None:
             query = query.where(tuple_(Submission.created_at, Submission.id) < cursor_decode(after))
         async with self.sessions() as session:
-            rows = (await session.execute(query)).all()
+            rows = (await session.execute(query.add_columns(hidden_for(principal)))).all()
             names = (
-                await submission_account_names(session, {s.account_id for s, _ in rows[:limit]})
+                await submission_account_names(session, {s.account_id for s, _, _ in rows[:limit]})
                 if site_wide and rows
                 else {}
             )
             problem_versions = {}
             if include_problem_versions and rows:
                 versions = learning_version_labels()
-                identifiers = {submission.problem_version_id for submission, _ in rows[:limit]}
+                identifiers = {submission.problem_version_id for submission, _, _ in rows[:limit]}
                 labels = await session.execute(
                     select(versions.c.id, versions.c.title, versions.c.available).where(
                         versions.c.id.in_(identifiers)
@@ -257,7 +301,10 @@ class SubmissionQueries:
                     for identifier, title, available in labels
                 }
         return SubmissionPage(
-            items=tuple(summary(s, e, names.get(s.account_id)) for s, e in rows[:limit]),
+            items=tuple(
+                summary(s, e, names.get(s.account_id), hidden=hidden)
+                for s, e, hidden in rows[:limit]
+            ),
             next_after=cursor_encode(rows[limit - 1][0]) if len(rows) > limit else None,
             problem_versions=problem_versions,
         )
@@ -280,6 +327,7 @@ class SubmissionQueries:
                 Submission.account_id == principal.account_id,
                 Submission.created_at >= datetime.combine(start, time.min, zone),
                 Submission.created_at <= now,
+                ~hidden_result_at(now),
             )
             .cte()
         )
@@ -331,7 +379,7 @@ class SubmissionQueries:
         if not principal.is_administrator:
             query = query.where(Submission.account_id == principal.account_id)
         async with self.sessions() as session:
-            row = (await session.execute(query)).one_or_none()
+            row = (await session.execute(query.add_columns(hidden_for(principal)))).one_or_none()
             if row is None:
                 raise SubmissionUnavailable("submission unavailable")
             owner = row[0].account_id
@@ -341,7 +389,7 @@ class SubmissionQueries:
                 if owned
                 else (await submission_account_names(session, {owner}))[owner]
             )
-            return self._project_detail(*row).model_copy(
+            return self._project_detail(row[0], row[1], hidden=row[2]).model_copy(
                 update={"owned": owned, "submitter": submitter}
             )
 
@@ -365,13 +413,13 @@ class SubmissionQueries:
                 history = history.where(
                     tuple_(Evaluation.created_at, Evaluation.id) < (cursor.created_at, cursor.id)
                 )
-            evaluations = list(
-                await session.scalars(
-                    history.order_by(Evaluation.created_at.desc(), Evaluation.id.desc()).limit(
-                        limit + 1
-                    )
+            evaluations = (
+                await session.execute(
+                    history.add_columns(hidden_for(principal))
+                    .order_by(Evaluation.created_at.desc(), Evaluation.id.desc())
+                    .limit(limit + 1)
                 )
-            )
+            ).all()
         if not evaluations and after is None:
             raise SubmissionUnavailable("submission evaluation unavailable")
         return SubmissionEvaluationPage(
@@ -379,13 +427,15 @@ class SubmissionQueries:
                 SubmissionEvaluationRevision(
                     evaluation_id=e.id,
                     created_at=e.created_at,
-                    state=e.state,
-                    verdict=e.verdict if e.state in {"finished", "failed", "cancelled"} else None,
+                    state="queued" if hidden else e.state,
+                    verdict=e.verdict
+                    if not hidden and e.state in {"finished", "failed", "cancelled"}
+                    else None,
                     is_current=e.is_current,
                 )
-                for e in evaluations[:limit]
+                for e, hidden in evaluations[:limit]
             ),
-            next_after=evaluations[limit - 1].id if len(evaluations) > limit else None,
+            next_after=evaluations[limit - 1][0].id if len(evaluations) > limit else None,
         )
 
     async def problem_status(
@@ -402,12 +452,12 @@ class SubmissionQueries:
         )
         solved = (
             history.with_only_columns(Submission.id)
-            .where(VERIFIED_ACCEPTANCE)
+            .where(VERIFIED_ACCEPTANCE, ~hidden_for(principal))
             .correlate(None)
             .exists()
         )
         latest = (
-            history.add_columns(solved)
+            history.add_columns(solved, hidden_for(principal))
             .order_by(Submission.created_at.desc(), Submission.id.desc())
             .limit(1)
         )
@@ -415,13 +465,21 @@ class SubmissionQueries:
             row = (await session.execute(latest)).one_or_none()
         if row is None:
             return ProblemSubmissionStatus(solved=False, latest=None)
-        submission, evaluation, passed = row
-        return ProblemSubmissionStatus(solved=passed, latest=summary(submission, evaluation))
+        submission, evaluation, passed, hidden = row
+        return ProblemSubmissionStatus(
+            solved=passed, latest=summary(submission, evaluation, hidden=hidden)
+        )
 
     @staticmethod
-    def _project_detail(submission: Submission, evaluation: Evaluation) -> SubmissionDetail:
+    def _project_detail(
+        submission: Submission, evaluation: Evaluation, *, hidden=False
+    ) -> SubmissionDetail:
         result = None
-        if evaluation.state in {"finished", "failed", "cancelled"} and evaluation.final_report:
+        if (
+            not hidden
+            and evaluation.state in {"finished", "failed", "cancelled"}
+            and evaluation.final_report
+        ):
             # A single joined snapshot, strict validation and explicit projection prevent leaking
             # internal bindings, artifacts, hidden case identifiers or partial attempt reports.
             report = decode_report(
@@ -445,7 +503,9 @@ class SubmissionQueries:
                     for i, c in enumerate(report.cases)
                 ),
             )
-        return SubmissionDetail(**summary(submission, evaluation).model_dump(), result=result)
+        return SubmissionDetail(
+            **summary(submission, evaluation, hidden=hidden).model_dump(), result=result
+        )
 
     async def compare(
         self, principal: Principal, submission_id: UUID, other_id: UUID
@@ -453,13 +513,21 @@ class SubmissionQueries:
         if submission_id == other_id:
             raise SubmissionUnavailable("submission comparison unavailable")
         async with self.sessions() as session:
-            left = (await session.execute(self.owned(principal, submission_id))).one_or_none()
-            right = (await session.execute(self.owned(principal, other_id))).one_or_none()
+            left = (
+                await session.execute(
+                    self.owned(principal, submission_id).add_columns(hidden_for(principal))
+                )
+            ).one_or_none()
+            right = (
+                await session.execute(
+                    self.owned(principal, other_id).add_columns(hidden_for(principal))
+                )
+            ).one_or_none()
             if left is None or right is None or left[0].problem_id != right[0].problem_id:
                 raise SubmissionUnavailable("submission comparison unavailable")
             return SubmissionComparison(
-                left=self._project_detail(*left),
-                right=self._project_detail(*right),
+                left=self._project_detail(left[0], left[1], hidden=left[2]),
+                right=self._project_detail(right[0], right[1], hidden=right[2]),
                 left_source=(await self._read_source(session, left[0])).decode("utf-8"),
                 right_source=(await self._read_source(session, right[0])).decode("utf-8"),
                 same_version=left[0].problem_version_id == right[0].problem_version_id,

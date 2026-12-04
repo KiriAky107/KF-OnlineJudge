@@ -98,11 +98,11 @@ class JudgingVersion:
 
 class ProblemPort(Protocol):
     async def for_self_test(
-        self, session, version_id: UUID, *, accepted=False, account_id=None
+        self, session, version_id: UUID, *, accepted=False, account_id=None, contest=False
     ) -> JudgingVersion: ...
 
     async def for_submission(
-        self, session, version_id: UUID, *, account_id=None
+        self, session, version_id: UUID, *, account_id=None, contest=False
     ) -> JudgingVersion: ...
 
     async def for_accepted_execution(self, session, version_id: UUID) -> JudgingVersion:

@@ -4,7 +4,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 
 from kf_oj.api.admin_dependencies import administrator_writer
-from kf_oj.api.dependencies import current_principal, unsafe_principal
+from kf_oj.api.dependencies import contest_client_ip, current_principal, unsafe_principal
 from kf_oj.api.submission_errors import admission_http_error
 from kf_oj.contracts.judging import MAX_SOURCE_BYTES
 from kf_oj.contracts.judging_v2 import Language
@@ -24,6 +24,7 @@ from kf_oj.contracts.submissions import (
     SubmissionSource,
 )
 from kf_oj.infra.artifacts.store import ArtifactError
+from kf_oj.modules.contests.public import ContestAccessDenied
 from kf_oj.modules.identity.public import AdministrationDenied, Principal
 from kf_oj.modules.submissions.public import (
     AdmissionUnavailable,
@@ -68,7 +69,12 @@ async def rejudge(
         raise HTTPException(422, "submission outside admission policy") from None
 
 
-@router.post("", status_code=201, response_model=SubmissionCreated)
+@router.post(
+    "",
+    status_code=201,
+    responses={403: {"description": "Contest access denied (including contest_ip_not_allowed)"}},
+    response_model=SubmissionCreated,
+)
 async def create(
     body: CreateSubmission,
     request: Request,
@@ -81,7 +87,9 @@ async def create(
     if service is None:
         raise HTTPException(503, "no ready judge worker")
     try:
-        result = await service.create(principal, body)
+        result = await service.create(principal, body, client_ip=contest_client_ip(request))
+    except ContestAccessDenied as error:
+        raise HTTPException(403, str(error)) from None
     except IdempotencyConflict:
         raise HTTPException(409, "idempotency request conflict") from None
     except SubmissionBusy as error:

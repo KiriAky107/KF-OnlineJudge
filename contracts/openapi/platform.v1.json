@@ -2202,6 +2202,57 @@
         "title": "ContestAgentAccess",
         "type": "object"
       },
+      "ContestCaseResult": {
+        "additionalProperties": false,
+        "properties": {
+          "cpu_time_us": {
+            "anyOf": [
+              {
+                "maximum": 9.223372036854776e+18,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cpu Time Us"
+          },
+          "memory_peak_bytes": {
+            "anyOf": [
+              {
+                "maximum": 9.223372036854776e+18,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memory Peak Bytes"
+          },
+          "points": {
+            "title": "Points",
+            "type": "integer"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "verdict": {
+            "$ref": "#/components/schemas/Verdict"
+          }
+        },
+        "required": [
+          "position",
+          "verdict",
+          "cpu_time_us",
+          "memory_peak_bytes",
+          "points"
+        ],
+        "title": "ContestCaseResult",
+        "type": "object"
+      },
       "ContestEditorPolicy": {
         "additionalProperties": false,
         "properties": {
@@ -2210,9 +2261,57 @@
             "title": "Agent Disabled",
             "type": "boolean"
           },
+          "allow_upsolving": {
+            "description": "New contests default to true.",
+            "title": "Allow Upsolving",
+            "type": "boolean"
+          },
+          "allowed_ip_cidrs": {
+            "description": "New contests default to [].",
+            "items": {
+              "type": "string"
+            },
+            "title": "Allowed Ip Cidrs",
+            "type": "array"
+          },
           "discussion_disabled": {
             "default": true,
             "title": "Discussion Disabled",
+            "type": "boolean"
+          },
+          "format": {
+            "description": "New contests default to \"acm\".",
+            "enum": [
+              "acm",
+              "oi"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "freeze_minutes": {
+            "description": "New contests default to 0.",
+            "maximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "Freeze Minutes",
+            "type": "integer"
+          },
+          "is_rated": {
+            "description": "New contests default to false.",
+            "title": "Is Rated",
+            "type": "boolean"
+          },
+          "oi_scoring_mode": {
+            "description": "New contests default to \"best\".",
+            "enum": [
+              "best",
+              "last"
+            ],
+            "title": "Oi Scoring Mode",
+            "type": "string"
+          },
+          "public_standings": {
+            "description": "New contests default to true.",
+            "title": "Public Standings",
             "type": "boolean"
           },
           "semantic_completion_enabled": {
@@ -2243,6 +2342,16 @@
             "title": "Label",
             "type": "string"
           },
+          "status": {
+            "default": "unsolved",
+            "enum": [
+              "unsolved",
+              "solved",
+              "upsolved"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -2269,9 +2378,57 @@
             "title": "Agent Disabled",
             "type": "boolean"
           },
+          "allow_upsolving": {
+            "description": "New contests default to true.",
+            "title": "Allow Upsolving",
+            "type": "boolean"
+          },
+          "allowed_ip_cidrs": {
+            "description": "New contests default to [].",
+            "items": {
+              "type": "string"
+            },
+            "title": "Allowed Ip Cidrs",
+            "type": "array"
+          },
           "discussion_disabled": {
             "default": true,
             "title": "Discussion Disabled",
+            "type": "boolean"
+          },
+          "format": {
+            "description": "New contests default to \"acm\".",
+            "enum": [
+              "acm",
+              "oi"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "freeze_minutes": {
+            "description": "New contests default to 0.",
+            "maximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "Freeze Minutes",
+            "type": "integer"
+          },
+          "is_rated": {
+            "description": "New contests default to false.",
+            "title": "Is Rated",
+            "type": "boolean"
+          },
+          "oi_scoring_mode": {
+            "description": "New contests default to \"best\".",
+            "enum": [
+              "best",
+              "last"
+            ],
+            "title": "Oi Scoring Mode",
+            "type": "string"
+          },
+          "public_standings": {
+            "description": "New contests default to true.",
+            "title": "Public Standings",
             "type": "boolean"
           },
           "semantic_completion_enabled": {
@@ -2304,6 +2461,88 @@
           "titles"
         ],
         "title": "ContestPolicyDetail",
+        "type": "object"
+      },
+      "ContestProblemCell": {
+        "additionalProperties": false,
+        "properties": {
+          "attempts": {
+            "title": "Attempts",
+            "type": "integer"
+          },
+          "first_blood": {
+            "title": "First Blood",
+            "type": "boolean"
+          },
+          "frozen": {
+            "title": "Frozen",
+            "type": "boolean"
+          },
+          "penalty_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Penalty Minutes"
+          },
+          "pending": {
+            "title": "Pending",
+            "type": "integer"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "solved": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Solved"
+          },
+          "verdict": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Verdict"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "version_id": {
+            "format": "uuid",
+            "title": "Version Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version_id",
+          "solved",
+          "attempts",
+          "pending",
+          "frozen",
+          "first_blood",
+          "penalty_minutes",
+          "score",
+          "verdict"
+        ],
+        "title": "ContestProblemCell",
         "type": "object"
       },
       "ContestRating": {
@@ -2366,6 +2605,56 @@
         "title": "ContestRegistration",
         "type": "object"
       },
+      "ContestResolver": {
+        "additionalProperties": false,
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/ContestReveal"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "initial": {
+            "$ref": "#/components/schemas/ContestStandings"
+          }
+        },
+        "required": [
+          "initial",
+          "events"
+        ],
+        "title": "ContestResolver",
+        "type": "object"
+      },
+      "ContestReveal": {
+        "additionalProperties": false,
+        "properties": {
+          "from_position": {
+            "title": "From Position",
+            "type": "integer"
+          },
+          "row": {
+            "$ref": "#/components/schemas/ContestStandingRow"
+          },
+          "to_position": {
+            "title": "To Position",
+            "type": "integer"
+          },
+          "version_id": {
+            "format": "uuid",
+            "title": "Version Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from_position",
+          "to_position",
+          "version_id",
+          "row"
+        ],
+        "title": "ContestReveal",
+        "type": "object"
+      },
       "ContestSchedule": {
         "additionalProperties": false,
         "properties": {
@@ -2374,8 +2663,22 @@
             "title": "Agent Disabled",
             "type": "boolean"
           },
+          "allow_upsolving": {
+            "description": "New contests default to true.",
+            "title": "Allow Upsolving",
+            "type": "boolean"
+          },
+          "allowed_ip_cidrs": {
+            "description": "New contests default to [].",
+            "items": {
+              "type": "string"
+            },
+            "title": "Allowed Ip Cidrs",
+            "type": "array"
+          },
           "contest_format": {
             "default": "ACM",
+            "deprecated": true,
             "enum": [
               "ACM",
               "OI"
@@ -2393,10 +2696,45 @@
             "title": "Ends At",
             "type": "string"
           },
+          "format": {
+            "description": "New contests default to \"acm\".",
+            "enum": [
+              "acm",
+              "oi"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "freeze_minutes": {
+            "description": "New contests default to 0.",
+            "maximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "Freeze Minutes",
+            "type": "integer"
+          },
+          "is_rated": {
+            "description": "New contests default to false.",
+            "title": "Is Rated",
+            "type": "boolean"
+          },
           "key": {
             "pattern": "^[a-z0-9][a-z0-9_-]{0,79}$",
             "title": "Key",
             "type": "string"
+          },
+          "oi_scoring_mode": {
+            "description": "New contests default to \"best\".",
+            "enum": [
+              "best",
+              "last"
+            ],
+            "title": "Oi Scoring Mode",
+            "type": "string"
+          },
+          "public_standings": {
+            "description": "New contests default to true.",
+            "title": "Public Standings",
+            "type": "boolean"
           },
           "semantic_completion_enabled": {
             "default": true,
@@ -2413,6 +2751,18 @@
             "minLength": 1,
             "title": "Title",
             "type": "string"
+          },
+          "unfrozen_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unfrozen At"
           }
         },
         "required": [
@@ -2458,6 +2808,316 @@
           "participants"
         ],
         "title": "ContestSettlement",
+        "type": "object"
+      },
+      "ContestStandingRow": {
+        "additionalProperties": false,
+        "properties": {
+          "account_id": {
+            "format": "uuid",
+            "title": "Account Id",
+            "type": "string"
+          },
+          "cells": {
+            "items": {
+              "$ref": "#/components/schemas/ContestProblemCell"
+            },
+            "title": "Cells",
+            "type": "array"
+          },
+          "penalty_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Penalty Minutes"
+          },
+          "rank": {
+            "title": "Rank",
+            "type": "integer"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "solved": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Solved"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "account_id",
+          "username",
+          "rank",
+          "solved",
+          "penalty_minutes",
+          "score",
+          "cells"
+        ],
+        "title": "ContestStandingRow",
+        "type": "object"
+      },
+      "ContestStandings": {
+        "additionalProperties": false,
+        "properties": {
+          "format": {
+            "enum": [
+              "acm",
+              "oi"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "freeze_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Freeze At"
+          },
+          "frozen": {
+            "title": "Frozen",
+            "type": "boolean"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/ContestStandingRow"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "version_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Version Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "format",
+          "frozen",
+          "freeze_at",
+          "version_ids",
+          "rows"
+        ],
+        "title": "ContestStandings",
+        "type": "object"
+      },
+      "ContestSubmission": {
+        "additionalProperties": false,
+        "properties": {
+          "attempts": {
+            "title": "Attempts",
+            "type": "integer"
+          },
+          "cases": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ContestCaseResult"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cases"
+          },
+          "contest_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contest Key"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "evaluation_id": {
+            "format": "uuid",
+            "title": "Evaluation Id",
+            "type": "string"
+          },
+          "failure_code": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FailureCode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "language": {
+            "$ref": "#/components/schemas/kf_oj__contracts__judging_v2__Language"
+          },
+          "problem_version_id": {
+            "format": "uuid",
+            "title": "Problem Version Id",
+            "type": "string"
+          },
+          "result_hidden": {
+            "title": "Result Hidden",
+            "type": "boolean"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "state": {
+            "enum": [
+              "queued",
+              "claimed",
+              "compiling",
+              "running",
+              "cancelling",
+              "finished",
+              "cancelled",
+              "failed"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "submission_id": {
+            "format": "uuid",
+            "title": "Submission Id",
+            "type": "string"
+          },
+          "submitter": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submitter"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "upsolving": {
+            "default": false,
+            "title": "Upsolving",
+            "type": "boolean"
+          },
+          "verdict": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Verdict"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "submission_id",
+          "evaluation_id",
+          "problem_version_id",
+          "language",
+          "state",
+          "created_at",
+          "updated_at",
+          "attempts",
+          "verdict",
+          "failure_code",
+          "score",
+          "cases",
+          "result_hidden"
+        ],
+        "title": "ContestSubmission",
+        "type": "object"
+      },
+      "ContestSubmissionPage": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ContestSubmission"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next After"
+          }
+        },
+        "required": [
+          "items",
+          "next_after"
+        ],
+        "title": "ContestSubmissionPage",
+        "type": "object"
+      },
+      "ContestUnfreeze": {
+        "additionalProperties": false,
+        "properties": {
+          "unfrozen_at": {
+            "format": "date-time",
+            "title": "Unfrozen At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "unfrozen_at"
+        ],
+        "title": "ContestUnfreeze",
         "type": "object"
       },
       "ConversationMessage": {
@@ -2778,6 +3438,18 @@
       "CreateSelfTest": {
         "additionalProperties": false,
         "properties": {
+          "contest_key": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z0-9][a-z0-9_-]{0,79}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contest Key"
+          },
           "diagnostic_request_id": {
             "anyOf": [
               {
@@ -2894,6 +3566,18 @@
       "CreateSubmission": {
         "additionalProperties": false,
         "properties": {
+          "contest_key": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z0-9][a-z0-9_-]{0,79}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contest Key"
+          },
           "idempotency_key": {
             "format": "uuid",
             "title": "Idempotency Key",
@@ -8921,8 +9605,22 @@
             "title": "Agent Disabled",
             "type": "boolean"
           },
+          "allow_upsolving": {
+            "description": "New contests default to true.",
+            "title": "Allow Upsolving",
+            "type": "boolean"
+          },
+          "allowed_ip_cidrs": {
+            "description": "New contests default to [].",
+            "items": {
+              "type": "string"
+            },
+            "title": "Allowed Ip Cidrs",
+            "type": "array"
+          },
           "contest_format": {
             "default": "ACM",
+            "deprecated": true,
             "enum": [
               "ACM",
               "OI"
@@ -8940,10 +9638,45 @@
             "title": "Ends At",
             "type": "string"
           },
+          "format": {
+            "description": "New contests default to \"acm\".",
+            "enum": [
+              "acm",
+              "oi"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "freeze_minutes": {
+            "description": "New contests default to 0.",
+            "maximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "Freeze Minutes",
+            "type": "integer"
+          },
+          "is_rated": {
+            "description": "New contests default to false.",
+            "title": "Is Rated",
+            "type": "boolean"
+          },
           "key": {
             "pattern": "^[a-z0-9][a-z0-9_-]{0,79}$",
             "title": "Key",
             "type": "string"
+          },
+          "oi_scoring_mode": {
+            "description": "New contests default to \"best\".",
+            "enum": [
+              "best",
+              "last"
+            ],
+            "title": "Oi Scoring Mode",
+            "type": "string"
+          },
+          "public_standings": {
+            "description": "New contests default to true.",
+            "title": "Public Standings",
+            "type": "boolean"
           },
           "semantic_completion_enabled": {
             "default": true,
@@ -10202,13 +10935,20 @@
             "type": "string"
           },
           "standings": {
-            "items": {
-              "$ref": "#/components/schemas/Standing"
-            },
-            "maxItems": 512,
-            "minItems": 2,
-            "title": "Standings",
-            "type": "array"
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/Standing"
+                },
+                "maxItems": 512,
+                "minItems": 2,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Standings"
           },
           "title": {
             "maxLength": 120,
@@ -10220,8 +10960,7 @@
         "required": [
           "key",
           "title",
-          "ended_at",
-          "standings"
+          "ended_at"
         ],
         "title": "SettleContest",
         "type": "object"
@@ -11578,6 +12317,17 @@
       "SubmissionCreated": {
         "additionalProperties": false,
         "properties": {
+          "contest_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contest Key"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -11614,6 +12364,11 @@
             "format": "uuid",
             "title": "Submission Id",
             "type": "string"
+          },
+          "upsolving": {
+            "default": false,
+            "title": "Upsolving",
+            "type": "boolean"
           }
         },
         "required": [
@@ -11633,6 +12388,17 @@
           "attempts": {
             "title": "Attempts",
             "type": "integer"
+          },
+          "contest_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contest Key"
           },
           "created_at": {
             "format": "date-time",
@@ -11711,6 +12477,11 @@
             "format": "date-time",
             "title": "Updated At",
             "type": "string"
+          },
+          "upsolving": {
+            "default": false,
+            "title": "Upsolving",
+            "type": "boolean"
           },
           "verdict": {
             "anyOf": [
@@ -12165,6 +12936,17 @@
             "title": "Attempts",
             "type": "integer"
           },
+          "contest_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contest Key"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -12227,6 +13009,11 @@
             "format": "date-time",
             "title": "Updated At",
             "type": "string"
+          },
+          "upsolving": {
+            "default": false,
+            "title": "Upsolving",
+            "type": "boolean"
           },
           "verdict": {
             "anyOf": [
@@ -17647,6 +18434,9 @@
             },
             "description": "Successful Response"
           },
+          "403": {
+            "description": "Access denied. A restricted network returns contest_ip_not_allowed."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -17729,6 +18519,9 @@
             },
             "description": "Successful Response"
           },
+          "403": {
+            "description": "Access denied. A restricted network returns contest_ip_not_allowed."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -17741,6 +18534,233 @@
           }
         },
         "summary": "Confirm",
+        "tags": [
+          "contest-schedule"
+        ]
+      }
+    },
+    "/api/v1/contests/{key}/resolver": {
+      "get": {
+        "operationId": "resolver_api_v1_contests__key__resolver_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContestResolver"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "Access denied. A restricted network returns contest_ip_not_allowed."
+          },
+          "409": {
+            "description": "Contest must be ended and frozen."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Resolver",
+        "tags": [
+          "contest-schedule"
+        ]
+      }
+    },
+    "/api/v1/contests/{key}/standings": {
+      "get": {
+        "operationId": "standings_api_v1_contests__key__standings_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Reveal the real-time board (administrator only).",
+            "in": "query",
+            "name": "live",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Reveal the real-time board (administrator only).",
+              "title": "Live",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContestStandings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "Access denied. A restricted network returns contest_ip_not_allowed."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Standings",
+        "tags": [
+          "contest-schedule"
+        ]
+      }
+    },
+    "/api/v1/contests/{key}/submissions": {
+      "get": {
+        "operationId": "submissions_api_v1_contests__key__submissions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "After"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContestSubmissionPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "Access denied. A restricted network returns contest_ip_not_allowed."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Submissions",
+        "tags": [
+          "contest-schedule"
+        ]
+      }
+    },
+    "/api/v1/contests/{key}/unfreeze": {
+      "post": {
+        "operationId": "unfreeze_api_v1_contests__key__unfreeze_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContestUnfreeze"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "Administrator required."
+          },
+          "409": {
+            "description": "Contest is not frozen."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Unfreeze",
         "tags": [
           "contest-schedule"
         ]
@@ -21973,6 +22993,9 @@
             },
             "description": "Successful Response"
           },
+          "403": {
+            "description": "Contest access denied (including contest_ip_not_allowed)"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -22169,6 +23192,9 @@
               }
             },
             "description": "Successful Response"
+          },
+          "403": {
+            "description": "Contest access denied (including contest_ip_not_allowed)"
           },
           "422": {
             "content": {

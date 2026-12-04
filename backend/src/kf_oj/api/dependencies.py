@@ -1,3 +1,4 @@
+from ipaddress import ip_address
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, Request
@@ -57,3 +58,16 @@ async def optional_principal(request: Request) -> Principal | None:
         except AuthenticationFailed:
             pass
     return None
+
+
+def contest_client_ip(request: Request) -> str | None:
+    if request.client is None:
+        return None
+    try:
+        peer = ip_address(request.client.host)
+        if peer in request.app.state.settings.contest_trusted_proxies:
+            forwarded = request.headers.getlist("x-forwarded-for")
+            return str(ip_address(forwarded[0])) if len(forwarded) == 1 else None
+        return str(peer)
+    except ValueError:
+        return None

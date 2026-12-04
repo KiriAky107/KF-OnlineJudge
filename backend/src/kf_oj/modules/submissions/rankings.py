@@ -1,4 +1,4 @@
-from datetime import datetime, time, timedelta
+from datetime import UTC, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import Date, and_, cast, func, null, select
@@ -10,7 +10,13 @@ from kf_oj.modules.identity.public import account_count, enabled_account_ids, pu
 from kf_oj.modules.problems.public import public_problem_count, public_version_titles
 
 from .models import Evaluation, Submission
-from .queries import VERIFIED_ACCEPTANCE, VERIFIED_RESULT, oi_submission_scores
+from .queries import (
+    VERIFIED_ACCEPTANCE,
+    VERIFIED_RESULT,
+    eligible_oi_scores,
+    hidden_result_at,
+    oi_submission_scores,
+)
 
 
 def _public_practice(*columns):
@@ -27,10 +33,8 @@ def _public_practice(*columns):
 
 def _public_oi_totals():
     versions = public_version_titles().subquery()
-    submissions = (
-        oi_submission_scores()
-        .join(versions, versions.c.id == Submission.problem_version_id)
-        .subquery()
+    submissions = eligible_oi_scores(
+        oi_submission_scores().join(versions, versions.c.id == Submission.problem_version_id)
     )
     best = (
         select(submissions.c.account_id, func.max(submissions.c.points).label("points"))
@@ -62,6 +66,7 @@ class PracticeStatistics:
             )
             .where(
                 VERIFIED_RESULT,
+                ~hidden_result_at(datetime.now(UTC)),
                 Evaluation.verdict.not_in((Verdict.CANCELLED, Verdict.SYSTEM_ERROR)),
             )
             .group_by(Submission.account_id)
@@ -120,7 +125,7 @@ class PracticeStatistics:
                 account_count(),
                 public_problem_count(),
                 func.count(Submission.id),
-                func.count().filter(VERIFIED_ACCEPTANCE),
+                func.count().filter(VERIFIED_ACCEPTANCE, ~hidden_result_at(datetime.now(UTC))),
             )
             .select_from(Submission)
             .outerjoin(
@@ -145,7 +150,11 @@ class PracticeStatistics:
         start = now.date() - timedelta(days=6)
         day = cast(func.timezone(zone.key, Submission.created_at), Date)
         query = (
-            _public_practice(day, func.count(), func.count().filter(VERIFIED_ACCEPTANCE))
+            _public_practice(
+                day,
+                func.count(),
+                func.count().filter(VERIFIED_ACCEPTANCE, ~hidden_result_at(datetime.now(UTC))),
+            )
             .where(
                 Submission.account_id.in_(enabled_account_ids()),
                 Submission.created_at.between(datetime.combine(start, time.min, zone), now),

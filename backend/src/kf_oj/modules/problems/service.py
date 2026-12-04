@@ -262,11 +262,13 @@ class ProblemService:
             ),
         )
 
-    async def for_submission(self, session, version_id: UUID, *, account_id=None) -> JudgingVersion:
+    async def for_submission(
+        self, session, version_id: UUID, *, account_id=None, contest=False
+    ) -> JudgingVersion:
         if self.artifacts is None:
             raise ProblemUnavailable("artifact service unavailable")
         row = await repository.public_version(
-            session, version_id, admission=True, account_id=account_id
+            session, version_id, admission=True, account_id=account_id, contest=contest
         )
         return await self._judging_version(session, row)
 
@@ -276,12 +278,14 @@ class ProblemService:
         row = await repository.published_version(session, version_id)
         return await self._judging_version(session, row)
 
-    async def for_self_test(self, session, version_id: UUID, *, accepted=False, account_id=None):
+    async def for_self_test(
+        self, session, version_id: UUID, *, accepted=False, account_id=None, contest=False
+    ):
         row = (
             await repository.published_version(session, version_id)
             if accepted
             else await repository.public_version(
-                session, version_id, admission=True, account_id=account_id
+                session, version_id, admission=True, account_id=account_id, contest=contest
             )
         )
         return await self._judging_version(session, row, include_cases=False)

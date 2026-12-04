@@ -5,9 +5,16 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
-from kf_oj.contracts.contests import ContestRating, ContestSettlement, RatingChange, SettleContest
-from kf_oj.modules.contests.models import ContestRatingChange, RatedContest
+from kf_oj.contracts.contests import (
+    ContestRating,
+    ContestSettlement,
+    RatingChange,
+    SettleContest,
+    Standing,
+)
+from kf_oj.modules.contests.models import ContestRatingChange, RatedContest, ScheduledContest
 from kf_oj.modules.contests.rating import INITIAL_RATING, PROMOTIONS, rating_deltas
+from kf_oj.modules.contests.standings import Board
 from kf_oj.modules.identity.public import ContestAdministrationPort, Principal
 
 
@@ -31,29 +38,56 @@ class ContestRatings:
         self.authority = authority
 
     async def settle(self, principal: Principal, body: SettleContest) -> ContestSettlement:
-        ordered = tuple(sorted(body.standings, key=lambda row: (row.rank, row.username)))
-        normalized = body.model_copy(
-            update={
-                "title": body.title.strip(),
-                "ended_at": body.ended_at.astimezone(UTC),
-                "standings": ordered,
-            }
-        )
-        digest = sha256(normalized.model_dump_json().encode()).hexdigest()
         async with self.sessions.begin() as db:
             await self.authority.require_administrator(db, principal)
             # One settlement order across all API processes.
             await db.execute(select(func.pg_advisory_xact_lock(0x4B465243)))
+            scheduled = await db.get(ScheduledContest, body.key, with_for_update=True)
             existing = await db.get(RatedContest, body.key)
+            now = datetime.now(UTC)
+            if scheduled is not None:
+                if existing is not None:
+                    return settlement(existing)
+                if not scheduled.is_rated:
+                    raise SettlementConflict("contest_not_rated")
+                if scheduled.ends_at > now:
+                    raise ValueError("contest has not ended")
+                board = await Board.load(db, scheduled, now)
+                entrants = {account for account, _ in board.cells}
+                if any(s.pending for submissions in board.cells.values() for s in submissions):
+                    raise SettlementConflict("official evaluations are pending")
+                projected = {account: board.row(account) for account in entrants}
+                rows = tuple(Board.rank(projected))
+                if not 2 <= len(rows) <= 512:
+                    raise ValueError("rating requires 2 to 512 official contestants")
+                normalized = SettleContest(
+                    key=body.key,
+                    title=scheduled.title,
+                    ended_at=scheduled.ends_at,
+                    standings=tuple(Standing(username=row.username, rank=row.rank) for row in rows),
+                )
+            else:
+                if body.standings is None:
+                    raise ValueError("imported contests require standings")
+                normalized = body
+
+            ordered = tuple(sorted(normalized.standings, key=lambda row: (row.rank, row.username)))
+            normalized = normalized.model_copy(
+                update={
+                    "title": normalized.title.strip(),
+                    "ended_at": normalized.ended_at.astimezone(UTC),
+                    "standings": ordered,
+                }
+            )
+            digest = sha256(normalized.model_dump_json().encode()).hexdigest()
             if existing is not None:
                 if existing.payload_digest != digest:
                     raise SettlementConflict("contest already settled with different standings")
                 return settlement(existing)
-            now = datetime.now(UTC)
-            if body.ended_at > now:
+            if normalized.ended_at > now:
                 raise ValueError("contest has not ended")
             latest = await db.scalar(select(func.max(RatedContest.ended_at)))
-            if latest is not None and body.ended_at < latest:
+            if latest is not None and normalized.ended_at < latest:
                 raise SettlementConflict("settle older contests before newer contests")
             usernames = tuple(row.username for row in ordered)
             ids = await self.authority.contest_account_ids(db, usernames)
@@ -74,7 +108,7 @@ class ContestRatings:
             contest = RatedContest(
                 key=body.key,
                 title=normalized.title,
-                ended_at=body.ended_at,
+                ended_at=normalized.ended_at,
                 settled_at=now,
                 settled_by=principal.account_id,
                 payload_digest=digest,
@@ -110,7 +144,7 @@ class ContestRatings:
         async with self.sessions() as db:
             entries = (
                 await db.execute(
-                    select(ContestRatingChange, RatedContest, total, peak)
+                    select(ContestRatingChange, RatedContest, ScheduledContest, total, peak)
                     .join(RatedContest, RatedContest.key == ContestRatingChange.contest_key)
                     .where(scope)
                     .order_by(ContestRatingChange.round_number.desc())

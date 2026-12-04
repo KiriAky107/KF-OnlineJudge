@@ -1,7 +1,18 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, String, UniqueConstraint, true
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    String,
+    Text,
+    UniqueConstraint,
+    false,
+    true,
+)
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column
 
 from kf_oj.infra.db.base import Base
@@ -36,16 +47,30 @@ class ScheduledContest(Base):
     __tablename__ = "scheduled_contests"
     __table_args__ = (
         CheckConstraint("starts_at < ends_at", name="scheduled_contest_ordered_window"),
+        CheckConstraint("format IN ('acm','oi')", name="format"),
+        CheckConstraint("oi_scoring_mode IN ('best','last')", name="oi_scoring_mode"),
+        CheckConstraint("freeze_minutes >= 0", name="freeze_minutes"),
     )
 
     key: Mapped[str] = mapped_column(String(80), primary_key=True)
     title: Mapped[str] = mapped_column(String(120))
     starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    contest_format: Mapped[str] = mapped_column(String(3), server_default="ACM")
+    format: Mapped[str] = mapped_column(String(3), server_default="acm")
+    is_rated: Mapped[bool] = mapped_column(server_default=false())
+    oi_scoring_mode: Mapped[str] = mapped_column(String(4), server_default="best")
+    freeze_minutes: Mapped[int] = mapped_column(server_default="0")
+    unfrozen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    public_standings: Mapped[bool] = mapped_column(server_default=true())
+    allow_upsolving: Mapped[bool] = mapped_column(server_default=true())
+    allowed_ip_cidrs: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default="{}")
     agent_disabled: Mapped[bool] = mapped_column(server_default=true())
     discussion_disabled: Mapped[bool] = mapped_column(server_default=true())
     semantic_completion_enabled: Mapped[bool] = mapped_column(server_default=true())
+
+    @property
+    def contest_format(self) -> str:
+        return self.format.upper()
 
 
 class ContestEditorProblem(Base):
@@ -63,6 +88,7 @@ class ContestEditorProblem(Base):
 
 class ContestEntrant(Base):
     __tablename__ = "contest_entrants"
+    __table_args__ = (Index("ix_contest_entrants_contest", "contest_key"),)
 
     account_id: Mapped[UUID] = mapped_column(ForeignKey("accounts.id"), primary_key=True)
     contest_key: Mapped[str] = mapped_column(ForeignKey("scheduled_contests.key"), primary_key=True)

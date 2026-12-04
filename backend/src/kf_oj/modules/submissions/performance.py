@@ -22,6 +22,7 @@ from kf_oj.contracts.submission_performance import (
 from kf_oj.modules.identity.public import Principal
 from kf_oj.modules.submissions.models import Evaluation, EvaluationPerformance, Submission
 from kf_oj.modules.submissions.public import SubmissionUnavailable
+from kf_oj.modules.submissions.queries import hidden_for
 
 CACHE_TTL_SECONDS = 30
 CACHE_CAPACITY = 128
@@ -114,6 +115,7 @@ class SubmissionPerformanceQueries:
                                 principal.is_administrator
                                 or Submission.account_id == principal.account_id,
                                 Evaluation.is_current,
+                                ~hidden_for(principal),
                             )
                         )
                     ).one_or_none()

@@ -1256,6 +1256,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/contests/{key}/resolver": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Resolver */
+        get: operations["resolver_api_v1_contests__key__resolver_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/contests/{key}/standings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Standings */
+        get: operations["standings_api_v1_contests__key__standings_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/contests/{key}/submissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Submissions */
+        get: operations["submissions_api_v1_contests__key__submissions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/contests/{key}/unfreeze": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Unfreeze */
+        post: operations["unfreeze_api_v1_contests__key__unfreeze_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/discussions": {
         parameters: {
             query?: never;
@@ -3795,6 +3863,18 @@ export interface components {
             /** Next Start At */
             next_start_at: string | null;
         };
+        /** ContestCaseResult */
+        ContestCaseResult: {
+            /** Cpu Time Us */
+            cpu_time_us: number | null;
+            /** Memory Peak Bytes */
+            memory_peak_bytes: number | null;
+            /** Points */
+            points: number;
+            /** Position */
+            position: number;
+            verdict: components["schemas"]["Verdict"];
+        };
         /** ContestEditorPolicy */
         ContestEditorPolicy: {
             /**
@@ -3803,10 +3883,47 @@ export interface components {
              */
             agent_disabled: boolean;
             /**
+             * Allow Upsolving
+             * @description New contests default to true.
+             */
+            allow_upsolving?: boolean;
+            /**
+             * Allowed Ip Cidrs
+             * @description New contests default to [].
+             */
+            allowed_ip_cidrs?: string[];
+            /**
              * Discussion Disabled
              * @default true
              */
             discussion_disabled: boolean;
+            /**
+             * Format
+             * @description New contests default to "acm".
+             * @enum {string}
+             */
+            format?: "acm" | "oi";
+            /**
+             * Freeze Minutes
+             * @description New contests default to 0.
+             */
+            freeze_minutes?: number;
+            /**
+             * Is Rated
+             * @description New contests default to false.
+             */
+            is_rated?: boolean;
+            /**
+             * Oi Scoring Mode
+             * @description New contests default to "best".
+             * @enum {string}
+             */
+            oi_scoring_mode?: "best" | "last";
+            /**
+             * Public Standings
+             * @description New contests default to true.
+             */
+            public_standings?: boolean;
             /** Semantic Completion Enabled */
             semantic_completion_enabled: boolean;
             /** Version Ids */
@@ -3816,6 +3933,12 @@ export interface components {
         ContestEditorProblem: {
             /** Label */
             label: string;
+            /**
+             * Status
+             * @default unsolved
+             * @enum {string}
+             */
+            status: "unsolved" | "solved" | "upsolved";
             /** Title */
             title: string;
             /**
@@ -3832,10 +3955,47 @@ export interface components {
              */
             agent_disabled: boolean;
             /**
+             * Allow Upsolving
+             * @description New contests default to true.
+             */
+            allow_upsolving?: boolean;
+            /**
+             * Allowed Ip Cidrs
+             * @description New contests default to [].
+             */
+            allowed_ip_cidrs?: string[];
+            /**
              * Discussion Disabled
              * @default true
              */
             discussion_disabled: boolean;
+            /**
+             * Format
+             * @description New contests default to "acm".
+             * @enum {string}
+             */
+            format?: "acm" | "oi";
+            /**
+             * Freeze Minutes
+             * @description New contests default to 0.
+             */
+            freeze_minutes?: number;
+            /**
+             * Is Rated
+             * @description New contests default to false.
+             */
+            is_rated?: boolean;
+            /**
+             * Oi Scoring Mode
+             * @description New contests default to "best".
+             * @enum {string}
+             */
+            oi_scoring_mode?: "best" | "last";
+            /**
+             * Public Standings
+             * @description New contests default to true.
+             */
+            public_standings?: boolean;
             /** Semantic Completion Enabled */
             semantic_completion_enabled: boolean;
             /** Titles */
@@ -3844,6 +4004,29 @@ export interface components {
             };
             /** Version Ids */
             version_ids: string[];
+        };
+        /** ContestProblemCell */
+        ContestProblemCell: {
+            /** Attempts */
+            attempts: number;
+            /** First Blood */
+            first_blood: boolean;
+            /** Frozen */
+            frozen: boolean;
+            /** Penalty Minutes */
+            penalty_minutes: number | null;
+            /** Pending */
+            pending: number;
+            /** Score */
+            score: number | null;
+            /** Solved */
+            solved: boolean | null;
+            verdict: components["schemas"]["Verdict"] | null;
+            /**
+             * Version Id
+             * Format: uuid
+             */
+            version_id: string;
         };
         /** ContestRating */
         ContestRating: {
@@ -3861,6 +4044,25 @@ export interface components {
             /** Confirmed */
             confirmed: boolean;
         };
+        /** ContestResolver */
+        ContestResolver: {
+            /** Events */
+            events: components["schemas"]["ContestReveal"][];
+            initial: components["schemas"]["ContestStandings"];
+        };
+        /** ContestReveal */
+        ContestReveal: {
+            /** From Position */
+            from_position: number;
+            row: components["schemas"]["ContestStandingRow"];
+            /** To Position */
+            to_position: number;
+            /**
+             * Version Id
+             * Format: uuid
+             */
+            version_id: string;
+        };
         /** ContestSchedule */
         ContestSchedule: {
             /**
@@ -3869,7 +4071,18 @@ export interface components {
              */
             agent_disabled: boolean;
             /**
+             * Allow Upsolving
+             * @description New contests default to true.
+             */
+            allow_upsolving?: boolean;
+            /**
+             * Allowed Ip Cidrs
+             * @description New contests default to [].
+             */
+            allowed_ip_cidrs?: string[];
+            /**
              * Contest Format
+             * @deprecated
              * @default ACM
              * @enum {string}
              */
@@ -3884,8 +4097,35 @@ export interface components {
              * Format: date-time
              */
             ends_at: string;
+            /**
+             * Format
+             * @description New contests default to "acm".
+             * @enum {string}
+             */
+            format?: "acm" | "oi";
+            /**
+             * Freeze Minutes
+             * @description New contests default to 0.
+             */
+            freeze_minutes?: number;
+            /**
+             * Is Rated
+             * @description New contests default to false.
+             */
+            is_rated?: boolean;
             /** Key */
             key: string;
+            /**
+             * Oi Scoring Mode
+             * @description New contests default to "best".
+             * @enum {string}
+             */
+            oi_scoring_mode?: "best" | "last";
+            /**
+             * Public Standings
+             * @description New contests default to true.
+             */
+            public_standings?: boolean;
             /**
              * Semantic Completion Enabled
              * @default true
@@ -3898,6 +4138,8 @@ export interface components {
             starts_at: string;
             /** Title */
             title: string;
+            /** Unfrozen At */
+            unfrozen_at?: string | null;
         };
         /** ContestSettlement */
         ContestSettlement: {
@@ -3917,6 +4159,110 @@ export interface components {
             settled_at: string;
             /** Title */
             title: string;
+        };
+        /** ContestStandingRow */
+        ContestStandingRow: {
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            /** Cells */
+            cells: components["schemas"]["ContestProblemCell"][];
+            /** Penalty Minutes */
+            penalty_minutes: number | null;
+            /** Rank */
+            rank: number;
+            /** Score */
+            score: number | null;
+            /** Solved */
+            solved: number | null;
+            /** Username */
+            username: string;
+        };
+        /** ContestStandings */
+        ContestStandings: {
+            /**
+             * Format
+             * @enum {string}
+             */
+            format: "acm" | "oi";
+            /** Freeze At */
+            freeze_at: string | null;
+            /** Frozen */
+            frozen: boolean;
+            /** Rows */
+            rows: components["schemas"]["ContestStandingRow"][];
+            /** Version Ids */
+            version_ids: string[];
+        };
+        /** ContestSubmission */
+        ContestSubmission: {
+            /** Attempts */
+            attempts: number;
+            /** Cases */
+            cases: components["schemas"]["ContestCaseResult"][] | null;
+            /** Contest Key */
+            contest_key?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Evaluation Id
+             * Format: uuid
+             */
+            evaluation_id: string;
+            failure_code: components["schemas"]["FailureCode"] | null;
+            language: components["schemas"]["kf_oj__contracts__judging_v2__Language"];
+            /**
+             * Problem Version Id
+             * Format: uuid
+             */
+            problem_version_id: string;
+            /** Result Hidden */
+            result_hidden: boolean;
+            /** Score */
+            score: number | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "queued" | "claimed" | "compiling" | "running" | "cancelling" | "finished" | "cancelled" | "failed";
+            /**
+             * Submission Id
+             * Format: uuid
+             */
+            submission_id: string;
+            /** Submitter */
+            submitter?: string | null;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /**
+             * Upsolving
+             * @default false
+             */
+            upsolving: boolean;
+            verdict: components["schemas"]["Verdict"] | null;
+        };
+        /** ContestSubmissionPage */
+        ContestSubmissionPage: {
+            /** Items */
+            items: components["schemas"]["ContestSubmission"][];
+            /** Next After */
+            next_after: string | null;
+        };
+        /** ContestUnfreeze */
+        ContestUnfreeze: {
+            /**
+             * Unfrozen At
+             * Format: date-time
+             */
+            unfrozen_at: string;
         };
         /** ConversationMessage */
         ConversationMessage: {
@@ -4027,6 +4373,8 @@ export interface components {
         };
         /** CreateSelfTest */
         CreateSelfTest: {
+            /** Contest Key */
+            contest_key?: string | null;
             /** Diagnostic Request Id */
             diagnostic_request_id?: string | null;
             /**
@@ -4068,6 +4416,8 @@ export interface components {
         };
         /** CreateSubmission */
         CreateSubmission: {
+            /** Contest Key */
+            contest_key?: string | null;
             /**
              * Idempotency Key
              * Format: uuid
@@ -6276,7 +6626,18 @@ export interface components {
              */
             agent_disabled: boolean;
             /**
+             * Allow Upsolving
+             * @description New contests default to true.
+             */
+            allow_upsolving?: boolean;
+            /**
+             * Allowed Ip Cidrs
+             * @description New contests default to [].
+             */
+            allowed_ip_cidrs?: string[];
+            /**
              * Contest Format
+             * @deprecated
              * @default ACM
              * @enum {string}
              */
@@ -6291,8 +6652,35 @@ export interface components {
              * Format: date-time
              */
             ends_at: string;
+            /**
+             * Format
+             * @description New contests default to "acm".
+             * @enum {string}
+             */
+            format?: "acm" | "oi";
+            /**
+             * Freeze Minutes
+             * @description New contests default to 0.
+             */
+            freeze_minutes?: number;
+            /**
+             * Is Rated
+             * @description New contests default to false.
+             */
+            is_rated?: boolean;
             /** Key */
             key: string;
+            /**
+             * Oi Scoring Mode
+             * @description New contests default to "best".
+             * @enum {string}
+             */
+            oi_scoring_mode?: "best" | "last";
+            /**
+             * Public Standings
+             * @description New contests default to true.
+             */
+            public_standings?: boolean;
             /**
              * Semantic Completion Enabled
              * @default true
@@ -6777,7 +7165,7 @@ export interface components {
             /** Key */
             key: string;
             /** Standings */
-            standings: components["schemas"]["Standing"][];
+            standings?: components["schemas"]["Standing"][] | null;
             /** Title */
             title: string;
         };
@@ -7275,6 +7663,8 @@ export interface components {
         };
         /** SubmissionCreated */
         SubmissionCreated: {
+            /** Contest Key */
+            contest_key?: string | null;
             /**
              * Created At
              * Format: date-time
@@ -7301,11 +7691,18 @@ export interface components {
              * Format: uuid
              */
             submission_id: string;
+            /**
+             * Upsolving
+             * @default false
+             */
+            upsolving: boolean;
         };
         /** SubmissionDetail */
         SubmissionDetail: {
             /** Attempts */
             attempts: number;
+            /** Contest Key */
+            contest_key?: string | null;
             /**
              * Created At
              * Format: date-time
@@ -7346,6 +7743,11 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+            /**
+             * Upsolving
+             * @default false
+             */
+            upsolving: boolean;
             verdict: components["schemas"]["Verdict"] | null;
         };
         /** SubmissionEvaluationPage */
@@ -7498,6 +7900,8 @@ export interface components {
         SubmissionSummary: {
             /** Attempts */
             attempts: number;
+            /** Contest Key */
+            contest_key?: string | null;
             /**
              * Created At
              * Format: date-time
@@ -7532,6 +7936,11 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+            /**
+             * Upsolving
+             * @default false
+             */
+            upsolving: boolean;
             verdict: components["schemas"]["Verdict"] | null;
         };
         /** SubmitSkillReport */
@@ -10953,6 +11362,13 @@ export interface operations {
                     "application/json": components["schemas"]["ContestEditorProblem"][];
                 };
             };
+            /** @description Access denied. A restricted network returns contest_ip_not_allowed. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -11014,6 +11430,185 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ContestRegistration"];
                 };
+            };
+            /** @description Access denied. A restricted network returns contest_ip_not_allowed. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    resolver_api_v1_contests__key__resolver_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContestResolver"];
+                };
+            };
+            /** @description Access denied. A restricted network returns contest_ip_not_allowed. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Contest must be ended and frozen. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    standings_api_v1_contests__key__standings_get: {
+        parameters: {
+            query?: {
+                /** @description Reveal the real-time board (administrator only). */
+                live?: boolean;
+            };
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContestStandings"];
+                };
+            };
+            /** @description Access denied. A restricted network returns contest_ip_not_allowed. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    submissions_api_v1_contests__key__submissions_get: {
+        parameters: {
+            query?: {
+                after?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContestSubmissionPage"];
+                };
+            };
+            /** @description Access denied. A restricted network returns contest_ip_not_allowed. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    unfreeze_api_v1_contests__key__unfreeze_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContestUnfreeze"];
+                };
+            };
+            /** @description Administrator required. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Contest is not frozen. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -13824,6 +14419,13 @@ export interface operations {
                     "application/json": components["schemas"]["SelfTestDetail"];
                 };
             };
+            /** @description Contest access denied (including contest_ip_not_allowed) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -13923,6 +14525,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["SubmissionCreated"];
                 };
+            };
+            /** @description Contest access denied (including contest_ip_not_allowed) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

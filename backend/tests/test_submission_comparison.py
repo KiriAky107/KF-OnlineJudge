@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -30,6 +30,8 @@ def test_compare_requires_two_owned_submissions_before_source_reads(kind):
         problem_version_id=version,
         language="c17",
         created_at=now,
+        contest_key=None,
+        upsolving=False,
     )
     right = SimpleNamespace(
         id=uuid4(),
@@ -38,6 +40,8 @@ def test_compare_requires_two_owned_submissions_before_source_reads(kind):
         problem_version_id=uuid4() if kind == "historical_version" else version,
         language="c17",
         created_at=now,
+        contest_key=None,
+        upsolving=False,
     )
     fixture = Path(__file__).parents[2] / "tests/fixtures/contracts/judge-result.valid.json"
 
@@ -56,10 +60,15 @@ def test_compare_requires_two_owned_submissions_before_source_reads(kind):
             final_report=report,
         )
 
-    rows = {left.id: (left, finished("wrong_answer")), right.id: (right, finished("accepted"))}
+    rows = {
+        left.id: (left, finished("wrong_answer"), False),
+        right.id: (right, finished("accepted"), False),
+    }
 
     async def execute(query):
-        submission_id, account_id = query.compile().params.values()
+        submission_id, account_id = (
+            value for value in query.compile().params.values() if isinstance(value, UUID)
+        )
         assert account_id == owner
         row = rows[submission_id]
         return SimpleNamespace(one_or_none=lambda: row if row[0].account_id == owner else None)
