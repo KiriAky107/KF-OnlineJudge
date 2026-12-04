@@ -9,16 +9,16 @@ const props = defineProps<{
   language?: WireLanguage
   plain?: boolean
 }>()
-const grades: Record<string, Message> = {
-  accepted: '通过',
-  wrong_answer: '答案错误',
-  compilation_error: '编译错误',
-  runtime_error: '运行错误',
-  time_limit_exceeded: '运行超时',
-  memory_limit_exceeded: '内存超限',
-  output_limit_exceeded: '输出超限',
-  cancelled: '已取消',
-  system_error: '系统错误',
+const grades: Record<string, string> = {
+  accepted: 'Accepted',
+  wrong_answer: 'Wrong Answer',
+  compilation_error: 'Compile Error',
+  runtime_error: 'Runtime Error',
+  time_limit_exceeded: 'Time Limit Exceeded',
+  memory_limit_exceeded: 'Memory Limit Exceeded',
+  output_limit_exceeded: 'Output Limit Exceeded',
+  cancelled: 'Cancelled',
+  system_error: 'System Error',
 }
 const states: Record<string, Message> = {
   queued: '排队中',
@@ -58,9 +58,7 @@ const tone = computed(() => {
 })
 const label = computed(() =>
   props.verdict
-    ? grades[props.verdict]
-      ? t(grades[props.verdict]!)
-      : props.verdict
+    ? (grades[props.verdict] ?? props.verdict)
     : props.state === 'compiling'
       ? preparingStatus(props.language)
       : t(states[props.state] ?? '状态不可用'),
