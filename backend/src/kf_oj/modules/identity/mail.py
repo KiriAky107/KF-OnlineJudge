@@ -65,8 +65,11 @@ def deliver(
     if purpose == "register":
         message["Subject"] = "KF OnlineJudge · 注册邮箱验证码"
         message.set_content(f"你的验证码是 {code}，{EXPIRES_MINUTES} 分钟内有效。")
-        html = config.html_template.replace("{{code}}", code).replace(
-            "{{expires_minutes}}", str(EXPIRES_MINUTES)
+        site_name = config.sender_name or "KF OnlineJudge"
+        html = (
+            config.html_template.replace("{{site_name}}", site_name)
+            .replace("{{code}}", code)
+            .replace("{{expires_minutes}}", str(EXPIRES_MINUTES))
         )
         message.add_alternative(html, subtype="html")
     else:

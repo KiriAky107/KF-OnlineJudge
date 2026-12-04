@@ -16,9 +16,39 @@ Mailbox = Annotated[
 ]
 
 DEFAULT_HTML = (
-    '<div lang="zh-CN"><h2>注册邮箱验证</h2><p>你的验证码是 '
-    "<strong>{{code}}</strong>，{{expires_minutes}} 分钟内有效。</p>"
-    "<p>如果你没有注册账号，可以忽略这封邮件。</p></div>"
+    '<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8" />'
+    '<meta name="viewport" content="width=device-width,initial-scale=1.0" />'
+    "<title>{{site_name}} 注册验证码</title></head>"
+    '<body style="margin:0;padding:24px 12px;background-color:#f4f7fb;'
+    "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,"
+    "'PingFang SC','Microsoft YaHei',sans-serif;color:#1e293b;\">"
+    '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">'
+    '<tr><td align="center">'
+    '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" '
+    'style="max-width:520px;background-color:#ffffff;border:1px solid #e2e8f0;'
+    'border-radius:12px;overflow:hidden;">'
+    '<tr><td style="padding:20px 28px;border-bottom:1px solid #e2e8f0;background-color:#f8fafc;">'
+    '<span style="display:inline-block;padding:4px 10px;border-radius:6px;background-color:#2563eb;'
+    'color:#ffffff;font-weight:700;font-size:14px;letter-spacing:0.5px;">KF.</span>'
+    '<span style="margin-left:8px;font-size:16px;font-weight:600;color:#0f172a;'
+    'vertical-align:middle;">{{site_name}}</span></td></tr>'
+    '<tr><td style="padding:28px;">'
+    '<h1 style="margin:0 0 12px;font-size:18px;font-weight:600;color:#0f172a;">'
+    "验证你的注册邮箱</h1>"
+    '<p style="margin:0 0 20px;font-size:14px;line-height:1.6;color:#475569;">'
+    "你正在注册 <strong>{{site_name}}</strong> 账号，请在页面中输入以下验证码完成验证：</p>"
+    '<div style="margin:0 0 20px;padding:18px 20px;text-align:center;background-color:#eff6ff;'
+    'border:1px solid #bfdbfe;border-radius:10px;">'
+    '<span style="font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;'
+    'font-size:30px;font-weight:700;letter-spacing:8px;color:#1d4ed8;">{{code}}</span></div>'
+    '<p style="margin:0 0 8px;font-size:13px;line-height:1.6;color:#64748b;">'
+    "验证码将在 <strong>{{expires_minutes}} 分钟</strong>内有效，且仅可使用一次。</p>"
+    '<p style="margin:0;font-size:13px;line-height:1.6;color:#94a3b8;">'
+    "如果这不是你本人的操作，请忽略此邮件。</p></td></tr>"
+    '<tr><td style="padding:14px 28px;border-top:1px solid #f1f5f9;background-color:#f8fafc;'
+    'font-size:12px;color:#94a3b8;text-align:center;">'
+    "此邮件由 {{site_name}} 系统自动发送，请勿直接回复。</td></tr>"
+    "</table></td></tr></table></body></html>"
 )
 
 
