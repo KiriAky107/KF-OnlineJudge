@@ -999,6 +999,62 @@
         "title": "AgentRunView",
         "type": "object"
       },
+      "AgentSettings": {
+        "additionalProperties": false,
+        "properties": {
+          "builtin_tools": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/BuiltinMcpPolicy"
+            },
+            "propertyNames": {
+              "enum": [
+                "problem",
+                "evaluations",
+                "code",
+                "batch_diagnostics",
+                "recent_practice",
+                "latest_submissions",
+                "submission_detail",
+                "problem_detail",
+                "problem_samples",
+                "problem_note",
+                "training_progress"
+              ]
+            },
+            "title": "Builtin Tools",
+            "type": "object"
+          },
+          "default_hint_ceiling": {
+            "default": "L3",
+            "enum": [
+              "L0",
+              "L1",
+              "L2",
+              "L3"
+            ],
+            "title": "Default Hint Ceiling",
+            "type": "string"
+          },
+          "max_tool_steps": {
+            "default": 4,
+            "maximum": 12.0,
+            "minimum": 1.0,
+            "title": "Max Tool Steps",
+            "type": "integer"
+          },
+          "system_constraints": {
+            "default": "",
+            "maxLength": 4000,
+            "title": "System Constraints",
+            "type": "string"
+          }
+        },
+        "required": [
+          "builtin_tools"
+        ],
+        "title": "AgentSettings",
+        "type": "object"
+      },
       "AgentTraceStep": {
         "additionalProperties": false,
         "properties": {
@@ -1440,6 +1496,32 @@
           "current_password"
         ],
         "title": "BindEmail",
+        "type": "object"
+      },
+      "BuiltinMcpPolicy": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "output_limit_kib": {
+            "default": 16,
+            "maximum": 64.0,
+            "minimum": 1.0,
+            "title": "Output Limit Kib",
+            "type": "integer"
+          },
+          "timeout_seconds": {
+            "default": 10,
+            "maximum": 60.0,
+            "minimum": 1.0,
+            "title": "Timeout Seconds",
+            "type": "integer"
+          }
+        },
+        "title": "BuiltinMcpPolicy",
         "type": "object"
       },
       "CancellationAccepted": {
@@ -5095,6 +5177,32 @@
         "title": "DisabledContestAccounts",
         "type": "object"
       },
+      "DiscoveredMcpTool": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "default": "",
+            "maxLength": 512,
+            "title": "Description",
+            "type": "string"
+          },
+          "name": {
+            "pattern": "^[A-Za-z0-9_.-]{1,128}$",
+            "title": "Name",
+            "type": "string"
+          },
+          "read_only": {
+            "title": "Read Only",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "read_only"
+        ],
+        "title": "DiscoveredMcpTool",
+        "type": "object"
+      },
       "DiscussionComment": {
         "additionalProperties": false,
         "properties": {
@@ -8305,6 +8413,109 @@
           "difficulty"
         ],
         "title": "ManagedTrainingSummary",
+        "type": "object"
+      },
+      "McpProbe": {
+        "additionalProperties": false,
+        "properties": {
+          "elapsed_ms": {
+            "title": "Elapsed Ms",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "connected",
+              "blocked",
+              "timeout",
+              "unreachable",
+              "rejected",
+              "invalid_response"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "tools": {
+            "items": {
+              "$ref": "#/components/schemas/DiscoveredMcpTool"
+            },
+            "title": "Tools",
+            "type": "array"
+          },
+          "truncated": {
+            "default": false,
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "status",
+          "elapsed_ms"
+        ],
+        "title": "McpProbe",
+        "type": "object"
+      },
+      "McpServerView": {
+        "additionalProperties": false,
+        "properties": {
+          "allowed_tools": {
+            "items": {
+              "pattern": "^[A-Za-z0-9_.-]{1,128}$",
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Allowed Tools",
+            "type": "array"
+          },
+          "enabled": {
+            "default": false,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "endpoint": {
+            "maxLength": 512,
+            "minLength": 1,
+            "title": "Endpoint",
+            "type": "string"
+          },
+          "has_bearer_token": {
+            "title": "Has Bearer Token",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 96,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "timeout_seconds": {
+            "default": 10,
+            "maximum": 60.0,
+            "minimum": 1.0,
+            "title": "Timeout Seconds",
+            "type": "integer"
+          },
+          "transport": {
+            "enum": [
+              "streamable_http",
+              "sse"
+            ],
+            "title": "Transport",
+            "type": "string"
+          }
+        },
+        "required": [
+          "transport",
+          "endpoint",
+          "name",
+          "id",
+          "has_bearer_token"
+        ],
+        "title": "McpServerView",
         "type": "object"
       },
       "MistakePractice": {
@@ -12119,6 +12330,79 @@
         "title": "SaveAssistantApi",
         "type": "object"
       },
+      "SaveMcpServer": {
+        "additionalProperties": false,
+        "properties": {
+          "allowed_tools": {
+            "items": {
+              "pattern": "^[A-Za-z0-9_.-]{1,128}$",
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Allowed Tools",
+            "type": "array"
+          },
+          "bearer_token": {
+            "anyOf": [
+              {
+                "format": "password",
+                "maxLength": 4096,
+                "minLength": 1,
+                "type": "string",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bearer Token"
+          },
+          "clear_bearer_token": {
+            "default": false,
+            "title": "Clear Bearer Token",
+            "type": "boolean"
+          },
+          "enabled": {
+            "default": false,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "endpoint": {
+            "maxLength": 512,
+            "minLength": 1,
+            "title": "Endpoint",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 96,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "timeout_seconds": {
+            "default": 10,
+            "maximum": 60.0,
+            "minimum": 1.0,
+            "title": "Timeout Seconds",
+            "type": "integer"
+          },
+          "transport": {
+            "enum": [
+              "streamable_http",
+              "sse"
+            ],
+            "title": "Transport",
+            "type": "string"
+          }
+        },
+        "required": [
+          "transport",
+          "endpoint",
+          "name"
+        ],
+        "title": "SaveMcpServer",
+        "type": "object"
+      },
       "SaveNotice": {
         "additionalProperties": false,
         "properties": {
@@ -15374,6 +15658,70 @@
           }
         },
         "title": "TestFileUpload",
+        "type": "object"
+      },
+      "TestMcpServer": {
+        "additionalProperties": false,
+        "properties": {
+          "bearer_token": {
+            "anyOf": [
+              {
+                "format": "password",
+                "maxLength": 4096,
+                "minLength": 1,
+                "type": "string",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bearer Token"
+          },
+          "clear_bearer_token": {
+            "default": false,
+            "title": "Clear Bearer Token",
+            "type": "boolean"
+          },
+          "endpoint": {
+            "maxLength": 512,
+            "minLength": 1,
+            "title": "Endpoint",
+            "type": "string"
+          },
+          "server_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Server Id"
+          },
+          "timeout_seconds": {
+            "default": 10,
+            "maximum": 60.0,
+            "minimum": 1.0,
+            "title": "Timeout Seconds",
+            "type": "integer"
+          },
+          "transport": {
+            "enum": [
+              "streamable_http",
+              "sse"
+            ],
+            "title": "Transport",
+            "type": "string"
+          }
+        },
+        "required": [
+          "transport",
+          "endpoint"
+        ],
+        "title": "TestMcpServer",
         "type": "object"
       },
       "Toolchain": {
@@ -19743,6 +20091,300 @@
         "summary": "Set Visibility",
         "tags": [
           "problem-maintenance"
+        ]
+      }
+    },
+    "/api/v1/admin/settings/agent": {
+      "get": {
+        "operationId": "read_agent_settings_api_v1_admin_settings_agent_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentSettings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Session required"
+          },
+          "403": {
+            "description": "Super administrator required"
+          }
+        },
+        "summary": "Read Agent Settings",
+        "tags": [
+          "system-settings"
+        ]
+      },
+      "put": {
+        "operationId": "save_agent_settings_api_v1_admin_settings_agent_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentSettings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Session required"
+          },
+          "403": {
+            "description": "Super administrator required"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Agent Settings",
+        "tags": [
+          "system-settings"
+        ]
+      }
+    },
+    "/api/v1/admin/settings/agent/mcp-servers": {
+      "get": {
+        "operationId": "list_mcp_servers_api_v1_admin_settings_agent_mcp_servers_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/McpServerView"
+                  },
+                  "title": "Response List Mcp Servers Api V1 Admin Settings Agent Mcp Servers Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Session required"
+          },
+          "403": {
+            "description": "Super administrator required"
+          }
+        },
+        "summary": "List Mcp Servers",
+        "tags": [
+          "system-settings"
+        ]
+      },
+      "post": {
+        "operationId": "create_mcp_server_api_v1_admin_settings_agent_mcp_servers_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveMcpServer"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpServerView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Session required"
+          },
+          "403": {
+            "description": "Super administrator required"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Mcp Server",
+        "tags": [
+          "system-settings"
+        ]
+      }
+    },
+    "/api/v1/admin/settings/agent/mcp-servers/test": {
+      "post": {
+        "operationId": "test_mcp_server_api_v1_admin_settings_agent_mcp_servers_test_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TestMcpServer"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpProbe"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Session required"
+          },
+          "403": {
+            "description": "Super administrator required"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Test Mcp Server",
+        "tags": [
+          "system-settings"
+        ]
+      }
+    },
+    "/api/v1/admin/settings/agent/mcp-servers/{server_id}": {
+      "delete": {
+        "operationId": "delete_mcp_server_api_v1_admin_settings_agent_mcp_servers__server_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "server_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Server Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Session required"
+          },
+          "403": {
+            "description": "Super administrator required"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Mcp Server",
+        "tags": [
+          "system-settings"
+        ]
+      },
+      "put": {
+        "operationId": "update_mcp_server_api_v1_admin_settings_agent_mcp_servers__server_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "server_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Server Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveMcpServer"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpServerView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Session required"
+          },
+          "403": {
+            "description": "Super administrator required"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Mcp Server",
+        "tags": [
+          "system-settings"
         ]
       }
     },

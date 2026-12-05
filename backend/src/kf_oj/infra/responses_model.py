@@ -3,7 +3,7 @@
 import asyncio
 import json
 import logging
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from ipaddress import ip_address
 from time import monotonic
 from urllib.parse import urlsplit
@@ -12,6 +12,7 @@ import httpx
 from mcp import McpError
 from pydantic import SecretStr
 
+from kf_oj.contracts.agent_settings import AgentSettings, BuiltinMcpPolicy
 from kf_oj.contracts.assistant_api import AssistantApiProbe, ModelProtocol
 from kf_oj.contracts.learning_model import (
     CHAT_MODEL_REQUEST_SECONDS,
@@ -162,6 +163,8 @@ async def _read_review_tools(
     *,
     allow_preamble: bool = False,
     previous_calls: tuple[str, ...] = (),
+    remaining_steps: int | None = None,
+    policies: Mapping[ReviewResourceName, BuiltinMcpPolicy] | None = None,
 ) -> tuple[list[dict], tuple[ReviewResourceName, ...]]:
     calls = []
     issued = set(previous_calls)
@@ -194,8 +197,17 @@ async def _read_review_tools(
         raise ValueError("too many review tool calls")
     results = []
     used = []
-    async with review_session(resources) as session:
-        for name, call_id, raw in calls:
+    async with review_session(resources, policies) as session:
+        for index, (name, call_id, raw) in enumerate(calls):
+            if remaining_steps is not None and index >= remaining_steps:
+                results.append(
+                    {
+                        "type": "function_call_output",
+                        "call_id": call_id,
+                        "output": error_output("tool_budget_exhausted"),
+                    }
+                )
+                continue
             arguments = None
             if isinstance(raw, str) and len(raw) <= 4096:
                 try:
@@ -373,9 +385,11 @@ class ResponsesLearningHint:
         custom_endpoint: bool = False,
         guarded_endpoint: bool = False,
         trusted_endpoint: str | None = None,
+        agent_settings: AgentSettings | None = None,
     ) -> None:
         if not MIN_MODEL_CONTEXT_BYTES <= context_bytes <= MAX_MODEL_CONTEXT_BYTES:
             raise ValueError("invalid model context budget")
+        self.agent_settings = agent_settings
         self._endpoint = model_endpoint(base_url, protocol, custom=custom_endpoint)
         self._wire = ModelWire(protocol, self._endpoint)
         self._guarded_endpoint = guarded_endpoint
@@ -499,6 +513,15 @@ class ResponsesLearningHint:
         continue_request: Callable[[tuple[ReviewResourceName, ...]], Awaitable[bool]] | None = None,
         tool_rounds: int = 1,
     ) -> ModelHint:
+        on_demand_review = resources is not None
+        policies = None
+        if self.agent_settings is not None:
+            policies = self.agent_settings.builtin_tools
+            tool_rounds = self.agent_settings.max_tool_steps
+            if resources is not None:
+                resources = {
+                    name: loader for name, loader in resources.items() if policies[name].enabled
+                }
         comparison_cases = None
         focus_options = ()
         open_chat = False
@@ -569,14 +592,17 @@ class ResponsesLearningHint:
                         "如果 recent_practice_truncated 为 true，说明练习概览只包含部分记录，"
                         "只根据实际返回的记录回答。"
                     )
-            if resources and "problem_detail" in resources:
+            if resources:
                 instructions += (
-                    "需要站内事实时按需调用工具。题面、限制、样例、笔记和题单进度分别读取。"
-                    "复盘最新提交时先调用 latest_submissions，再按需用其中的 ID "
-                    "调用 submission_detail。"
-                    "本页指定提交使用 page_context.submission_id。仅在用户需要相应内容时查询。"
+                    "需要站内事实时按需调用已提供的工具。"
                     "工具 status 表示读取未成功，truncated 表示只获得部分内容。依据实际回执回答。"
                 )
+                if "latest_submissions" in resources:
+                    instructions += "复盘最新提交时先查询 latest_submissions。"
+                if "submission_detail" in resources:
+                    instructions += (
+                        "查询提交详情时使用 page_context.submission_id 或查询所得的确切 ID。"
+                    )
             text = content.model_dump_json(exclude_none=True)
         elif isinstance(content, ReviewModelFacts):
             focus_options = content.focus_options
@@ -614,7 +640,7 @@ class ResponsesLearningHint:
                     "later_accepted 只复核同版本后次通过的那条评测。"
                 )
             text = content.model_dump_json()
-            if resources:
+            if on_demand_review:
                 context = content.model_dump(
                     mode="json",
                     include={"question", "page_context", "batch_diagnostics"},
@@ -627,7 +653,7 @@ class ResponsesLearningHint:
                     "结合实际证据给核对动作。缺少信息时说明具体缺项。"
                     "不要猜测源码、隐藏用例、实际输出或错误原因。"
                 )
-                if "batch_diagnostics" in resources:
+                if resources and "batch_diagnostics" in resources:
                     instructions += (
                         "用户提到对拍、缩减、边界测量或上次诊断时，读取 batch_diagnostics。"
                         "可按已登记的类型建议发起诊断，由用户在聊天中确认。"
@@ -668,6 +694,11 @@ class ResponsesLearningHint:
             if typed_review
             else MODEL_REQUEST_SECONDS
         )
+        if self.agent_settings is not None and self.agent_settings.system_constraints:
+            instructions += (
+                "\n在遵守以上平台规则的前提下，同时遵守以下站点约束：\n"
+                + self.agent_settings.system_constraints
+            )
         request = {
             "model": self._model,
             "instructions": _LEARNING_BOUNDARY + instructions,
@@ -714,7 +745,7 @@ class ResponsesLearningHint:
                     )
                     headers.update(authority)
                 if resources:
-                    async with review_session(resources) as session:
+                    async with review_session(resources, policies) as session:
                         available = await session.list_tools()
                     request["tools"] = [
                         {
@@ -748,6 +779,10 @@ class ResponsesLearningHint:
                             resources,
                             allow_preamble=self._wire.protocol != "openai_responses",
                             previous_calls=previous_calls,
+                            remaining_steps=(
+                                tool_rounds - len(previous_calls) if policies is not None else None
+                            ),
+                            policies=policies,
                         )
                         if not results:
                             break
@@ -762,7 +797,11 @@ class ResponsesLearningHint:
                             if part.strip()
                         )
                         reasoning_preview = ""
-                        allow_tools = round_index + 1 < tool_rounds
+                        allow_tools = (
+                            len(previous_calls) < tool_rounds
+                            if policies is not None
+                            else round_index + 1 < tool_rounds
+                        )
                         request = fit_tool_continuation(
                             request,
                             result["output"],
@@ -791,6 +830,8 @@ class ResponsesLearningHint:
                         )
                         if self._record_usage:
                             usage = _add_usage(usage, _token_usage(result))
+                        if not allow_tools:
+                            break
             incomplete = result.get("incomplete_details")
             at_output_limit = (
                 result.get("status") == "incomplete"

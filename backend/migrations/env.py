@@ -14,6 +14,7 @@ from kf_oj.modules.contests import models as contest_models  # noqa: F401
 from kf_oj.modules.identity import models as identity_models  # noqa: F401
 from kf_oj.modules.learning import (  # noqa: F401
     agent_models,
+    agent_settings_models,
     agent_tool_models,
     assistant_api_models,
     diagnostic_models,

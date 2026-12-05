@@ -38,7 +38,14 @@ def model_endpoint(
     return base_url if custom else base_url.rstrip("/") + _PATHS[protocol]
 
 
-def validate_endpoint(endpoint: str, trusted_endpoint: str | None) -> None:
+def _require_public(address: IPv4Address | IPv6Address) -> None:
+    if not address.is_global or address.is_multicast or address.is_reserved:
+        raise ModelEndpointBlocked("model endpoint must resolve to public addresses")
+
+
+def validate_endpoint(
+    endpoint: str, trusted_endpoint: str | None, *, allow_fake_ip: bool = True
+) -> None:
     try:
         parts = urlsplit(endpoint)
         url = httpx.URL(endpoint)
@@ -57,12 +64,18 @@ def validate_endpoint(endpoint: str, trusted_endpoint: str | None) -> None:
             raise ValueError
     except (ValueError, httpx.InvalidURL):
         raise ModelEndpointBlocked("invalid model endpoint") from None
+    if not allow_fake_ip:
+        try:
+            address = ip_address(url.host)
+        except ValueError:
+            return
+        _require_public(address)
 
 
 async def model_destination(
-    endpoint: str, trusted_endpoint: str | None
+    endpoint: str, trusted_endpoint: str | None, *, allow_fake_ip: bool = True
 ) -> tuple[str | httpx.URL, dict[str, str], dict[str, str]]:
-    validate_endpoint(endpoint, trusted_endpoint)
+    validate_endpoint(endpoint, trusted_endpoint, allow_fake_ip=allow_fake_ip)
     if endpoint == trusted_endpoint:
         return endpoint, {}, {}
     url = httpx.URL(endpoint)
@@ -73,13 +86,10 @@ async def model_destination(
     addresses = [ip_address(entry[4][0]) for entry in resolved]
     if not addresses:
         raise ModelEndpointBlocked("model endpoint must resolve to public addresses")
-    if all(_is_fake_ip(address) for address in addresses):
+    if allow_fake_ip and all(_is_fake_ip(address) for address in addresses):
         return endpoint, {}, {}
-    if any(
-        not address.is_global or address.is_multicast or address.is_reserved
-        for address in addresses
-    ):
-        raise ModelEndpointBlocked("model endpoint must resolve to public addresses")
+    for address in addresses:
+        _require_public(address)
     # Keep the original HTTP authority and certificate identity while connecting to a vetted IP.
     return (
         url.copy_with(host=str(addresses[0])),

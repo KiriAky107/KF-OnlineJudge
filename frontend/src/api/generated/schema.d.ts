@@ -812,6 +812,77 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/settings/agent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Agent Settings */
+        get: operations["read_agent_settings_api_v1_admin_settings_agent_get"];
+        /** Save Agent Settings */
+        put: operations["save_agent_settings_api_v1_admin_settings_agent_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/settings/agent/mcp-servers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Mcp Servers */
+        get: operations["list_mcp_servers_api_v1_admin_settings_agent_mcp_servers_get"];
+        put?: never;
+        /** Create Mcp Server */
+        post: operations["create_mcp_server_api_v1_admin_settings_agent_mcp_servers_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/settings/agent/mcp-servers/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Test Mcp Server */
+        post: operations["test_mcp_server_api_v1_admin_settings_agent_mcp_servers_test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/settings/agent/mcp-servers/{server_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Update Mcp Server */
+        put: operations["update_mcp_server_api_v1_admin_settings_agent_mcp_servers__server_id__put"];
+        post?: never;
+        /** Delete Mcp Server */
+        delete: operations["delete_mcp_server_api_v1_admin_settings_agent_mcp_servers__server_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/settings/assistant-api": {
         parameters: {
             query?: never;
@@ -3733,6 +3804,29 @@ export interface components {
             training_id?: string | null;
             training_request?: components["schemas"]["TrainingSetDraft"] | null;
         };
+        /** AgentSettings */
+        AgentSettings: {
+            /** Builtin Tools */
+            builtin_tools: {
+                [key: string]: components["schemas"]["BuiltinMcpPolicy"];
+            };
+            /**
+             * Default Hint Ceiling
+             * @default L3
+             * @enum {string}
+             */
+            default_hint_ceiling: "L0" | "L1" | "L2" | "L3";
+            /**
+             * Max Tool Steps
+             * @default 4
+             */
+            max_tool_steps: number;
+            /**
+             * System Constraints
+             * @default
+             */
+            system_constraints: string;
+        };
         /** AgentTraceStep */
         AgentTraceStep: {
             /** Error Code */
@@ -3886,6 +3980,24 @@ export interface components {
             current_password: string;
             /** Email */
             email: string;
+        };
+        /** BuiltinMcpPolicy */
+        BuiltinMcpPolicy: {
+            /**
+             * Enabled
+             * @default true
+             */
+            enabled: boolean;
+            /**
+             * Output Limit Kib
+             * @default 16
+             */
+            output_limit_kib: number;
+            /**
+             * Timeout Seconds
+             * @default 10
+             */
+            timeout_seconds: number;
         };
         /** CancellationAccepted */
         CancellationAccepted: {
@@ -5312,6 +5424,18 @@ export interface components {
             /** Disabled */
             disabled: number;
         };
+        /** DiscoveredMcpTool */
+        DiscoveredMcpTool: {
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /** Name */
+            name: string;
+            /** Read Only */
+            read_only: boolean;
+        };
         /** DiscussionComment */
         DiscussionComment: {
             /**
@@ -6442,6 +6566,54 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+        };
+        /** McpProbe */
+        McpProbe: {
+            /** Elapsed Ms */
+            elapsed_ms: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "connected" | "blocked" | "timeout" | "unreachable" | "rejected" | "invalid_response";
+            /** Tools */
+            tools?: components["schemas"]["DiscoveredMcpTool"][];
+            /**
+             * Truncated
+             * @default false
+             */
+            truncated: boolean;
+        };
+        /** McpServerView */
+        McpServerView: {
+            /** Allowed Tools */
+            allowed_tools?: string[];
+            /**
+             * Enabled
+             * @default false
+             */
+            enabled: boolean;
+            /** Endpoint */
+            endpoint: string;
+            /** Has Bearer Token */
+            has_bearer_token: boolean;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Timeout Seconds
+             * @default 10
+             */
+            timeout_seconds: number;
+            /**
+             * Transport
+             * @enum {string}
+             */
+            transport: "streamable_http" | "sse";
         };
         /** MistakePractice */
         MistakePractice: {
@@ -7865,6 +8037,37 @@ export interface components {
              */
             timeout_seconds: number;
         };
+        /** SaveMcpServer */
+        SaveMcpServer: {
+            /** Allowed Tools */
+            allowed_tools?: string[];
+            /** Bearer Token */
+            bearer_token?: string | null;
+            /**
+             * Clear Bearer Token
+             * @default false
+             */
+            clear_bearer_token: boolean;
+            /**
+             * Enabled
+             * @default false
+             */
+            enabled: boolean;
+            /** Endpoint */
+            endpoint: string;
+            /** Name */
+            name: string;
+            /**
+             * Timeout Seconds
+             * @default 10
+             */
+            timeout_seconds: number;
+            /**
+             * Transport
+             * @enum {string}
+             */
+            transport: "streamable_http" | "sse";
+        };
         /** SaveNotice */
         SaveNotice: {
             /** Body */
@@ -9096,6 +9299,30 @@ export interface components {
              * @default []
              */
             files: components["schemas"]["TestFile"][];
+        };
+        /** TestMcpServer */
+        TestMcpServer: {
+            /** Bearer Token */
+            bearer_token?: string | null;
+            /**
+             * Clear Bearer Token
+             * @default false
+             */
+            clear_bearer_token: boolean;
+            /** Endpoint */
+            endpoint: string;
+            /** Server Id */
+            server_id?: string | null;
+            /**
+             * Timeout Seconds
+             * @default 10
+             */
+            timeout_seconds: number;
+            /**
+             * Transport
+             * @enum {string}
+             */
+            transport: "streamable_http" | "sse";
         };
         /** Toolchain */
         Toolchain: {
@@ -11698,6 +11925,307 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["MaintainedProblem"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_agent_settings_api_v1_admin_settings_agent_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentSettings"];
+                };
+            };
+            /** @description Session required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Super administrator required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    save_agent_settings_api_v1_admin_settings_agent_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentSettings"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentSettings"];
+                };
+            };
+            /** @description Session required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Super administrator required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_mcp_servers_api_v1_admin_settings_agent_mcp_servers_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["McpServerView"][];
+                };
+            };
+            /** @description Session required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Super administrator required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    create_mcp_server_api_v1_admin_settings_agent_mcp_servers_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveMcpServer"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["McpServerView"];
+                };
+            };
+            /** @description Session required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Super administrator required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    test_mcp_server_api_v1_admin_settings_agent_mcp_servers_test_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TestMcpServer"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["McpProbe"];
+                };
+            };
+            /** @description Session required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Super administrator required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_mcp_server_api_v1_admin_settings_agent_mcp_servers__server_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                server_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveMcpServer"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["McpServerView"];
+                };
+            };
+            /** @description Session required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Super administrator required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_mcp_server_api_v1_admin_settings_agent_mcp_servers__server_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                server_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Session required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Super administrator required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

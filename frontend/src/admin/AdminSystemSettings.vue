@@ -5,12 +5,15 @@ import { t } from '../i18n'
 import AdminAssistantApi from './AdminAssistantApi.vue'
 import AdminSiteSettings from './AdminSiteSettings.vue'
 
+const AdminAgentSettings = defineAsyncComponent(() => import('./AdminAgentSettings.vue'))
 const AdminSmtp = defineAsyncComponent(() => import('./AdminSmtp.vue'))
 const route = useRoute()
 const router = useRouter()
 const tab = computed({
   get: () =>
-    route.query.tab === 'smtp' || route.query.tab === 'assistant' ? route.query.tab : 'site',
+    route.query.tab === 'smtp' || route.query.tab === 'assistant' || route.query.tab === 'agent'
+      ? route.query.tab
+      : 'site',
   set: (value) => {
     void router.replace({ query: { ...route.query, tab: value === 'site' ? undefined : value } })
   },
@@ -31,6 +34,9 @@ const tab = computed({
       </el-tab-pane>
       <el-tab-pane name="assistant" :label="t('学习助手 API 配置')" lazy>
         <AdminAssistantApi />
+      </el-tab-pane>
+      <el-tab-pane name="agent" :label="t('Agent 与 MCP')" lazy>
+        <AdminAgentSettings />
       </el-tab-pane>
     </el-tabs>
   </div>

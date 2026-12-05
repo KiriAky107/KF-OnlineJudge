@@ -11,6 +11,7 @@ from kf_oj.core.settings import Settings
 from kf_oj.infra.model_endpoint import model_endpoint, validate_endpoint
 from kf_oj.infra.responses_model import ResponsesLearningHint, probe_model
 from kf_oj.modules.identity.public import AdministrationPort, Principal
+from kf_oj.modules.learning.agent_settings import AgentSettingsService, load_agent_settings
 from kf_oj.modules.learning.assistant_api_models import AssistantApiRow
 
 
@@ -23,6 +24,7 @@ class AssistantApi:
         self.sessions = sessions
         self.settings = settings
         self.cipher = SecretCipher(settings.learning_model_encryption_key)
+        self.agent_settings = AgentSettingsService(sessions, self.cipher)
         self.trusted_endpoint = (
             model_endpoint(settings.learning_model_base_url)
             if settings.learning_model_base_url
@@ -104,6 +106,7 @@ class AssistantApi:
     async def runtime_model(self) -> ResponsesLearningHint | None:
         async with self.sessions() as db:
             row = await db.get(AssistantApiRow, 1)
+            agent_settings = await load_agent_settings(db)
             if row.enabled is not None:
                 if not (row.enabled and row.base_url and row.model):
                     return None
@@ -119,6 +122,7 @@ class AssistantApi:
                     config.base_url,
                     config.model,
                     credential,
+                    agent_settings=agent_settings,
                     protocol=config.protocol,
                     temperature=config.temperature,
                     max_tokens=config.max_tokens,
@@ -132,6 +136,7 @@ class AssistantApi:
                 self.settings.learning_model_base_url,
                 self.settings.learning_model_name,
                 self.settings.learning_model_api_key,
+                agent_settings=agent_settings,
                 reasoning_effort=self.settings.learning_model_reasoning_effort,
                 chat_reasoning_effort=self.settings.learning_chat_reasoning_effort,
             )

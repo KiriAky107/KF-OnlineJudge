@@ -1,8 +1,16 @@
 from typing import Annotated
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
 from kf_oj.api.dependencies import Assistant, current_principal, identity_service, unsafe_principal
+from kf_oj.contracts.agent_settings import (
+    AgentSettings,
+    McpProbe,
+    McpServerView,
+    SaveMcpServer,
+    TestMcpServer,
+)
 from kf_oj.contracts.assistant_api import AdminAssistantApi, AssistantApiProbe, SaveAssistantApi
 from kf_oj.contracts.site import SiteBranding, SiteImageDigest, SiteImageKind, SiteSettings
 from kf_oj.core.secret_cipher import SecretCipherUnavailable
@@ -10,6 +18,7 @@ from kf_oj.infra.model_endpoint import ModelEndpointBlocked
 from kf_oj.modules.identity.public import AdministrationDenied, Principal
 from kf_oj.modules.identity.service import IdentityService
 from kf_oj.modules.identity.site_images import PNG, SITE_IMAGE_TYPES, SVG
+from kf_oj.modules.learning.agent_settings import McpServerUnavailable, McpTokenReplacementRequired
 from kf_oj.modules.learning.assistant_api import AssistantKeyReplacementRequired
 
 router = APIRouter(tags=["system-settings"])
@@ -148,6 +157,74 @@ async def test_assistant_api(
     service: Assistant, identity: Identity, principal: Writer
 ) -> AssistantApiProbe:
     return await result(service.probe(identity, principal))
+
+
+async def mcp_result(operation):
+    try:
+        return await operation
+    except AdministrationDenied:
+        raise HTTPException(403, "super administrator required") from None
+    except McpServerUnavailable:
+        raise HTTPException(404, "MCP server unavailable") from None
+    except McpTokenReplacementRequired:
+        raise HTTPException(
+            409, "replace or clear the MCP credential when changing its connection"
+        ) from None
+    except ModelEndpointBlocked:
+        raise HTTPException(422, "invalid MCP endpoint") from None
+    except SecretCipherUnavailable:
+        raise HTTPException(503, "MCP credential storage unavailable") from None
+
+
+@admin.get("/agent")
+async def read_agent_settings(
+    service: Assistant, identity: Identity, principal: Reader
+) -> AgentSettings:
+    return await result(service.agent_settings.policy(identity, principal))
+
+
+@admin.put("/agent")
+async def save_agent_settings(
+    body: AgentSettings, service: Assistant, identity: Identity, principal: Writer
+) -> AgentSettings:
+    return await result(service.agent_settings.policy(identity, principal, body))
+
+
+@admin.get("/agent/mcp-servers")
+async def list_mcp_servers(
+    service: Assistant, identity: Identity, principal: Reader
+) -> list[McpServerView]:
+    return await mcp_result(service.agent_settings.servers(identity, principal))
+
+
+@admin.post("/agent/mcp-servers", status_code=201)
+async def create_mcp_server(
+    body: SaveMcpServer, service: Assistant, identity: Identity, principal: Writer
+) -> McpServerView:
+    return await mcp_result(service.agent_settings.save_server(identity, principal, body))
+
+
+@admin.put("/agent/mcp-servers/{server_id}")
+async def update_mcp_server(
+    server_id: UUID, body: SaveMcpServer, service: Assistant, identity: Identity, principal: Writer
+) -> McpServerView:
+    return await mcp_result(
+        service.agent_settings.save_server(identity, principal, body, server_id)
+    )
+
+
+@admin.delete("/agent/mcp-servers/{server_id}", status_code=204)
+async def delete_mcp_server(
+    server_id: UUID, service: Assistant, identity: Identity, principal: Writer
+) -> None:
+    await mcp_result(service.agent_settings.delete_server(identity, principal, server_id))
+
+
+@admin.post("/agent/mcp-servers/test")
+async def test_mcp_server(
+    body: TestMcpServer, service: Assistant, identity: Identity, principal: Writer
+) -> McpProbe:
+    return await mcp_result(service.agent_settings.test_server(identity, principal, body))
 
 
 router.include_router(admin)

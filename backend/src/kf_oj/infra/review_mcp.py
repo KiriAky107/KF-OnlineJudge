@@ -1,7 +1,8 @@
 """An MCP session confined to the resources authorized for one review."""
 
+import asyncio
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
 from datetime import timedelta
 
@@ -10,6 +11,7 @@ from mcp.server import Server
 from mcp.shared.memory import create_connected_server_and_client_session
 from pydantic import ValidationError
 
+from kf_oj.contracts.agent_settings import BuiltinMcpPolicy
 from kf_oj.contracts.learning_model import ReviewResourceName
 from kf_oj.contracts.review_tools import ReviewResources, ReviewTool
 
@@ -101,7 +103,15 @@ def error_output(status: str) -> str:
 
 
 @asynccontextmanager
-async def review_session(resources: ReviewResources) -> AsyncIterator[ClientSession]:
+async def review_session(
+    resources: ReviewResources,
+    policies: Mapping[ReviewResourceName, BuiltinMcpPolicy] | None = None,
+) -> AsyncIterator[ClientSession]:
+    resources = {
+        name: loader
+        for name, loader in resources.items()
+        if policies is None or policies[name].enabled
+    }
     server = Server("kf-review-resources")
     tools = {
         name: types.Tool(
@@ -134,15 +144,19 @@ async def review_session(resources: ReviewResources) -> AsyncIterator[ClientSess
         except ValidationError:
             return _result(error_output("invalid_arguments"), error=True)
 
+        policy = policies[name] if policies is not None else BuiltinMcpPolicy()
         try:
-            if isinstance(loader, ReviewTool):
-                value = await loader.load(parsed)
-                text = _json(value) if value else ""
-            else:
-                text = await loader()
+            async with asyncio.timeout(policy.timeout_seconds):
+                if isinstance(loader, ReviewTool):
+                    value = await loader.load(parsed)
+                    text = _json(value) if value else ""
+                else:
+                    text = await loader()
             if not text:
                 return _result(error_output("empty"), error=True)
-            return _result(bounded_output(text))
+            return _result(bounded_output(text, policy.output_limit_kib * 1024))
+        except TimeoutError:
+            return _result(error_output("timeout"), error=True)
         except PermissionError:
             return _result(error_output("permission_denied"), error=True)
         except LookupError:
@@ -151,6 +165,11 @@ async def review_session(resources: ReviewResources) -> AsyncIterator[ClientSess
             return _result(error_output("unavailable"), error=True)
 
     async with create_connected_server_and_client_session(
-        server, read_timeout_seconds=timedelta(seconds=10)
+        server,
+        read_timeout_seconds=timedelta(
+            seconds=1 + max((policies[name].timeout_seconds for name in resources), default=10)
+            if policies is not None
+            else 11
+        ),
     ) as session:
         yield session

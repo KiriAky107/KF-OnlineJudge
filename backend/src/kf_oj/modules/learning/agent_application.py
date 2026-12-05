@@ -34,6 +34,7 @@ from kf_oj.contracts.agent_learning import (
     UpdateRunFeedback,
 )
 from kf_oj.contracts.agent_runtime import AgentPurpose, AgentRun, AgentSession, AgentStep, RunState
+from kf_oj.contracts.agent_settings import AgentSettings
 from kf_oj.contracts.diagnostic_batch import RegisteredBatchOffer
 from kf_oj.contracts.learning import TrainingDetail
 from kf_oj.contracts.learning_model import (
@@ -225,14 +226,16 @@ class AgentLearning:
         async with self._sessions.begin() as db:
             return await self._identity.require_active_session(db, principal)
 
-    def _require_legacy_guided_ceiling(self, body: AgentLearningInput, administrator: bool) -> None:
+    async def _require_legacy_guided_ceiling(
+        self, db: AsyncSession, body: AgentLearningInput, administrator: bool
+    ) -> None:
         if body.include_source_evidence:
             level = "L3"
         elif body.include_model_verdict or body.model_topic is None:
             level = "L2"
         else:
             level = "L1"
-        maximum = self._hint_policy.role_ceiling(administrator)
+        maximum = await self._hint_policy.role_ceiling(db, administrator)
         if PROGRESSIVE_HINT_LEVELS.index(level) > PROGRESSIVE_HINT_LEVELS.index(maximum):
             raise HintCeilingDenied("legacy guidance exceeds the current hint policy")
 
@@ -560,7 +563,7 @@ class AgentLearning:
         self, db, principal, administrator, version_id: UUID | None, training_id: UUID | None
     ) -> bool:
         if training_id is None:
-            return self._hint_policy.role_ceiling(administrator) == "L3"
+            return await self._hint_policy.role_ceiling(db, administrator) == "L3"
         if version_id is None:
             return False
         try:
@@ -630,7 +633,8 @@ class AgentLearning:
             )
             skill_version_id = version.version_id
         if session.purpose == AgentPurpose.GUIDED_HELP and body.chat is None:
-            self._require_legacy_guided_ceiling(body, administrator)
+            async with self._sessions() as db:
+                await self._require_legacy_guided_ceiling(db, body, administrator)
         if body.periodic_review is not None and session.purpose != AgentPurpose.PERIODIC_REVIEW:
             raise ValueError("a chat review plan requires the periodic review skill")
         if body.training_set is not None and session.purpose != AgentPurpose.FOCUSED_TRAINING:
@@ -1231,6 +1235,7 @@ class AgentLearning:
         )
         page = content.page_context if isinstance(content, GuidedChatModelFacts) else None
         model = self._model
+        agent_settings: AgentSettings | None = getattr(model, "agent_settings", None)
         if source_context is not None and not getattr(model, "accepts_source_excerpt", False):
             model = None
         practice_tool_only = chat is not None and chat.practice_tool_only
@@ -1566,7 +1571,16 @@ class AgentLearning:
                         await self._review_resource_access(db, principal, running, resource)
 
             return await storage.begin_model_continuation(
-                running, self._model_limits, verify_resources, max_requests=3 if site_model else 2
+                running,
+                self._model_limits,
+                verify_resources,
+                max_requests=(
+                    agent_settings.max_tool_steps + 1
+                    if agent_settings is not None
+                    else 3
+                    if site_model
+                    else 2
+                ),
             )
 
         async def review_preview(channel: ModelOutputChannel, text: str) -> None:
@@ -1642,7 +1656,10 @@ class AgentLearning:
                 assert isinstance(content, ReviewModelFacts)
                 assert isinstance(model, ReviewResourceModel)
 
-                if "batch_diagnostics" in review_resources:
+                if "batch_diagnostics" in review_resources and (
+                    agent_settings is None
+                    or agent_settings.builtin_tools["batch_diagnostics"].enabled
+                ):
                     assert isinstance(result, SubmissionReviewResult)
                     _, outcomes = await self._review_batches(principal, running, result)
                     initial_batch_receipts.update(outcomes)
@@ -1825,7 +1842,8 @@ class AgentLearning:
                 )
                 parameters = config.parameters
             if isinstance(parameters, GuidedHelpParameters) and body.chat is None:
-                self._require_legacy_guided_ceiling(body, administrator)
+                async with self._sessions() as db:
+                    await self._require_legacy_guided_ceiling(db, body, administrator)
             workflow = LearningWorkflow(invoke)
             try:
                 training_source = await self._training_source(
@@ -1981,7 +1999,7 @@ class AgentLearning:
                         include_source=body.chat_source is not None,
                     )
                 elif isinstance(result, GuidedHelpResult):
-                    self._require_legacy_guided_ceiling(body, administrator)
+                    await self._require_legacy_guided_ceiling(db, body, administrator)
 
                 async def verify(actual: AgentRun) -> None:
                     if actual.configuration_digest != _BASIC_CHAT_DIGEST:

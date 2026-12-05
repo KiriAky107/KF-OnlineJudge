@@ -14,6 +14,13 @@ export const apiErrorMessages = new Map<string, Message>([
   ['default password is not configured', '请先设置默认密码。'],
   ['default password changed; retry the reset', '默认密码已变更，请重试。'],
   ['account operation temporarily busy', '账号服务繁忙，请稍后重试。'],
+  ['invalid MCP endpoint', 'MCP 服务地址不允许连接'],
+  ['MCP server unavailable', 'MCP Server 已不存在。'],
+  ['MCP credential storage unavailable', 'MCP 凭据加密不可用，请联系运维。'],
+  [
+    'replace or clear the MCP credential when changing its connection',
+    '更改 MCP 连接时，请更换或清除已保存的 Bearer Token。',
+  ],
   ['super administrator required', '此操作需要最高管理员权限。'],
   ['authentication required', '请登录。'],
   ['invalid credentials', '用户名或密码不正确。'],
