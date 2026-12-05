@@ -1,220 +1,215 @@
 <script setup lang="ts">
-import FilePicker from '../components/FilePicker.vue'
-import { useFeedback } from '../i18n/feedback'
+import { computed, ref } from 'vue'
+import MarkdownIt from 'markdown-it'
 import { t } from '../i18n'
-import { showActionError } from '../lib/actionError'
-import DisclosureHeading from '../components/DisclosureHeading.vue'
-import { computed, nextTick, ref } from 'vue'
-import StatementMarkdown from '../components/StatementMarkdown.vue'
+import MarkdownSplitEditor from '../components/MarkdownSplitEditor.vue'
+import StatementFileAuthor from './StatementFileAuthor.vue'
+import { decodeAuthoringSample } from '../lib/problemAuthoringReview'
+import { encodeSample, encoder, type PublicSample } from './problemAuthoring'
 
-const limit = 256 * 1024
-const rasterTypes = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
-const encoder = new TextEncoder()
-defineProps<{ publishing?: boolean; externalPreview?: boolean }>()
-const source = defineModel<string>({ default: '' })
-const imageUrl = ref('')
-const imageAlt = ref('')
-const textarea = ref<HTMLTextAreaElement>()
-const error = useFeedback()
-const reading = ref(false)
-const size = computed(() => encoder.encode(source.value).byteLength)
+const props = defineProps<{ disabled?: boolean }>()
+const statement = defineModel<string>('statement', { required: true })
+const samples = defineModel<PublicSample[]>('samples', { required: true })
+const valid = defineModel<boolean>('valid', { required: true })
+const headings = ['题目描述', '输入格式', '输出格式', '数据范围与提示'] as const
+const blank = () => headings.map(() => '')
+const markdown = new MarkdownIt('commonmark')
 
-async function insertImage(url: string, description: string) {
-  const field = textarea.value
-  const start = field?.selectionStart ?? source.value.length
-  const end = field?.selectionEnd ?? start
-  const alt = description
-    .trim()
-    .replace(/\s+/g, ' ')
-    .replace(/[\\[\]]/g, '\\$&')
-  const syntax = '\n![' + alt + '](<' + url + '>)\n'
-  const next = source.value.slice(0, start) + syntax + source.value.slice(end)
-  if (encoder.encode(next).byteLength > limit) {
-    throw new Error(t('含图片的题面最多 256 KiB。请压缩图片或使用图片网址。'))
-  }
-  source.value = next
-  imageAlt.value = ''
-  imageUrl.value = ''
-  await nextTick()
-  textarea.value?.focus()
-  textarea.value?.setSelectionRange(start + syntax.length, start + syntax.length)
+function compose(fields: string[]) {
+  return fields
+    .flatMap((field, index) => (field.trim() ? [`## ${headings[index]}\n\n${field}`] : []))
+    .join('\n\n')
 }
 
-async function insertUrl() {
-  error.value = ''
-  let url: URL
-  try {
-    url = new URL(imageUrl.value.trim())
-    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
-      throw new Error()
+function split(source: string) {
+  if (!source) return blank()
+  const lines = source.split('\n')
+  const fields = blank()
+  const markers = markdown.parse(source, {}).flatMap((token) => {
+    if (token.type !== 'heading_open' || token.tag !== 'h2' || token.level !== 0 || !token.map) {
+      return []
     }
-  } catch {
-    error.value = () => t('请输入有效的 HTTP 或 HTTPS 图片网址。')
-    return
-  }
-  try {
-    await insertImage(url.href.replaceAll('<', '%3C').replaceAll('>', '%3E'), imageAlt.value)
-  } catch (cause) {
-    showActionError((cause as Error).message)
-  }
-}
-
-function asDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.addEventListener('load', () => resolve(String(reader.result)), { once: true })
-    reader.addEventListener('error', () => reject(new Error(t('无法读取图片。'))), { once: true })
-    reader.readAsDataURL(file)
+    const line = token.map[0]
+    const field = headings.findIndex((heading) => lines[line] === `## ${heading}`)
+    return field === -1 ? [] : [{ line, field }]
   })
+  for (const [index, marker] of markers.entries()) {
+    const end = markers[index + 1]?.line ?? lines.length
+    fields[marker.field] = lines
+      .slice(marker.line + 2, end - (end < lines.length ? 1 : 0))
+      .join('\n')
+  }
+  // Round-trip before enabling the section editor for existing Markdown.
+  return compose(fields) === source ? fields : undefined
 }
 
-async function insertFile(event: Event) {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  input.value = ''
-  if (!file || reading.value) return
-  error.value = ''
-  if (!rasterTypes.includes(file.type)) {
-    error.value = () => t('请选择 PNG、JPEG、GIF 或 WebP 图片。')
-    return
-  }
-  if (Math.ceil(file.size / 3) * 4 >= limit) {
-    error.value = () => t('图片超出题面容量。请压缩图片或使用图片网址。')
-    return
-  }
-  reading.value = true
+const initial = split(statement.value)
+const raw = ref(!initial)
+const fields = ref(initial ?? blank())
+const sampleError = ref('')
+const size = computed(() => encoder.encode(statement.value).length)
+const sampleSides = ['input', 'output'] as const
+const sampleLabels = { input: '样例输入', output: '样例输出' } as const
+const sampleKey = ref(0)
+const editableSamples = ref(
+  samples.value.map(({ input, output }) => ({
+    key: sampleKey.value++,
+    input: decodeAuthoringSample(input),
+    output: decodeAuthoringSample(output),
+    encoded: { input, output },
+  })),
+)
+
+function setField(index: number, value: string) {
+  fields.value[index] = value
+  statement.value = compose(fields.value)
+}
+
+function useSections() {
+  fields.value = split(statement.value) ?? [statement.value, '', '', '']
+  statement.value = compose(fields.value)
+  raw.value = false
+}
+
+function syncSamples() {
   try {
-    const url = await asDataUrl(file)
-    const image = new Image()
-    image.src = url
-    try {
-      await image.decode()
-    } catch {
-      throw new Error(t('图片格式无效或文件已损坏。'))
-    }
-    await insertImage(url, imageAlt.value || file.name)
+    samples.value = editableSamples.value.map((sample) => ({
+      encoding: 'base64',
+      input: sample.input === null ? sample.encoded.input : encodeSample(sample.input),
+      output: sample.output === null ? sample.encoded.output : encodeSample(sample.output),
+    }))
+    sampleError.value = ''
+    valid.value = true
   } catch (cause) {
-    showActionError((cause as Error).message)
-  } finally {
-    reading.value = false
+    sampleError.value = (cause as Error).message
+    valid.value = false
   }
 }
 
-function download() {
-  if (!source.value.trim() || size.value > limit) return
-  const url = URL.createObjectURL(new Blob([source.value], { type: 'text/markdown;charset=utf-8' }))
-  const anchor = document.createElement('a')
-  anchor.href = url
-  anchor.download = 'statement.md'
-  anchor.click()
-  setTimeout(() => URL.revokeObjectURL(url), 1000)
+function addSample() {
+  editableSamples.value.push({
+    key: sampleKey.value++,
+    input: '',
+    output: '',
+    encoded: { input: '', output: '' },
+  })
+  syncSamples()
+}
+
+function removeSample(index: number) {
+  editableSamples.value.splice(index, 1)
+  syncSamples()
 }
 </script>
 
 <template>
-  <details class="statement-author" :open="publishing || undefined">
-    <DisclosureHeading icon="document" tone="accent">{{
-      t('编辑题面和插入图片')
-    }}</DisclosureHeading>
-    <div class="author-body">
-      <p v-if="!publishing" class="admin-muted">
-        {{ t('编写并预览题面，下载后放入题目导入包。') }}
-      </p>
-      <label for="statement-source">{{ t('Markdown 题面') }}</label>
-      <textarea id="statement-source" ref="textarea" v-model="source" rows="9" />
-      <div class="author-fields">
-        <label
-          >{{ t('图片说明') }}<input v-model="imageAlt" :placeholder="t('例如：样例流程图')" />
-        </label>
-        <label
-          >{{ t('图片网址')
-          }}<input
-            v-model="imageUrl"
-            inputmode="url"
-            placeholder="https://"
-            @keydown.enter.prevent="insertUrl"
+  <section class="admin-real-panel statement-fields">
+    <div class="panel-title">
+      <h2>{{ t('题面与样例') }}</h2>
+      <button v-if="raw" type="button" :disabled="props.disabled" @click="useSections">
+        {{ t('分段编辑') }}
+      </button>
+      <button v-else type="button" :disabled="props.disabled" @click="raw = true">
+        {{ t('编辑 Markdown 原文') }}
+      </button>
+    </div>
+    <StatementFileAuthor v-if="raw" v-model="statement" :disabled="props.disabled" publishing />
+    <div v-else class="statement-sections">
+      <MarkdownSplitEditor
+        v-for="(heading, index) in headings"
+        :key="heading"
+        :model-value="fields[index] ?? ''"
+        :label="t(heading)"
+        :tall="index === 0"
+        :placeholder="index === 0 ? t('支持 Markdown 和 KaTeX，如 $a + b$') : undefined"
+        :disabled="props.disabled"
+        @update:model-value="setField(index, $event)"
+      />
+      <span class="admin-muted">{{ (size / 1024).toFixed(1) }} / 256 KiB</span>
+    </div>
+    <div class="panel-title samples-title">
+      <h3>{{ t('公开样例') }}</h3>
+      <button
+        type="button"
+        :disabled="props.disabled || editableSamples.length >= 10"
+        @click="addSample"
+      >
+        {{ t('添加样例') }}
+      </button>
+    </div>
+    <section v-for="(sample, index) in editableSamples" :key="sample.key" class="sample-entry">
+      <div class="panel-title">
+        <strong>{{ t('样例 {0}', index + 1) }}</strong>
+        <button type="button" :disabled="props.disabled" @click="removeSample(index)">
+          {{ t('移除此样例') }}
+        </button>
+      </div>
+      <div class="sample-pair">
+        <label v-for="side in sampleSides" :key="side">
+          {{ t(sampleLabels[side]) }}
+          <textarea
+            v-model="sample[side]"
+            spellcheck="false"
+            :readonly="sample[side] === null"
+            :placeholder="sample[side] === null ? t('二进制数据') : undefined"
+            :disabled="props.disabled"
+            rows="2"
+            @input="syncSamples"
           />
         </label>
-        <button type="button" :disabled="!imageUrl.trim() || reading" @click="insertUrl">
-          {{ t('插入网址图片') }}
-        </button>
-        <FilePicker
-          :label="t('插入本地图片')"
-          :accept="rasterTypes.join(',')"
-          :disabled="reading"
-          @change="insertFile"
-        />
       </div>
-      <p v-if="error" class="field-error" role="alert">{{ error }}</p>
-      <div class="author-actions">
-        <span class="admin-muted">{{ (size / 1024).toFixed(1) }} / 256 KiB</span>
-        <button
-          v-if="!publishing"
-          class="admin-primary"
-          type="button"
-          :disabled="!source.trim() || size > limit"
-          @click="download"
-        >
-          {{ t('下载 statement.md') }}
-        </button>
-      </div>
-      <section
-        v-if="!externalPreview && source.trim()"
-        class="author-preview"
-        :aria-label="t('题面预览')"
-      >
-        <h3>{{ t('题面预览') }}</h3>
-        <StatementMarkdown :source="source" />
-      </section>
-    </div>
-  </details>
+    </section>
+    <p v-if="sampleError" class="admin-feedback" role="alert">{{ sampleError }}</p>
+  </section>
 </template>
 
 <style scoped>
-.statement-author {
-  margin-block: 0.85rem;
-  padding: 0.7rem;
-  border: 1px solid var(--el-border-color);
-  border-radius: var(--el-border-radius-base);
-}
-.statement-author > summary {
-  cursor: pointer;
-  font-weight: 600;
-}
-.author-body {
+.statement-fields,
+.statement-sections {
   display: grid;
-  gap: 0.6rem;
-  margin-block-start: 0.75rem;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  min-width: 0;
 }
-.author-body textarea {
-  width: 100%;
-  min-height: 9rem;
-  resize: vertical;
-  padding: 0.6rem;
-  border: 1px solid var(--el-border-color);
-  border-radius: var(--el-border-radius-base);
-  background: var(--el-fill-color-blank);
-  color: var(--el-text-color-primary);
-  font-family: monospace;
+.statement-fields {
+  justify-items: stretch;
 }
-.author-fields,
-.author-actions {
-  display: flex;
-  align-items: end;
+.statement-fields .panel-title {
   flex-wrap: wrap;
-  gap: 0.6rem 0.8rem;
+  gap: 0.5rem 1rem;
+  margin: 0;
 }
-.author-fields label {
+.samples-title {
+  padding-block-start: 0.35rem;
+}
+.sample-entry {
   display: grid;
+  gap: 0.75rem;
   min-width: 0;
-  gap: 0.2rem;
+  padding: 0.8rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface-soft);
 }
-.author-fields input {
-  max-width: 100%;
+.sample-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: 0.75rem;
 }
-.author-preview {
-  padding-top: 0.6rem;
+.sample-pair label {
+  display: grid;
+  gap: 0.35rem;
   min-width: 0;
-  border-top: 1px solid var(--el-border-color-light);
+}
+.sample-pair textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--body-ink);
+  resize: vertical;
+  font-family: monospace;
 }
 </style>

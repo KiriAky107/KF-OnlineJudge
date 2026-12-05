@@ -10,7 +10,7 @@ import { newRequestId } from '../lib/requestCrypto'
 import { visibilityNames, type Visibility, type ProblemLanguage } from './problemSettings'
 import ProblemJudgingSettings from './ProblemJudgingSettings.vue'
 import ProblemMetadataFields from './ProblemMetadataFields.vue'
-import ProblemStatementFields from './ProblemStatementFields.vue'
+import StatementAuthor from './StatementAuthor.vue'
 import ProblemTestData from './ProblemTestData.vue'
 import {
   emptyTestDraft,
@@ -151,7 +151,7 @@ async function publish() {
         v-model:output-file="outputFile"
         :disabled="busy"
       />
-      <ProblemStatementFields
+      <StatementAuthor
         v-model:statement="statement"
         v-model:samples="samples"
         v-model:valid="samplesValid"

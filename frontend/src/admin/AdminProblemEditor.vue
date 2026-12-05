@@ -14,7 +14,7 @@ import { sha256Fingerprint } from '../lib/requestCrypto'
 import { languageNames, type ProblemLanguage } from './problemSettings'
 import ProblemJudgingSettings from './ProblemJudgingSettings.vue'
 import ProblemMetadataFields from './ProblemMetadataFields.vue'
-import ProblemStatementFields from './ProblemStatementFields.vue'
+import StatementAuthor from './StatementAuthor.vue'
 import ProblemTestData from './ProblemTestData.vue'
 import {
   emptyTestDraft,
@@ -278,7 +278,7 @@ onUnmounted(() => controller.abort())
             }}
           </p>
         </ProblemJudgingSettings>
-        <ProblemStatementFields
+        <StatementAuthor
           :key="draftGeneration"
           v-model:statement="statement"
           v-model:samples="samples"

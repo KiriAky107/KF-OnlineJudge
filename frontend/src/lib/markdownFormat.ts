@@ -1,4 +1,4 @@
-export type MarkdownFormat = { before: string; after: string; placeholder: string }
+export type MarkdownFormat = { before: string; after: string; placeholder: string; block?: boolean }
 
 export function insertMarkdown(
   source: string,

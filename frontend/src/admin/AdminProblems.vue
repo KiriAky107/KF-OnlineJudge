@@ -20,7 +20,7 @@ import { boundedPoll } from '../api/polling'
 import { auditActionLabels, importFailureLabels, importStateLabels } from './presentation'
 import StatementMarkdown from '../components/StatementMarkdown.vue'
 import ProblemAuthoringReview from './ProblemAuthoringReview.vue'
-import StatementAuthor from './StatementAuthor.vue'
+import StatementFileAuthor from './StatementFileAuthor.vue'
 import { decodeAuthoringSample } from '../lib/problemAuthoringReview'
 import { difficultyName, displayRuntimeVersion, displayTime } from '../lib/presentation'
 import { sha256Fingerprint } from '../lib/requestCrypto'
@@ -669,7 +669,7 @@ function sampleText(encoded: string) {
       <p>
         {{ t('单层 ZIP，problem.json 清单；最大 64 MiB；不运行上传内容。修改题目请上传新包。') }}
       </p>
-      <StatementAuthor />
+      <StatementFileAuthor />
       <p v-if="!importHistoryAvailable">{{ t('当前站点未启用题包导入。') }}</p>
       <p v-else-if="!uploadAvailable">{{ t('上传或校验服务尚未就绪。可查询已有任务。') }}</p>
       <FilePicker
