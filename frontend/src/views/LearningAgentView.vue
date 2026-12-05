@@ -178,10 +178,9 @@ watch(
 )
 const { user, refresh } = useSession()
 const { blocked: contestBlocked, checking: contestChecking, recheck } = useContestAgentAccess()
+const contestAccessPending = computed(() => contestBlocked.value || contestChecking.value)
 const availability = ref<'checking' | 'ready' | 'disabled' | 'error'>('checking')
-const assistantReady = computed(
-  () => !contestBlocked.value && !contestChecking.value && availability.value === 'ready',
-)
+const assistantReady = computed(() => !contestAccessPending.value && availability.value === 'ready')
 let availabilityRequest: AbortController | undefined
 
 async function checkAvailability() {
@@ -266,11 +265,11 @@ const hintCeiling = ref<HintLevel | null>(null)
 const hintCeilingError = ref(false)
 const hintCeilingRefresh = ref(0)
 watch(
-  [hintProblem, hintTraining, () => user.value?.id, contestBlocked, hintCeilingRefresh],
-  async ([problem, training, owner, blocked], _previous, cleanup) => {
+  [hintProblem, hintTraining, () => user.value?.id, contestAccessPending, hintCeilingRefresh],
+  async ([problem, training, owner, pending], _previous, cleanup) => {
     hintCeiling.value = null
     hintCeilingError.value = false
-    if (!owner || !problem || blocked) return
+    if (!owner || !problem || pending) return
     const controller = new AbortController()
     cleanup(() => controller.abort())
     try {
@@ -639,13 +638,15 @@ function applyFeedback(value: Run) {
 }
 
 function syncVisibility() {
-  monitor.visible(Boolean(user.value && !contestBlocked.value && runId.value && !document.hidden))
+  monitor.visible(
+    Boolean(user.value && !contestAccessPending.value && runId.value && !document.hidden),
+  )
 }
 
 function refreshRun() {
   runError.value = ''
   pollPaused.value = false
-  if (user.value && !contestBlocked.value && runId.value) monitor.start()
+  if (user.value && !contestAccessPending.value && runId.value) monitor.start()
 }
 
 function hydrate(skill: Skill | undefined) {
@@ -1356,14 +1357,13 @@ watch(
   },
   { immediate: true },
 )
-watch(contestBlocked, (blocked) => {
-  if (blocked) monitor.pause()
+watch(contestAccessPending, (pending) => {
+  if (pending) monitor.pause()
   syncVisibility()
-  if (blocked) {
+  if (pending) {
     run.value = null
     return
   }
-  void load()
   refreshRun()
 })
 watch(assistantReady, (ready) => {
@@ -1500,7 +1500,7 @@ onBeforeUnmount(() => {
       </p>
     </aside>
     <div class="agent-conversation">
-      <p v-if="error" role="alert" class="agent-error">{{ error }}</p>
+      <p v-if="error && !contestAccessPending" role="alert" class="agent-error">{{ error }}</p>
       <div v-if="contestBlocked" class="agent-status" role="status">
         <span class="agent-status-icon"><UiIcon name="contests" /></span>
         <h2>{{ t('比赛进行中，学习助手将在比赛结束后恢复。') }}</h2>

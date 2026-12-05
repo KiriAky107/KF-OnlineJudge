@@ -8,9 +8,11 @@ import {
   onMounted,
   ref,
   useId,
+  watch,
 } from 'vue'
 import { useRoute } from 'vue-router'
 import { assistantPage } from '../lib/assistantNavigation'
+import { useContestAgentAccess } from '../composables/useContestAgentAccess'
 import UiIcon from './UiIcon.vue'
 
 const LearningAgent = defineAsyncComponent(() => import('../views/LearningAgentView.vue'))
@@ -18,12 +20,20 @@ const props = defineProps<{ problemVersion?: string; problemTitle?: string }>()
 const route = useRoute()
 const dialogId = useId()
 const open = ref(false)
+const { blocked, checking } = useContestAgentAccess()
+const available = computed(() => !blocked.value && !checking.value)
 const launcher = ref<HTMLButtonElement>()
 const panel = ref<HTMLElement>()
 const fullPage = computed(() => assistantPage(route.query, props.problemVersion))
 const position = ref<{ left: number; top: number }>()
 const dragging = ref(false)
 let pointer: { id: number; left: number; top: number } | undefined
+watch(available, (allowed) => {
+  if (allowed) return
+  open.value = false
+  pointer = undefined
+  dragging.value = false
+})
 const keyboardDeltas: Record<string, readonly [number, number]> = {
   ArrowLeft: [-16, 0],
   ArrowRight: [16, 0],
@@ -94,6 +104,7 @@ onBeforeUnmount(() => {
 })
 
 async function toggle() {
+  if (!available.value) return
   open.value = !open.value
   await nextTick()
   if (open.value) {
@@ -108,7 +119,7 @@ async function toggle() {
 </script>
 
 <template>
-  <Teleport to="body">
+  <Teleport v-if="available" to="body">
     <div class="assistant-launcher">
       <section
         v-if="open"

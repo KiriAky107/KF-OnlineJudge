@@ -132,7 +132,7 @@ class ContestSchedules:
                         raise ScheduleConflict("contest problems are fixed once the contest starts")
                     await self._set_problems(db, key, policy.version_ids)
                     versions = policy.version_ids
-                optional = {*ContestSettings.model_fields, "agent_disabled", "discussion_disabled"}
+                optional = {*ContestSettings.model_fields, "discussion_disabled"}
                 updates = policy.model_dump(include=optional, exclude_unset=True)
                 timing_settings = {
                     "format",

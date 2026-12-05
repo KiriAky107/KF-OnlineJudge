@@ -52,6 +52,7 @@ export const router = createRouter({
     },
     {
       path: '/trainings/assistant',
+      alias: '/agent',
       name: assistantRouteName,
       meta: { title: '学习助手' },
       component: () => import('../views/LearningAgentView.vue'),

@@ -48,7 +48,6 @@ const tempAccounts = ref(false)
 const disabling = ref(false)
 const now = useContestClock()
 const noSemantic = ref(true),
-  noAgent = ref(true),
   noDiscussion = ref(true)
 const selected = ref<{ id: string; title: string }[]>([])
 const query = ref(''),
@@ -119,7 +118,6 @@ onMounted(async () => {
       savedPassword = password.value = policy.password ?? ''
       networks.value = (policy.allowed_ip_cidrs ?? []).join('\n')
       noSemantic.value = !policy.semantic_completion_enabled
-      noAgent.value = policy.agent_disabled ?? true
       noDiscussion.value = policy.discussion_disabled ?? true
       selected.value = policy.version_ids.map((id) => ({ id, title: policy.titles[id] ?? id }))
     } catch (cause) {
@@ -163,7 +161,7 @@ async function save() {
         .map((entry) => entry.trim())
         .filter(Boolean),
       semantic_completion_enabled: !noSemantic.value,
-      agent_disabled: noAgent.value,
+      agent_disabled: true,
       discussion_disabled: noDiscussion.value,
       version_ids: selected.value.map((p) => p.id),
     }
@@ -400,7 +398,6 @@ async function disableTempAccounts() {
         <h2>{{ t('赛时防作弊') }}</h2>
         <div class="admin-actions contest-options">
           <label><input v-model="noSemantic" type="checkbox" />{{ t('禁用语义补全') }}</label>
-          <label><input v-model="noAgent" type="checkbox" />{{ t('禁用学习 Agent') }}</label>
           <label><input v-model="noDiscussion" type="checkbox" />{{ t('禁用讨论与题解') }}</label>
         </div>
       </section>

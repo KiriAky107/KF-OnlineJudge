@@ -2,8 +2,9 @@
 import { t } from '../i18n'
 import AccountAvatar from '../components/AccountAvatar.vue'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { ElDrawer } from 'element-plus'
+import { ElDrawer, ElTooltip } from 'element-plus'
 import 'element-plus/es/components/drawer/style/css'
+import 'element-plus/es/components/tooltip/style/css'
 import { useRoute } from 'vue-router'
 import NotificationBell from '../components/NotificationBell.vue'
 import LocaleToggle from '../components/LocaleToggle.vue'
@@ -11,11 +12,14 @@ import ThemeToggle from '../components/ThemeToggle.vue'
 import UiIcon from '../components/UiIcon.vue'
 import FloatingAssistant from '../components/FloatingAssistant.vue'
 import { loadSiteBranding, siteName } from '../composables/useSiteBranding'
+import { provideContestAgentAccess } from '../composables/useContestAgentAccess'
 import { useSession } from '../composables/useSession'
 import { assistantRouteName } from '../lib/assistantNavigation'
-const { user, refresh } = useSession()
+const { user } = useSession()
+const { blocked: contestBlocked, checking: contestChecking } = provideContestAgentAccess()
+const assistantUnavailable = computed(() => contestBlocked.value || contestChecking.value)
+const assistantPauseMessage = computed(() => t('比赛进行中，学习助手已暂停使用'))
 onMounted(() => {
-  void refresh().catch(() => {})
   void loadSiteBranding().catch(() => {})
 })
 const route = useRoute()
@@ -57,7 +61,12 @@ const links = computed(() => [
   { to: '/', label: t('首页'), icon: 'home' },
   { to: '/problems', label: t('题库'), icon: 'problems' },
   { to: '/trainings', label: t('训练'), icon: 'trainings' },
-  { to: '/trainings/assistant', label: t('学习助手'), icon: 'assistant' },
+  {
+    to: '/trainings/assistant',
+    label: t('学习助手'),
+    icon: 'assistant',
+    disabled: assistantUnavailable.value,
+  },
   { to: '/contests', label: t('比赛'), icon: 'contests' },
   { to: '/submissions', label: t('评测'), icon: 'submissions' },
   { to: '/rankings', label: t('排名'), icon: 'rankings' },
@@ -107,13 +116,21 @@ const showFloatingAssistant = computed(
             <img :src="brandLogo" alt="" width="158" height="36" />
           </RouterLink>
           <nav class="main-nav" :aria-label="t('主导航')">
-            <RouterLink
-              v-for="link in links"
-              :key="link.to"
-              :to="link.to"
-              :class="{ active: activePath === link.to }"
-              ><UiIcon :name="link.icon" />{{ link.label }}</RouterLink
-            >
+            <template v-for="link in links" :key="link.to">
+              <ElTooltip
+                v-if="link.disabled"
+                :disabled="!contestBlocked"
+                :content="assistantPauseMessage"
+                :trigger="['hover', 'focus']"
+              >
+                <span class="nav-disabled" role="link" aria-disabled="true" tabindex="0">
+                  <UiIcon :name="link.icon" />{{ link.label }}
+                </span>
+              </ElTooltip>
+              <RouterLink v-else :to="link.to" :class="{ active: activePath === link.to }">
+                <UiIcon :name="link.icon" />{{ link.label }}
+              </RouterLink>
+            </template>
             <details ref="aboutMenu" class="about-menu" @keydown.esc.prevent="closeAbout">
               <summary :class="{ active: activePath === '/about' }">
                 <UiIcon name="about" /> {{ t('关于') }} <span aria-hidden="true">⌄</span>
@@ -200,15 +217,27 @@ const showFloatingAssistant = computed(
       </template>
 
       <nav class="drawer-nav" :aria-label="t('主导航')">
-        <RouterLink
-          v-for="link in links"
-          :key="link.to"
-          :to="link.to"
-          :class="{ active: activePath === link.to }"
-          @click="closeMobile"
-        >
-          <UiIcon :name="link.icon" />{{ link.label }}
-        </RouterLink>
+        <template v-for="link in links" :key="link.to">
+          <ElTooltip
+            v-if="link.disabled"
+            :disabled="!contestBlocked"
+            :content="assistantPauseMessage"
+            :trigger="['hover', 'focus']"
+            :teleported="false"
+          >
+            <span class="nav-disabled" role="link" aria-disabled="true" tabindex="0">
+              <UiIcon :name="link.icon" />{{ link.label }}
+            </span>
+          </ElTooltip>
+          <RouterLink
+            v-else
+            :to="link.to"
+            :class="{ active: activePath === link.to }"
+            @click="closeMobile"
+          >
+            <UiIcon :name="link.icon" />{{ link.label }}
+          </RouterLink>
+        </template>
         <details class="drawer-about">
           <summary :class="{ active: activePath === '/about' }">
             <UiIcon name="about" />{{ t('关于') }}<UiIcon name="down" class="drawer-chevron" />
@@ -328,7 +357,7 @@ const showFloatingAssistant = computed(
   border-radius: 8px;
   padding-inline: clamp(9px, 1vw, 14px);
 }
-.main-nav > a,
+.main-nav > :is(a, .nav-disabled),
 .about-menu summary {
   display: flex;
   align-items: center;
@@ -422,7 +451,7 @@ const showFloatingAssistant = computed(
   display: grid;
   gap: 3px;
 }
-.drawer-nav a,
+.drawer-nav :is(a, .nav-disabled),
 .drawer-about summary {
   display: flex;
   align-items: center;
@@ -435,6 +464,10 @@ const showFloatingAssistant = computed(
 }
 .drawer-nav .el-icon {
   font-size: 16px;
+}
+.nav-disabled[aria-disabled='true'] {
+  color: var(--muted);
+  cursor: not-allowed;
 }
 .drawer-chevron {
   margin-inline-start: auto;
@@ -474,6 +507,7 @@ const showFloatingAssistant = computed(
   .main-nav a,
   .about-menu summary,
   .mobile-drawer a,
+  .nav-disabled,
   .drawer-about summary,
   .mobile-toggle
 ):focus-visible {

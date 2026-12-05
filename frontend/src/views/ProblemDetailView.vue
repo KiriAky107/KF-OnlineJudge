@@ -40,6 +40,7 @@ import { submissionIntent, type SubmissionInput } from '../api/submissionIntent'
 import { activeJudgementPolling, boundedPoll } from '../api/polling'
 import type { components } from '../api/generated/schema'
 import { useSession } from '../composables/useSession'
+import { useContestAgentAccess } from '../composables/useContestAgentAccess'
 import { useCodeDraft, codeTemplates, languageLabels } from '../composables/useCodeDraft'
 import {
   editorLanguages,
@@ -83,6 +84,8 @@ const id = props.versionId ?? String(route.params.id)
 const problem = ref<components['schemas']['ProblemDetail'] | null>(null)
 const { language, code, state, save } = useCodeDraft(id)
 const session = useSession()
+const { blocked: contestBlocked, checking: contestChecking } = useContestAgentAccess()
+const assistantAvailable = computed(() => !contestBlocked.value && !contestChecking.value)
 const contestKey = props.contestKey
 const dock = ref<InstanceType<typeof ProblemDock>>()
 watch(
@@ -464,6 +467,7 @@ onBeforeUnmount(() => {
   <ProblemDock
     v-if="problem"
     ref="dock"
+    :assistant-available="assistantAvailable"
     :start-with-assistant="!!(route.query.helpRun || route.query.trainingRun)"
     class="problem-workspace"
     :class="{ 'embedded-workspace': versionId }"

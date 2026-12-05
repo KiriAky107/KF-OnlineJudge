@@ -3,7 +3,15 @@ from json import dumps
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import AwareDatetime, ConfigDict, Field, SecretStr, field_validator, model_validator
+from pydantic import (
+    AfterValidator,
+    AwareDatetime,
+    ConfigDict,
+    Field,
+    SecretStr,
+    field_validator,
+    model_validator,
+)
 
 from kf_oj.contracts.identity import PublicProfile
 from kf_oj.contracts.judging import Verdict, WireModel
@@ -14,6 +22,14 @@ ContestFormat = Literal["acm", "oi"]
 ParticipationMode = Literal["individual", "team"]
 RegistrationMode = Literal["open", "password", "contest_accounts_only"]
 ContestPassword = Annotated[SecretStr, Field(min_length=1, max_length=128)]
+
+
+def _disable_contest_agent(_legacy_setting: bool) -> bool:
+    # Keep accepting the field from older clients and stored schedules.
+    return True
+
+
+ContestAgentDisabled = Annotated[bool, AfterValidator(_disable_contest_agent)]
 
 
 class Standing(WireModel):
@@ -104,7 +120,7 @@ class ContestScheduleFields(ContestSettings):
     starts_at: AwareDatetime
     ends_at: AwareDatetime
     contest_format: Literal["ACM", "OI"] = Field(default="ACM", deprecated=True)
-    agent_disabled: bool = True
+    agent_disabled: ContestAgentDisabled = True
     discussion_disabled: bool = True
     semantic_completion_enabled: bool = True
 
@@ -227,7 +243,7 @@ class PublishContest(ContestScheduleFields, ContestProblemSelection):
 
 class ContestEditorPolicy(ContestProblemSelection, ContestSettings):
     semantic_completion_enabled: bool
-    agent_disabled: bool = True
+    agent_disabled: ContestAgentDisabled = True
     discussion_disabled: bool = True
 
 

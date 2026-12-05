@@ -2341,6 +2341,7 @@ export const enUS = {
     'Enable a targeted training skill with problem search access to find problems for a mistake.',
   返回训练集: 'Back to training set',
   '比赛进行中，学习助手将在比赛结束后恢复。': 'The assistant reopens when the contest ends.',
+  '比赛进行中，学习助手已暂停使用': 'The learning assistant is paused during the contest',
   题目答疑: 'Problem hints',
   学习对话: 'Learning chat',
   对话选项: 'Chat options',

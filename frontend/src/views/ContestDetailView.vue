@@ -82,7 +82,7 @@ const canViewProblems = computed(
 const hiddenOi = computed(() => isOi.value && !ended.value && !admin.value)
 const hasNetworkLimit = computed(() => Boolean(contest.value?.allowed_ip_cidrs?.length))
 const restrictions = computed(() => [
-  ...(contest.value?.agent_disabled ? [t('禁用学习 Agent')] : []),
+  t('禁用学习 Agent'),
   ...(contest.value?.discussion_disabled ? [t('禁用讨论与题解')] : []),
   ...(contest.value?.semantic_completion_enabled === false ? [t('禁用语义补全')] : []),
 ])

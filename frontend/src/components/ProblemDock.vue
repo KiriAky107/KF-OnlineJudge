@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { t } from '../i18n'
-import { computed, nextTick, onMounted, reactive, ref, useId, useSlots } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref, useId, useSlots, watch } from 'vue'
 import UiIcon from './UiIcon.vue'
 
-const props = defineProps<{ startWithAssistant?: boolean }>()
+const props = defineProps<{ assistantAvailable: boolean; startWithAssistant?: boolean }>()
 
 const zones = { left: '左侧', main: '主区', bottom: '下方', assistant: '助手侧栏' } as const
 type Zone = keyof typeof zones
@@ -20,6 +20,9 @@ const tabs = {
 type Tab = keyof typeof tabs
 const slots = useSlots()
 const tabIds = (Object.keys(tabs) as Tab[]).filter((tab) => tab !== 'notes' || slots.notes)
+const renderedTabs = computed(() =>
+  tabIds.filter((tab) => tab !== 'assistant' || props.assistantAvailable),
+)
 const order = ref([...tabIds])
 const zoneIds = Object.keys(zones) as Zone[]
 const id = useId()
@@ -56,10 +59,25 @@ const visibleTabs = (zone: Zone) =>
 const visible = (zone: Zone) => visibleTabs(zone).length > 0 || Boolean(dragging.value)
 onMounted(() => {
   mounted.value = true
-  if (props.startWithAssistant) open('assistant')
 })
+let openAssistantOnAccess = props.startWithAssistant
+watch(
+  () => props.assistantAvailable,
+  (available) => {
+    if (available) {
+      if (openAssistantOnAccess) open('assistant')
+      openAssistantOnAccess = false
+    } else {
+      close('assistant')
+      visited.delete('assistant')
+      if (dragging.value === 'assistant') stopDrag()
+    }
+  },
+  { immediate: true },
+)
 
 function open(tab: Tab, reveal = false) {
+  if (tab === 'assistant' && !props.assistantAvailable) return
   opened.add(tab)
   visited.add(tab)
   selected[positions[tab]] = tab
@@ -217,6 +235,7 @@ defineExpose({ open })
           <UiIcon name="monitor" /> {{ t('自测') }}
         </button>
         <button
+          v-if="assistantAvailable"
           type="button"
           class="dock-action"
           :aria-expanded="opened.has('assistant')"
@@ -413,7 +432,7 @@ defineExpose({ open })
         <div :id="targets(zone)" class="dock-content" />
       </section>
       <template v-if="mounted">
-        <Teleport v-for="tab in tabIds" :key="tab" :to="'#' + targets(positions[tab])">
+        <Teleport v-for="tab in renderedTabs" :key="tab" :to="'#' + targets(positions[tab])">
           <div
             v-show="opened.has(tab) && selected[positions[tab]] === tab"
             :id="id + '-content-' + tab"

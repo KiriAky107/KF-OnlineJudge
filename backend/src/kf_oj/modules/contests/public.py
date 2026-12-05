@@ -72,12 +72,15 @@ async def team_membership_locked(db: AsyncSession, team_id: UUID) -> bool:
     return bool(await db.scalar(select(running.exists())))
 
 
-def _registered_contests(account_id: UUID):
-    return (
+def _registered_contests(account_id: UUID, *, discussion: bool = False):
+    query = (
         select(ScheduledContest.key)
         .join(ContestEntrant, ContestEntrant.contest_key == ScheduledContest.key)
         .where(ContestEntrant.account_id == account_id)
     )
+    if discussion:
+        query = query.where(ScheduledContest.discussion_disabled)
+    return query
 
 
 def contest_problem_access(account_id, version_id):
@@ -93,8 +96,7 @@ def contest_problem_access(account_id, version_id):
 
 async def has_active_participation(db: AsyncSession, account_id: UUID, *, discussion=False) -> bool:
     now = datetime.now(UTC)
-    active = _registered_contests(account_id).where(
-        ScheduledContest.discussion_disabled if discussion else ScheduledContest.agent_disabled,
+    active = _registered_contests(account_id, discussion=discussion).where(
         ScheduledContest.starts_at <= now,
         ScheduledContest.ends_at > now,
     )
@@ -127,18 +129,13 @@ async def agent_access(
     now = datetime.now(UTC)
     end, start = (
         await db.execute(
-            _registered_contests(account_id)
+            _registered_contests(account_id, discussion=discussion)
             .with_only_columns(
                 func.max(ScheduledContest.ends_at).filter(ScheduledContest.starts_at <= now),
                 func.min(ScheduledContest.starts_at).filter(ScheduledContest.starts_at > now),
                 maintain_column_froms=True,
             )
-            .where(
-                ScheduledContest.ends_at > now,
-                ScheduledContest.discussion_disabled
-                if discussion
-                else ScheduledContest.agent_disabled,
-            )
+            .where(ScheduledContest.ends_at > now)
         )
     ).one()
     return ContestAgentAccess(blocked_until=end, next_start_at=start, checked_at=now)
