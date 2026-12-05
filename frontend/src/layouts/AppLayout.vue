@@ -349,8 +349,10 @@ const showFloatingAssistant = computed(
   object-position: left center;
 }
 .footer-bottom {
+  align-items: center;
   justify-content: center;
   gap: 8px 24px;
+  line-height: 1.5;
   text-align: center;
 }
 .footer-bottom a {
