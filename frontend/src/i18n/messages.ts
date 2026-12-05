@@ -9,6 +9,7 @@ export const enUS = {
   团队报名: 'Register a team',
   选择参赛队伍: 'Choose your team',
   没有可选的队伍: 'No teams to choose from',
+  '正在加载队员名单…': 'Loading team members…',
   '{0}（{1} 人）': '{0} ({1} members)',
   '仅队长可报名，每队最多 {0} 人。报名时的队员将一同参赛。':
     'Only captains can register a team of up to {0}. The current roster enters together.',

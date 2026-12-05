@@ -300,7 +300,8 @@ const showFloatingAssistant = computed(
         >
           {{ siteBranding.icp_number }}
         </a>
-        <template v-if="siteBranding?.police_filing_number">
+        <span v-if="siteBranding?.police_filing_number" class="police-filing">
+          <img src="/images/police-beian.svg" alt="" width="16" height="16" />
           <a
             v-if="siteBranding.police_filing_url"
             :href="siteBranding.police_filing_url"
@@ -310,7 +311,7 @@ const showFloatingAssistant = computed(
             {{ siteBranding.police_filing_number }}
           </a>
           <span v-else>{{ siteBranding.police_filing_number }}</span>
-        </template>
+        </span>
         <span v-if="siteBranding?.footer_note" class="footer-note">{{
           siteBranding.footer_note
         }}</span>
@@ -356,6 +357,14 @@ const showFloatingAssistant = computed(
   color: inherit;
   text-decoration: underline;
   text-underline-offset: 2px;
+}
+.police-filing {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.police-filing img {
+  flex: none;
 }
 .footer-note {
   white-space: pre-line;

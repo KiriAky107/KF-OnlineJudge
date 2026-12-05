@@ -52,6 +52,9 @@ const teamId = ref('')
 const loadingTeams = ref(false)
 const teamError = useFeedback()
 let teamRequest: AbortController | undefined
+const teamMembers = ref<components['schemas']['TeamMemberView'][]>([])
+const loadingTeamMembers = ref(false)
+const teamMembersError = useFeedback()
 const canCancel = ref(false)
 const registrationDialog = ref(false)
 const registering = ref(false)
@@ -353,6 +356,36 @@ async function loadCaptainTeams(search = '') {
   }
 }
 
+watch([registrationDialog, teamId], async ([open, id], _, cleanup) => {
+  teamMembers.value = []
+  teamMembersError.value = ''
+  loadingTeamMembers.value = Boolean(open && id)
+  if (!open || !id) return
+
+  const request = new AbortController()
+  cleanup(() => request.abort())
+  const signal = AbortSignal.any([sessionSignal, request.signal])
+  const members: components['schemas']['TeamMemberView'][] = []
+  let offset: number | null = 0
+  try {
+    while (offset !== null && !signal.aborted) {
+      const page: components['schemas']['TeamMembersPage'] = unwrap(
+        await api.GET('/api/v1/teams/{team_id}/members', {
+          params: { path: { team_id: id }, query: { role: 'member', offset } },
+          signal,
+        }),
+      )
+      members.push(...page.items)
+      offset = page.next_offset
+    }
+    if (!signal.aborted) teamMembers.value = members
+  } catch (cause) {
+    if (!signal.aborted) teamMembersError.value = () => errorText(cause)
+  } finally {
+    if (!signal.aborted) loadingTeamMembers.value = false
+  }
+})
+
 async function refreshCaptcha() {
   const signal = sessionSignal
   captcha.value = undefined
@@ -626,6 +659,20 @@ async function unfreeze() {
             {{ t('仅队长可报名，每队最多 {0} 人。报名时的队员将一同参赛。', maxTeamSize) }}
           </p>
         </el-form-item>
+        <div v-if="teamContest && teamId" class="registration-roster">
+          <strong>{{ t('参赛队员') }}</strong>
+          <p v-if="loadingTeamMembers" role="status" class="muted">{{ t('正在加载队员名单…') }}</p>
+          <p v-else-if="teamMembersError" role="alert">{{ teamMembersError }}</p>
+          <ul v-else :aria-label="t('参赛队员')">
+            <li v-if="user">
+              <AccountName :username="user.username" :nickname="user.nickname" />
+              <el-tag size="small">{{ t('队长') }}</el-tag>
+            </li>
+            <li v-for="member in teamMembers" :key="member.account_id">
+              <AccountName :username="member.username" :nickname="member.nickname" />
+            </li>
+          </ul>
+        </div>
         <el-form-item
           v-if="contest.registration_mode === 'password'"
           :label="t('比赛密码')"
@@ -966,6 +1013,25 @@ async function unfreeze() {
   list-style: none;
 }
 
+.registration-roster {
+  margin-block-end: 18px;
+}
+.registration-roster p,
+.registration-roster ul {
+  margin: 0.35rem 0 0;
+}
+.registration-roster ul {
+  display: grid;
+  gap: 0.35rem;
+  padding: 0;
+  list-style: none;
+}
+.registration-roster li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
 .contest-captcha button {
   display: block;
   padding: 0;
