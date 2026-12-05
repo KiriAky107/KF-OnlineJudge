@@ -40,6 +40,15 @@
       "title": "ExistingTestCase",
       "type": "object"
     },
+    "JudgeMode": {
+      "enum": [
+        "standard",
+        "spj",
+        "interactive"
+      ],
+      "title": "JudgeMode",
+      "type": "string"
+    },
     "Language": {
       "enum": [
         "c17",
@@ -200,6 +209,62 @@
       "title": "Auto Rejudge Scope",
       "type": "string"
     },
+    "checker_language": {
+      "anyOf": [
+        {
+          "const": "cpp20",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Checker Language"
+    },
+    "checker_memory_limit_mb": {
+      "anyOf": [
+        {
+          "maximum": 1024,
+          "minimum": 64,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Checker Memory Limit Mb"
+    },
+    "checker_source": {
+      "anyOf": [
+        {
+          "maxLength": 262144,
+          "minLength": 1,
+          "pattern": "^[^\\x00]*$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Checker Source"
+    },
+    "checker_time_limit_ms": {
+      "anyOf": [
+        {
+          "maximum": 20000,
+          "minimum": 500,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Checker Time Limit Ms"
+    },
     "expected_active_version_id": {
       "format": "uuid",
       "title": "Expected Active Version Id",
@@ -231,6 +296,17 @@
       ],
       "title": "Io Mode",
       "type": "string"
+    },
+    "judge_mode": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/JudgeMode"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     },
     "languages": {
       "anyOf": [

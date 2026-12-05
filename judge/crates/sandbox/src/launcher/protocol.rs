@@ -62,7 +62,10 @@ pub enum NamespaceCommand {
         bytes: u64,
         executable: bool,
     },
-    FinishInputs {},
+    FinishInputs {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        checker_profile: Option<crate::spec::ExecutionProfile>,
+    },
     PrepareRlimits {
         plan: crate::isolation::rlimits::RlimitPlan,
     },

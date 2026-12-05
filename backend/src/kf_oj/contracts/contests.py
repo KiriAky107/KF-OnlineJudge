@@ -271,7 +271,7 @@ class ContestProblemCell(WireModel):
     frozen: bool
     first_blood: bool
     penalty_minutes: int | None
-    score: int | None
+    score: int | float | None
     verdict: Verdict | None
 
 
@@ -282,7 +282,7 @@ class ContestStandingRow(WireModel):
     rank: int
     solved: int | None
     penalty_minutes: int | None
-    score: int | None
+    score: int | float | None
     cells: tuple[ContestProblemCell, ...]
 
 
@@ -312,11 +312,11 @@ class ContestUnfreeze(WireModel):
 
 
 class ContestCaseResult(PublicCaseResult):
-    points: int
+    points: int | float
 
 
 class ContestSubmission(SubmissionSummary):
-    score: int | None
+    score: int | float | None
     cases: tuple[ContestCaseResult, ...] | None
     result_hidden: bool
 

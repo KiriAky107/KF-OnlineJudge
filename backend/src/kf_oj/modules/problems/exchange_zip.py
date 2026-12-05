@@ -10,7 +10,8 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from kf_oj.contracts.judging import MAX_PACKAGE_BYTES, decode_wire
+from kf_oj.contracts.judging import MAX_PACKAGE_BYTES, MAX_SOURCE_BYTES, decode_wire
+from kf_oj.contracts.judging_v2 import CheckerMemory, CheckerTime
 from kf_oj.contracts.problem_exchange import MAX_EXCHANGE_BYTES, MAX_EXCHANGE_PROBLEMS
 from kf_oj.contracts.problem_io import ProblemIO
 from kf_oj.infra.artifacts.archive_reader import (
@@ -37,6 +38,7 @@ from kf_oj.modules.problems.web_format import decode_web_declaration
 
 MANIFEST = re.compile(r"problem_[a-zA-Z0-9][a-zA-Z0-9_.-]{0,119}\.json")
 EXAMPLE = re.compile(r"\s*<input>(.*?)</input>\s*<output>(.*?)</output>", re.S)
+HOJ_MANIFEST_BYTES = TEXT_BYTES + 6 * MAX_SOURCE_BYTES
 
 
 class HOJProblem(BaseModel):
@@ -59,6 +61,9 @@ class HOJProblem(BaseModel):
     judgeCaseMode: str = "default"
     isRemote: bool = False
     spjCode: str | None = None
+    spjLanguage: str | None = None
+    checkerTimeLimitMs: CheckerTime | None = None
+    checkerMemoryLimitMb: CheckerMemory | None = None
     userExtraFile: str | dict | None = None
     judgeExtraFile: str | dict | None = None
 
@@ -93,14 +98,17 @@ def _public_examples(value: str):
 
 
 def _hoj_problem(reader, name, sizes):
-    package = decode_wire(HOJManifest, reader.read(name, TEXT_BYTES))
+    package = decode_wire(HOJManifest, reader.read(name, HOJ_MANIFEST_BYTES))
     data = package.problem
+    checker = data.spjCode if data.spjCode and data.spjCode.strip() else None
+    allowed_modes = (None, "default", "spj") if checker else (None, "default")
     if (
         data.isRemote
-        or package.judgeMode != "default"
-        or data.judgeMode not in (None, "default")
+        or package.judgeMode not in allowed_modes
+        or data.judgeMode not in allowed_modes
         or data.judgeCaseMode not in ("default", "ergodic_without_error")
-        or data.spjCode
+        or (checker and data.spjLanguage not in (None, "", "C++", "CPP", "C++20", "cpp20"))
+        or (not checker and sizes[name] > TEXT_BYTES)
         or any(
             (data.userExtraFile, data.judgeExtraFile, package.userExtraFile, package.judgeExtraFile)
         )
@@ -170,6 +178,9 @@ def _hoj_problem(reader, name, sizes):
         else None,
         oi_points=points,
         case_names=tuple(declared),
+        checker_source=checker,
+        checker_time_limit_ms=data.checkerTimeLimitMs if checker else None,
+        checker_memory_limit_mb=data.checkerMemoryLimitMb if checker else None,
     )
 
 
@@ -243,6 +254,7 @@ def write_hoj(file: BinaryIO, problems: Iterable[ExchangeProblem]):
     total, entries = 0, 0
     with ZipFile(file, "w", ZIP_DEFLATED, allowZip64=False) as archive:
         for item in problems:
+            judge_mode = "spj" if item.checker_source is not None else "default"
             directory = f"problem_{item.slug}"
             samples = [
                 {"input": f"{n}.in", "output": f"{n}.out"} for n in range(1, len(item.cases) + 1)
@@ -251,7 +263,7 @@ def write_hoj(file: BinaryIO, problems: Iterable[ExchangeProblem]):
                 for case, score in zip(samples, item.oi_points, strict=True):
                     case["score"] = score
             metadata = {
-                "judgeMode": "default",
+                "judgeMode": judge_mode,
                 "tags": item.tags,
                 "languages": [LANGUAGES[language] for language in item.languages or ()],
                 "samples": samples,
@@ -270,7 +282,7 @@ def write_hoj(file: BinaryIO, problems: Iterable[ExchangeProblem]):
                     "type": int(item.oi_points is not None),
                     "ioScore": sum(item.oi_points) if item.oi_points else 100,
                     "auth": {"public": 1, "hidden": 2, "contest_only": 3}[item.visibility],
-                    "judgeMode": "default",
+                    "judgeMode": judge_mode,
                     "judgeCaseMode": "default",
                     "isRemote": False,
                     "isUploadCase": True,
@@ -283,11 +295,18 @@ def write_hoj(file: BinaryIO, problems: Iterable[ExchangeProblem]):
                     "ioWriteFileName": item.io.output_file,
                 },
             }
+            if item.checker_source is not None:
+                metadata["problem"].update(
+                    spjCode=item.checker_source,
+                    spjLanguage="C++",
+                    checkerTimeLimitMs=item.checker_time_limit_ms,
+                    checkerMemoryLimitMb=item.checker_memory_limit_mb,
+                )
             declaration = json.dumps(metadata, ensure_ascii=False, separators=(",", ":")).encode()
             total += len(declaration) + sum(len(blob) for pair in item.cases for blob in pair)
             entries += 1 + 2 * len(samples)
             if (
-                len(declaration) > TEXT_BYTES
+                len(declaration) > (HOJ_MANIFEST_BYTES if item.checker_source else TEXT_BYTES)
                 or total > MAX_EXCHANGE_BYTES
                 or entries > MAX_PROBLEM_ARCHIVE_FILES
             ):

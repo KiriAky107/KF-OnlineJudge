@@ -111,15 +111,19 @@ pub(crate) fn initialize(channel: &mut ControlChannel, count: u32, bytes: u64) -
             drop(fd);
             channel.send(&NamespaceEvent::InputAttached {})?;
         }
-        if total != bytes
-            || channel.receive::<NamespaceCommand>()? != (NamespaceCommand::FinishInputs {})
-        {
+        let NamespaceCommand::FinishInputs { checker_profile } = channel.receive()? else {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
                 "unfinished input batch",
             ));
+        };
+        if total != bytes {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "input byte mismatch",
+            ));
         }
-        crate::isolation::inputs::finish()?;
+        crate::isolation::inputs::finish(checker_profile)?;
         channel.send(&NamespaceEvent::InputsInitialized {})
     })();
     if let Err(error) = &setup {

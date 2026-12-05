@@ -70,7 +70,7 @@ class RankingEntry(WireModel):
     solved: int
     submissions: int
     acceptance_rate: float
-    oi_score: int | None = None
+    oi_score: int | float | None = None
     rating: int | None
 
 

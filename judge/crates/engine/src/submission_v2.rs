@@ -18,6 +18,10 @@ pub trait PreparationPort {
         binding: &LeaseBinding,
         run_id: &str,
     ) -> Result<Compiled, StageFailure>;
+
+    fn prepare_checker(&mut self, _: &Checker, _: &str) -> Result<(), StageFailure> {
+        Err(failure(FailureCode::SandboxUnavailable))
+    }
 }
 pub trait RunPort {
     fn run(
@@ -27,6 +31,16 @@ pub trait RunPort {
         limits: &RunLimits,
         run_id: &str,
     ) -> Result<Observation, StageFailure>;
+
+    fn run_checker(
+        &mut self,
+        _: &Checker,
+        _: &TestCase,
+        _: &[u8],
+        _: &str,
+    ) -> Result<Observation, StageFailure> {
+        Err(failure(FailureCode::SandboxUnavailable))
+    }
 }
 #[derive(Debug, Serialize)]
 pub struct SubmissionResult {
@@ -57,6 +71,54 @@ fn gate(p: &impl ControlPort, m: &JobManifest) -> Result<bool, StageFailure> {
     }
     Ok(p.cancelled())
 }
+
+fn checker_result(
+    kind: ExecutionKind,
+    stderr: &[u8],
+    oi: bool,
+) -> (Verdict, &'static str, Option<ScoreRatio>) {
+    use ExecutionKind::Exited;
+    match kind {
+        Exited { code: 0 } => (Verdict::Accepted, "Checker accepted", None),
+        Exited { code: 1 } => (Verdict::WrongAnswer, "Checker rejected the output", None),
+        Exited { code: 2 } => (
+            Verdict::WrongAnswer,
+            "Checker reported a presentation error",
+            None,
+        ),
+        Exited { code: 7 } if !oi => (Verdict::WrongAnswer, "Checker awarded partial points", None),
+        Exited { code: 7 } => {
+            // testlib prints a fixed prefix, then the numeric score and optional
+            // free-form text. Only the bounded numeric token may leave this stage.
+            let ratio = stderr
+                .get(..stderr.len().min(4096))
+                .and_then(|stderr| stderr.strip_prefix(b"points "))
+                .and_then(|rest| rest.split(|byte| byte.is_ascii_whitespace()).next())
+                .filter(|token| token.len() <= 32)
+                .and_then(|token| std::str::from_utf8(token).ok()?.parse::<f64>().ok())
+                .map(|score| if score > 1.0 { score / 100.0 } else { score })
+                .and_then(|score| ScoreRatio::try_from(score).ok());
+            match ratio {
+                Some(ratio) => (
+                    if ratio.value() == 1.0 {
+                        Verdict::Accepted
+                    } else {
+                        Verdict::WrongAnswer
+                    },
+                    "Checker awarded points",
+                    Some(ratio),
+                ),
+                None => (
+                    Verdict::SystemError,
+                    "Checker returned an invalid score",
+                    None,
+                ),
+            }
+        }
+        ExecutionKind::TimeLimit => (Verdict::SystemError, "Checker time limit exceeded", None),
+        _ => (Verdict::SystemError, "Checker failed", None),
+    }
+}
 pub fn judge_submission<P: PreparationPort + RunPort + ExpectedPort + ControlPort>(
     p: &mut P,
     m: &JobManifest,
@@ -64,11 +126,15 @@ pub fn judge_submission<P: PreparationPort + RunPort + ExpectedPort + ControlPor
     digest: Digest,
 ) -> Result<SubmissionResult, &'static str> {
     m.validate()?;
+    if m.judge_mode == JudgeMode::Interactive {
+        return Err("interactive execution is unavailable");
+    }
     binding.validate()?;
     if binding.evaluation_id != m.evaluation_id {
         return Err("submission binding differs");
     }
     let compile_run_id = format!("c-{}", binding.attempt_id.as_uuid());
+    let mut checker_failed = false;
     let compilation = match gate(p, m) {
         Ok(true) => Ok(Compiled {
             report: empty_compile(CompilationStatus::Cancelled),
@@ -78,7 +144,31 @@ pub fn judge_submission<P: PreparationPort + RunPort + ExpectedPort + ControlPor
         Err(e) => Err(e),
         Ok(false) => p
             .stage(Stage::Compiling, None)
-            .and_then(|()| p.prepare(m, &binding, &compile_run_id)),
+            .and_then(|()| {
+                if let Some(checker) = &m.checker {
+                    let id = format!("pc-{}", binding.attempt_id.as_uuid());
+                    if let Err(err) = p.prepare_checker(checker, &id) {
+                        if p.cancelled() && err.cleanup_complete {
+                            return Ok(false);
+                        }
+                        checker_failed = true;
+                        return Err(err);
+                    }
+                    return Ok(!gate(p, m)?);
+                }
+                Ok(true)
+            })
+            .and_then(|running| {
+                if running {
+                    p.prepare(m, &binding, &compile_run_id)
+                } else {
+                    Ok(Compiled {
+                        report: empty_compile(CompilationStatus::Cancelled),
+                        cleanup_complete: true,
+                        failure: None,
+                    })
+                }
+            }),
     };
     let mut cleanup_complete;
     let mut failure_code;
@@ -120,6 +210,9 @@ pub fn judge_submission<P: PreparationPort + RunPort + ExpectedPort + ControlPor
             empty_compile(CompilationStatus::SystemError)
         }
     };
+    if checker_failed {
+        compilation.diagnostics = "Checker compilation failed".to_owned().try_into()?;
+    }
     if failure_code.is_none() && p.elapsed_us() >= m.job_wall_time_us {
         failure_code = Some(FailureCode::JobDeadline);
         if compilation.status != CompilationStatus::Succeeded {
@@ -144,7 +237,7 @@ pub fn judge_submission<P: PreparationPort + RunPort + ExpectedPort + ControlPor
             let observation = p
                 .stage(Stage::Running, Some(index as u16))
                 .and_then(|()| p.run(program, c, &m.run_limits, &run_id));
-            run_ids.push(run_id);
+            run_ids.push(run_id.clone());
             let result = match observation {
                 Err(e) => {
                     cleanup_complete = e.cleanup_complete;
@@ -158,9 +251,13 @@ pub fn judge_submission<P: PreparationPort + RunPort + ExpectedPort + ControlPor
                         verdict: Verdict::SystemError,
                         cpu_time_us: None,
                         memory_peak_bytes: None,
+                        checker_message: None,
+                        score_ratio: None,
                     }
                 }
                 Ok(o) => {
+                    let mut checker_message = None;
+                    let mut score_ratio = None;
                     if m.self_test {
                         self_test_output = Some(crate::submission::capture_output(&o));
                     }
@@ -177,6 +274,36 @@ pub fn judge_submission<P: PreparationPort + RunPort + ExpectedPort + ControlPor
                                 classify(&o, &[])
                             }
                             Ok(false) if m.self_test => Verdict::Accepted,
+                            Ok(false) if m.checker.is_some() => {
+                                let checker = m.checker.as_ref().expect("checked above");
+                                match p.run_checker(checker, c, &o.stdout, &format!("p{run_id}")) {
+                                    Ok(observed)
+                                        if observed.kind == ExecutionKind::Cancelled
+                                            && p.cancelled() =>
+                                    {
+                                        Verdict::Cancelled
+                                    }
+                                    Ok(observed) => {
+                                        let (verdict, message, ratio) = checker_result(
+                                            observed.kind,
+                                            &observed.stderr,
+                                            m.oi_scoring,
+                                        );
+                                        checker_message = Some(message.to_owned());
+                                        score_ratio = ratio;
+                                        verdict
+                                    }
+                                    Err(error) => {
+                                        cleanup_complete = error.cleanup_complete;
+                                        failure_code = Some(if cleanup_complete {
+                                            error.code
+                                        } else {
+                                            FailureCode::CleanupFailed
+                                        });
+                                        Verdict::SystemError
+                                    }
+                                }
+                            }
                             Ok(false) => match p.expected(c) {
                                 Ok(bytes)
                                     if bytes.len() as u64 == c.expected.bytes
@@ -203,6 +330,8 @@ pub fn judge_submission<P: PreparationPort + RunPort + ExpectedPort + ControlPor
                         verdict,
                         cpu_time_us: o.cpu_time_us,
                         memory_peak_bytes: o.memory_peak_bytes,
+                        checker_message,
+                        score_ratio,
                     }
                 }
             };
@@ -305,6 +434,33 @@ pub fn judge_submission<P: PreparationPort + RunPort + ExpectedPort + ControlPor
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn checker_exit_status_and_timeout_determine_the_result() {
+        for (kind, expected) in [
+            (ExecutionKind::Exited { code: 0 }, Verdict::Accepted),
+            (ExecutionKind::Exited { code: 1 }, Verdict::WrongAnswer),
+            (ExecutionKind::Exited { code: 2 }, Verdict::WrongAnswer),
+            (ExecutionKind::Exited { code: 3 }, Verdict::SystemError),
+            (ExecutionKind::TimeLimit, Verdict::SystemError),
+        ] {
+            let (verdict, message, ratio) =
+                checker_result(kind, b"\x00private test content", false);
+            assert_eq!(verdict, expected);
+            assert!(message.len() <= 256 && !message.contains("private"));
+            assert_eq!(ratio, None);
+        }
+        let points = ExecutionKind::Exited { code: 7 };
+        let (verdict, _, ratio) =
+            checker_result(points, b"points 37.5 private test content\n", true);
+        assert_eq!(verdict, Verdict::WrongAnswer);
+        assert_eq!(ratio.unwrap().value(), 0.375);
+        assert_eq!(checker_result(points, b"points 37.5", false).2, None);
+        assert_eq!(
+            checker_result(points, b"points inf", true).0,
+            Verdict::SystemError
+        );
+    }
     struct Port {
         prepared: CompiledProgram,
         observations: Vec<Observation>,

@@ -73,7 +73,7 @@ impl Repository {
         let eid: Uuid = e.get("id");
         let vid: Uuid = e.get("problem_version_id");
         // Execution envelopes share the queue, but self-tests never become submissions.
-        let h=t.query_opt("SELECT s.language,s.source_digest,a.bytes,v.judging_schema_version,v.languages,v.language_configurations,v.toolchain,v.compile_limits,v.run_limits,v.job_wall_time_us,v.io_mode,v.input_file,v.output_file FROM (SELECT language,source_digest FROM submissions WHERE id=$1 AND NOT $2 UNION ALL SELECT language,source_digest FROM self_tests WHERE id=$1 AND $2) s JOIN problem_versions v ON v.id=$3 JOIN artifacts a ON a.digest=s.source_digest AND a.state='ready' WHERE v.published_at IS NOT NULL",&[&sid,&is_self_test,&vid]).await?.ok_or(Error::Invalid)?;
+        let h=t.query_opt("SELECT s.language,s.source_digest,a.bytes,v.judging_schema_version,v.languages,v.language_configurations,v.toolchain,v.compile_limits,v.run_limits,v.job_wall_time_us,v.io_mode,v.input_file,v.output_file,v.judge_mode,v.checker_artifact_digest,v.checker_toolchain,v.checker_time_limit_ms,v.checker_memory_limit_mb,ca.bytes checker_bytes,COALESCE(sc.format='oi', v.oi_case_points IS NOT NULL) oi_scoring FROM (SELECT language,source_digest,contest_key FROM submissions WHERE id=$1 AND NOT $2 UNION ALL SELECT language,source_digest,NULL FROM self_tests WHERE id=$1 AND $2) s JOIN problem_versions v ON v.id=$3 JOIN artifacts a ON a.digest=s.source_digest AND a.state='ready' LEFT JOIN artifacts ca ON ca.digest=v.checker_artifact_digest AND ca.state='ready' LEFT JOIN scheduled_contests sc ON sc.key=s.contest_key WHERE v.published_at IS NOT NULL",&[&sid,&is_self_test,&vid]).await?.ok_or(Error::Invalid)?;
         let rows = if is_self_test {
             // No hidden-case query or hidden artifact enters a self-test grant.
             t.query("SELECT s.id,0::integer position,s.stdin_digest input_digest,o.digest expected_digest,i.bytes input_bytes,o.bytes expected_bytes FROM self_tests s JOIN artifacts i ON i.digest=s.stdin_digest AND i.state='ready' JOIN artifacts o ON o.digest='e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855' AND o.state='ready' AND o.bytes=0 WHERE s.id=$1 AND s.stdin_bytes=i.bytes", &[&sid]).await?
@@ -154,7 +154,45 @@ impl Repository {
                 .into_iter()
                 .find(|c| c.language == language)
                 .ok_or(Error::Invalid)?;
+            let judge_mode = if is_self_test {
+                v2::JudgeMode::Standard
+            } else {
+                as_wire(json!(h.get::<_, String>("judge_mode")))?
+            };
+            let checker = if judge_mode == v2::JudgeMode::Standard {
+                None
+            } else {
+                Some(Box::new(v2::Checker::configuration(
+                    ArtifactReference {
+                        digest: h
+                            .get::<_, Option<String>>("checker_artifact_digest")
+                            .ok_or(Error::Invalid)?
+                            .try_into()
+                            .map_err(invalid)?,
+                        bytes: h
+                            .get::<_, Option<i64>>("checker_bytes")
+                            .ok_or(Error::Invalid)? as u64,
+                    },
+                    as_wire(
+                        h.get::<_, Option<Value>>("checker_toolchain")
+                            .ok_or(Error::Invalid)?,
+                    )?,
+                    h.get::<_, i32>("checker_time_limit_ms") as u64,
+                    h.get::<_, i32>("checker_memory_limit_mb") as u64,
+                )))
+            };
+            let job_wall_time_us = checker.as_ref().map_or(config.job_wall_time_us, |checker| {
+                config.job_wall_time_us.max(
+                    config.compile_limits.wall_time_us
+                        + checker.compile_limits.wall_time_us
+                        + cases.len() as u64
+                            * (config.run_limits.wall_time_us + checker.run_limits.wall_time_us),
+                )
+            });
             JobManifest::V2(v2::JobManifest {
+                judge_mode,
+                checker,
+                oi_scoring: judge_mode == v2::JudgeMode::Spj && h.get::<_, bool>("oi_scoring"),
                 schema_version: v2::SchemaVersion,
                 kind: ManifestKind::Value,
                 self_test: is_self_test,
@@ -171,7 +209,7 @@ impl Repository {
                 toolchain: config.toolchain,
                 compile_limits: config.compile_limits,
                 run_limits: config.run_limits,
-                job_wall_time_us: config.job_wall_time_us,
+                job_wall_time_us,
             })
         } else {
             return Err(Error::Invalid);
@@ -458,7 +496,7 @@ impl Repository {
         let vid = m.problem_version_id().as_uuid();
         for (position, c) in fields.cases.iter().enumerate().filter(|_| !m.self_test()) {
             let verdict = serde_json::to_value(c.verdict).map_err(invalid)?;
-            t.execute("INSERT INTO case_results(attempt_id,case_id,evaluation_id,problem_version_id,position,verdict,cpu_time_us,memory_peak_bytes) VALUES($1,$2,$3,$4,$5,$6,$7,$8)",&[&b.attempt_id.as_uuid(),&c.case_id.as_uuid(),&b.evaluation_id.as_uuid(),&vid,&(position as i32),&verdict.as_str().ok_or(Error::Invalid)?,&c.cpu_time_us.map(|v|v as i64),&c.memory_peak_bytes.map(|v|v as i64)]).await?;
+            t.execute("INSERT INTO case_results(attempt_id,case_id,evaluation_id,problem_version_id,position,verdict,cpu_time_us,memory_peak_bytes,checker_message,partial_score_ratio) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::float8::numeric)",&[&b.attempt_id.as_uuid(),&c.case_id.as_uuid(),&b.evaluation_id.as_uuid(),&vid,&(position as i32),&verdict.as_str().ok_or(Error::Invalid)?,&c.cpu_time_us.map(|v|v as i64),&c.memory_peak_bytes.map(|v|v as i64),&c.checker_message,&c.score_ratio]).await?;
         }
         t.execute(
             "UPDATE judge_attempts SET report=$2,report_digest=$3 WHERE id=$1",

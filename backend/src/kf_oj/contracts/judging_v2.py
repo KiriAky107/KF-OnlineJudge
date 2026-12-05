@@ -1,6 +1,7 @@
 """Explicit multi-runtime protocol; existing v1 snapshots remain byte-for-byte stable."""
 
 import re
+import unicodedata
 from enum import StrEnum
 from typing import Annotated, Literal, Self
 
@@ -149,16 +150,109 @@ class LanguageConfiguration(v1.WireModel):
         return self
 
 
+class JudgeMode(StrEnum):
+    STANDARD = "standard"
+    SPJ = "spj"
+    INTERACTIVE = "interactive"
+
+
+CheckerTime = Annotated[int, Field(strict=True, ge=500, le=20000)]
+CheckerMemory = Annotated[int, Field(strict=True, ge=64, le=1024)]
+CheckerMessage = Annotated[str, Field(strict=True, max_length=256)]
+ScoreRatio = Annotated[float, Field(strict=True, ge=0, le=1)]
+
+
+class Checker(v1.WireModel):
+    language: Literal["cpp20"]
+    toolchain: RuntimeIdentity
+    source: v1.ArtifactReference
+    compile_limits: v1.RunLimits
+    run_limits: v1.RunLimits
+
+    @model_validator(mode="after")
+    def consistent(self) -> Self:
+        validate_runtime(Language.CPP20, self.toolchain)
+        if not 1 <= self.source.bytes <= v1.MAX_SOURCE_BYTES:
+            raise ValueError("checker source size outside policy")
+        return self
+
+
+def checker_configuration(
+    source: v1.ArtifactReference, toolchain: RuntimeIdentity, time_ms: int, memory_mb: int
+) -> Checker:
+    return Checker(
+        language="cpp20",
+        source=source,
+        toolchain=toolchain,
+        compile_limits=v1.RunLimits(
+            cpu_time_us=15_000_000,
+            wall_time_us=20_000_000,
+            memory_bytes=512 * v1.MIB,
+            stack_bytes=16 * v1.MIB,
+            processes=32,
+            open_files=64,
+            stdout_bytes=65_536,
+            stderr_bytes=4096,
+            file_bytes=16 * v1.MIB,
+            workdir_bytes=64 * v1.MIB,
+        ),
+        run_limits=v1.RunLimits(
+            cpu_time_us=time_ms * 1000,
+            wall_time_us=time_ms * 2000,
+            memory_bytes=memory_mb * v1.MIB,
+            stack_bytes=8 * v1.MIB,
+            processes=3,
+            open_files=32,
+            stdout_bytes=16_384,
+            stderr_bytes=4096,
+            file_bytes=16 * v1.MIB,
+            workdir_bytes=64 * v1.MIB,
+        ),
+    )
+
+
 class JobManifest(v1.JobManifest, ProblemIO):
     schema_version: Version
     language: Language
     toolchain: RuntimeIdentity
+    judge_mode: JudgeMode = Field(
+        default=JudgeMode.STANDARD, exclude_if=lambda value: value == JudgeMode.STANDARD
+    )
+    checker: Checker | None = Field(default=None, exclude_if=lambda value: value is None)
+    oi_scoring: v1.StrictBool = Field(default=False, exclude_if=lambda value: not value)
+
+    def package_bytes(self) -> int:
+        return super().package_bytes() + (self.checker.source.bytes if self.checker else 0)
+
+    def expected_byte_limit(self) -> int:
+        return self.checker.run_limits.file_bytes if self.checker else super().expected_byte_limit()
 
     @model_validator(mode="after")
     def runtime_and_budget(self) -> Self:
         validate_runtime(self.language, self.toolchain)
         validate_startup_budget(self.language, self.compile_limits, preparing=True)
         validate_startup_budget(self.language, self.run_limits, preparing=False)
+        if (self.judge_mode == JudgeMode.STANDARD) != (self.checker is None):
+            raise ValueError("checker configuration must match judging mode")
+        if (self.judge_mode == JudgeMode.INTERACTIVE and self.io_mode != "stdio") or (
+            self.checker is not None and self.self_test
+        ):
+            raise ValueError("invalid judging mode for this execution")
+        if self.oi_scoring and self.judge_mode != JudgeMode.SPJ:
+            raise ValueError("checker scoring requires SPJ")
+        if self.checker is not None:
+            if self.run_limits.stdout_bytes > self.checker.run_limits.file_bytes or any(
+                case.input.bytes > self.checker.run_limits.file_bytes for case in self.cases
+            ):
+                raise ValueError("case data exceeds checker file budget")
+            required = (
+                self.compile_limits.wall_time_us
+                + self.checker.compile_limits.wall_time_us
+                + len(self.cases)
+                * (self.run_limits.wall_time_us + self.checker.run_limits.wall_time_us)
+            )
+            if required > self.job_wall_time_us:
+                raise ValueError("job deadline cannot cover checker execution")
         return self
 
 
@@ -212,9 +306,30 @@ class CompilationReport(v1.CompilationReport):
     program: CompiledProgram | None
 
 
+class CaseReport(v1.CaseReport):
+    checker_message: CheckerMessage | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    score_ratio: ScoreRatio | None = Field(default=None, exclude_if=lambda value: value is None)
+
+    @model_validator(mode="after")
+    def checker_result(self) -> Self:
+        if self.checker_message is not None and (
+            len(self.checker_message.encode("utf-8")) > 256
+            or any(unicodedata.category(char) == "Cc" for char in self.checker_message)
+        ):
+            raise ValueError("invalid checker message")
+        if self.score_ratio is not None and self.verdict != (
+            v1.Verdict.ACCEPTED if self.score_ratio == 1 else v1.Verdict.WRONG_ANSWER
+        ):
+            raise ValueError("checker score and verdict disagree")
+        return self
+
+
 class JudgementReport(v1.JudgementReport):
     schema_version: Version
     compilation: CompilationReport
+    cases: Annotated[tuple[CaseReport, ...], Field(max_length=v1.MAX_CASES)]
 
     @model_validator(mode="after")
     def program_attempt(self) -> Self:
@@ -227,6 +342,12 @@ class JudgementReport(v1.JudgementReport):
 
     def validate_for_manifest(self, manifest: JobManifest, digest: str) -> None:
         super().validate_for_manifest(manifest, digest)
+        if any(
+            (case.checker_message is not None and manifest.checker is None)
+            or (case.score_ratio is not None and not manifest.oi_scoring)
+            for case in self.cases
+        ):
+            raise ValueError("checker result differs from authorized mode")
         program = self.compilation.program
         if program is not None and (
             program.source != manifest.source
@@ -277,6 +398,9 @@ class AdmissionPolicy(v1.WireModel):
     max_job_wall_time_us: Annotated[int, Field(strict=True, ge=1000, le=v1.MAX_JOB_WALL_US)]
     max_package_bytes: Annotated[int, Field(strict=True, ge=1, le=v1.MAX_PACKAGE_BYTES)]
     capabilities: Annotated[tuple[RuntimeCapability, ...], Field(min_length=1, max_length=4)]
+    checker_modes: Annotated[tuple[Literal["spj", "interactive"], ...], Field(max_length=2)] = (
+        Field(default=(), exclude_if=lambda value: not value)
+    )
 
     @model_validator(mode="after")
     def consistent(self) -> Self:
@@ -284,6 +408,8 @@ class AdmissionPolicy(v1.WireModel):
             raise ValueError("prefetch exceeds available job slots")
         if len({cap.language for cap in self.capabilities}) != len(self.capabilities):
             raise ValueError("duplicate language capability")
+        if len(set(self.checker_modes)) != len(self.checker_modes):
+            raise ValueError("duplicate checker mode")
         return self
 
     def admit(self, manifest: JobManifest, attempt_number: int) -> None:
@@ -301,6 +427,17 @@ class AdmissionPolicy(v1.WireModel):
             or manifest.package_bytes() > self.max_package_bytes
         ):
             raise ValueError("job exceeds trusted runtime capability or budget")
+        if manifest.checker is not None:
+            checker = manifest.checker
+            cpp = next((c for c in self.capabilities if c.language == Language.CPP20), None)
+            if (
+                manifest.judge_mode not in self.checker_modes
+                or cpp is None
+                or cpp.toolchain != checker.toolchain
+                or not checker.compile_limits.fits(cpp.compile_ceiling)
+                or not checker.run_limits.fits(cpp.run_ceiling)
+            ):
+                raise ValueError("checker exceeds trusted runtime capability or budget")
 
 
 class AdmissionRegistry(v1.WireModel):

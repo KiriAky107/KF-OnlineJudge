@@ -197,6 +197,19 @@ impl ArtifactRoot {
             // directory can substitute a differently owned publication tree.
             let executable = request.argv[0] == format!("/work/{}", input.path);
             let file = self.snapshot_id(&input.artifact_id, &mut budget, executable)?;
+            if request.profile == crate::spec::ExecutionProfile::CompileChecker
+                && input.path == "include/testlib.h"
+            {
+                let header = crate::profiles::TESTLIB_HEADER;
+                let mut bytes = Vec::new();
+                if file.bytes() != header.len() as u64 {
+                    return Err(refused("unexpected testlib size"));
+                }
+                file.reader()?.read_to_end(&mut bytes)?;
+                if bytes != header {
+                    return Err(refused("unexpected testlib content"));
+                }
+            }
             files.push(PreparedInput {
                 path: input.path.clone(),
                 executable,
@@ -515,6 +528,20 @@ fn indexed_program(name: &str) -> bool {
     })
 }
 fn stage_entries_valid(names: &[&str]) -> bool {
+    let checker_inputs = if names.contains(&"checker") {
+        Some(crate::profiles::CHECKER_RUN_INPUTS.as_slice())
+    } else if names.contains(&"testlib") {
+        Some(crate::profiles::CHECKER_COMPILE_INPUTS.as_slice())
+    } else {
+        None
+    };
+    if let Some(inputs) = checker_inputs {
+        let mut unique = std::collections::HashSet::new();
+        return names.len() <= inputs.len()
+            && names
+                .iter()
+                .all(|name| unique.insert(*name) && inputs.iter().any(|(id, _)| name == id));
+    }
     let indexed = names.iter().any(|n| indexed_program(n));
     let mut unique = std::collections::HashSet::new();
     names.len() <= if indexed { MAX_STAGE_FILES } else { 2 }

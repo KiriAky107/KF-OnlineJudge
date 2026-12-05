@@ -1,6 +1,7 @@
 """Platform creates initial rows; Coordinator exclusively advances execution."""
 
 from datetime import datetime
+from decimal import Decimal
 from uuid import UUID
 
 from sqlalchemy import (
@@ -12,6 +13,7 @@ from sqlalchemy import (
     ForeignKey,
     ForeignKeyConstraint,
     Index,
+    Numeric,
     String,
     UniqueConstraint,
     false,
@@ -337,6 +339,8 @@ class CaseResult(Base):
         CheckConstraint("position BETWEEN 0 AND 255", name="position"),
         CheckConstraint("cpu_time_us IS NULL OR cpu_time_us >= 0", name="cpu"),
         CheckConstraint("memory_peak_bytes IS NULL OR memory_peak_bytes >= 0", name="memory"),
+        CheckConstraint("octet_length(checker_message) <= 256", name="checker_message_bytes"),
+        CheckConstraint("partial_score_ratio BETWEEN 0 AND 1", name="partial_score_ratio"),
     )
 
     attempt_id: Mapped[UUID] = mapped_column(primary_key=True)
@@ -347,3 +351,5 @@ class CaseResult(Base):
     verdict: Mapped[str] = mapped_column(String(32))
     cpu_time_us: Mapped[int | None] = mapped_column(BigInteger)
     memory_peak_bytes: Mapped[int | None] = mapped_column(BigInteger)
+    checker_message: Mapped[str | None] = mapped_column(String(256))
+    partial_score_ratio: Mapped[Decimal | None] = mapped_column(Numeric(5, 4))

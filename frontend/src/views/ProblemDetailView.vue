@@ -218,8 +218,10 @@ watch(
   { immediate: true },
 )
 const supported = computed(() => capability.value !== null)
+const interactive = computed(() => problem.value?.judge_mode === 'interactive')
 const executionUnavailable = computed(
-  () => problem.value?.execution_available === false || judgeReady.value === false,
+  () =>
+    interactive.value || problem.value?.execution_available === false || judgeReady.value === false,
 )
 async function refreshReadiness() {
   try {
@@ -513,7 +515,12 @@ onBeforeUnmount(() => {
           ><span>
             {{ t('内存限制：') }}
             {{ runLimits ? runLimits.memory_bytes / 1048576 + ' MiB' : t('未提供') }}</span
-          ><span>{{ t('精确字节比较') }}</span>
+          >
+          <span v-if="problem.judge_mode === 'spj'" class="judge-mode-badge">Special Judge</span>
+          <span v-else-if="interactive" class="judge-mode-badge interactive">{{
+            t('交互题 (Interactive)')
+          }}</span>
+          <span v-else>{{ t('精确字节比较') }}</span>
           <span v-if="problem.io_mode === 'file'">
             {{ t('文件 IO：{0} / {1}', problem.input_file ?? '', problem.output_file ?? '') }}
           </span>
@@ -553,7 +560,8 @@ onBeforeUnmount(() => {
             </div>
           </div>
           <h2>{{ t('提交说明') }}</h2>
-          <p v-if="problem.io_mode === 'file'">
+          <p v-if="interactive">{{ t('交互题每次输出后需刷新缓冲区，暂不支持静态样例自测。') }}</p>
+          <p v-else-if="problem.io_mode === 'file'">
             {{
               t(
                 '从 {0} 读取输入并将答案写入 {1}。支持语言：{2}。隐藏测试数据不会公开。',
@@ -755,15 +763,20 @@ onBeforeUnmount(() => {
             }}</span>
           </div>
           <el-button size="small" :icon="Checked" @click="save">{{ t('保存草稿') }}</el-button>
-          <el-button size="small" :icon="VideoPlay" @click="dock?.open('selftest', true)">{{
-            t('在线自测')
-          }}</el-button>
+          <el-button
+            size="small"
+            :icon="VideoPlay"
+            :disabled="interactive"
+            :title="interactive ? t('交互题暂不支持静态样例自测。') : undefined"
+            @click="dock?.open('selftest', true)"
+            >{{ t('在线自测') }}</el-button
+          >
           <el-button
             size="small"
             type="primary"
             :icon="Position"
             :loading="busy"
-            :disabled="!supported || followingSubmission"
+            :disabled="interactive || !supported || followingSubmission"
             :title="t('提交代码（Ctrl+Enter）')"
             aria-keyshortcuts="Control+Enter"
             @click="submit"
@@ -900,6 +913,16 @@ onBeforeUnmount(() => {
   border-radius: 10px;
   font-size: 12px;
   color: var(--muted);
+}
+.judge-mode-badge {
+  border-radius: 5px;
+  background: color-mix(in srgb, #7772ef 18%, transparent);
+  color: var(--el-text-color-primary);
+  padding: 0 7px;
+  font-weight: 600;
+}
+.judge-mode-badge.interactive {
+  background: color-mix(in srgb, #18a4b2 18%, transparent);
 }
 .statement-content .detail-prose h2 {
   font-size: 16px;

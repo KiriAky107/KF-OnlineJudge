@@ -25,6 +25,46 @@
       "title": "ArtifactReference",
       "type": "object"
     },
+    "Checker": {
+      "additionalProperties": false,
+      "properties": {
+        "compile_limits": {
+          "$ref": "#/$defs/RunLimits"
+        },
+        "language": {
+          "const": "cpp20",
+          "title": "Language",
+          "type": "string"
+        },
+        "run_limits": {
+          "$ref": "#/$defs/RunLimits"
+        },
+        "source": {
+          "$ref": "#/$defs/ArtifactReference"
+        },
+        "toolchain": {
+          "$ref": "#/$defs/RuntimeIdentity"
+        }
+      },
+      "required": [
+        "language",
+        "toolchain",
+        "source",
+        "compile_limits",
+        "run_limits"
+      ],
+      "title": "Checker",
+      "type": "object"
+    },
+    "JudgeMode": {
+      "enum": [
+        "standard",
+        "spj",
+        "interactive"
+      ],
+      "title": "JudgeMode",
+      "type": "string"
+    },
     "Language": {
       "enum": [
         "c17",
@@ -198,6 +238,17 @@
       "title": "Cases",
       "type": "array"
     },
+    "checker": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Checker"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
     "comparison": {
       "const": "exact_bytes",
       "title": "Comparison",
@@ -239,6 +290,10 @@
       "title": "Job Wall Time Us",
       "type": "integer"
     },
+    "judge_mode": {
+      "$ref": "#/$defs/JudgeMode",
+      "default": "standard"
+    },
     "kind": {
       "const": "judge.manifest",
       "title": "Kind",
@@ -246,6 +301,11 @@
     },
     "language": {
       "$ref": "#/$defs/Language"
+    },
+    "oi_scoring": {
+      "default": false,
+      "title": "Oi Scoring",
+      "type": "boolean"
     },
     "output_file": {
       "anyOf": [

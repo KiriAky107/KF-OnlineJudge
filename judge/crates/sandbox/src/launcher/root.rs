@@ -174,10 +174,11 @@ impl RootedTarget {
                 "input binding plan mismatch",
             ));
         }
-        self.target.initialize_inputs(&inputs.files)?;
+        let profile = self.request.spec().profile;
+        self.target.initialize_inputs(&inputs.files, profile)?;
         self.lease.verify_root(self.init_pid())?;
         self.lease.verify_root(self.bootstrap_pid())?;
-        crate::isolation::inputs::verify(self.init_pid(), &inputs.files)
+        crate::isolation::inputs::verify(self.init_pid(), &inputs.files, profile)
     }
 
     pub(crate) fn initialize_identity(&mut self, uid: u32, gid: u32) -> io::Result<()> {

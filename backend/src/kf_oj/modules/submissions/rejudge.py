@@ -20,6 +20,7 @@ from kf_oj.contracts.rejudge import (
 from kf_oj.infra.artifacts.models import Artifact
 from kf_oj.infra.artifacts.store import ArtifactError
 from kf_oj.infra.messaging.models import Outbox
+from kf_oj.modules.contests.public import contest_uses_oi_scoring
 from kf_oj.modules.identity.public import submission_account_names
 from kf_oj.modules.problems.public import ProblemUnavailable, rejudge_version_revision
 from kf_oj.modules.submissions.admission import (
@@ -371,7 +372,17 @@ class RejudgeService:
         evaluation_id = uuid4()
         reference = ArtifactReference(digest=source.digest, bytes=source.bytes)
         admit_manifest(
-            self.admission, version.manifest(evaluation_id, submission.id, language, reference), 1
+            self.admission,
+            version.manifest(
+                evaluation_id,
+                submission.id,
+                language,
+                reference,
+                contest_oi=await contest_uses_oi_scoring(session, submission.contest_key)
+                if version.checker
+                else None,
+            ),
+            1,
         )
         # The coordinator owns execution state. This transaction only replaces the current
         # pointer after its prior evaluation is terminal and creates a fresh queued record.

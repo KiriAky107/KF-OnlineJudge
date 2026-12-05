@@ -1,5 +1,5 @@
 //! Fixed pre-exec read-only bindings. No task code exists during this stage.
-use crate::spec::artifact_path;
+use crate::spec::{ExecutionProfile, artifact_path};
 use rustix::fd::OwnedFd;
 use rustix::fs::{FileType, Mode, OFlags, ResolveFlags, SealFlags, StatVfsMountFlags};
 use rustix::mount::MountFlags;
@@ -124,21 +124,72 @@ pub(crate) fn bind(relative: &str, fd: &OwnedFd, bytes: u64, executable: bool) -
     Ok(())
 }
 
-pub(crate) fn finish() -> io::Result<()> {
+pub(crate) fn finish(checker_profile: Option<ExecutionProfile>) -> io::Result<()> {
     let work = rustix::fs::open("/work", DIR | OFlags::NOFOLLOW, Mode::empty())?;
     let stat = rustix::fs::fstat(&work)?;
     if stat.st_uid != 0 || stat.st_gid != 0 {
         return Err(denied("work owner"));
     }
     rustix::fs::fchmod(&work, Mode::from_raw_mode(0o1777))?;
+    let read_only = MountFlags::RDONLY | MountFlags::NOSUID | MountFlags::NODEV;
+    match checker_profile {
+        Some(ExecutionProfile::CompileChecker) => {
+            // Self-bind the private directory, containing only the pinned testlib header.
+            rustix::mount::mount_bind("/work/include", "/work/include")?;
+            rustix::mount::mount_remount(
+                "/work/include",
+                MountFlags::BIND | MountFlags::NOEXEC | read_only,
+                c"",
+            )?;
+        }
+        Some(ExecutionProfile::RunChecker) => {
+            rustix::mount::mount_remount("/work", read_only, c"")?;
+            rustix::mount::mount_remount("/tmp", read_only | MountFlags::NOEXEC, c"")?;
+        }
+        Some(_) => return Err(denied("invalid checker input profile")),
+        None => {}
+    }
     Ok(())
 }
 
-pub(crate) fn verify(pid: u32, inputs: &[crate::artifacts::PreparedInput]) -> io::Result<()> {
+pub(crate) fn verify(
+    pid: u32,
+    inputs: &[crate::artifacts::PreparedInput],
+    profile: ExecutionProfile,
+) -> io::Result<()> {
     let work = rustix::fs::open(format!("/proc/{pid}/root/work"), DIR, Mode::empty())?;
     let stat = rustix::fs::fstat(&work)?;
     if stat.st_uid != 0 || stat.st_gid != 0 || stat.st_mode & 0o7777 != 0o1777 {
         return Err(denied("work mode"));
+    }
+    match profile {
+        ExecutionProfile::CompileChecker => {
+            let include = rustix::fs::openat2(
+                &work,
+                "include",
+                DIR,
+                Mode::empty(),
+                RESOLVE & !ResolveFlags::NO_XDEV,
+            )?;
+            if !rustix::fs::fstatvfs(&include)?.f_flag.contains(
+                StatVfsMountFlags::RDONLY
+                    | StatVfsMountFlags::NOSUID
+                    | StatVfsMountFlags::NODEV
+                    | StatVfsMountFlags::NOEXEC,
+            ) {
+                return Err(denied("testlib include mount is not read-only"));
+            }
+        }
+        ExecutionProfile::RunChecker => {
+            let temp = rustix::fs::open(format!("/proc/{pid}/root/tmp"), DIR, Mode::empty())?;
+            if [&work, &temp].into_iter().any(|fd| {
+                !rustix::fs::fstatvfs(fd)
+                    .is_ok_and(|stat| stat.f_flag.contains(StatVfsMountFlags::RDONLY))
+            }) {
+                return Err(denied("checker scratch mounts are not read-only"));
+            }
+        }
+        _ => {}
     }
     for input in inputs {
         let target = rustix::fs::openat2(

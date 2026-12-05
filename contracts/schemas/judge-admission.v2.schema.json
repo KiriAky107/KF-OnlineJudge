@@ -176,6 +176,19 @@
       "title": "Capabilities",
       "type": "array"
     },
+    "checker_modes": {
+      "default": [],
+      "items": {
+        "enum": [
+          "spj",
+          "interactive"
+        ],
+        "type": "string"
+      },
+      "maxItems": 2,
+      "title": "Checker Modes",
+      "type": "array"
+    },
     "max_concurrent_jobs": {
       "default": 1,
       "maximum": 64,

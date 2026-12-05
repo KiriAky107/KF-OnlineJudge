@@ -33,6 +33,19 @@
           "title": "Case Id",
           "type": "string"
         },
+        "checker_message": {
+          "anyOf": [
+            {
+              "maxLength": 256,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Checker Message"
+        },
         "cpu_time_us": {
           "anyOf": [
             {
@@ -58,6 +71,20 @@
             }
           ],
           "title": "Memory Peak Bytes"
+        },
+        "score_ratio": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Score Ratio"
         },
         "verdict": {
           "$ref": "#/$defs/Verdict"

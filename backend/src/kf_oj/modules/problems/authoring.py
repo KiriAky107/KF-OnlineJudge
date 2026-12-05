@@ -23,6 +23,7 @@ def configure_languages(version, languages, policy):
     multi = policy.multi_runtime if isinstance(policy, v2.AdmissionRegistry) else policy
     if (
         version.io_mode == "stdio"
+        and version.judge_mode == v2.JudgeMode.STANDARD
         and (version.toolchain or not isinstance(multi, v2.AdmissionPolicy))
         and all(lang.value in ("c17", "cpp20") for lang in languages)
     ):
@@ -73,6 +74,51 @@ def configure_languages(version, languages, policy):
         run_limits=None,
         job_wall_time_us=None,
     )
+
+
+def configure_checker(version, request, policy, store, blobs):
+    mode = request.judge_mode or version.judge_mode
+    if mode == v2.JudgeMode.STANDARD:
+        if (
+            request.checker_source is not None
+            or request.checker_language is not None
+            or (
+                request.checker_time_limit_ms is not None
+                or request.checker_memory_limit_mb is not None
+            )
+        ):
+            raise TestDataError("Standard judging takes no checker configuration.")
+        return replace(version, judge_mode=mode, checker=None)
+    if mode == v2.JudgeMode.INTERACTIVE:
+        raise TestDataError("Interactive judging is not available yet.")
+    multi = policy.multi_runtime if isinstance(policy, v2.AdmissionRegistry) else policy
+    cpp = (
+        next((cap for cap in multi.capabilities if cap.language == v2.Language.CPP20), None)
+        if isinstance(multi, v2.AdmissionPolicy)
+        else None
+    )
+    if cpp is None or mode not in multi.checker_modes:
+        raise TestDataError("Special Judge is unavailable in the configured node policy.")
+    previous = version.checker
+    if request.checker_source is not None:
+        raw = request.checker_source.encode("utf-8")
+        if not raw.strip() or len(raw) > v1.MAX_SOURCE_BYTES or b"\0" in raw:
+            raise TestDataError("Checker source is empty or exceeds its byte limit.")
+        source = store.reference(raw)
+        blobs[source.digest] = (raw, source)
+    elif previous is not None:
+        source = previous.source
+    else:
+        raise TestDataError("Provide C++20 checker source.")
+    checker = v2.checker_configuration(
+        source,
+        cpp.toolchain,
+        request.checker_time_limit_ms
+        or (previous.run_limits.cpu_time_us // 1000 if previous else 5000),
+        request.checker_memory_limit_mb
+        or (previous.run_limits.memory_bytes // v1.MIB if previous else 256),
+    )
+    return replace(version, judge_mode=mode, checker=checker)
 
 
 def configure_run_limits(version, request, policy):
@@ -178,6 +224,7 @@ async def direct_version(db, problem, request, artifacts, policy):
         input_file=request.input_file,
         output_file=request.output_file,
     )
+    version = configure_checker(version, request, policy, artifacts.store, blobs)
     version = configure_languages(version, request.languages, policy)
     version = configure_run_limits(version, request, policy)
     for digest in sorted(blobs):

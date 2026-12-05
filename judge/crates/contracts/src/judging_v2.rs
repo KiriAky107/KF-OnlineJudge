@@ -2,9 +2,9 @@
 use super::judging as v1;
 use serde::{Deserialize, Serialize, de::Error};
 pub use v1::{
-    ArtifactReference, CaseReport, Comparison, CompilationStatus, CompilerDiagnostics, Digest,
-    FailureCode, Identifier, Label, LeaseBinding, LeaseToken, ManifestKind, ResultKind, RunLimits,
-    Stage, StageKind, StoppedKind, TestCase, Validation, Verdict,
+    ArtifactReference, Comparison, CompilationStatus, CompilerDiagnostics, Digest, FailureCode,
+    Identifier, Label, LeaseBinding, LeaseToken, ManifestKind, ResultKind, RunLimits, Stage,
+    StageKind, StoppedKind, TestCase, Validation, Verdict,
 };
 use v1::{bounded, validated_struct};
 
@@ -250,6 +250,77 @@ impl IoMode {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum JudgeMode {
+    #[default]
+    Standard,
+    Spj,
+    Interactive,
+}
+impl JudgeMode {
+    fn is_standard(&self) -> bool {
+        *self == Self::Standard
+    }
+}
+
+validated_struct!(Checker {
+    language: Language,
+    toolchain: RuntimeIdentity,
+    source: ArtifactReference,
+    compile_limits: RunLimits,
+    run_limits: RunLimits,
+});
+impl Checker {
+    pub fn configuration(
+        source: ArtifactReference,
+        toolchain: RuntimeIdentity,
+        time_ms: u64,
+        memory_mb: u64,
+    ) -> Self {
+        Self {
+            language: Language::Cpp20,
+            toolchain,
+            source,
+            compile_limits: RunLimits {
+                cpu_time_us: 15_000_000,
+                wall_time_us: 20_000_000,
+                memory_bytes: 512 * v1::MIB,
+                stack_bytes: 16 * v1::MIB,
+                processes: 32,
+                open_files: 64,
+                stdout_bytes: 65_536,
+                stderr_bytes: 4096,
+                file_bytes: 16 * v1::MIB,
+                workdir_bytes: 64 * v1::MIB,
+            },
+            run_limits: RunLimits {
+                cpu_time_us: time_ms * 1000,
+                wall_time_us: time_ms * 2000,
+                memory_bytes: memory_mb * v1::MIB,
+                stack_bytes: 8 * v1::MIB,
+                processes: 3,
+                open_files: 32,
+                stdout_bytes: 16_384,
+                stderr_bytes: 4096,
+                file_bytes: 16 * v1::MIB,
+                workdir_bytes: 64 * v1::MIB,
+            },
+        }
+    }
+
+    pub fn validate(&self) -> Validation {
+        if self.language != Language::Cpp20 {
+            return Err("unsupported checker language");
+        }
+        self.toolchain.validate_for_language(Language::Cpp20)?;
+        self.source.validate()?;
+        bounded(self.source.bytes, 1, v1::MAX_SOURCE_BYTES)?;
+        self.compile_limits.validate()?;
+        self.run_limits.validate()
+    }
+}
+
 pub fn valid_io_filenames(input: &str, output: &str) -> bool {
     fn valid(name: &str) -> bool {
         let lower = name.to_ascii_lowercase();
@@ -283,6 +354,9 @@ pub fn valid_io_filenames(input: &str, output: &str) -> bool {
 }
 
 validated_struct!(JobManifest {
+    #[serde(default, skip_serializing_if = "JudgeMode::is_standard")] judge_mode: JudgeMode,
+    #[serde(default, skip_serializing_if = "Option::is_none")] checker: Option<Box<Checker>>,
+    #[serde(default, skip_serializing_if = "v1::is_false")] oi_scoring: bool,
     #[serde(default, skip_serializing_if = "v1::is_false")] self_test: bool,
     #[serde(default, skip_serializing_if = "IoMode::is_stdio")] io_mode: IoMode,
     #[serde(default, skip_serializing_if = "Option::is_none")] input_file: Option<String>,
@@ -395,6 +469,69 @@ impl CompilationReport {
         Ok(())
     }
 }
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "f64", into = "f64")]
+pub struct ScoreRatio(f64);
+// Construction rejects non-finite values, so equality is reflexive.
+impl Eq for ScoreRatio {}
+impl TryFrom<f64> for ScoreRatio {
+    type Error = &'static str;
+    fn try_from(value: f64) -> Result<Self, Self::Error> {
+        if (0.0..=1.0).contains(&value) {
+            Ok(Self(value.max(0.0)))
+        } else {
+            Err("checker score outside [0, 1]")
+        }
+    }
+}
+impl ScoreRatio {
+    pub fn value(self) -> f64 {
+        self.0
+    }
+}
+impl From<ScoreRatio> for f64 {
+    fn from(ratio: ScoreRatio) -> Self {
+        ratio.value()
+    }
+}
+
+validated_struct!(CaseReport {
+    case_id: Identifier, verdict: Verdict,
+    #[serde(deserialize_with = "v1::required_option")] cpu_time_us: Option<u64>,
+    #[serde(deserialize_with = "v1::required_option")] memory_peak_bytes: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] checker_message: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] score_ratio: Option<ScoreRatio>,
+});
+impl CaseReport {
+    pub fn validate(&self) -> Validation {
+        v1::CaseReport {
+            case_id: self.case_id,
+            verdict: self.verdict,
+            cpu_time_us: self.cpu_time_us,
+            memory_peak_bytes: self.memory_peak_bytes,
+        }
+        .validate()?;
+        if self
+            .checker_message
+            .as_ref()
+            .is_some_and(|message| message.len() > 256 || message.chars().any(char::is_control))
+        {
+            return Err("invalid checker message");
+        }
+        if self.score_ratio.is_some_and(|ratio| {
+            self.verdict
+                != if ratio.value() == 1.0 {
+                    Verdict::Accepted
+                } else {
+                    Verdict::WrongAnswer
+                }
+        }) {
+            return Err("checker score and verdict disagree");
+        }
+        Ok(())
+    }
+}
+
 validated_struct!(JudgementReport {
     #[serde(default, skip_serializing_if = "Option::is_none")] self_test_output: Option<v1::SelfTestOutput>,
     schema_version: SchemaVersion, kind: ResultKind, binding: LeaseBinding, manifest_digest: Digest,
@@ -478,6 +615,7 @@ validated_struct!(AdmissionPolicy {
     #[serde(default = "one")] prefetch: u32,
     #[serde(default = "two")] max_retries: u32,
     max_job_wall_time_us: u64, max_package_bytes: u64, capabilities: Vec<RuntimeCapability>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")] checker_modes: Vec<JudgeMode>,
 });
 fn one() -> u32 {
     1
@@ -505,6 +643,14 @@ impl AdmissionPolicy {
                 return Err("duplicate language capability");
             }
         }
+        let mut modes = std::collections::HashSet::new();
+        if self
+            .checker_modes
+            .iter()
+            .any(|mode| mode.is_standard() || !modes.insert(mode))
+        {
+            return Err("invalid checker capability");
+        }
         Ok(())
     }
     pub fn admit(&self, manifest: &JobManifest, attempt_number: u32) -> Validation {
@@ -528,6 +674,20 @@ impl AdmissionPolicy {
         {
             return Err("job exceeds trusted runtime capability or budget");
         }
+        if let Some(checker) = &manifest.checker {
+            let cpp = self
+                .capabilities
+                .iter()
+                .find(|c| c.language == Language::Cpp20)
+                .ok_or("unsupported checker toolchain")?;
+            if !self.checker_modes.contains(&manifest.judge_mode)
+                || checker.toolchain != cpp.toolchain
+                || !checker.compile_limits.fits(&cpp.compile_ceiling)
+                || !checker.run_limits.fits(&cpp.run_ceiling)
+            {
+                return Err("checker exceeds trusted runtime capability or budget");
+            }
+        }
         Ok(())
     }
 }
@@ -543,6 +703,10 @@ impl JobManifest {
 
     pub fn package_bytes(&self) -> u64 {
         self.source.bytes
+            + self
+                .checker
+                .as_ref()
+                .map_or(0, |checker| checker.source.bytes)
             + self
                 .cases
                 .iter()
@@ -566,6 +730,16 @@ impl JobManifest {
         {
             return Err("invalid self-test case");
         }
+        if self.judge_mode.is_standard() != self.checker.is_none()
+            || (self.self_test && self.checker.is_some())
+            || (self.judge_mode == JudgeMode::Interactive && self.io_mode != IoMode::Stdio)
+            || (self.oi_scoring && self.judge_mode != JudgeMode::Spj)
+        {
+            return Err("invalid judging mode for this execution");
+        }
+        if let Some(checker) = &self.checker {
+            checker.validate()?;
+        }
 
         self.source.validate()?;
         self.toolchain.validate_for_language(self.language)?;
@@ -584,15 +758,25 @@ impl JobManifest {
             if !seen.insert(c.case_id) {
                 return Err("duplicate testcase identifiers");
             }
-            if c.expected.bytes > self.run_limits.stdout_bytes {
+            let allowed = if let Some(checker) = &self.checker {
+                c.input.bytes.max(c.expected.bytes) <= checker.run_limits.file_bytes
+                    && self.run_limits.stdout_bytes <= checker.run_limits.file_bytes
+            } else {
+                c.expected.bytes <= self.run_limits.stdout_bytes
+            };
+            if !allowed {
                 return Err("expected output exceeds output budget");
             }
         }
         if self.package_bytes() > v1::MAX_PACKAGE_BYTES {
             return Err("test package outside policy");
         }
-        let required = self.compile_limits.wall_time_us
+        let mut required = self.compile_limits.wall_time_us
             + self.cases.len() as u64 * self.run_limits.wall_time_us;
+        if let Some(checker) = &self.checker {
+            required += checker.compile_limits.wall_time_us
+                + self.cases.len() as u64 * checker.run_limits.wall_time_us;
+        }
         if required > self.job_wall_time_us {
             return Err("job deadline cannot cover execution budgets");
         }
@@ -703,6 +887,12 @@ impl JudgementReport {
 
         self.validate()?;
         manifest.validate()?;
+        if self.cases.iter().any(|case| {
+            (case.checker_message.is_some() && manifest.checker.is_none())
+                || (case.score_ratio.is_some() && !manifest.oi_scoring)
+        }) {
+            return Err("checker result differs from authorized mode");
+        }
         if self.compilation.program.as_ref().is_some_and(|p| {
             p.source != manifest.source
                 || p.toolchain != manifest.toolchain

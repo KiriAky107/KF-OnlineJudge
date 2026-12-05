@@ -35,6 +35,8 @@ impl ImageKind {
                 P::Native
                     | P::CompileC
                     | P::CompileCpp
+                    | P::CompileChecker
+                    | P::RunChecker
                     | P::CompileCDiagnostic
                     | P::CompileCppDiagnostic
                     | P::CompileCUbsan
@@ -103,6 +105,9 @@ pub struct RuntimeConfig {
     /// Enable the fixed UBSan compiler command on a separately verified GNU image.
     #[serde(default, skip_serializing_if = "kf_contracts::judging::is_false")]
     pub allow_ubsan_compilation: bool,
+    /// Enable checker execution only on an explicitly verified deployment.
+    #[serde(default, skip_serializing_if = "kf_contracts::judging::is_false")]
+    pub allow_spj: bool,
     /// Additional immutable images share this factory's identity/delegation
     /// pools and aggregate budget. A request supplies only an exact identity.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -159,6 +164,7 @@ impl ValidatedRuntimeConfig {
                 self.0.runtime_identity.clone(),
                 self.0.allow_diagnostic_compilation,
                 self.0.allow_ubsan_compilation,
+                self.0.allow_spj,
             )
     }
 
@@ -213,12 +219,16 @@ impl RuntimeConfig {
                 ));
             }
         }
-        if self.allow_ubsan_compilation
+        if (self.allow_ubsan_compilation || self.allow_spj)
             && (self.image_kind != ImageKind::LinuxGnuCxxX86_64V1
                 || self.runtime_identity.is_none())
         {
             return Err(invalid(
-                "allow_ubsan_compilation",
+                if self.allow_spj {
+                    "allow_spj"
+                } else {
+                    "allow_ubsan_compilation"
+                },
                 "pinned_gnu_image_required",
             ));
         }

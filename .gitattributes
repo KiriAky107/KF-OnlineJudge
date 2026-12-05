@@ -2,3 +2,4 @@
 *.png binary
 *.jpg binary
 *.zip binary
+judge/assets/include/testlib.h -text -whitespace

@@ -46,6 +46,10 @@ const ariaLabel = computed(
   () => props.ariaLabel ?? (props.readOnly ? t('提交源码') : t('代码编辑器')),
 )
 watch(ariaLabel, (value) => editor?.updateOptions({ ariaLabel: value }))
+watch(
+  () => props.readOnly,
+  (readOnly) => editor?.updateOptions({ readOnly, domReadOnly: readOnly }),
+)
 onMounted(async () => {
   if (!container.value) return
   model = monaco.editor.createModel(props.modelValue, editorLanguage(props.language))
@@ -77,11 +81,11 @@ onMounted(async () => {
       () => props.semanticVersionId,
       (issue) => emit('completionIssue', issue),
     )
-    subscription = editor.onDidChangeModelContent((event) => {
-      // setValue mirrors a prop change, including a freshly localized starter template.
-      if (!event.isFlush) emit('update:modelValue', editor!.getValue())
-    })
   }
+  subscription = editor.onDidChangeModelContent((event) => {
+    // setValue mirrors a prop change, including a newly inserted starter template.
+    if (!event.isFlush && !props.readOnly) emit('update:modelValue', editor!.getValue())
+  })
   try {
     await initializeEditorHighlighting()
     if (!alive) return

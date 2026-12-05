@@ -26,7 +26,11 @@ from kf_oj.contracts.problems import PublicSample
 from kf_oj.modules.identity.public import AdministrationPort
 from kf_oj.modules.operations.public import MaintenanceAuditPort
 from kf_oj.modules.problems import repository
-from kf_oj.modules.problems.authoring import configure_languages, configure_run_budget
+from kf_oj.modules.problems.authoring import (
+    configure_checker,
+    configure_languages,
+    configure_run_budget,
+)
 from kf_oj.modules.problems.exchange_format import (
     CASE_FILE_BYTES,
     PROBLEM_BYTES,
@@ -44,7 +48,7 @@ from kf_oj.modules.problems.models import Problem, ProblemVersion
 from kf_oj.modules.problems.public import JudgingVersion
 from kf_oj.modules.problems.publication import admit_version, persist_published_version
 from kf_oj.modules.problems.service import ProblemService
-from kf_oj.modules.problems.test_files import decode, encode
+from kf_oj.modules.problems.test_files import TestDataError, decode, encode
 
 PREVIEW_SECONDS = 600
 ZIP_SIGNATURE = b"PK\x03\x04"
@@ -163,7 +167,14 @@ class ProblemExchange:
             io_mode=item.io.io_mode,
             input_file=item.io.input_file,
             output_file=item.io.output_file,
+            weighted_cases=item.oi_points is not None,
         )
+        try:
+            version = configure_checker(
+                version, item.checker_settings(), self.policy, self.artifacts.store, blobs
+            )
+        except TestDataError as error:
+            raise ExchangeError(str(error)) from None
 
         def configure(languages):
             return configure_run_budget(
@@ -215,6 +226,7 @@ class ProblemExchange:
                         case_count=len(item.cases),
                         tags=item.tags,
                         conflict=conflict,
+                        judge_mode="spj" if item.checker_source is not None else "standard",
                     )
                 )
             return ExchangePreview(
@@ -303,6 +315,15 @@ class ProblemExchange:
                         raise ImportMissing("published problem unavailable")
                     version = row[0]
                     projection = await ProblemService._judging_version(db, row)
+                    if projection.judge_mode != v2.JudgeMode.STANDARD and (
+                        projection.judge_mode != v2.JudgeMode.SPJ or request.format != "hoj"
+                    ):
+                        raise ExchangeError("Special Judge export requires HOJ ZIP")
+                    checker_source = None
+                    if projection.checker is not None:
+                        checker_source = (
+                            await self.artifacts.read(db, projection.checker.source)
+                        ).decode("utf-8")
                     case_refs = tuple((c.input, c.expected) for c in projection.cases)
                     size = sum(ref.bytes for pair in case_refs for ref in pair)
                     public_samples = tuple(
@@ -316,6 +337,7 @@ class ProblemExchange:
                         size
                         + len(version.statement.encode())
                         + sum(len(blob) for pair in samples for blob in pair)
+                        + (projection.checker.source.bytes if projection.checker else 0)
                     )
                     if (
                         total > MAX_EXCHANGE_BYTES
@@ -358,6 +380,13 @@ class ProblemExchange:
                             if version.oi_case_points
                             else None,
                             visibility=problem.visibility,
+                            checker_source=checker_source,
+                            checker_time_limit_ms=version.checker_time_limit_ms
+                            if checker_source
+                            else None,
+                            checker_memory_limit_mb=version.checker_memory_limit_mb
+                            if checker_source
+                            else None,
                         )
                     )
             file = tempfile.TemporaryFile()

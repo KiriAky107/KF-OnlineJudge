@@ -5,11 +5,11 @@ from dataclasses import dataclass, field
 
 from pydantic import TypeAdapter
 
-from kf_oj.contracts.judging import Label
-from kf_oj.contracts.judging_v2 import Language
+from kf_oj.contracts.judging import MAX_SOURCE_BYTES, Label
+from kf_oj.contracts.judging_v2 import CheckerMemory, CheckerTime, Language
 from kf_oj.contracts.problem_io import ProblemIO
 from kf_oj.contracts.problem_learning import LearningMetadataUpdate
-from kf_oj.contracts.problem_maintenance import ProblemSource
+from kf_oj.contracts.problem_maintenance import AuthoringFields, ProblemSource
 from kf_oj.modules.problems.import_format import OICasePoints, ProblemImport, ProblemImportV2
 
 TEXT_BYTES = 256 * 1024
@@ -51,11 +51,28 @@ class ExchangeProblem:
     visibility: str = "hidden"
     manifest: KFManifest | None = None
     case_names: tuple[tuple[str, str], ...] = ()
+    checker_source: str | None = field(default=None, repr=False)
+    checker_time_limit_ms: CheckerTime | None = None
+    checker_memory_limit_mb: CheckerMemory | None = None
+
+    def checker_settings(self) -> AuthoringFields:
+        return AuthoringFields(
+            judge_mode="spj" if self.checker_source is not None else "standard",
+            checker_language="cpp20" if self.checker_source is not None else None,
+            checker_source=self.checker_source,
+            checker_time_limit_ms=self.checker_time_limit_ms,
+            checker_memory_limit_mb=self.checker_memory_limit_mb,
+        )
 
     def __post_init__(self):
         TypeAdapter(Label).validate_python(self.slug)
         TypeAdapter(ProblemSource | None).validate_python(self.source)
         LearningMetadataUpdate(tags=self.tags, difficulty=None)
+        self.checker_settings()
+        if self.checker_source is not None and (
+            not self.checker_source.strip() or len(self.checker_source.encode()) > MAX_SOURCE_BYTES
+        ):
+            raise ExchangeError("problem exchange checker source invalid")
         if (
             not 1 <= len(self.title.strip()) <= 160
             or not self.statement.strip()

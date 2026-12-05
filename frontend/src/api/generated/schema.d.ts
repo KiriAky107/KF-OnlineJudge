@@ -4561,6 +4561,8 @@ export interface components {
         };
         /** ContestCaseResult */
         ContestCaseResult: {
+            /** Checker Message */
+            checker_message?: string | null;
             /** Cpu Time Us */
             cpu_time_us: number | null;
             /** Memory Peak Bytes */
@@ -4569,6 +4571,8 @@ export interface components {
             points: number;
             /** Position */
             position: number;
+            /** Score Ratio */
+            score_ratio?: number | null;
             verdict: components["schemas"]["Verdict"];
         };
         /** ContestEditorPolicy */
@@ -5144,6 +5148,14 @@ export interface components {
              * @default []
              */
             cases: components["schemas"]["AuthoringCase"][];
+            /** Checker Language */
+            checker_language?: "cpp20" | null;
+            /** Checker Memory Limit Mb */
+            checker_memory_limit_mb?: number | null;
+            /** Checker Source */
+            checker_source?: string | null;
+            /** Checker Time Limit Ms */
+            checker_time_limit_ms?: number | null;
             /** Input File */
             input_file?: string | null;
             /**
@@ -5152,6 +5164,7 @@ export interface components {
              * @enum {string}
              */
             io_mode: "stdio" | "file";
+            judge_mode?: components["schemas"]["JudgeMode"] | null;
             /** Languages */
             languages: components["schemas"]["Language-Input"][];
             /** Memory Limit Mb */
@@ -5893,6 +5906,8 @@ export interface components {
             case_count: number;
             /** Conflict */
             conflict: ("existing" | "duplicate") | null;
+            /** @default standard */
+            judge_mode: components["schemas"]["JudgeMode"];
             /** Memory Limit Bytes */
             memory_limit_bytes: number;
             /** Slug */
@@ -6165,6 +6180,11 @@ export interface components {
             in_flight: components["schemas"]["JudgeBoundedCount"];
             queued: components["schemas"]["JudgeBoundedCount"];
         };
+        /**
+         * JudgeMode
+         * @enum {string}
+         */
+        JudgeMode: "standard" | "spj" | "interactive";
         /** JudgeResourceBudget */
         JudgeResourceBudget: {
             /** Cpu Millicores */
@@ -7271,6 +7291,8 @@ export interface components {
              * @enum {string}
              */
             io_mode: "stdio" | "file";
+            /** @default standard */
+            judge_mode: components["schemas"]["JudgeMode"];
             /**
              * Language Configurations
              * @default []
@@ -7303,6 +7325,14 @@ export interface components {
         ProblemEditor: {
             /** Case Count */
             case_count: number;
+            /** Checker Language */
+            checker_language?: "cpp20" | null;
+            /** Checker Memory Limit Mb */
+            checker_memory_limit_mb?: number | null;
+            /** Checker Source */
+            checker_source?: string | null;
+            /** Checker Time Limit Ms */
+            checker_time_limit_ms?: number | null;
             detail: components["schemas"]["ProblemDetail"];
             /** Enabled */
             enabled: boolean;
@@ -7628,12 +7658,16 @@ export interface components {
         };
         /** PublicCaseResult */
         PublicCaseResult: {
+            /** Checker Message */
+            checker_message?: string | null;
             /** Cpu Time Us */
             cpu_time_us: number | null;
             /** Memory Peak Bytes */
             memory_peak_bytes: number | null;
             /** Position */
             position: number;
+            /** Score Ratio */
+            score_ratio?: number | null;
             verdict: components["schemas"]["Verdict"];
         };
         /** PublicDiagnosticAvailability */
@@ -8214,6 +8248,14 @@ export interface components {
              * @enum {string}
              */
             auto_rejudge_scope: "none" | "all" | "accepted_only" | "non_accepted_only";
+            /** Checker Language */
+            checker_language?: "cpp20" | null;
+            /** Checker Memory Limit Mb */
+            checker_memory_limit_mb?: number | null;
+            /** Checker Source */
+            checker_source?: string | null;
+            /** Checker Time Limit Ms */
+            checker_time_limit_ms?: number | null;
             /**
              * Expected Active Version Id
              * Format: uuid
@@ -8229,6 +8271,7 @@ export interface components {
              * @enum {string}
              */
             io_mode: "stdio" | "file";
+            judge_mode?: components["schemas"]["JudgeMode"] | null;
             /** Languages */
             languages?: components["schemas"]["Language-Input"][] | null;
             /** Memory Limit Mb */
@@ -9088,7 +9131,7 @@ export interface components {
              */
             end: string;
             /** Oi Score */
-            oi_score?: number | null;
+            oi_score?: (number) | null;
             solved_by_difficulty?: components["schemas"]["SolvedDifficultyCounts"] | null;
             /** Solved By Difficulty Key */
             solved_by_difficulty_key?: {

@@ -16,6 +16,7 @@ from kf_oj.modules.submissions.queries import (
     cursor_encode,
     summary,
     verified_attempt,
+    weighted_case_points,
 )
 
 PENDING = ("queued", "claimed", "compiling", "running", "cancelling")
@@ -45,7 +46,7 @@ def _scored_cases(query):
             ),
         )
         .where(VERIFIED_RESULT, Evaluation.verdict.not_in(INVALID)),
-        case((CaseResult.verdict == Verdict.ACCEPTED, points), else_=0),
+        weighted_case_points(points),
     )
 
 
@@ -116,6 +117,10 @@ async def page(session, key, principal, after, limit, *, scoring, hidden):
                         verdict=result.verdict,
                         cpu_time_us=result.cpu_time_us,
                         memory_peak_bytes=result.memory_peak_bytes,
+                        checker_message=result.checker_message,
+                        score_ratio=float(result.partial_score_ratio)
+                        if result.partial_score_ratio is not None
+                        else None,
                         points=points_earned,
                     )
                 )
@@ -128,7 +133,7 @@ async def page(session, key, principal, after, limit, *, scoring, hidden):
         items.append(
             ContestSubmission(
                 **item.model_dump(),
-                score=sum(c.points for c in cases) if cases is not None else None,
+                score=round(sum(c.points for c in cases), 4) if cases is not None else None,
                 cases=tuple(cases) if cases is not None else None,
                 result_hidden=concealed,
             )

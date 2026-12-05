@@ -1,5 +1,7 @@
 //! Ordinary multi-runtime adapter. User source is only checked/compiled/run by
 //! isolated Root helpers; Worker handles bounded bytes and sealed capabilities.
+mod checker;
+
 use crate::{
     pipeline::{ArtifactPort, Attempt, LocalArtifacts, StageEvidence, kind, metric, verify},
     runtime_specs::AuthorizedJob,
@@ -39,6 +41,7 @@ pub struct RuntimeAttempt<'a, A: ArtifactPort> {
     authorized: AuthorizedJob,
     io: Attempt<'a, A>,
     program: Option<SealedProgram>,
+    checker: Option<std::sync::Arc<SnapshotFile>>,
 }
 pub(crate) fn failure(code: v1::FailureCode, cleanup_complete: bool) -> old::StageFailure {
     old::StageFailure {
@@ -113,6 +116,7 @@ impl<'a, A: ArtifactPort> RuntimeAttempt<'a, A> {
             authorized,
             io,
             program: None,
+            checker: None,
         })
     }
     pub fn with_control(
@@ -134,6 +138,14 @@ impl<'a, A: ArtifactPort> RuntimeAttempt<'a, A> {
     }
 }
 impl<A: ArtifactPort> engine::PreparationPort for RuntimeAttempt<'_, A> {
+    fn prepare_checker(
+        &mut self,
+        checker: &v2::Checker,
+        run_id: &str,
+    ) -> Result<(), old::StageFailure> {
+        self.prepare_special_judge(checker, run_id)
+    }
+
     fn prepare(
         &mut self,
         m: &v2::JobManifest,
@@ -270,6 +282,16 @@ impl<A: ArtifactPort> engine::PreparationPort for RuntimeAttempt<'_, A> {
     }
 }
 impl<A: ArtifactPort> engine::RunPort for RuntimeAttempt<'_, A> {
+    fn run_checker(
+        &mut self,
+        checker: &v2::Checker,
+        case: &v1::TestCase,
+        output: &[u8],
+        run_id: &str,
+    ) -> Result<Observation, old::StageFailure> {
+        self.run_special_judge(checker, case, output, run_id)
+    }
+
     fn run(
         &mut self,
         program: &v2::CompiledProgram,

@@ -8,6 +8,7 @@ from contextlib import asynccontextmanager
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from kf_oj.contracts.judging import ArtifactReference, LeaseBinding
+from kf_oj.contracts.judging_v2 import JobManifest as ManifestV2
 from kf_oj.contracts.judging_versions import (
     Manifest,
     decode_manifest,
@@ -15,6 +16,7 @@ from kf_oj.contracts.judging_versions import (
 )
 from kf_oj.infra.artifacts.repository import ArtifactRepository
 from kf_oj.infra.artifacts.store import ArtifactError
+from kf_oj.modules.contests.public import contest_uses_oi_scoring
 from kf_oj.modules.problems.public import ProblemPort, ProblemUnavailable
 from kf_oj.modules.submissions import repository
 from kf_oj.modules.submissions.public import WorkerAccessDenied, WorkerReadBusy
@@ -91,6 +93,9 @@ class WorkerAccess:
                     manifest.submission_id,
                     manifest.language,
                     manifest.source,
+                    contest_oi=await contest_uses_oi_scoring(session, submission.contest_key)
+                    if version.checker
+                    else None,
                 )
             await self.artifacts.check_metadata(session, manifest.source)
             if version.problem_id != submission.problem_id or manifest_bytes(
@@ -119,6 +124,8 @@ class WorkerAccess:
             references = (manifest.source,) + tuple(
                 reference for case in manifest.cases for reference in (case.input, case.expected)
             )
+            if isinstance(manifest, ManifestV2) and manifest.checker is not None:
+                references += (manifest.checker.source,)
             reference = next((ref for ref in references if ref.digest == digest), None)
             if reference is None:
                 raise WorkerAccessDenied("artifact grant rejected")

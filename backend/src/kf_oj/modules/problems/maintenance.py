@@ -31,6 +31,7 @@ from kf_oj.modules.operations.public import MaintenanceAuditPort
 from kf_oj.modules.problems import repository
 from kf_oj.modules.problems.authoring import (
     author_cases,
+    configure_checker,
     configure_languages,
     configure_run_limits,
     direct_version,
@@ -244,6 +245,15 @@ class ProblemMaintenance:
             metadata = await session.get(ProblemLearningMetadata, version.id)
             cases = await repository.ordered_cases(session, version.id)
             judging = await ProblemService._judging_version(session, (version, problem))
+            checker = {}
+            if judging.checker is not None:
+                source = await self.artifacts.read(session, judging.checker.source)
+                checker = dict(
+                    checker_source=source.decode("utf-8"),
+                    checker_language=version.checker_language,
+                    checker_time_limit_ms=version.checker_time_limit_ms,
+                    checker_memory_limit_mb=version.checker_memory_limit_mb,
+                )
             entries = tuple(
                 TestCaseInfo(
                     case_id=row.id,
@@ -260,6 +270,7 @@ class ProblemMaintenance:
                 metadata=project_learning_metadata(version.id, metadata),
                 case_count=len(entries),
                 test_cases=entries,
+                **checker,
             )
 
     async def prepare_test_cases(self, principal, body):
@@ -545,8 +556,12 @@ class ProblemMaintenance:
                     input_file=request.input_file,
                     output_file=request.output_file,
                 )
+            projection = configure_checker(
+                projection, request, self.policy, self.artifacts.store, blobs
+            )
             if request.languages or (
-                projection.io_mode == "file" and projection.judging_schema_version == 1
+                (projection.io_mode == "file" or projection.checker is not None)
+                and projection.judging_schema_version == 1
             ):
                 languages = request.languages or tuple(
                     v2.Language(lang) for lang in original.languages

@@ -11,7 +11,11 @@ from kf_oj.contracts.judging_v2 import admit_manifest
 from kf_oj.contracts.submissions import CreateSubmission, SubmissionCreated
 from kf_oj.infra.artifacts.repository import ArtifactRepository
 from kf_oj.infra.messaging.models import Outbox
-from kf_oj.modules.contests.public import require_contest_retry_ip, submission_contest
+from kf_oj.modules.contests.public import (
+    contest_uses_oi_scoring,
+    require_contest_retry_ip,
+    submission_contest,
+)
 from kf_oj.modules.identity.public import Principal
 from kf_oj.modules.problems.public import ProblemPort, ProblemUnavailable
 from kf_oj.modules.submissions.admission import (
@@ -106,7 +110,15 @@ class SubmissionService:
             # but cannot leave an evaluation that refers to non-durable bytes.
             reference = await self.artifacts.put(session, source)
             submission_id, evaluation_id = uuid4(), uuid4()
-            manifest = version.manifest(evaluation_id, submission_id, request.language, reference)
+            manifest = version.manifest(
+                evaluation_id,
+                submission_id,
+                request.language,
+                reference,
+                contest_oi=await contest_uses_oi_scoring(session, contest_key)
+                if version.checker
+                else None,
+            )
             admit_manifest(self.admission, manifest, 1)
             submission = Submission(
                 id=submission_id,

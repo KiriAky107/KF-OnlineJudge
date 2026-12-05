@@ -7,7 +7,14 @@ import { csrfHeaders, unwrap } from '../api/transport'
 import { useFeedback } from '../i18n/feedback'
 import { errorText } from '../api/transport'
 import { newRequestId } from '../lib/requestCrypto'
-import { visibilityNames, type Visibility, type ProblemLanguage } from './problemSettings'
+import {
+  checkerFields,
+  validChecker,
+  visibilityNames,
+  type CheckerSettings,
+  type Visibility,
+  type ProblemLanguage,
+} from './problemSettings'
 import ProblemJudgingSettings from './ProblemJudgingSettings.vue'
 import ProblemMetadataFields from './ProblemMetadataFields.vue'
 import StatementAuthor from './StatementAuthor.vue'
@@ -38,6 +45,7 @@ const metadata = ref<components['schemas']['LearningMetadataUpdate']>({
 const time = ref<number | ''>('')
 const memory = ref<number | ''>('')
 const ioMode = ref<NonNullable<components['schemas']['CreateProblem']['io_mode']>>('stdio')
+const checker = ref<CheckerSettings>({ mode: 'standard', source: '', time: 5000, memory: 256 })
 const inputFile = ref('')
 const outputFile = ref('')
 const visibility = ref<Visibility>(props.inContest ? 'contest_only' : 'public')
@@ -62,7 +70,8 @@ async function publish() {
     uploading.value ||
     !languages.value.length ||
     !samplesValid.value ||
-    !hasCases.value
+    !hasCases.value ||
+    !validChecker(checker.value)
   )
     return
   busy.value = true
@@ -85,6 +94,7 @@ async function publish() {
       time_limit_ms: time.value === '' ? undefined : time.value,
       memory_limit_mb: memory.value === '' ? undefined : memory.value,
       io_mode: ioMode.value,
+      ...checkerFields(checker.value),
       input_file: ioMode.value === 'file' ? inputFile.value : undefined,
       output_file: ioMode.value === 'file' ? outputFile.value : undefined,
       metadata: metadata.value,
@@ -147,6 +157,7 @@ async function publish() {
         v-model:time="time"
         v-model:memory="memory"
         v-model:io-mode="ioMode"
+        v-model:checker="checker"
         v-model:input-file="inputFile"
         v-model:output-file="outputFile"
         :disabled="busy"
@@ -167,7 +178,14 @@ async function publish() {
       <button
         class="admin-primary"
         type="submit"
-        :disabled="busy || uploading || !languages.length || !samplesValid || !hasCases"
+        :disabled="
+          busy ||
+          uploading ||
+          !languages.length ||
+          !samplesValid ||
+          !hasCases ||
+          !validChecker(checker)
+        "
       >
         {{ busy ? t('正在发布…') : t('创建并发布题目') }}
       </button>

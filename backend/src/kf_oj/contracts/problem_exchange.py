@@ -3,6 +3,7 @@ from typing import Annotated, Literal
 from pydantic import Field, model_validator
 
 from kf_oj.contracts.judging import Identifier, Label, WireModel
+from kf_oj.contracts.judging_v2 import JudgeMode
 
 MAX_EXCHANGE_BYTES = 64 * 1024**2
 MAX_EXCHANGE_PROBLEMS = 50
@@ -19,6 +20,9 @@ class ExchangeProblemPreview(WireModel):
     case_count: int
     tags: tuple[str, ...]
     conflict: Literal["existing", "duplicate"] | None
+    judge_mode: JudgeMode = Field(
+        default=JudgeMode.STANDARD, exclude_if=lambda value: value == JudgeMode.STANDARD
+    )
 
 
 class ExchangePreview(WireModel):

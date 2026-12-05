@@ -388,6 +388,7 @@ impl NamespacedTarget {
     pub(crate) fn initialize_inputs(
         &mut self,
         inputs: &[crate::artifacts::PreparedInput],
+        profile: crate::spec::ExecutionProfile,
     ) -> io::Result<()> {
         // The immutable validated request already applies the profile-specific
         // count bound (legacy64, Java256). Keep this handshake bound to that
@@ -420,7 +421,10 @@ impl NamespacedTarget {
             self.control.send_fd(&input.file)?;
             self.expect_event(NamespaceEvent::InputAttached {})?;
         }
-        self.control.send(&NamespaceCommand::FinishInputs {})?;
+        use crate::spec::ExecutionProfile::{CompileChecker, RunChecker};
+        self.control.send(&NamespaceCommand::FinishInputs {
+            checker_profile: matches!(profile, CompileChecker | RunChecker).then_some(profile),
+        })?;
         self.expect_event(NamespaceEvent::InputsInitialized {})?;
         self.stop_fixed_stage()?;
         self.inputs_ready = true;

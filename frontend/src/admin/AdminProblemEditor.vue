@@ -11,7 +11,13 @@ import { useSession } from '../composables/useSession'
 import ProblemAuthoringReview from './ProblemAuthoringReview.vue'
 import { decodeAuthoringSample } from '../lib/problemAuthoringReview'
 import { sha256Fingerprint } from '../lib/requestCrypto'
-import { languageNames, type ProblemLanguage } from './problemSettings'
+import {
+  checkerFields,
+  languageNames,
+  validChecker,
+  type CheckerSettings,
+  type ProblemLanguage,
+} from './problemSettings'
 import ProblemJudgingSettings from './ProblemJudgingSettings.vue'
 import ProblemMetadataFields from './ProblemMetadataFields.vue'
 import StatementAuthor from './StatementAuthor.vue'
@@ -50,6 +56,7 @@ const time = ref<number | ''>('')
 const memory = ref<number | ''>('')
 const ioMode = ref<NonNullable<components['schemas']['ReviseProblem']['io_mode']>>('stdio')
 const inputFile = ref('')
+const checker = ref<CheckerSettings>({ mode: 'standard', source: '', time: 5000, memory: 256 })
 const outputFile = ref('')
 const draftGeneration = ref(0)
 const autoRejudge =
@@ -71,6 +78,7 @@ const canPublish = computed(
     editable.value &&
     !uploading.value &&
     samplesValid.value &&
+    validChecker(checker.value) &&
     languages.value.length > 0 &&
     revisionCases(testDraft.value).length > 0 &&
     revisionCases(testDraft.value).length <= 256,
@@ -108,6 +116,12 @@ async function load() {
     editor.value = value
     languages.value = [...value.detail.languages]
     ioMode.value = value.detail.io_mode ?? 'stdio'
+    checker.value = {
+      mode: value.detail.judge_mode ?? 'standard',
+      source: value.checker_source ?? '',
+      time: value.checker_time_limit_ms ?? 5000,
+      memory: value.checker_memory_limit_mb ?? 256,
+    }
     inputFile.value = value.detail.input_file ?? ''
     outputFile.value = value.detail.output_file ?? ''
     title.value = value.detail.title
@@ -162,6 +176,7 @@ async function publish() {
       time_limit_ms: time.value === '' ? undefined : time.value,
       memory_limit_mb: memory.value === '' ? undefined : memory.value,
       io_mode: ioMode.value,
+      ...checkerFields(checker.value),
       input_file: ioMode.value === 'file' ? inputFile.value : undefined,
       output_file: ioMode.value === 'file' ? outputFile.value : undefined,
       languages: languages.value,
@@ -265,6 +280,7 @@ onUnmounted(() => controller.abort())
           v-model:time="time"
           v-model:memory="memory"
           v-model:io-mode="ioMode"
+          v-model:checker="checker"
           v-model:input-file="inputFile"
           v-model:output-file="outputFile"
           :time-placeholder="currentTime"

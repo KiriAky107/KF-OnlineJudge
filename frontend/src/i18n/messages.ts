@@ -1,5 +1,20 @@
 // Chinese source messages form the zh-CN catalog. Each key has an en-US translation.
 export const enUS = {
+  评测模式: 'Judging mode',
+  标准评测: 'Standard',
+  '特判（SPJ）': 'Special Judge (SPJ)',
+  交互评测: 'Interactive',
+  '交互题需要标准 IO，交互评测尚未开放。':
+    'Interactive problems require standard IO. Interactive judging is not available yet.',
+  'Checker 源码（C++20）': 'Checker source (C++20)',
+  '插入 testlib.h 模板': 'Insert testlib.h template',
+  'Checker 时间限制（ms）': 'Checker time limit (ms)',
+  'Checker 内存限制（MiB）': 'Checker memory limit (MiB)',
+  '交互题 (Interactive)': 'Interactive',
+  '交互题每次输出后需刷新缓冲区，暂不支持静态样例自测。':
+    'Flush your output after each reply. Interactive problems do not support sample self-tests.',
+  '交互题暂不支持静态样例自测。': 'Interactive problems do not support sample self-tests.',
+  '部分分：{0}': 'Partial score: {0}',
   人工单条: 'Manual single',
   人工批量: 'Manual batch',
   题目版本发布: 'Problem version published',

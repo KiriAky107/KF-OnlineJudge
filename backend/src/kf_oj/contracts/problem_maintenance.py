@@ -6,8 +6,9 @@ from typing import Annotated, Literal
 
 from pydantic import Field, StrictBool, field_validator, model_validator
 
+from kf_oj.contracts import judging_v2 as v2
 from kf_oj.contracts.admin_problems import CandidatePreview
-from kf_oj.contracts.judging import Identifier, Label, Version, WireModel
+from kf_oj.contracts.judging import MAX_SOURCE_BYTES, Identifier, Label, Version, WireModel
 from kf_oj.contracts.judging_v2 import Language
 from kf_oj.contracts.problem_io import ProblemIO
 from kf_oj.contracts.problem_learning import LearningMetadataUpdate, LearningMetadataView
@@ -89,6 +90,20 @@ class TestCasePreview(WireModel):
 
 
 class AuthoringFields(ProblemIO):
+    judge_mode: v2.JudgeMode | None = Field(default=None, exclude_if=lambda value: value is None)
+    checker_language: Literal["cpp20"] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    checker_source: (
+        Annotated[str, Field(min_length=1, max_length=MAX_SOURCE_BYTES, pattern=r"^[^\x00]*$")]
+        | None
+    ) = Field(default=None, exclude_if=lambda value: value is None, repr=False)
+    checker_time_limit_ms: v2.CheckerTime | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    checker_memory_limit_mb: v2.CheckerMemory | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     source: ProblemSource | None = Field(default=None, exclude_if=lambda value: value is None)
     time_limit_ms: Annotated[int, Field(strict=True, ge=1, le=60000)] | None = Field(
         default=None, exclude_if=lambda value: value is None
@@ -96,6 +111,27 @@ class AuthoringFields(ProblemIO):
     memory_limit_mb: Annotated[int, Field(strict=True, ge=1, le=2048)] | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
+
+    @model_validator(mode="after")
+    def checker_configuration(self):
+        if (
+            self.checker_source is not None
+            and len(self.checker_source.encode("utf-8")) > MAX_SOURCE_BYTES
+        ):
+            raise ValueError("checker source exceeds byte limit")
+        if self.judge_mode == v2.JudgeMode.INTERACTIVE and self.io_mode != "stdio":
+            raise ValueError("interactive judging requires standard IO")
+        if self.judge_mode == v2.JudgeMode.STANDARD and any(
+            value is not None
+            for value in (
+                self.checker_source,
+                self.checker_language,
+                self.checker_time_limit_ms,
+                self.checker_memory_limit_mb,
+            )
+        ):
+            raise ValueError("standard judging takes no checker configuration")
+        return self
 
     @field_validator("samples", check_fields=False)
     @classmethod
@@ -176,6 +212,18 @@ class ProblemEditor(WireModel):
     metadata: LearningMetadataView
     case_count: Annotated[int, Field(ge=1, le=256)]
     test_cases: tuple[TestCaseInfo, ...] = ()
+    checker_source: str | None = Field(
+        default=None, exclude_if=lambda value: value is None, repr=False
+    )
+    checker_language: Literal["cpp20"] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    checker_time_limit_ms: v2.CheckerTime | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    checker_memory_limit_mb: v2.CheckerMemory | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
 class ReviseProblem(AuthoringFields):

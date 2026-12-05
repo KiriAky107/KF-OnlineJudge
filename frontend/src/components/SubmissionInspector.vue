@@ -363,6 +363,18 @@ onBeforeUnmount(() => {
                 <dd>{{ memory(row.memory_peak_bytes) }}</dd>
               </div>
             </dl>
+            <p v-if="row.checker_message" class="checker-message">{{ row.checker_message }}</p>
+            <p v-if="row.score_ratio != null" class="checker-message">
+              {{
+                t(
+                  '部分分：{0}',
+                  new Intl.NumberFormat(undefined, {
+                    style: 'percent',
+                    maximumFractionDigits: 2,
+                  }).format(row.score_ratio),
+                )
+              }}
+            </p>
           </li>
         </ol>
       </PanelCard>
@@ -565,6 +577,11 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
   gap: 6px 12px;
   margin: 5px 0 0;
+}
+.checker-message {
+  margin: 6px 0 0;
+  font-size: 12px;
+  overflow-wrap: anywhere;
 }
 .submission-source-code {
   overflow: hidden;

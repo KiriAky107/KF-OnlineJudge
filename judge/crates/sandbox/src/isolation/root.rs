@@ -79,6 +79,7 @@ pub(crate) struct RootLease {
     name: String,
     removed: bool,
     root_created: bool,
+    checker_work: bool,
     pub budget: RootBudget,
 }
 
@@ -179,6 +180,7 @@ impl RootLease {
             name,
             removed: false,
             root_created: false,
+            checker_work: spec.spec().profile == crate::spec::ExecutionProfile::RunChecker,
             budget,
         };
         if let Err(source) = (|| {
@@ -233,7 +235,7 @@ impl RootLease {
             if rustix::fs::fstatfs(&fd)?.f_type as u64 != 0x0102_1994
                 || fs.f_blocks.checked_mul(fs.f_frsize) != Some(bytes)
                 || !fs.f_flag.contains(required)
-                || fs.f_flag.contains(StatVfsMountFlags::RDONLY)
+                || (!self.checker_work && fs.f_flag.contains(StatVfsMountFlags::RDONLY))
             {
                 return Err(invalid("scratch mount verification failed"));
             }

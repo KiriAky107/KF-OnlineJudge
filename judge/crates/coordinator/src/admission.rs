@@ -18,9 +18,21 @@ impl ResourceBudget {
             JobManifest::V1(m) => (&m.compile_limits, &m.run_limits),
             JobManifest::V2(m) => (&m.compile_limits, &m.run_limits),
         };
+        let checker_memory = match manifest {
+            JobManifest::V2(m) => m.checker.as_ref().map_or(0, |checker| {
+                checker
+                    .compile_limits
+                    .memory_bytes
+                    .max(checker.run_limits.memory_bytes)
+            }),
+            JobManifest::V1(_) => 0,
+        };
         Self {
             cpu_millicores: task_cpu_millicores,
-            memory_bytes: compile.memory_bytes.max(run.memory_bytes),
+            memory_bytes: compile
+                .memory_bytes
+                .max(run.memory_bytes)
+                .max(checker_memory),
         }
     }
 }

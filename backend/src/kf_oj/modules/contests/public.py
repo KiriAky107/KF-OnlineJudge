@@ -246,6 +246,14 @@ def hide_contest_result(key, created_at, upsolving, now: datetime):
     )
 
 
+async def contest_uses_oi_scoring(session, key: str | None) -> bool | None:
+    if key is None:
+        return None
+    return await session.scalar(
+        select(ScheduledContest.format == "oi").where(ScheduledContest.key == key)
+    )
+
+
 def uses_last_oi_score(key):
     return (
         select(ScheduledContest.key)

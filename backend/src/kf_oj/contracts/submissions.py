@@ -15,7 +15,7 @@ from kf_oj.contracts.judging import (
     Verdict,
     WireModel,
 )
-from kf_oj.contracts.judging_v2 import Language
+from kf_oj.contracts.judging_v2 import CheckerMessage, Language, ScoreRatio
 from kf_oj.contracts.rejudge import RejudgeReason
 
 EvaluationState = Literal[
@@ -72,6 +72,10 @@ class PublicCaseResult(WireModel):
     verdict: Verdict
     cpu_time_us: Measurement | None
     memory_peak_bytes: Measurement | None
+    checker_message: CheckerMessage | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    score_ratio: ScoreRatio | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class PublicJudgement(WireModel):
@@ -149,7 +153,7 @@ class SubmissionActivity(WireModel):
     days: Annotated[tuple[SubmissionActivityDay, ...], Field(max_length=365)]
     solved_by_difficulty: SolvedDifficultyCounts | None = None
     solved_by_difficulty_key: dict[DifficultyKey, int] | None = None
-    oi_score: Annotated[int, Field(ge=0)] | None = None
+    oi_score: Annotated[int | float, Field(ge=0)] | None = None
 
 
 class ProblemSubmissionStatus(WireModel):

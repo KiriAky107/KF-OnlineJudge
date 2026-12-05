@@ -6,6 +6,7 @@ _ADMISSION_ERRORS = {
     "judge": (503, "no ready judge worker"),
     "problem": (404, "problem version unavailable"),
     "language": (422, "submission language unavailable"),
+    "interactive_self_test_unavailable": (400, "interactive_self_test_unavailable"),
 }
 
 

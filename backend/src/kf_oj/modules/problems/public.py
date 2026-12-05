@@ -53,6 +53,7 @@ def project_problem_detail(problem, version, difficulty_level=None) -> ProblemDe
         statement=version.statement,
         source=version.source,
         io_mode=version.io_mode,
+        judge_mode=version.judge_mode,
         input_file=version.input_file,
         output_file=version.output_file,
         samples=tuple(PublicSample.model_validate(s) for s in version.public_samples),
@@ -86,6 +87,9 @@ class JudgingVersion:
     io_mode: IOMode = "stdio"
     input_file: str | None = None
     output_file: str | None = None
+    judge_mode: v2.JudgeMode = v2.JudgeMode.STANDARD
+    checker: v2.Checker | None = None
+    weighted_cases: bool = False
 
     def storage_configuration(self):
         return dict(
@@ -94,6 +98,18 @@ class JudgingVersion:
             io_mode=self.io_mode,
             input_file=self.input_file,
             output_file=self.output_file,
+            judge_mode=self.judge_mode.value,
+            checker_language=self.checker.language if self.checker else None,
+            checker_artifact_digest=self.checker.source.digest if self.checker else None,
+            checker_toolchain=self.checker.toolchain.model_dump(mode="json")
+            if self.checker
+            else None,
+            checker_time_limit_ms=self.checker.run_limits.cpu_time_us // 1000
+            if self.checker
+            else 5000,
+            checker_memory_limit_mb=self.checker.run_limits.memory_bytes // v1.MIB
+            if self.checker
+            else 256,
             language_configurations=[
                 v.model_dump(mode="json") for v in self.language_configurations
             ]
@@ -115,6 +131,7 @@ class JudgingVersion:
         *,
         cases: tuple[v1.TestCase, ...] | None = None,
         self_test: bool = False,
+        contest_oi: bool | None = None,
     ) -> Manifest:
         """Build only from the immutable authorized version, preserving v1 wire bytes."""
         if language not in self.languages:
@@ -154,12 +171,28 @@ class JudgingVersion:
         if tuple(c.language for c in self.language_configurations) != self.languages:
             raise ProblemUnavailable("inconsistent language configurations")
         configuration = next(c for c in self.language_configurations if c.language == language)
+        mode = v2.JudgeMode.STANDARD if self_test else self.judge_mode
+        checker = None if self_test else self.checker
+        limits = configuration.model_dump(exclude={"language"})
+        selected_cases = fields["cases"]
+        if checker is not None:
+            limits["job_wall_time_us"] = max(
+                configuration.job_wall_time_us,
+                configuration.compile_limits.wall_time_us
+                + checker.compile_limits.wall_time_us
+                + len(selected_cases)
+                * (configuration.run_limits.wall_time_us + checker.run_limits.wall_time_us),
+            )
         return v2.JobManifest(
             **fields,
             io_mode=self.io_mode,
             input_file=self.input_file,
             output_file=self.output_file,
-            **configuration.model_dump(exclude={"language"}),
+            judge_mode=mode,
+            checker=checker,
+            oi_scoring=mode == v2.JudgeMode.SPJ
+            and (self.weighted_cases if contest_oi is None else contest_oi),
+            **limits,
         )
 
 

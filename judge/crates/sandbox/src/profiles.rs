@@ -3,6 +3,55 @@
 use crate::spec::{ExecutionProfile as P, ExecutionSpec, ResourceLimits};
 use kf_contracts::{judging::RunLimits, judging_v2 as v2};
 
+pub const TESTLIB_HEADER: &[u8] = include_bytes!("../../../assets/include/testlib.h");
+pub const TESTLIB_CHECKSUM: &str = include_str!("../../../assets/include/testlib.h.sha256");
+pub const CHECKER_COMPILE_ARGS: [&str; 10] = [
+    "/usr/bin/g++",
+    "-std=c++20",
+    "-O2",
+    "-pipe",
+    "-I",
+    "/work/include",
+    "/work/checker.cpp",
+    "-o",
+    "/work/checker",
+    "-fdiagnostics-color=never",
+];
+pub const CHECKER_RUN_ARGS: [&str; 4] = ["/work/checker", "case.in", "user.out", "case.ans"];
+pub const CHECKER_COMPILE_INPUTS: [(&str, &str); 2] =
+    [("source", "checker.cpp"), ("testlib", "include/testlib.h")];
+pub const CHECKER_RUN_INPUTS: [(&str, &str); 4] = [
+    ("checker", "checker"),
+    ("input", "case.in"),
+    ("user", "user.out"),
+    ("answer", "case.ans"),
+];
+
+pub(crate) fn matches_checker(spec: &ExecutionSpec) -> bool {
+    let (argv, inputs, outputs): (&[&str], &[(&str, &str)], &[&str]) = match spec.profile {
+        P::CompileChecker => (&CHECKER_COMPILE_ARGS, &CHECKER_COMPILE_INPUTS, &["checker"]),
+        P::RunChecker => {
+            // The task cgroup includes the bootstrap, PID 1 and one checker payload.
+            if spec.limits.processes != 3 || spec.limits.stderr_bytes > 4096 {
+                return false;
+            }
+            (&CHECKER_RUN_ARGS, &CHECKER_RUN_INPUTS, &[])
+        }
+        _ => return false,
+    };
+    spec.argv == argv
+        && spec.cwd == "."
+        && spec.env.is_empty()
+        && spec.stdin_artifact.is_none()
+        && spec.answer_file.is_none()
+        && spec.outputs == outputs
+        && spec
+            .inputs
+            .iter()
+            .map(|f| (f.artifact_id.as_str(), f.path.as_str()))
+            .eq(inputs.iter().copied())
+}
+
 /// Return the prepared command and the input path relative to /work.
 pub fn gnu_compile_command(profile: P) -> Option<(Vec<&'static str>, &'static str)> {
     let (compiler, standard, source, path) = match profile {

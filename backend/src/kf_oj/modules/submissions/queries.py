@@ -6,7 +6,7 @@ from datetime import UTC, datetime, time, timedelta
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import Date, and_, cast, false, func, null, select, tuple_, union_all
+from sqlalchemy import Date, and_, case, cast, false, func, null, select, tuple_, union_all
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
@@ -75,9 +75,15 @@ def verified_attempt():
     )
 
 
+def weighted_case_points(points):
+    return points * func.coalesce(
+        CaseResult.partial_score_ratio, case((CaseResult.verdict == Verdict.ACCEPTED, 1), else_=0)
+    )
+
+
 def oi_submission_scores():
     scoring = oi_scoring_versions()
-    points = scoring.c.case_points[CaseResult.position + 1]
+    points = weighted_case_points(scoring.c.case_points[CaseResult.position + 1])
     return (
         select(
             Submission.account_id,
@@ -104,7 +110,6 @@ def oi_submission_scores():
             and_(
                 CaseResult.evaluation_id == Evaluation.id,
                 CaseResult.attempt_id == JudgeAttempt.id,
-                CaseResult.verdict == Verdict.ACCEPTED,
             ),
         )
         .where(
@@ -129,7 +134,7 @@ def eligible_oi_scores(query):
     )
 
 
-async def _oi_score(session, account_id: UUID, as_of: datetime) -> int | None:
+async def _oi_score(session, account_id: UUID, as_of: datetime) -> int | float | None:
     submissions = eligible_oi_scores(
         oi_submission_scores().where(
             Submission.account_id == account_id,
@@ -143,7 +148,9 @@ async def _oi_score(session, account_id: UUID, as_of: datetime) -> int | None:
         .subquery()
     )
     total = await session.scalar(select(func.sum(best.c.points)))
-    return int(total) if total is not None else None
+    if total is None:
+        return None
+    return int(total) if total == int(total) else float(total)
 
 
 async def catalog_counts(session, problem_ids: tuple[UUID, ...]) -> dict[UUID, CatalogStatistics]:

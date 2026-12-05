@@ -17,6 +17,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -57,6 +58,33 @@ class ProblemVersion(CreatedAt, Base):
         CheckConstraint("comparison = 'exact_bytes'", name="comparison"),
         CheckConstraint("job_wall_time_us BETWEEN 1000 AND 3600000000", name="job_wall"),
         CheckConstraint("judging_schema_version IN (1,2)", name="judging_schema"),
+        CheckConstraint(
+            "checker_artifact_state = 'ready' AND ("
+            "(judge_mode = 'standard' AND checker_language IS NULL "
+            "AND checker_artifact_digest IS NULL AND checker_toolchain IS NULL) OR "
+            "(judge_mode IN ('spj', 'interactive') AND judging_schema_version = 2 "
+            "AND checker_language IS NOT NULL AND checker_language = 'cpp20' "
+            'AND checker_artifact_digest IS NOT NULL AND checker_artifact_digest COLLATE "C" '
+            "~ '^[0-9a-f]{64}$' AND checker_toolchain IS NOT NULL "
+            "AND jsonb_typeof(checker_toolchain) = 'object' "
+            "AND (judge_mode <> 'interactive' OR io_mode = 'stdio')))",
+            name="checker_configuration",
+        ),
+        CheckConstraint(
+            "checker_time_limit_ms BETWEEN 500 AND 20000 "
+            "AND checker_memory_limit_mb BETWEEN 64 AND 1024",
+            name="checker_limits",
+        ),
+        ForeignKeyConstraint(
+            ["checker_artifact_digest", "checker_artifact_state"],
+            ["artifacts.digest", "artifacts.state"],
+            name="fk_problem_versions_checker_artifact",
+        ),
+        Index(
+            "ix_problem_versions_checker_artifact",
+            "checker_artifact_digest",
+            postgresql_where=text("checker_artifact_digest IS NOT NULL"),
+        ),
         CheckConstraint(
             "(io_mode = 'stdio' AND input_file IS NULL AND output_file IS NULL) OR "
             "(io_mode = 'file' AND judging_schema_version = 2 "
@@ -102,6 +130,13 @@ class ProblemVersion(CreatedAt, Base):
     source: Mapped[str | None] = mapped_column(String(160))
     languages: Mapped[list[str]] = mapped_column(JSONB)
     judging_schema_version: Mapped[int] = mapped_column(SmallInteger, server_default="1")
+    judge_mode: Mapped[str] = mapped_column(String(16), server_default="standard")
+    checker_language: Mapped[str | None] = mapped_column(String(16))
+    checker_artifact_digest: Mapped[str | None] = mapped_column(String(64))
+    checker_artifact_state: Mapped[str] = mapped_column(String(8), server_default="ready")
+    checker_toolchain: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
+    checker_time_limit_ms: Mapped[int] = mapped_column(Integer, server_default="5000")
+    checker_memory_limit_mb: Mapped[int] = mapped_column(Integer, server_default="256")
     io_mode: Mapped[str] = mapped_column(String(5), server_default="stdio")
     input_file: Mapped[str | None] = mapped_column(String(64))
     output_file: Mapped[str | None] = mapped_column(String(64))

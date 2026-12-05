@@ -239,7 +239,15 @@ pub struct ReportFields<'a> {
     pub failure_code: Option<v1::FailureCode>,
     pub cleanup_complete: bool,
     pub compilation_status: v1::CompilationStatus,
-    pub cases: &'a [v1::CaseReport],
+    pub cases: Vec<CaseFields<'a>>,
+}
+pub struct CaseFields<'a> {
+    pub case_id: v1::Identifier,
+    pub verdict: v1::Verdict,
+    pub cpu_time_us: Option<u64>,
+    pub memory_peak_bytes: Option<u64>,
+    pub checker_message: Option<&'a str>,
+    pub score_ratio: Option<f64>,
 }
 impl JudgementReport {
     pub fn fields(&self) -> ReportFields<'_> {
@@ -250,7 +258,18 @@ impl JudgementReport {
                 failure_code: r.failure_code,
                 cleanup_complete: r.cleanup_complete,
                 compilation_status: r.compilation.status,
-                cases: &r.cases,
+                cases: r
+                    .cases
+                    .iter()
+                    .map(|case| CaseFields {
+                        case_id: case.case_id,
+                        verdict: case.verdict,
+                        cpu_time_us: case.cpu_time_us,
+                        memory_peak_bytes: case.memory_peak_bytes,
+                        checker_message: None,
+                        score_ratio: None,
+                    })
+                    .collect(),
             },
             Self::V2(r) => ReportFields {
                 binding: &r.binding,
@@ -258,7 +277,18 @@ impl JudgementReport {
                 failure_code: r.failure_code,
                 cleanup_complete: r.cleanup_complete,
                 compilation_status: r.compilation.status,
-                cases: &r.cases,
+                cases: r
+                    .cases
+                    .iter()
+                    .map(|case| CaseFields {
+                        case_id: case.case_id,
+                        verdict: case.verdict,
+                        cpu_time_us: case.cpu_time_us,
+                        memory_peak_bytes: case.memory_peak_bytes,
+                        checker_message: case.checker_message.as_deref(),
+                        score_ratio: case.score_ratio.map(v2::ScoreRatio::value),
+                    })
+                    .collect(),
             },
         }
     }

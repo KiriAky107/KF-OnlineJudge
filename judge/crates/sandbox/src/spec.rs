@@ -18,6 +18,8 @@ pub enum ExecutionProfile {
     Native,
     CompileC,
     CompileCpp,
+    CompileChecker,
+    RunChecker,
     CompileCDiagnostic,
     CompileCppDiagnostic,
     CompileCUbsan,
@@ -33,12 +35,14 @@ impl ExecutionProfile {
     pub fn compiler_search_path(self) -> Option<&'static str> {
         match self {
             Self::Native
+            | Self::RunChecker
             | Self::PythonCheck
             | Self::PythonRun
             | Self::JavaCompile
             | Self::JavaRun => None,
             Self::CompileC
             | Self::CompileCpp
+            | Self::CompileChecker
             | Self::CompileCDiagnostic
             | Self::CompileCppDiagnostic
             | Self::CompileCUbsan
@@ -51,8 +55,10 @@ impl ExecutionProfile {
     }
 
     pub fn gnu_compiler(self) -> bool {
-        matches!(self, Self::CompileC | Self::CompileCpp)
-            || self.diagnostic_compiler()
+        matches!(
+            self,
+            Self::CompileC | Self::CompileCpp | Self::CompileChecker
+        ) || self.diagnostic_compiler()
             || self.ubsan_compiler()
     }
 
@@ -109,10 +115,12 @@ impl ResourceLimits {
     pub fn for_profile(profile: ExecutionProfile) -> Self {
         match profile {
             ExecutionProfile::Native
+            | ExecutionProfile::RunChecker
             | ExecutionProfile::PythonCheck
             | ExecutionProfile::PythonRun => Self::default(),
             ExecutionProfile::CompileC
             | ExecutionProfile::CompileCpp
+            | ExecutionProfile::CompileChecker
             | ExecutionProfile::CompileCDiagnostic
             | ExecutionProfile::CompileCppDiagnostic
             | ExecutionProfile::CompileCUbsan
@@ -202,6 +210,7 @@ pub struct SpecPolicy {
     runtime_identity: Option<kf_contracts::judging_v2::RuntimeIdentity>,
     allow_diagnostic_compilation: bool,
     allow_ubsan_compilation: bool,
+    allow_spj: bool,
 }
 
 impl Default for SpecPolicy {
@@ -212,6 +221,7 @@ impl Default for SpecPolicy {
             runtime_identity: None,
             allow_diagnostic_compilation: false,
             allow_ubsan_compilation: false,
+            allow_spj: false,
         }
     }
 }
@@ -225,6 +235,7 @@ impl SpecPolicy {
             runtime_identity: None,
             allow_diagnostic_compilation: false,
             allow_ubsan_compilation: false,
+            allow_spj: false,
         })
     }
 
@@ -234,11 +245,13 @@ impl SpecPolicy {
         identity: Option<kf_contracts::judging_v2::RuntimeIdentity>,
         allow_diagnostic_compilation: bool,
         allow_ubsan_compilation: bool,
+        allow_spj: bool,
     ) -> Self {
         self.image_kind = Some(kind);
         self.runtime_identity = identity;
         self.allow_diagnostic_compilation = allow_diagnostic_compilation;
         self.allow_ubsan_compilation = allow_ubsan_compilation;
+        self.allow_spj = allow_spj;
         self
     }
 }
@@ -404,6 +417,7 @@ impl ExecutionSpec {
         let policy = SpecPolicy {
             allow_diagnostic_compilation: self.profile.diagnostic_compiler(),
             allow_ubsan_compilation: self.profile.ubsan_compiler(),
+            allow_spj: true,
             ..SpecPolicy::default()
         };
         self.validate(&policy)
@@ -413,7 +427,12 @@ impl ExecutionSpec {
         identifier(&self.run_id, "run_id")?;
         let diagnostic = self.profile.diagnostic_compiler();
         let ubsan = self.profile.ubsan_compiler();
-        if diagnostic && !policy.allow_diagnostic_compilation
+        let checker = matches!(
+            self.profile,
+            ExecutionProfile::CompileChecker | ExecutionProfile::RunChecker
+        );
+        if checker && !policy.allow_spj
+            || diagnostic && !policy.allow_diagnostic_compilation
             || ubsan && !policy.allow_ubsan_compilation
         {
             return Err(error("profile", ValidationCode::UnsupportedExecutable));
@@ -424,6 +443,8 @@ impl ExecutionSpec {
             | ExecutionProfile::CompileCDiagnostic
             | ExecutionProfile::CompileCUbsan => kf_contracts::judging_v2::Language::C17,
             ExecutionProfile::CompileCpp
+            | ExecutionProfile::CompileChecker
+            | ExecutionProfile::RunChecker
             | ExecutionProfile::CompileCppDiagnostic
             | ExecutionProfile::CompileCppUbsan => kf_contracts::judging_v2::Language::Cpp20,
             ExecutionProfile::PythonCheck | ExecutionProfile::PythonRun => {
@@ -433,7 +454,7 @@ impl ExecutionSpec {
                 kf_contracts::judging_v2::Language::Java21
             }
         };
-        if (diagnostic || ubsan || self.profile.managed_runtime())
+        if (checker || diagnostic || ubsan || self.profile.managed_runtime())
             && self.runtime_identity.is_none()
             || self
                 .runtime_identity
@@ -548,6 +569,12 @@ impl ExecutionSpec {
                 .is_some_and(|relative| input_paths.contains(relative)),
             ExecutionProfile::CompileC => executable == "/usr/bin/gcc",
             ExecutionProfile::CompileCpp => executable == "/usr/bin/g++",
+            ExecutionProfile::CompileChecker | ExecutionProfile::RunChecker => {
+                if !crate::profiles::matches_checker(&self) {
+                    return Err(error("profile", ValidationCode::InvalidArgv));
+                }
+                true
+            }
             ExecutionProfile::CompileCDiagnostic
             | ExecutionProfile::CompileCppDiagnostic
             | ExecutionProfile::CompileCUbsan

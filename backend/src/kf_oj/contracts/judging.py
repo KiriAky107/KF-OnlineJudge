@@ -162,6 +162,9 @@ class JobManifest(WireModel):
         # Count references, including duplicates: this bounds actual staged/read bytes.
         return self.source.bytes + sum(c.input.bytes + c.expected.bytes for c in self.cases)
 
+    def expected_byte_limit(self) -> int:
+        return self.run_limits.stdout_bytes
+
     @model_validator(mode="after")
     def consistent(self) -> Self:
         if self.self_test and (
@@ -176,7 +179,7 @@ class JobManifest(WireModel):
             raise ValueError("duplicate testcase identifiers")
         if self.package_bytes() > MAX_PACKAGE_BYTES:
             raise ValueError("test package outside policy")
-        if any(c.expected.bytes > self.run_limits.stdout_bytes for c in self.cases):
+        if any(c.expected.bytes > self.expected_byte_limit() for c in self.cases):
             raise ValueError("expected output exceeds output budget")
         required_wall = (
             self.compile_limits.wall_time_us + len(self.cases) * self.run_limits.wall_time_us

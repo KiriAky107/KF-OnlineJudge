@@ -8,7 +8,7 @@ from uuid import uuid4
 from sqlalchemy import func, select, text
 
 from kf_oj.contracts.judging import ArtifactReference, TestCase
-from kf_oj.contracts.judging_v2 import admit_manifest
+from kf_oj.contracts.judging_v2 import JudgeMode, admit_manifest
 from kf_oj.contracts.judging_versions import decode_report
 from kf_oj.contracts.self_tests import CreateSelfTest, SelfTestDetail
 from kf_oj.infra.artifacts.repository import ArtifactRepository
@@ -184,6 +184,8 @@ class SelfTestService:
                 )
             except ProblemUnavailable:
                 raise AdmissionUnavailable("problem") from None
+            if version.judge_mode == JudgeMode.INTERACTIVE:
+                raise AdmissionUnavailable("interactive_self_test_unavailable")
             if request.language not in version.languages:
                 raise AdmissionUnavailable("language")
             if not ready:
@@ -208,8 +210,12 @@ class SelfTestService:
                 raise SubmissionBusy("account pending submission capacity exhausted")
             if total >= 64:
                 raise SubmissionBusy("pending submission capacity exhausted")
-            sample_metadata = await self._sample_metadata(
-                session, principal, request, input_bytes, contest=contest_key is not None
+            sample_metadata = (
+                await self._sample_metadata(
+                    session, principal, request, input_bytes, contest=contest_key is not None
+                )
+                if version.judge_mode == JudgeMode.STANDARD
+                else None
             )
             # Bytes fsync before metadata/ref transaction. Rollback may leave collectable bytes,
             # but cannot leave an evaluation that refers to non-durable bytes.

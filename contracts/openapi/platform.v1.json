@@ -2600,6 +2600,18 @@
       "ContestCaseResult": {
         "additionalProperties": false,
         "properties": {
+          "checker_message": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checker Message"
+          },
           "cpu_time_us": {
             "anyOf": [
               {
@@ -2627,12 +2639,32 @@
             "title": "Memory Peak Bytes"
           },
           "points": {
-            "title": "Points",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Points"
           },
           "position": {
             "title": "Position",
             "type": "integer"
+          },
+          "score_ratio": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score Ratio"
           },
           "verdict": {
             "$ref": "#/components/schemas/Verdict"
@@ -2956,6 +2988,9 @@
             "anyOf": [
               {
                 "type": "integer"
+              },
+              {
+                "type": "number"
               },
               {
                 "type": "null"
@@ -3467,6 +3502,9 @@
                 "type": "integer"
               },
               {
+                "type": "number"
+              },
+              {
                 "type": "null"
               }
             ],
@@ -3647,6 +3685,9 @@
             "anyOf": [
               {
                 "type": "integer"
+              },
+              {
+                "type": "number"
               },
               {
                 "type": "null"
@@ -4031,6 +4072,58 @@
             "title": "Cases",
             "type": "array"
           },
+          "checker_language": {
+            "anyOf": [
+              {
+                "const": "cpp20",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checker Language"
+          },
+          "checker_memory_limit_mb": {
+            "anyOf": [
+              {
+                "maximum": 1024.0,
+                "minimum": 64.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checker Memory Limit Mb"
+          },
+          "checker_source": {
+            "anyOf": [
+              {
+                "maxLength": 262144,
+                "minLength": 1,
+                "pattern": "^[^\\x00]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checker Source"
+          },
+          "checker_time_limit_ms": {
+            "anyOf": [
+              {
+                "maximum": 20000.0,
+                "minimum": 500.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checker Time Limit Ms"
+          },
           "input_file": {
             "anyOf": [
               {
@@ -4051,6 +4144,16 @@
             ],
             "title": "Io Mode",
             "type": "string"
+          },
+          "judge_mode": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JudgeMode"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "languages": {
             "items": {
@@ -6089,6 +6192,10 @@
             ],
             "title": "Conflict"
           },
+          "judge_mode": {
+            "$ref": "#/components/schemas/JudgeMode",
+            "default": "standard"
+          },
           "memory_limit_bytes": {
             "title": "Memory Limit Bytes",
             "type": "integer"
@@ -6877,6 +6984,15 @@
         ],
         "title": "JudgeCounters",
         "type": "object"
+      },
+      "JudgeMode": {
+        "enum": [
+          "standard",
+          "spj",
+          "interactive"
+        ],
+        "title": "JudgeMode",
+        "type": "string"
       },
       "JudgeResourceBudget": {
         "additionalProperties": false,
@@ -10094,6 +10210,10 @@
             "title": "Io Mode",
             "type": "string"
           },
+          "judge_mode": {
+            "$ref": "#/components/schemas/JudgeMode",
+            "default": "standard"
+          },
           "language_configurations": {
             "default": [],
             "items": {
@@ -10195,6 +10315,55 @@
             "minimum": 1.0,
             "title": "Case Count",
             "type": "integer"
+          },
+          "checker_language": {
+            "anyOf": [
+              {
+                "const": "cpp20",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checker Language"
+          },
+          "checker_memory_limit_mb": {
+            "anyOf": [
+              {
+                "maximum": 1024.0,
+                "minimum": 64.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checker Memory Limit Mb"
+          },
+          "checker_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checker Source"
+          },
+          "checker_time_limit_ms": {
+            "anyOf": [
+              {
+                "maximum": 20000.0,
+                "minimum": 500.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checker Time Limit Ms"
           },
           "detail": {
             "$ref": "#/components/schemas/ProblemDetail"
@@ -10876,6 +11045,18 @@
       "PublicCaseResult": {
         "additionalProperties": false,
         "properties": {
+          "checker_message": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checker Message"
+          },
           "cpu_time_us": {
             "anyOf": [
               {
@@ -10905,6 +11086,19 @@
           "position": {
             "title": "Position",
             "type": "integer"
+          },
+          "score_ratio": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score Ratio"
           },
           "verdict": {
             "$ref": "#/components/schemas/Verdict"
@@ -11692,6 +11886,9 @@
                 "type": "integer"
               },
               {
+                "type": "number"
+              },
+              {
                 "type": "null"
               }
             ],
@@ -12451,6 +12648,58 @@
             "title": "Auto Rejudge Scope",
             "type": "string"
           },
+          "checker_language": {
+            "anyOf": [
+              {
+                "const": "cpp20",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checker Language"
+          },
+          "checker_memory_limit_mb": {
+            "anyOf": [
+              {
+                "maximum": 1024.0,
+                "minimum": 64.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checker Memory Limit Mb"
+          },
+          "checker_source": {
+            "anyOf": [
+              {
+                "maxLength": 262144,
+                "minLength": 1,
+                "pattern": "^[^\\x00]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checker Source"
+          },
+          "checker_time_limit_ms": {
+            "anyOf": [
+              {
+                "maximum": 20000.0,
+                "minimum": 500.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checker Time Limit Ms"
+          },
           "expected_active_version_id": {
             "format": "uuid",
             "title": "Expected Active Version Id",
@@ -12481,6 +12730,16 @@
             ],
             "title": "Io Mode",
             "type": "string"
+          },
+          "judge_mode": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JudgeMode"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "languages": {
             "anyOf": [
@@ -14757,8 +15016,15 @@
           "oi_score": {
             "anyOf": [
               {
-                "minimum": 0.0,
-                "type": "integer"
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "ge": 0
               },
               {
                 "type": "null"
