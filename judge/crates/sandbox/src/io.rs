@@ -14,6 +14,38 @@ fn denied(s: &'static str) -> io::Error {
 
 /// Blocking, owned CLOEXEC ends; the exec primitive duplicates these to 012
 /// and closes every other descriptor, including control and capture handles.
+pub(crate) struct StreamPipes {
+    pub input: OwnedFd,
+    pub output: OwnedFd,
+}
+
+impl StreamPipes {
+    pub(crate) fn validate(&self) -> io::Result<()> {
+        let mut ids = Vec::with_capacity(2);
+        for (fd, access) in [
+            (&self.input, OFlags::RDONLY),
+            (&self.output, OFlags::WRONLY),
+        ] {
+            let stat = rustix::fs::fstat(fd)?;
+            let flags = rustix::fs::fcntl_getfl(fd)?;
+            let id = (stat.st_dev, stat.st_ino);
+            // Anonymous pipe endpoints live on pipefs. A named FIFO could
+            // refer to an unrelated actor or a host pathname.
+            const PIPEFS_MAGIC: u64 = 0x5049_5045;
+            if FileType::from_raw_mode(stat.st_mode) != FileType::Fifo
+                || rustix::fs::fstatfs(fd)?.f_type as u64 != PIPEFS_MAGIC
+                || ids.contains(&id)
+                || flags.intersection(OFlags::ACCMODE | OFlags::NONBLOCK) != access
+                || !rustix::io::fcntl_getfd(fd)?.contains(rustix::io::FdFlags::CLOEXEC)
+            {
+                return Err(denied("independent anonymous streaming pipes"));
+            }
+            ids.push(id);
+        }
+        Ok(())
+    }
+}
+
 pub struct ChildPipes {
     pub input: OwnedFd,
     pub output: OwnedFd,
@@ -157,6 +189,15 @@ impl PipePump {
         spec: &ValidatedSpec,
         directory: OwnedFd,
     ) -> io::Result<(Self, ChildPipes)> {
+        Self::prepare_streaming(input, spec, directory, None)
+    }
+
+    pub(crate) fn prepare_streaming(
+        input: Option<SnapshotFile>,
+        spec: &ValidatedSpec,
+        directory: OwnedFd,
+        stream: Option<StreamPipes>,
+    ) -> io::Result<(Self, ChildPipes)> {
         let stat = rustix::fs::fstat(&directory)?;
         if FileType::from_raw_mode(stat.st_mode) != FileType::Directory
             || stat.st_uid != rustix::process::geteuid().as_raw()
@@ -185,7 +226,7 @@ impl PipePump {
         for fd in [&input_write, &output_read, &error_read] {
             rustix::fs::fcntl_setfl(fd, OFlags::NONBLOCK)?;
         }
-        let capture = |pipe, limit| -> io::Result<Capture> {
+        let capture = |pipe: Option<OwnedFd>, limit| -> io::Result<Capture> {
             let fd = rustix::fs::openat(
                 &directory,
                 ".",
@@ -202,9 +243,12 @@ impl PipePump {
             }
             Ok(Capture {
                 fd,
-                pipe: Some(pipe),
+                status: CaptureStatus {
+                    eof: pipe.is_none(),
+                    ..CaptureStatus::default()
+                },
+                pipe,
                 limit,
-                status: CaptureStatus::default(),
             })
         };
         let writer = if input.as_ref().is_some_and(|f| f.bytes() > 0) {
@@ -212,6 +256,11 @@ impl PipePump {
         } else {
             drop(input_write);
             None
+        };
+        let (input_end, output_end, output_read) = if let Some(stream) = stream {
+            (stream.input, stream.output, None)
+        } else {
+            (input_end, output_end, Some(output_read))
         };
         Ok((
             Self {
@@ -223,7 +272,7 @@ impl PipePump {
                 sent: 0,
                 closed_early: false,
                 output: capture(output_read, limits.stdout_bytes)?,
-                error: capture(error_read, limits.stderr_bytes)?,
+                error: capture(Some(error_read), limits.stderr_bytes)?,
             },
             ChildPipes {
                 input: input_end,
@@ -307,7 +356,7 @@ impl PipePump {
 }
 
 #[allow(unsafe_code)]
-fn write_without_sigpipe(fd: &OwnedFd, bytes: &[u8]) -> rustix::io::Result<usize> {
+pub(crate) fn write_without_sigpipe(fd: &OwnedFd, bytes: &[u8]) -> rustix::io::Result<usize> {
     // SAFETY: valid owned pipe and borrowed bytes, initialized libc sigsets.
     // Block only this thread's SIGPIPE during write, consume a newly generated
     // EPIPE signal if none was pending, and restore the exact prior mask on

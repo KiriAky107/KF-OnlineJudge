@@ -6,7 +6,15 @@ from dataclasses import dataclass, field
 from pydantic import TypeAdapter
 
 from kf_oj.contracts.judging import MAX_SOURCE_BYTES, Label
-from kf_oj.contracts.judging_v2 import CheckerMemory, CheckerTime, Language
+from kf_oj.contracts.judging_v2 import (
+    CheckerMemory,
+    CheckerTime,
+    CodeTemplates,
+    ExtraFiles,
+    JudgeCaseMode,
+    JudgeMode,
+    Language,
+)
 from kf_oj.contracts.problem_io import ProblemIO
 from kf_oj.contracts.problem_learning import LearningMetadataUpdate
 from kf_oj.contracts.problem_maintenance import AuthoringFields, ProblemSource
@@ -55,9 +63,23 @@ class ExchangeProblem:
     checker_time_limit_ms: CheckerTime | None = None
     checker_memory_limit_mb: CheckerMemory | None = None
 
+    judge_mode: JudgeMode | None = None
+    judge_case_mode: JudgeCaseMode = JudgeCaseMode.ALL
+    user_extra_files: ExtraFiles = field(default_factory=dict, repr=False)
+    judge_extra_files: ExtraFiles = field(default_factory=dict, repr=False)
+    code_templates: CodeTemplates = field(default_factory=dict, repr=False)
+
     def checker_settings(self) -> AuthoringFields:
         return AuthoringFields(
-            judge_mode="spj" if self.checker_source is not None else "standard",
+            io_mode=self.io.io_mode,
+            input_file=self.io.input_file,
+            output_file=self.io.output_file,
+            judge_mode=self.judge_mode
+            or ("spj" if self.checker_source is not None else "standard"),
+            judge_case_mode=self.judge_case_mode,
+            user_extra_files=self.user_extra_files,
+            judge_extra_files=self.judge_extra_files,
+            code_templates=self.code_templates,
             checker_language="cpp20" if self.checker_source is not None else None,
             checker_source=self.checker_source,
             checker_time_limit_ms=self.checker_time_limit_ms,

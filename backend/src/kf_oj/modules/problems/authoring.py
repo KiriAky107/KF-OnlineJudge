@@ -24,6 +24,9 @@ def configure_languages(version, languages, policy):
     if (
         version.io_mode == "stdio"
         and version.judge_mode == v2.JudgeMode.STANDARD
+        and version.judge_case_mode == v2.JudgeCaseMode.ALL
+        and not version.user_extra_files
+        and not version.judge_extra_files
         and (version.toolchain or not isinstance(multi, v2.AdmissionPolicy))
         and all(lang.value in ("c17", "cpp20") for lang in languages)
     ):
@@ -76,7 +79,23 @@ def configure_languages(version, languages, policy):
     )
 
 
-def configure_checker(version, request, policy, store, blobs):
+def configure_judging(version, request, policy, store, blobs):
+    version = replace(
+        version,
+        **{
+            name: value
+            for name in (
+                "judge_case_mode",
+                "user_extra_files",
+                "judge_extra_files",
+                "code_templates",
+            )
+            if (value := getattr(request, name)) is not None
+        },
+    )
+    io_names = {name.lower() for name in (version.input_file, version.output_file) if name}
+    if io_names.intersection(name.lower() for name in version.user_extra_files):
+        raise TestDataError("Extra file conflicts with an IO filename.")
     mode = request.judge_mode or version.judge_mode
     if mode == v2.JudgeMode.STANDARD:
         if (
@@ -89,8 +108,8 @@ def configure_checker(version, request, policy, store, blobs):
         ):
             raise TestDataError("Standard judging takes no checker configuration.")
         return replace(version, judge_mode=mode, checker=None)
-    if mode == v2.JudgeMode.INTERACTIVE:
-        raise TestDataError("Interactive judging is not available yet.")
+    if mode == v2.JudgeMode.INTERACTIVE and version.io_mode != "stdio":
+        raise TestDataError("Interactive judging requires standard IO.")
     multi = policy.multi_runtime if isinstance(policy, v2.AdmissionRegistry) else policy
     cpp = (
         next((cap for cap in multi.capabilities if cap.language == v2.Language.CPP20), None)
@@ -98,7 +117,7 @@ def configure_checker(version, request, policy, store, blobs):
         else None
     )
     if cpp is None or mode not in multi.checker_modes:
-        raise TestDataError("Special Judge is unavailable in the configured node policy.")
+        raise TestDataError("This judging mode is unavailable in the configured node policy.")
     previous = version.checker
     if request.checker_source is not None:
         raw = request.checker_source.encode("utf-8")
@@ -224,7 +243,7 @@ async def direct_version(db, problem, request, artifacts, policy):
         input_file=request.input_file,
         output_file=request.output_file,
     )
-    version = configure_checker(version, request, policy, artifacts.store, blobs)
+    version = configure_judging(version, request, policy, artifacts.store, blobs)
     version = configure_languages(version, request.languages, policy)
     version = configure_run_limits(version, request, policy)
     for digest in sorted(blobs):

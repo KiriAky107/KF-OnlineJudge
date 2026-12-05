@@ -23,7 +23,33 @@ pub trait PreparationPort {
         Err(failure(FailureCode::SandboxUnavailable))
     }
 }
+#[derive(Clone, Copy)]
+pub enum InteractionEnd {
+    Contestant,
+    Interactor,
+    Idle,
+    TrafficLimit,
+    Cancelled,
+}
+
+pub struct Interaction {
+    pub contestant: Observation,
+    pub interactor: Observation,
+    pub end: InteractionEnd,
+    pub contestant_sigpipe: bool,
+}
+
 pub trait RunPort {
+    fn run_interactive(
+        &mut self,
+        _: &CompiledProgram,
+        _: &TestCase,
+        _: &RunLimits,
+        _: &str,
+    ) -> Result<Interaction, StageFailure> {
+        Err(failure(FailureCode::SandboxUnavailable))
+    }
+
     fn run(
         &mut self,
         program: &CompiledProgram,
@@ -119,6 +145,36 @@ fn checker_result(
         _ => (Verdict::SystemError, "Checker failed", None),
     }
 }
+fn interaction_result(interaction: &Interaction, oi: bool) -> (Verdict, Option<ScoreRatio>) {
+    use ExecutionKind::{Cancelled, Exited, InfrastructureFailure};
+    use InteractionEnd::*;
+    let user = interaction.contestant.kind;
+    let judge = interaction.interactor.kind;
+    let verdict = match interaction.end {
+        _ if matches!(user, InfrastructureFailure) || matches!(judge, InfrastructureFailure) => {
+            Verdict::SystemError
+        }
+        TrafficLimit => Verdict::OutputLimitExceeded,
+        Idle => Verdict::TimeLimitExceeded,
+        InteractionEnd::Cancelled => Verdict::Cancelled,
+        Contestant if interaction.contestant_sigpipe => Verdict::WrongAnswer,
+        Contestant if user != (Exited { code: 0 }) && user != Cancelled => {
+            classify(&interaction.contestant, &[])
+        }
+        Contestant if user == Cancelled => Verdict::SystemError,
+        _ => {
+            let (verdict, _, ratio) = checker_result(judge, &interaction.interactor.stderr, oi);
+            return (verdict, ratio);
+        }
+    };
+    (verdict, None)
+}
+
+enum RunObservation {
+    Ordinary(Observation),
+    Interactive(Interaction),
+}
+
 pub fn judge_submission<P: PreparationPort + RunPort + ExpectedPort + ControlPort>(
     p: &mut P,
     m: &JobManifest,
@@ -126,9 +182,6 @@ pub fn judge_submission<P: PreparationPort + RunPort + ExpectedPort + ControlPor
     digest: Digest,
 ) -> Result<SubmissionResult, &'static str> {
     m.validate()?;
-    if m.judge_mode == JudgeMode::Interactive {
-        return Err("interactive execution is unavailable");
-    }
     binding.validate()?;
     if binding.evaluation_id != m.evaluation_id {
         return Err("submission binding differs");
@@ -211,7 +264,13 @@ pub fn judge_submission<P: PreparationPort + RunPort + ExpectedPort + ControlPor
         }
     };
     if checker_failed {
-        compilation.diagnostics = "Checker compilation failed".to_owned().try_into()?;
+        compilation.diagnostics = if m.judge_mode == JudgeMode::Interactive {
+            "Interactor compilation failed"
+        } else {
+            "Checker compilation failed"
+        }
+        .to_owned()
+        .try_into()?;
     }
     if failure_code.is_none() && p.elapsed_us() >= m.job_wall_time_us {
         failure_code = Some(FailureCode::JobDeadline);
@@ -234,9 +293,15 @@ pub fn judge_submission<P: PreparationPort + RunPort + ExpectedPort + ControlPor
                 Ok(false) => {}
             }
             let run_id = format!("r-{}-{index}", binding.attempt_id.as_uuid());
-            let observation = p
-                .stage(Stage::Running, Some(index as u16))
-                .and_then(|()| p.run(program, c, &m.run_limits, &run_id));
+            let observation = p.stage(Stage::Running, Some(index as u16)).and_then(|()| {
+                if m.judge_mode == JudgeMode::Interactive {
+                    p.run_interactive(program, c, &m.run_limits, &run_id)
+                        .map(RunObservation::Interactive)
+                } else {
+                    p.run(program, c, &m.run_limits, &run_id)
+                        .map(RunObservation::Ordinary)
+                }
+            });
             run_ids.push(run_id.clone());
             let result = match observation {
                 Err(e) => {
@@ -255,7 +320,45 @@ pub fn judge_submission<P: PreparationPort + RunPort + ExpectedPort + ControlPor
                         score_ratio: None,
                     }
                 }
-                Ok(o) => {
+                Ok(RunObservation::Interactive(interaction)) => {
+                    let (verdict, score_ratio) = match gate(p, m) {
+                        Err(error) => {
+                            failure_code = Some(error.code);
+                            (Verdict::SystemError, None)
+                        }
+                        Ok(true) => (Verdict::Cancelled, None),
+                        Ok(false) => interaction_result(&interaction, m.oi_scoring),
+                    };
+                    if verdict == Verdict::SystemError && failure_code.is_none() {
+                        failure_code = Some(FailureCode::SandboxUnavailable);
+                    }
+                    CaseReport {
+                        case_id: c.case_id,
+                        verdict,
+                        cpu_time_us: interaction.contestant.cpu_time_us,
+                        memory_peak_bytes: interaction.contestant.memory_peak_bytes,
+                        checker_message: match (interaction.end, verdict) {
+                            (InteractionEnd::Interactor, Verdict::Accepted) => {
+                                Some("Interactor accepted".into())
+                            }
+                            (InteractionEnd::Interactor, Verdict::WrongAnswer) => {
+                                Some(if score_ratio.is_some() {
+                                    "Interactor awarded points".into()
+                                } else {
+                                    "Interactor rejected the interaction".into()
+                                })
+                            }
+                            (InteractionEnd::Interactor, Verdict::SystemError)
+                                if failure_code == Some(FailureCode::SandboxUnavailable) =>
+                            {
+                                Some("Interactor failed".into())
+                            }
+                            _ => None,
+                        },
+                        score_ratio,
+                    }
+                }
+                Ok(RunObservation::Ordinary(o)) => {
                     let mut checker_message = None;
                     let mut score_ratio = None;
                     if m.self_test {
@@ -335,7 +438,9 @@ pub fn judge_submission<P: PreparationPort + RunPort + ExpectedPort + ControlPor
                     }
                 }
             };
-            let stop = matches!(result.verdict, Verdict::SystemError | Verdict::Cancelled);
+            let stop = matches!(result.verdict, Verdict::SystemError | Verdict::Cancelled)
+                || (m.judge_case_mode == JudgeCaseMode::FailFast
+                    && result.verdict != Verdict::Accepted);
             cases.push(result);
             if stop {
                 break;
@@ -355,15 +460,15 @@ pub fn judge_submission<P: PreparationPort + RunPort + ExpectedPort + ControlPor
                 Verdict::SystemError
             }
             CompilationStatus::Succeeded => {
-                if cases.len() != m.cases.len()
-                    || cases.iter().any(|c| c.verdict == Verdict::Cancelled)
-                {
+                let first = cases.iter().find(|c| c.verdict != Verdict::Accepted);
+                if cases.iter().any(|c| c.verdict == Verdict::Cancelled) {
+                    Verdict::Cancelled
+                } else if m.judge_case_mode == JudgeCaseMode::FailFast && first.is_some() {
+                    first.expect("found non-accepted case").verdict
+                } else if cases.len() != m.cases.len() {
                     Verdict::Cancelled
                 } else {
-                    cases
-                        .iter()
-                        .find(|c| c.verdict != Verdict::Accepted)
-                        .map_or(Verdict::Accepted, |c| c.verdict)
+                    first.map_or(Verdict::Accepted, |case| case.verdict)
                 }
             }
         }
@@ -387,6 +492,8 @@ pub fn judge_submission<P: PreparationPort + RunPort + ExpectedPort + ControlPor
         SkipReason::Cancelled
     } else if verdict == Verdict::CompilationError {
         SkipReason::CompilationFailed
+    } else if verdict != Verdict::SystemError && m.judge_case_mode == JudgeCaseMode::FailFast {
+        SkipReason::FailFast
     } else {
         SkipReason::InfrastructureFailure
     };
@@ -461,6 +568,117 @@ mod tests {
             Verdict::SystemError
         );
     }
+    #[test]
+    fn interactive_verdict_follows_terminal_evidence_without_exposing_transcript() {
+        use ExecutionKind::{Cancelled, Exited, MemoryLimit, OutputLimit, Signaled, TimeLimit};
+        use InteractionEnd::{Contestant, Idle, Interactor, TrafficLimit};
+        let ok = Exited { code: 0 };
+        let wa = Exited { code: 1 };
+        let observe = |kind, text: &[u8]| Observation {
+            kind,
+            stdout: Vec::new(),
+            stderr: text.to_vec(),
+            stdout_truncated: false,
+            stderr_truncated: false,
+            cpu_time_us: None,
+            memory_peak_bytes: None,
+        };
+        for (user, judge, end, sigpipe, verdict) in [
+            (ok, ok, Interactor, false, Verdict::Accepted),
+            (ok, wa, Interactor, false, Verdict::WrongAnswer),
+            (
+                ok,
+                Exited { code: 2 },
+                Interactor,
+                false,
+                Verdict::WrongAnswer,
+            ),
+            (Signaled, ok, Interactor, true, Verdict::Accepted),
+            (Signaled, wa, Interactor, true, Verdict::WrongAnswer),
+            (Cancelled, wa, Interactor, false, Verdict::WrongAnswer),
+            (
+                TimeLimit,
+                Cancelled,
+                Contestant,
+                false,
+                Verdict::TimeLimitExceeded,
+            ),
+            (
+                MemoryLimit,
+                Cancelled,
+                Contestant,
+                false,
+                Verdict::MemoryLimitExceeded,
+            ),
+            (
+                Signaled,
+                Cancelled,
+                Contestant,
+                false,
+                Verdict::RuntimeError,
+            ),
+            (
+                OutputLimit,
+                Cancelled,
+                Contestant,
+                false,
+                Verdict::OutputLimitExceeded,
+            ),
+            (
+                Cancelled,
+                TimeLimit,
+                Interactor,
+                false,
+                Verdict::SystemError,
+            ),
+            (ok, MemoryLimit, Interactor, false, Verdict::SystemError),
+            (ok, Signaled, Interactor, false, Verdict::SystemError),
+            (
+                ok,
+                Exited { code: 3 },
+                Interactor,
+                false,
+                Verdict::SystemError,
+            ),
+            (
+                Cancelled,
+                Cancelled,
+                TrafficLimit,
+                false,
+                Verdict::OutputLimitExceeded,
+            ),
+            (
+                Cancelled,
+                Cancelled,
+                Idle,
+                false,
+                Verdict::TimeLimitExceeded,
+            ),
+            (ok, wa, Contestant, false, Verdict::WrongAnswer),
+        ] {
+            let interaction = Interaction {
+                contestant: observe(user, b""),
+                interactor: observe(judge, b"private testcase data"),
+                end,
+                contestant_sigpipe: sigpipe,
+            };
+            assert_eq!(interaction_result(&interaction, false), (verdict, None));
+        }
+        let points = Interaction {
+            contestant: observe(ok, b""),
+            interactor: observe(Exited { code: 7 }, b"points 0.375 private testcase data"),
+            end: Interactor,
+            contestant_sigpipe: false,
+        };
+        assert_eq!(
+            interaction_result(&points, false),
+            (Verdict::WrongAnswer, None)
+        );
+        let (verdict, ratio) = interaction_result(&points, true);
+        assert_eq!(verdict, Verdict::WrongAnswer);
+        assert_eq!(ratio.unwrap().value(), 0.375);
+    }
+
     struct Port {
         prepared: CompiledProgram,
         observations: Vec<Observation>,
@@ -605,6 +823,25 @@ mod tests {
             assert!(r.skipped.is_empty());
         }
     }
+    #[test]
+    fn fail_fast_stops_after_first_failed_case_and_binds_the_prefix() {
+        let (mut m, b, d, mut p) = fixture("cpp20");
+        m.judge_case_mode = JudgeCaseMode::FailFast;
+        let mut later = m.cases[0].clone();
+        later.case_id = m.submission_id;
+        m.cases.push(later);
+        p.observations[0].stdout.push(1);
+        let result = judge_submission(&mut p, &m, b, d.clone()).unwrap();
+        assert_eq!(result.report.verdict, Verdict::WrongAnswer);
+        assert_eq!(p.runs, 1);
+        assert_eq!(p.expected_reads, 1);
+        assert_eq!(result.report.cases[0].case_id, m.cases[0].case_id);
+        assert_eq!(result.skipped.len(), m.cases.len() - 1);
+        assert!(matches!(result.skipped[0].reason, SkipReason::FailFast));
+        m.judge_case_mode = JudgeCaseMode::All;
+        assert!(result.report.validate_for_manifest(&m, &d).is_err());
+    }
+
     #[test]
     fn bad_program_is_refused_before_any_execution_or_expected_read() {
         let (m, b, d, mut p) = fixture("java21");

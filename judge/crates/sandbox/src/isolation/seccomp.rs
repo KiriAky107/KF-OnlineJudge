@@ -416,12 +416,13 @@ pub(crate) fn install(profile: ExecutionProfile) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    const PROFILES: [ExecutionProfile; 13] = [
+    const PROFILES: [ExecutionProfile; 14] = [
         ExecutionProfile::Native,
         ExecutionProfile::CompileC,
         ExecutionProfile::CompileCpp,
         ExecutionProfile::CompileChecker,
         ExecutionProfile::RunChecker,
+        ExecutionProfile::RunInteractor,
         ExecutionProfile::CompileCDiagnostic,
         ExecutionProfile::CompileCppDiagnostic,
         ExecutionProfile::CompileCUbsan,

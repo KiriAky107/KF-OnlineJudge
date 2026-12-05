@@ -411,6 +411,12 @@ int main(void) {
         };
         let capability = &admission.capabilities[0];
         let mut manifest = v2::JobManifest {
+            judge_mode: Default::default(),
+            judge_case_mode: Default::default(),
+            user_extra_files: Default::default(),
+            judge_extra_files: Default::default(),
+            checker: None,
+            oi_scoring: false,
             schema_version: v2::SchemaVersion,
             kind: v1::ManifestKind::Value,
             evaluation_id: binding.evaluation_id,

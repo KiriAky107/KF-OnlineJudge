@@ -31,7 +31,7 @@ from kf_oj.modules.operations.public import MaintenanceAuditPort
 from kf_oj.modules.problems import repository
 from kf_oj.modules.problems.authoring import (
     author_cases,
-    configure_checker,
+    configure_judging,
     configure_languages,
     configure_run_limits,
     direct_version,
@@ -270,6 +270,9 @@ class ProblemMaintenance:
                 metadata=project_learning_metadata(version.id, metadata),
                 case_count=len(entries),
                 test_cases=entries,
+                judge_case_mode=version.judge_case_mode,
+                user_extra_files=version.user_extra_files,
+                judge_extra_files=version.judge_extra_files,
                 **checker,
             )
 
@@ -556,11 +559,17 @@ class ProblemMaintenance:
                     input_file=request.input_file,
                     output_file=request.output_file,
                 )
-            projection = configure_checker(
+            projection = configure_judging(
                 projection, request, self.policy, self.artifacts.store, blobs
             )
             if request.languages or (
-                (projection.io_mode == "file" or projection.checker is not None)
+                (
+                    projection.io_mode == "file"
+                    or projection.checker is not None
+                    or projection.judge_case_mode != v2.JudgeCaseMode.ALL
+                    or projection.user_extra_files
+                    or projection.judge_extra_files
+                )
                 and projection.judging_schema_version == 1
             ):
                 languages = request.languages or tuple(

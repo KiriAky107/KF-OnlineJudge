@@ -45,7 +45,14 @@ fn shared_v2_acceptance_rejection_and_canonical_bytes_match_python() {
         count += 1;
     }
     assert!(count >= 53);
-    for language in ["c17", "cpp20", "python313", "java21", "file-io"] {
+    for language in [
+        "c17",
+        "cpp20",
+        "python313",
+        "java21",
+        "file-io",
+        "interactive",
+    ] {
         let manifest: v2::JobManifest = fixture(&format!("judge-manifest.valid-{language}"));
         assert_eq!(
             v2::manifest_bytes(&manifest).unwrap(),

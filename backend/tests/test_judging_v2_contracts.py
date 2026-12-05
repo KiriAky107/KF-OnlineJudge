@@ -38,7 +38,7 @@ def test_multi_runtime_examples_match_schema_and_rust(path):
         assert value.model_dump(mode="json") == original
 
 
-@pytest.mark.parametrize("language", [*v2.Language, "file-io"])
+@pytest.mark.parametrize("language", [*v2.Language, "file-io", "interactive"])
 def test_explicit_version_keeps_old_consumers_closed_and_canonical_bytes_stable(language):
     path = FIXTURES / f"judge-manifest.valid-{language}.json"
     manifest = v1.decode_wire(v2.JobManifest, path.read_bytes())

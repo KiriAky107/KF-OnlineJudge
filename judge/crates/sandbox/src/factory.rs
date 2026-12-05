@@ -143,7 +143,7 @@ impl WireMessage for Allocation {
     }
 }
 #[derive(Debug)]
-struct FactoryBusy;
+pub(crate) struct FactoryBusy;
 impl std::fmt::Display for FactoryBusy {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("helper factory busy")
@@ -236,7 +236,7 @@ impl FactoryClient {
                     "helper allocation cancelled",
                 ));
             }
-            let result = self.execute_once(spec.clone(), publication, deadline, cancellation);
+            let result = self.execute_once(spec.clone(), publication, deadline, cancellation, None);
             if !result
                 .as_ref()
                 .err()
@@ -251,12 +251,13 @@ impl FactoryClient {
         }
         Err(io::Error::new(io::ErrorKind::WouldBlock, FactoryBusy))
     }
-    fn execute_once(
+    pub(crate) fn execute_once(
         &self,
         spec: ExecutionSpec,
         publication: &ArtifactRoot,
         deadline: Option<Instant>,
         cancellation: Option<&std::sync::atomic::AtomicBool>,
+        stream_io: Option<rpc::ClientStream<'_>>,
     ) -> io::Result<(rpc::Executed, u32)> {
         if rustix::process::geteuid().as_raw() < 1000 || rustix::process::getegid().as_raw() < 1000
         {
@@ -304,7 +305,7 @@ impl FactoryClient {
                     _ => return Err(denied()),
                 };
                 Ok((
-                    rpc::execute_channel(channel, spec, publication, validated)?,
+                    rpc::execute_channel(channel, spec, publication, validated, stream_io)?,
                     pid,
                 ))
             })();

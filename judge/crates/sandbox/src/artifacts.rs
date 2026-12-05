@@ -192,11 +192,18 @@ impl ArtifactRoot {
         let request = spec.spec();
         let mut budget = SnapshotBudget::for_spec(spec);
         let mut files = Vec::with_capacity(request.inputs.len());
+        let mut extra_bytes = 0;
         for input in &request.inputs {
             // Validated IDs are a single component, so no untrusted ancestor
             // directory can substitute a differently owned publication tree.
-            let executable = request.argv[0] == format!("/work/{}", input.path);
+            let executable = request.executable_input(&input.path);
             let file = self.snapshot_id(&input.artifact_id, &mut budget, executable)?;
+            if input.artifact_id.starts_with("extra-") {
+                extra_bytes += input.path.len() as u64 + file.bytes();
+                if extra_bytes > kf_contracts::judging_v2::MAX_EXTRA_FILE_BYTES as u64 {
+                    return Err(refused("extra files byte ceiling"));
+                }
+            }
             if request.profile == crate::spec::ExecutionProfile::CompileChecker
                 && input.path == "include/testlib.h"
             {
@@ -516,7 +523,8 @@ pub struct StagePublication {
     staged_bytes: u64,
     removed: bool,
 }
-const MAX_STAGE_FILES: usize = kf_contracts::judging_v2::MAX_CLASS_FILES + 1;
+const MAX_STAGE_FILES: usize =
+    kf_contracts::judging_v2::MAX_CLASS_FILES + kf_contracts::judging_v2::MAX_EXTRA_FILES + 1;
 const MAX_STAGE_JOURNAL_BYTES: u64 = 65_536;
 fn indexed_program(name: &str) -> bool {
     name.strip_prefix("program-").is_some_and(|index| {
@@ -528,6 +536,15 @@ fn indexed_program(name: &str) -> bool {
     })
 }
 fn stage_entries_valid(names: &[&str]) -> bool {
+    let mut unique = std::collections::HashSet::new();
+    if names.len() > MAX_STAGE_FILES || names.iter().any(|name| !unique.insert(*name)) {
+        return false;
+    }
+    let names: Vec<_> = names
+        .iter()
+        .copied()
+        .filter(|name| !crate::profiles::extra_artifact_id(name))
+        .collect();
     let checker_inputs = if names.contains(&"checker") {
         Some(crate::profiles::CHECKER_RUN_INPUTS.as_slice())
     } else if names.contains(&"testlib") {
@@ -536,22 +553,24 @@ fn stage_entries_valid(names: &[&str]) -> bool {
         None
     };
     if let Some(inputs) = checker_inputs {
-        let mut unique = std::collections::HashSet::new();
         return names.len() <= inputs.len()
             && names
                 .iter()
-                .all(|name| unique.insert(*name) && inputs.iter().any(|(id, _)| name == id));
+                .all(|name| inputs.iter().any(|(id, _)| name == id));
     }
     let indexed = names.iter().any(|n| indexed_program(n));
-    let mut unique = std::collections::HashSet::new();
-    names.len() <= if indexed { MAX_STAGE_FILES } else { 2 }
+    names.len()
+        <= if indexed {
+            kf_contracts::judging_v2::MAX_CLASS_FILES + 1
+        } else {
+            2
+        }
         && names.iter().all(|n| {
-            unique.insert(*n)
-                && if indexed {
-                    *n == "stdin" || indexed_program(n)
-                } else {
-                    matches!(*n, "source" | "program" | "stdin")
-                }
+            if indexed {
+                *n == "stdin" || indexed_program(n)
+            } else {
+                matches!(*n, "source" | "program" | "stdin")
+            }
         })
 }
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -863,6 +882,14 @@ mod stage_policy_tests {
     #[test]
     fn bounded_indexed_batch_and_legacy_names_are_separate() {
         assert!(stage_entries_valid(&["source"]));
+        assert!(stage_entries_valid(&["source", "testlib", "extra-0"]));
+        assert!(stage_entries_valid(&[
+            "checker", "input", "answer", "extra-15"
+        ]));
+        assert!(stage_entries_valid(&["program-000", "stdin", "extra-0"]));
+        assert!(!stage_entries_valid(&["source", "extra-16"]));
+        assert!(!stage_entries_valid(&["source", "extra-00"]));
+        assert!(!stage_entries_valid(&["source", "extra-0", "extra-0"]));
         assert!(stage_entries_valid(&["program", "stdin"]));
         assert!(!stage_entries_valid(&["source", "program", "stdin"]));
         let mut names: Vec<_> = (0..256).map(|i| format!("program-{i:03}")).collect();

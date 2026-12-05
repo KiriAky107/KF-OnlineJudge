@@ -42,7 +42,7 @@ import { activeJudgementPolling, boundedPoll } from '../api/polling'
 import type { components } from '../api/generated/schema'
 import { useSession } from '../composables/useSession'
 import { useContestAgentAccess } from '../composables/useContestAgentAccess'
-import { useCodeDraft, codeTemplates, languageLabels } from '../composables/useCodeDraft'
+import { useCodeDraft, languageLabels } from '../composables/useCodeDraft'
 import {
   editorLanguages,
   languageCapability,
@@ -83,7 +83,11 @@ const route = useRoute()
 const router = useRouter()
 const id = props.versionId ?? String(route.params.id)
 const problem = ref<components['schemas']['ProblemDetail'] | null>(null)
-const { language, code, state, save } = useCodeDraft(id)
+const interactive = computed(() => problem.value?.judge_mode === 'interactive')
+const { language, code, state, save, restoreTemplate } = useCodeDraft(id, (editorLanguage) => {
+  const wire = languageCapability(problem.value, editorLanguage)?.wire
+  return wire ? problem.value?.code_templates?.[wire] : undefined
+})
 const session = useSession()
 const { blocked: contestBlocked, checking: contestChecking } = useContestAgentAccess()
 const assistantAvailable = computed(() => !contestBlocked.value && !contestChecking.value)
@@ -98,7 +102,13 @@ watch(
 )
 const requestedSelfTestSample = computed(() => {
   const value = route.query.selfTestSample
-  if (!problem.value || typeof value !== 'string' || !/^[1-9]\d{0,4}$/.test(value)) return null
+  if (
+    !problem.value ||
+    interactive.value ||
+    typeof value !== 'string' ||
+    !/^[1-9]\d{0,4}$/.test(value)
+  )
+    return null
   const index = Number(value) - 1
   return index < problem.value.samples.length ? index : null
 })
@@ -218,10 +228,8 @@ watch(
   { immediate: true },
 )
 const supported = computed(() => capability.value !== null)
-const interactive = computed(() => problem.value?.judge_mode === 'interactive')
 const executionUnavailable = computed(
-  () =>
-    interactive.value || problem.value?.execution_available === false || judgeReady.value === false,
+  () => problem.value?.execution_available === false || judgeReady.value === false,
 )
 async function refreshReadiness() {
   try {
@@ -301,7 +309,7 @@ async function resetCode() {
       confirmButtonText: t('重置'),
       cancelButtonText: t('保留草稿'),
     })
-    code.value = codeTemplates.value[language.value]
+    restoreTemplate()
   } catch {
     /* kept */
   }
@@ -618,10 +626,11 @@ onBeforeUnmount(() => {
           ><el-button
             size="small"
             :icon="Refresh"
-            :aria-label="t('重置代码模板')"
+            :aria-label="t('恢复题目模板')"
             :title="t('重置代码模板')"
             @click="resetCode"
-          /><span class="draft-label" aria-live="polite">{{ draftText }}</span
+            >{{ t('恢复题目模板') }}</el-button
+          ><span class="draft-label" aria-live="polite">{{ draftText }}</span
           ><el-button
             size="small"
             :icon="Download"
@@ -776,7 +785,7 @@ onBeforeUnmount(() => {
             type="primary"
             :icon="Position"
             :loading="busy"
-            :disabled="interactive || !supported || followingSubmission"
+            :disabled="!supported || followingSubmission"
             :title="t('提交代码（Ctrl+Enter）')"
             aria-keyshortcuts="Control+Enter"
             @click="submit"
@@ -804,7 +813,11 @@ onBeforeUnmount(() => {
       </div>
     </template>
     <template #selftest>
+      <p v-if="interactive" class="workbench-notes" role="status">
+        {{ t('交互题暂不支持在线自测。') }}
+      </p>
       <SelfTestPanel
+        v-else
         :problem="problem"
         :language="wireLanguage"
         :source="code"

@@ -40,6 +40,14 @@
       "title": "ExistingTestCase",
       "type": "object"
     },
+    "JudgeCaseMode": {
+      "enum": [
+        "all",
+        "fail_fast"
+      ],
+      "title": "JudgeCaseMode",
+      "type": "string"
+    },
     "JudgeMode": {
       "enum": [
         "standard",
@@ -265,6 +273,27 @@
       "default": null,
       "title": "Checker Time Limit Ms"
     },
+    "code_templates": {
+      "anyOf": [
+        {
+          "additionalProperties": {
+            "maxLength": 262144,
+            "pattern": "^[^\\x00]*$",
+            "type": "string"
+          },
+          "maxProperties": 4,
+          "propertyNames": {
+            "$ref": "#/$defs/Language"
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Code Templates"
+    },
     "expected_active_version_id": {
       "format": "uuid",
       "title": "Expected Active Version Id",
@@ -296,6 +325,37 @@
       ],
       "title": "Io Mode",
       "type": "string"
+    },
+    "judge_case_mode": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/JudgeCaseMode"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "judge_extra_files": {
+      "anyOf": [
+        {
+          "maxProperties": 16,
+          "patternProperties": {
+            "^[A-Za-z0-9_][A-Za-z0-9._-]{0,63}$": {
+              "maxLength": 32768,
+              "pattern": "^[^\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f]*$",
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Judge Extra Files"
     },
     "judge_mode": {
       "anyOf": [
@@ -440,6 +500,26 @@
       "minLength": 1,
       "title": "Title",
       "type": "string"
+    },
+    "user_extra_files": {
+      "anyOf": [
+        {
+          "maxProperties": 16,
+          "patternProperties": {
+            "^[A-Za-z0-9_][A-Za-z0-9._-]{0,63}$": {
+              "maxLength": 32768,
+              "pattern": "^[^\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f]*$",
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "User Extra Files"
     }
   },
   "required": [

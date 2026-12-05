@@ -1,7 +1,14 @@
 <script setup lang="ts">
 import { t } from '../i18n'
-import { defineAsyncComponent, watch } from 'vue'
-import { languageNames, type CheckerSettings, type ProblemLanguage } from './problemSettings'
+import { computed, defineAsyncComponent, watch } from 'vue'
+import {
+  extraFile,
+  languageNames,
+  type CheckerSettings,
+  type ProblemExtras,
+  type ProblemLanguage,
+} from './problemSettings'
+import { editorLanguages } from '../composables/judgingLanguage'
 import type { components } from '../api/generated/schema'
 import EditorSkeleton from '../components/EditorSkeleton.vue'
 import { useSiteTheme } from '../composables/useSiteTheme'
@@ -14,6 +21,28 @@ const CodeEditor = defineAsyncComponent({
 })
 const { theme } = useSiteTheme()
 const checker = defineModel<CheckerSettings>('checker', { required: true })
+const sources = new Map<CheckerSettings['mode'], string>()
+watch(checker, () => sources.clear())
+
+function changeMode(event: Event) {
+  const mode = (event.target as HTMLSelectElement).value as CheckerSettings['mode']
+  sources.set(checker.value.mode, checker.value.source)
+  checker.value.mode = mode
+  checker.value.source = sources.get(mode) ?? ''
+}
+const extras = defineModel<ProblemExtras>('extras', { required: true })
+const judgeProgram = computed(() =>
+  checker.value.mode === 'interactive' ? 'Interactor' : 'Checker',
+)
+const fileGroups = [
+  { enabled: 'userEnabled', files: 'userFiles', title: () => t('选手程序') },
+  { enabled: 'judgeEnabled', files: 'judgeFiles', title: () => t('特殊或交互程序') },
+] as const
+
+function toggleTemplate(language: ProblemLanguage, event: Event) {
+  if ((event.target as HTMLInputElement).checked) extras.value.templates[language] = ''
+  else delete extras.value.templates[language]
+}
 const languages = defineModel<ProblemLanguage[]>({ required: true })
 const time = defineModel<number | ''>('time', { required: true })
 const memory = defineModel<number | ''>('memory', { required: true })
@@ -34,6 +63,22 @@ watch(
 )
 
 function insertTemplate() {
+  if (checker.value.mode === 'interactive') {
+    checker.value.source = `#include "testlib.h"
+
+int main(int argc, char* argv[]) {
+    registerInteraction(argc, argv);
+    const int target = inf.readInt(1, 100);
+    std::cout << "Guess an integer from 1 to 100" << std::endl;
+    const int guess = ouf.readInt(1, 100);
+    tout << guess << std::endl;
+    if (guess != target)
+        quitf(_wa, "Incorrect guess");
+    quitf(_ok, "Correct guess");
+}
+`
+    return
+  }
   checker.value.source = `#include "testlib.h"
 #include <cmath>
 
@@ -54,10 +99,10 @@ int main(int argc, char* argv[]) {
     <div class="admin-fields">
       <label>
         {{ t('评测模式') }}
-        <select v-model="checker.mode" :disabled="disabled">
+        <select :value="checker.mode" :disabled="disabled" @change="changeMode">
           <option value="standard">{{ t('标准评测') }}</option>
           <option value="spj">{{ t('特判（SPJ）') }}</option>
-          <option value="interactive">{{ t('交互评测') }}</option>
+          <option value="interactive">{{ t('交互判题（Interactive）') }}</option>
         </select>
       </label>
       <label
@@ -125,14 +170,14 @@ int main(int argc, char* argv[]) {
       </label>
     </fieldset>
     <p v-if="checker.mode === 'interactive'" class="admin-muted" role="status">
-      {{ t('交互题需要标准 IO，交互评测尚未开放。') }}
+      {{ t('交互器通过标准 IO 与选手程序通信。') }}
     </p>
     <div v-if="checker.mode !== 'standard'" class="checker-settings">
       <div class="checker-toolbar">
-        <h3>{{ t('Checker 源码（C++20）') }}</h3>
+        <h3>{{ t('{0} 源码（C++20）', judgeProgram) }}</h3>
         <button
           type="button"
-          :disabled="disabled || checker.mode === 'interactive' || !!checker.source.trim()"
+          :disabled="disabled || !!checker.source.trim()"
           @click="insertTemplate"
         >
           {{ t('插入 testlib.h 模板') }}
@@ -144,13 +189,13 @@ int main(int argc, char* argv[]) {
           language="cpp"
           :font-size="14"
           :theme="editorThemePresets['github-classic'][theme]"
-          :aria-label="t('Checker 源码（C++20）')"
+          :aria-label="t('{0} 源码（C++20）', judgeProgram)"
           :read-only="disabled"
         />
       </div>
       <div class="admin-fields">
         <label>
-          {{ t('Checker 时间限制（ms）') }}
+          {{ t('{0} 时间限制（ms）', judgeProgram) }}
           <input
             v-model.number="checker.time"
             type="number"
@@ -162,7 +207,7 @@ int main(int argc, char* argv[]) {
           />
         </label>
         <label>
-          {{ t('Checker 内存限制（MiB）') }}
+          {{ t('{0} 内存限制（MiB）', judgeProgram) }}
           <input
             v-model.number="checker.memory"
             type="number"
@@ -175,6 +220,86 @@ int main(int argc, char* argv[]) {
         </label>
       </div>
     </div>
+    <fieldset class="language-options" :disabled="disabled">
+      <legend>{{ t('评测数据') }}</legend>
+      <label
+        ><input v-model="extras.mode" name="judge-case-mode" type="radio" value="all" />{{
+          t('默认（全部评测）')
+        }}</label
+      >
+      <label
+        ><input v-model="extras.mode" name="judge-case-mode" type="radio" value="fail_fast" />{{
+          t('遇错止评（顺序评测）')
+        }}</label
+      >
+    </fieldset>
+    <fieldset class="language-options" :disabled="disabled">
+      <legend>{{ t('评测额外文件') }}</legend>
+      <label v-for="group in fileGroups" :key="group.files">
+        <input v-model="extras[group.enabled]" type="checkbox" />{{ group.title() }}
+      </label>
+    </fieldset>
+    <section v-for="group in fileGroups" :key="group.files" class="extra-group">
+      <template v-if="extras[group.enabled]">
+        <div class="checker-toolbar">
+          <h3>{{ group.title() }}</h3>
+          <button
+            type="button"
+            :disabled="disabled || extras[group.files].length >= 16"
+            @click="extras[group.files].push(extraFile())"
+          >
+            {{ t('添加文件') }}
+          </button>
+        </div>
+        <div v-for="(file, index) in extras[group.files]" :key="file.id" class="extra-file">
+          <label
+            >{{ t('文件名') }}
+            <input
+              v-model="file.name"
+              required
+              maxlength="64"
+              pattern="[A-Za-z0-9_][A-Za-z0-9._\-]{0,63}"
+              :disabled="disabled"
+            />
+          </label>
+          <button type="button" :disabled="disabled" @click="extras[group.files].splice(index, 1)">
+            {{ t('删除文件') }}
+          </button>
+          <label class="extra-content"
+            >{{ t('文件内容') }}
+            <textarea v-model="file.content" rows="3" maxlength="32768" :disabled="disabled" />
+          </label>
+        </div>
+      </template>
+    </section>
+    <fieldset class="language-options" :disabled="disabled">
+      <legend>{{ t('代码模板') }}</legend>
+      <label v-for="(name, id) in languageNames" :key="id">
+        <input
+          type="checkbox"
+          :checked="id in extras.templates"
+          @change="toggleTemplate(id, $event)"
+        />{{ name }}
+      </label>
+    </fieldset>
+    <template v-for="(name, id) in languageNames" :key="id">
+      <div v-if="id in extras.templates" class="checker-settings">
+        <div class="checker-toolbar">
+          <h3>{{ name }}</h3>
+        </div>
+        <div class="checker-editor template-editor">
+          <CodeEditor
+            :model-value="extras.templates[id] ?? ''"
+            :language="editorLanguages[id]"
+            :font-size="14"
+            :theme="editorThemePresets['github-classic'][theme]"
+            :aria-label="t('{0} 代码模板', name)"
+            :read-only="disabled"
+            @update:model-value="extras.templates[id] = $event"
+          />
+        </div>
+      </div>
+    </template>
     <slot />
   </section>
 </template>
@@ -202,5 +327,31 @@ int main(int argc, char* argv[]) {
   overflow: hidden;
   border: 1px solid var(--el-border-color);
   border-radius: 8px;
+}
+.extra-group:empty {
+  display: none;
+}
+.extra-group {
+  display: grid;
+  gap: 8px;
+}
+.extra-file {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: end;
+}
+.extra-file label {
+  display: grid;
+  gap: 4px;
+}
+.extra-content {
+  grid-column: 1 / -1;
+}
+.extra-content textarea {
+  font-family: monospace;
+}
+.template-editor {
+  height: 200px;
 }
 </style>

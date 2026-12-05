@@ -5156,6 +5156,10 @@ export interface components {
             checker_source?: string | null;
             /** Checker Time Limit Ms */
             checker_time_limit_ms?: number | null;
+            /** Code Templates */
+            code_templates?: {
+                [key: string]: string;
+            } | null;
             /** Input File */
             input_file?: string | null;
             /**
@@ -5164,6 +5168,11 @@ export interface components {
              * @enum {string}
              */
             io_mode: "stdio" | "file";
+            judge_case_mode?: components["schemas"]["JudgeCaseMode"] | null;
+            /** Judge Extra Files */
+            judge_extra_files?: {
+                [key: string]: string;
+            } | null;
             judge_mode?: components["schemas"]["JudgeMode"] | null;
             /** Languages */
             languages: components["schemas"]["Language-Input"][];
@@ -5197,6 +5206,10 @@ export interface components {
             time_limit_ms?: number | null;
             /** Title */
             title: string;
+            /** User Extra Files */
+            user_extra_files?: {
+                [key: string]: string;
+            } | null;
             /**
              * Visibility
              * @enum {string}
@@ -6172,6 +6185,11 @@ export interface components {
             /** Truncated */
             truncated: boolean;
         };
+        /**
+         * JudgeCaseMode
+         * @enum {string}
+         */
+        JudgeCaseMode: "all" | "fail_fast";
         /** JudgeCounters */
         JudgeCounters: {
             cleanup_unconfirmed: components["schemas"]["JudgeBoundedCount"];
@@ -7275,6 +7293,10 @@ export interface components {
         PrerequisiteTags: components["schemas"]["LearningLabel"][];
         /** ProblemDetail */
         ProblemDetail: {
+            /** Code Templates */
+            code_templates?: {
+                [key: string]: string;
+            };
             difficulty_level?: components["schemas"]["DifficultyLevel"] | null;
             /** Execution Available */
             execution_available?: boolean | null;
@@ -7336,12 +7358,22 @@ export interface components {
             detail: components["schemas"]["ProblemDetail"];
             /** Enabled */
             enabled: boolean;
+            /** @default all */
+            judge_case_mode: components["schemas"]["JudgeCaseMode"];
+            /** Judge Extra Files */
+            judge_extra_files?: {
+                [key: string]: string;
+            };
             metadata: components["schemas"]["LearningMetadataView"];
             /**
              * Test Cases
              * @default []
              */
             test_cases: components["schemas"]["TestCaseInfo"][];
+            /** User Extra Files */
+            user_extra_files?: {
+                [key: string]: string;
+            };
         };
         /** ProblemImportCapabilities */
         ProblemImportCapabilities: {
@@ -8256,6 +8288,10 @@ export interface components {
             checker_source?: string | null;
             /** Checker Time Limit Ms */
             checker_time_limit_ms?: number | null;
+            /** Code Templates */
+            code_templates?: {
+                [key: string]: string;
+            } | null;
             /**
              * Expected Active Version Id
              * Format: uuid
@@ -8271,6 +8307,11 @@ export interface components {
              * @enum {string}
              */
             io_mode: "stdio" | "file";
+            judge_case_mode?: components["schemas"]["JudgeCaseMode"] | null;
+            /** Judge Extra Files */
+            judge_extra_files?: {
+                [key: string]: string;
+            } | null;
             judge_mode?: components["schemas"]["JudgeMode"] | null;
             /** Languages */
             languages?: components["schemas"]["Language-Input"][] | null;
@@ -8302,6 +8343,10 @@ export interface components {
             time_limit_ms?: number | null;
             /** Title */
             title: string;
+            /** User Extra Files */
+            user_extra_files?: {
+                [key: string]: string;
+            } | null;
         };
         /** RunFeedback */
         RunFeedback: {

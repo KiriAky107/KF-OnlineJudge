@@ -1,0 +1,128 @@
+{
+  "schema_version": 2,
+  "kind": "judge.manifest",
+  "evaluation_id": "aaaaaaaa-aaaa-4aaa-8aaa-000000000001",
+  "submission_id": "aaaaaaaa-aaaa-4aaa-8aaa-000000000002",
+  "problem_version_id": "aaaaaaaa-aaaa-4aaa-8aaa-000000000003",
+  "language": "cpp20",
+  "toolchain": {
+    "toolchain_id": "gnu-cxx-v1",
+    "image_kind": "linux_gnu_cxx_x86_64_v1",
+    "image_revision": 1,
+    "image_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "runtime_version": "gnu-cxx-v1"
+  },
+  "source": {
+    "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "bytes": 124
+  },
+  "cases": [
+    {
+      "case_id": "aaaaaaaa-aaaa-4aaa-8aaa-000000000004",
+      "input": {
+        "digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "bytes": 0
+      },
+      "expected": {
+        "digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "bytes": 0
+      }
+    },
+    {
+      "case_id": "aaaaaaaa-aaaa-4aaa-8aaa-000000000005",
+      "input": {
+        "digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "bytes": 1
+      },
+      "expected": {
+        "digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "bytes": 1
+      }
+    },
+    {
+      "case_id": "aaaaaaaa-aaaa-4aaa-8aaa-000000000006",
+      "input": {
+        "digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "bytes": 2
+      },
+      "expected": {
+        "digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "bytes": 2
+      }
+    }
+  ],
+  "comparison": "exact_bytes",
+  "compile_limits": {
+    "cpu_time_us": 10000000,
+    "wall_time_us": 30000000,
+    "memory_bytes": 536870912,
+    "stack_bytes": 16777216,
+    "processes": 32,
+    "open_files": 128,
+    "stdout_bytes": 1048576,
+    "stderr_bytes": 1048576,
+    "file_bytes": 67108864,
+    "workdir_bytes": 268435456
+  },
+  "run_limits": {
+    "cpu_time_us": 1000000,
+    "wall_time_us": 3000000,
+    "memory_bytes": 67108864,
+    "stack_bytes": 8388608,
+    "processes": 8,
+    "open_files": 64,
+    "stdout_bytes": 1048576,
+    "stderr_bytes": 1048576,
+    "file_bytes": 16777216,
+    "workdir_bytes": 67108864
+  },
+  "job_wall_time_us": 89000000,
+  "judge_mode": "interactive",
+  "checker": {
+    "language": "cpp20",
+    "toolchain": {
+      "toolchain_id": "gnu-cxx-v1",
+      "image_kind": "linux_gnu_cxx_x86_64_v1",
+      "image_revision": 1,
+      "image_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "runtime_version": "gnu-cxx-v1"
+    },
+    "source": {
+      "digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "bytes": 412
+    },
+    "compile_limits": {
+      "cpu_time_us": 15000000,
+      "wall_time_us": 20000000,
+      "memory_bytes": 536870912,
+      "stack_bytes": 16777216,
+      "processes": 32,
+      "open_files": 64,
+      "stdout_bytes": 65536,
+      "stderr_bytes": 4096,
+      "file_bytes": 16777216,
+      "workdir_bytes": 67108864
+    },
+    "run_limits": {
+      "cpu_time_us": 5000000,
+      "wall_time_us": 10000000,
+      "memory_bytes": 268435456,
+      "stack_bytes": 8388608,
+      "processes": 3,
+      "open_files": 32,
+      "stdout_bytes": 16384,
+      "stderr_bytes": 4096,
+      "file_bytes": 16777216,
+      "workdir_bytes": 67108864
+    }
+  },
+  "oi_scoring": true,
+  "judge_case_mode": "fail_fast",
+  "user_extra_files": {
+    "protocol.txt": "整数\n",
+    "config.h": "#define LIMIT 100\n"
+  },
+  "judge_extra_files": {
+    "checker.cpp": "conflicting source"
+  }
+}

@@ -27,15 +27,46 @@ pub const CHECKER_RUN_INPUTS: [(&str, &str); 4] = [
     ("answer", "case.ans"),
 ];
 
+pub const INTERACTOR_RUN_ARGS: [&str; 4] = ["./interactor", "case.in", "dummy.out", "case.ans"];
+pub const INTERACTOR_RUN_INPUTS: [(&str, &str); 3] = [
+    ("checker", "interactor"),
+    ("input", "case.in"),
+    ("answer", "case.ans"),
+];
+
+pub(crate) fn extra_artifact_id(name: &str) -> bool {
+    name.strip_prefix("extra-").is_some_and(|index| {
+        !index.is_empty()
+            && (index == "0" || !index.starts_with('0'))
+            && index.bytes().all(|byte| byte.is_ascii_digit())
+            && index
+                .parse::<usize>()
+                .is_ok_and(|index| index < v2::MAX_EXTRA_FILES)
+    })
+}
+
+/// Additional files are identified independently of the fixed program inputs.
+pub(crate) fn program_inputs(
+    spec: &ExecutionSpec,
+) -> impl Iterator<Item = &crate::spec::InputArtifact> {
+    spec.inputs
+        .iter()
+        .filter(|input| !input.artifact_id.starts_with("extra-"))
+}
+
 pub(crate) fn matches_checker(spec: &ExecutionSpec) -> bool {
     let (argv, inputs, outputs): (&[&str], &[(&str, &str)], &[&str]) = match spec.profile {
         P::CompileChecker => (&CHECKER_COMPILE_ARGS, &CHECKER_COMPILE_INPUTS, &["checker"]),
-        P::RunChecker => {
+        P::RunChecker | P::RunInteractor => {
             // The task cgroup includes the bootstrap, PID 1 and one checker payload.
             if spec.limits.processes != 3 || spec.limits.stderr_bytes > 4096 {
                 return false;
             }
-            (&CHECKER_RUN_ARGS, &CHECKER_RUN_INPUTS, &[])
+            if spec.profile == P::RunInteractor {
+                (&INTERACTOR_RUN_ARGS, &INTERACTOR_RUN_INPUTS, &[])
+            } else {
+                (&CHECKER_RUN_ARGS, &CHECKER_RUN_INPUTS, &[])
+            }
         }
         _ => return false,
     };
@@ -45,9 +76,7 @@ pub(crate) fn matches_checker(spec: &ExecutionSpec) -> bool {
         && spec.stdin_artifact.is_none()
         && spec.answer_file.is_none()
         && spec.outputs == outputs
-        && spec
-            .inputs
-            .iter()
+        && program_inputs(spec)
             .map(|f| (f.artifact_id.as_str(), f.path.as_str()))
             .eq(inputs.iter().copied())
 }
@@ -198,11 +227,10 @@ pub(crate) fn validate(spec: &ExecutionSpec) -> Result<(), &'static str> {
     {
         return Err("managed profile differs from trusted command");
     }
-    let inputs = if spec.answer_file.is_some() {
-        spec.inputs.split_last().ok_or("missing file input")?.1
-    } else {
-        &spec.inputs
-    };
+    let mut inputs: Vec<_> = program_inputs(spec).collect();
+    if spec.answer_file.is_some() {
+        inputs.pop().ok_or("missing file input")?;
+    }
     if spec.profile == P::JavaRun {
         if inputs.is_empty()
             || inputs.len() > v2::MAX_CLASS_FILES

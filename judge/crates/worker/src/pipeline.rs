@@ -237,6 +237,33 @@ impl<'a, A: ArtifactPort> Attempt<'a, A> {
     pub(crate) fn staging_path(&self) -> &Path {
         &self.staging
     }
+    pub(crate) fn execute_interactive(
+        &mut self,
+        user: (ExecutionSpec, &StagePublication),
+        judge: (ExecutionSpec, &StagePublication),
+    ) -> Result<kf_sandbox::interactive::Pair, StageFailure> {
+        let ids = [user.0.run_id.clone(), judge.0.run_id.clone()];
+        let pair = self.factory.execute_interactive(
+            (user.0, user.1.root()),
+            (judge.0, judge.1.root()),
+            self.deadline,
+            self.cancellation,
+        ).map_err(|error| {
+            eprintln!("{}", serde_json::json!({
+                "operation": "interactive_sandbox_rpc", "kind": format!("{:?}", error.kind()),
+            }));
+            stage_error(FailureCode::SandboxUnavailable, false)
+        })?;
+        for (run_id, (run, pid)) in ids.into_iter().zip([&pair.contestant, &pair.interactor]) {
+            self.stages.push(StageEvidence {
+                run_id,
+                helper_pid: *pid,
+                report: run.report.clone(),
+            });
+        }
+        Ok(pair)
+    }
+
     pub(crate) fn execute(
         &mut self,
         spec: ExecutionSpec,

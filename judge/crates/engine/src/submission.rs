@@ -45,6 +45,7 @@ pub enum SkipReason {
     CompilationFailed,
     Cancelled,
     InfrastructureFailure,
+    FailFast,
 }
 #[derive(Debug, Serialize)]
 pub struct SubmissionResult {

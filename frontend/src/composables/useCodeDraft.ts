@@ -18,7 +18,10 @@ export const codeTemplates = computed<Record<Language, string>>(() => {
     rust: `use std::io::{self, Read};\n\nfn main() {\n    let mut input = String::new();\n    io::stdin().read_to_string(&mut input).unwrap();\n    // ${comment}\n}\n`,
   }
 })
-export function useCodeDraft(problemId: string) {
+export function useCodeDraft(
+  problemId: string,
+  problemTemplate: (language: Language) => string | undefined = () => undefined,
+) {
   const key = 'kf-oj:code-draft:' + problemId
   const language = ref<Language>('cpp')
   const drafts = ref<Partial<Record<Language, string>>>({})
@@ -32,7 +35,7 @@ export function useCodeDraft(problemId: string) {
         saved &&
         typeof saved === 'object' &&
         'version' in saved &&
-        saved.version === 1 &&
+        (saved.version === 1 || saved.version === 2) &&
         'drafts' in saved &&
         saved.drafts &&
         typeof saved.drafts === 'object'
@@ -40,7 +43,11 @@ export function useCodeDraft(problemId: string) {
         const storedDrafts = saved.drafts as Record<string, unknown>
         for (const lang of Object.keys(codeTemplates.value) as Language[]) {
           const value = storedDrafts[lang]
-          if (typeof value === 'string') drafts.value[lang] = value
+          if (
+            typeof value === 'string' &&
+            (saved.version === 2 || value !== codeTemplates.value[lang])
+          )
+            drafts.value[lang] = value
         }
         if ('language' in saved && Object.hasOwn(codeTemplates.value, String(saved.language)))
           language.value = saved.language as Language
@@ -51,7 +58,10 @@ export function useCodeDraft(problemId: string) {
     state.value = 'unavailable'
   }
   const code = computed({
-    get: () => drafts.value[language.value] ?? codeTemplates.value[language.value],
+    get: () =>
+      drafts.value[language.value] ??
+      problemTemplate(language.value) ??
+      codeTemplates.value[language.value],
     set: (value) => {
       drafts.value[language.value] = value
     },
@@ -62,9 +72,9 @@ export function useCodeDraft(problemId: string) {
       localStorage.setItem(
         key,
         JSON.stringify({
-          version: 1,
+          version: 2,
           language: language.value,
-          drafts: { ...codeTemplates.value, ...drafts.value },
+          drafts: drafts.value,
         }),
       )
       state.value = 'saved'
@@ -96,5 +106,8 @@ export function useCodeDraft(problemId: string) {
     window.removeEventListener('pagehide', flushPendingDraft)
     document.removeEventListener('visibilitychange', onVisibilityChange)
   })
-  return { language, code, state, save }
+  function restoreTemplate() {
+    delete drafts.value[language.value]
+  }
+  return { language, code, state, save, restoreTemplate }
 }

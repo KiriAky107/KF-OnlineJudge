@@ -269,7 +269,27 @@ pub(crate) fn execute(
     artifacts: &ArtifactRoot,
     mode: run::MonitorMode<'_>,
     admitted: &[Option<OwnedFd>],
+    stream: Option<run::LiveStream<'_>>,
 ) -> Result<(run::Completed, ValidatedSpec), RunFailure> {
+    if (stream.is_some()
+        && (!config.config().allow_interactive
+            || !matches!(
+                request.profile,
+                crate::spec::ExecutionProfile::Native
+                    | crate::spec::ExecutionProfile::PythonRun
+                    | crate::spec::ExecutionProfile::JavaRun
+                    | crate::spec::ExecutionProfile::RunInteractor
+            )
+            || request.stdin_artifact.is_some()
+            || request.answer_file.is_some()
+            || !request.outputs.is_empty()))
+        || (stream.is_none() && request.profile == crate::spec::ExecutionProfile::RunInteractor)
+    {
+        return Err(refused(
+            "interactive_stream_not_authorized",
+            &invalid("stream policy"),
+        ));
+    }
     let selected = config
         .for_request(&request)
         .map_err(|_| refused("invalid_execution_spec", &invalid("request policy")))?;
@@ -289,12 +309,13 @@ pub(crate) fn execute(
     let spec = request
         .validate(&config.spec_policy())
         .map_err(|_| refused("invalid_execution_spec", &invalid("request policy")))?;
-    let result = run::execute(
+    let result = run::execute_streaming(
         config,
         &spec,
         &std::env::current_exe().map_err(|e| refused("helper_binary_unavailable", &e))?,
         artifacts,
         mode,
+        stream,
     )?;
     result
         .report
@@ -317,7 +338,14 @@ pub fn run_files(
         .map_err(|e| refused("invalid_artifact_publication", &e))?;
     let output = crate::isolation::root::open_directory(output_path)
         .map_err(|e| refused("invalid_output_publication", &e))?;
-    let (completed, spec) = execute(&config, request, &artifacts, run::MonitorMode::Normal, &[])?;
+    let (completed, spec) = execute(
+        &config,
+        request,
+        &artifacts,
+        run::MonitorMode::Normal,
+        &[],
+        None,
+    )?;
     let outcome = completed
         .report
         .classify(&spec)

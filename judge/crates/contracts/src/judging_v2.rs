@@ -1,6 +1,7 @@
 //! Explicit multi-runtime protocol. Version 1 remains an independent wire contract.
 use super::judging as v1;
 use serde::{Deserialize, Serialize, de::Error};
+use std::collections::{BTreeMap, BTreeSet};
 pub use v1::{
     ArtifactReference, Comparison, CompilationStatus, CompilerDiagnostics, Digest, FailureCode,
     Identifier, Label, LeaseBinding, LeaseToken, ManifestKind, ResultKind, RunLimits, Stage,
@@ -264,6 +265,79 @@ impl JudgeMode {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum JudgeCaseMode {
+    #[default]
+    All,
+    FailFast,
+}
+impl JudgeCaseMode {
+    fn is_all(&self) -> bool {
+        *self == Self::All
+    }
+}
+
+pub type ExtraFiles = BTreeMap<String, String>;
+pub const MAX_EXTRA_FILES: usize = 16;
+pub const MAX_EXTRA_FILE_BYTES: usize = 32 * 1024;
+
+pub fn valid_extra_filename(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    !name.is_empty()
+        && name.len() <= 64
+        && !name.starts_with(['.', '-'])
+        && !name.contains("..")
+        && name
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
+        && !matches!(
+            lower.as_str(),
+            "main"
+                | "main.c"
+                | "main.cpp"
+                | "main.py"
+                | "main.java"
+                | "a.out"
+                | "program"
+                | "checker"
+                | "checker.cpp"
+                | "interactor"
+                | "testlib.h"
+                | "include"
+                | "classes"
+                | "case.in"
+                | "case.ans"
+                | "dummy.out"
+                | "user.out"
+        )
+        && !lower.ends_with(".class")
+}
+
+fn extra_files_bytes(files: &ExtraFiles) -> usize {
+    files
+        .iter()
+        .map(|(name, value)| name.len() + value.len())
+        .sum()
+}
+
+fn validate_extra_files(files: &ExtraFiles) -> Validation {
+    let mut names = BTreeSet::new();
+    if files.len() > MAX_EXTRA_FILES
+        || extra_files_bytes(files) > MAX_EXTRA_FILE_BYTES
+        || files.iter().any(|(name, content)| {
+            !valid_extra_filename(name)
+                || !names.insert(name.to_ascii_lowercase())
+                || content
+                    .bytes()
+                    .any(|byte| byte < b' ' && !b"\t\n\r".contains(&byte))
+        })
+    {
+        return Err("invalid extra files");
+    }
+    Ok(())
+}
+
 validated_struct!(Checker {
     language: Language,
     toolchain: RuntimeIdentity,
@@ -355,6 +429,9 @@ pub fn valid_io_filenames(input: &str, output: &str) -> bool {
 
 validated_struct!(JobManifest {
     #[serde(default, skip_serializing_if = "JudgeMode::is_standard")] judge_mode: JudgeMode,
+    #[serde(default, skip_serializing_if = "JudgeCaseMode::is_all")] judge_case_mode: JudgeCaseMode,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")] user_extra_files: ExtraFiles,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")] judge_extra_files: ExtraFiles,
     #[serde(default, skip_serializing_if = "Option::is_none")] checker: Option<Box<Checker>>,
     #[serde(default, skip_serializing_if = "v1::is_false")] oi_scoring: bool,
     #[serde(default, skip_serializing_if = "v1::is_false")] self_test: bool,
@@ -703,6 +780,8 @@ impl JobManifest {
 
     pub fn package_bytes(&self) -> u64 {
         self.source.bytes
+            + (extra_files_bytes(&self.user_extra_files)
+                + extra_files_bytes(&self.judge_extra_files)) as u64
             + self
                 .checker
                 .as_ref()
@@ -733,9 +812,18 @@ impl JobManifest {
         if self.judge_mode.is_standard() != self.checker.is_none()
             || (self.self_test && self.checker.is_some())
             || (self.judge_mode == JudgeMode::Interactive && self.io_mode != IoMode::Stdio)
-            || (self.oi_scoring && self.judge_mode != JudgeMode::Spj)
+            || (self.oi_scoring && self.checker.is_none())
         {
             return Err("invalid judging mode for this execution");
+        }
+        validate_extra_files(&self.user_extra_files)?;
+        validate_extra_files(&self.judge_extra_files)?;
+        if self.file_io().is_some_and(|(input, output)| {
+            self.user_extra_files
+                .keys()
+                .any(|name| name.eq_ignore_ascii_case(input) || name.eq_ignore_ascii_case(output))
+        }) {
+            return Err("extra file conflicts with an IO filename");
         }
         if let Some(checker) = &self.checker {
             checker.validate()?;
@@ -912,10 +1000,23 @@ impl JudgementReport {
         {
             return Err("testcase results differ from authorized order");
         }
-        if !matches!(
-            self.verdict,
-            Verdict::CompilationError | Verdict::Cancelled | Verdict::SystemError
-        ) && self.cases.len() != manifest.cases.len()
+        if manifest.judge_case_mode == JudgeCaseMode::FailFast
+            && self
+                .cases
+                .iter()
+                .rev()
+                .skip(1)
+                .any(|case| case.verdict != Verdict::Accepted)
+        {
+            return Err("fail-fast judgement continued after a failed testcase");
+        }
+        if (self.verdict == Verdict::Accepted
+            || (manifest.judge_case_mode == JudgeCaseMode::All
+                && !matches!(
+                    self.verdict,
+                    Verdict::CompilationError | Verdict::Cancelled | Verdict::SystemError
+                )))
+            && self.cases.len() != manifest.cases.len()
         {
             return Err("incomplete ordinary judgement");
         }

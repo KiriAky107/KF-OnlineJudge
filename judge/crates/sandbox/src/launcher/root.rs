@@ -165,8 +165,7 @@ impl RootedTarget {
         if inputs.files.len() != expected.len()
             || inputs.files.iter().zip(expected).any(|(actual, expected)| {
                 actual.path != expected.path
-                    || actual.executable
-                        != (self.request.spec().argv[0] == format!("/work/{}", expected.path))
+                    || actual.executable != self.request.spec().executable_input(&expected.path)
             })
         {
             return Err(io::Error::new(

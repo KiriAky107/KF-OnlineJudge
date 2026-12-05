@@ -90,6 +90,19 @@ class TestCasePreview(WireModel):
 
 
 class AuthoringFields(ProblemIO):
+    judge_case_mode: v2.JudgeCaseMode | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    user_extra_files: v2.ExtraFiles | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    judge_extra_files: v2.ExtraFiles | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    code_templates: v2.CodeTemplates | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+
     judge_mode: v2.JudgeMode | None = Field(default=None, exclude_if=lambda value: value is None)
     checker_language: Literal["cpp20"] | None = Field(
         default=None, exclude_if=lambda value: value is None
@@ -207,6 +220,9 @@ class PublishCandidate(WireModel):
 
 
 class ProblemEditor(WireModel):
+    judge_case_mode: v2.JudgeCaseMode = v2.JudgeCaseMode.ALL
+    user_extra_files: v2.ExtraFiles = Field(default_factory=dict)
+    judge_extra_files: v2.ExtraFiles = Field(default_factory=dict)
     enabled: StrictBool
     detail: ProblemDetail
     metadata: LearningMetadataView

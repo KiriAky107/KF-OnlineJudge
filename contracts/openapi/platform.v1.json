@@ -4124,6 +4124,26 @@
             ],
             "title": "Checker Time Limit Ms"
           },
+          "code_templates": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "maxLength": 262144,
+                  "pattern": "^[^\\x00]*$",
+                  "type": "string"
+                },
+                "maxProperties": 4,
+                "propertyNames": {
+                  "$ref": "#/components/schemas/Language-Input"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code Templates"
+          },
           "input_file": {
             "anyOf": [
               {
@@ -4144,6 +4164,35 @@
             ],
             "title": "Io Mode",
             "type": "string"
+          },
+          "judge_case_mode": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JudgeCaseMode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "judge_extra_files": {
+            "anyOf": [
+              {
+                "maxProperties": 16,
+                "patternProperties": {
+                  "^[A-Za-z0-9_][A-Za-z0-9._-]{0,63}$": {
+                    "maxLength": 32768,
+                    "pattern": "^[^\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f]*$",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Judge Extra Files"
           },
           "judge_mode": {
             "anyOf": [
@@ -4266,6 +4315,25 @@
             "pattern": "^[^\\x00]*$",
             "title": "Title",
             "type": "string"
+          },
+          "user_extra_files": {
+            "anyOf": [
+              {
+                "maxProperties": 16,
+                "patternProperties": {
+                  "^[A-Za-z0-9_][A-Za-z0-9._-]{0,63}$": {
+                    "maxLength": 32768,
+                    "pattern": "^[^\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f]*$",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Extra Files"
           },
           "visibility": {
             "enum": [
@@ -6956,6 +7024,14 @@
         ],
         "title": "JudgeBoundedCount",
         "type": "object"
+      },
+      "JudgeCaseMode": {
+        "enum": [
+          "all",
+          "fail_fast"
+        ],
+        "title": "JudgeCaseMode",
+        "type": "string"
       },
       "JudgeCounters": {
         "additionalProperties": false,
@@ -10163,6 +10239,19 @@
       "ProblemDetail": {
         "additionalProperties": false,
         "properties": {
+          "code_templates": {
+            "additionalProperties": {
+              "maxLength": 262144,
+              "pattern": "^[^\\x00]*$",
+              "type": "string"
+            },
+            "maxProperties": 4,
+            "propertyNames": {
+              "$ref": "#/components/schemas/kf_oj__contracts__judging_v2__Language"
+            },
+            "title": "Code Templates",
+            "type": "object"
+          },
           "difficulty_level": {
             "anyOf": [
               {
@@ -10372,6 +10461,22 @@
             "title": "Enabled",
             "type": "boolean"
           },
+          "judge_case_mode": {
+            "$ref": "#/components/schemas/JudgeCaseMode",
+            "default": "all"
+          },
+          "judge_extra_files": {
+            "maxProperties": 16,
+            "patternProperties": {
+              "^[A-Za-z0-9_][A-Za-z0-9._-]{0,63}$": {
+                "maxLength": 32768,
+                "pattern": "^[^\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f]*$",
+                "type": "string"
+              }
+            },
+            "title": "Judge Extra Files",
+            "type": "object"
+          },
           "metadata": {
             "$ref": "#/components/schemas/LearningMetadataView"
           },
@@ -10382,6 +10487,18 @@
             },
             "title": "Test Cases",
             "type": "array"
+          },
+          "user_extra_files": {
+            "maxProperties": 16,
+            "patternProperties": {
+              "^[A-Za-z0-9_][A-Za-z0-9._-]{0,63}$": {
+                "maxLength": 32768,
+                "pattern": "^[^\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f]*$",
+                "type": "string"
+              }
+            },
+            "title": "User Extra Files",
+            "type": "object"
           }
         },
         "required": [
@@ -12700,6 +12817,26 @@
             ],
             "title": "Checker Time Limit Ms"
           },
+          "code_templates": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "maxLength": 262144,
+                  "pattern": "^[^\\x00]*$",
+                  "type": "string"
+                },
+                "maxProperties": 4,
+                "propertyNames": {
+                  "$ref": "#/components/schemas/Language-Input"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code Templates"
+          },
           "expected_active_version_id": {
             "format": "uuid",
             "title": "Expected Active Version Id",
@@ -12730,6 +12867,35 @@
             ],
             "title": "Io Mode",
             "type": "string"
+          },
+          "judge_case_mode": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JudgeCaseMode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "judge_extra_files": {
+            "anyOf": [
+              {
+                "maxProperties": 16,
+                "patternProperties": {
+                  "^[A-Za-z0-9_][A-Za-z0-9._-]{0,63}$": {
+                    "maxLength": 32768,
+                    "pattern": "^[^\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f]*$",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Judge Extra Files"
           },
           "judge_mode": {
             "anyOf": [
@@ -12867,6 +13033,25 @@
             "minLength": 1,
             "title": "Title",
             "type": "string"
+          },
+          "user_extra_files": {
+            "anyOf": [
+              {
+                "maxProperties": 16,
+                "patternProperties": {
+                  "^[A-Za-z0-9_][A-Za-z0-9._-]{0,63}$": {
+                    "maxLength": 32768,
+                    "pattern": "^[^\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f]*$",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Extra Files"
           }
         },
         "required": [

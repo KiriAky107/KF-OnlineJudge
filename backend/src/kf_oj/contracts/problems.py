@@ -4,7 +4,13 @@ from pydantic import Field
 
 from kf_oj.contracts.difficulty import DifficultyLevel
 from kf_oj.contracts.judging import Identifier, Label, RunLimits, Verdict, WireModel
-from kf_oj.contracts.judging_v2 import JudgeMode, Language, PreparationKind, runtime_contract
+from kf_oj.contracts.judging_v2 import (
+    CodeTemplates,
+    JudgeMode,
+    Language,
+    PreparationKind,
+    runtime_contract,
+)
 from kf_oj.contracts.problem_io import IOMode, ProblemIO
 
 
@@ -71,6 +77,7 @@ class ProblemDetail(ProblemSummary, ProblemIO):
     difficulty_level: DifficultyLevel | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
+    code_templates: CodeTemplates = Field(default_factory=dict)
     statement: str
     source: Annotated[str, Field(max_length=160)] | None = Field(
         default=None, exclude_if=lambda value: value is None

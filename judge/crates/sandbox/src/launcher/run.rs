@@ -111,6 +111,17 @@ pub(crate) fn peer_closed(fd: &rustix::fd::OwnedFd) -> io::Result<bool> {
         Err(e) => Err(e.into()),
     }
 }
+pub(crate) enum StreamEvent {
+    Ready,
+    Terminal { clean: bool },
+}
+
+pub(crate) struct LiveStream<'a> {
+    pub pipes: crate::io::StreamPipes,
+    pub notify: &'a mut dyn FnMut(StreamEvent) -> io::Result<()>,
+}
+
+#[cfg(feature = "vm-acceptance")]
 pub(crate) fn execute(
     config: &ValidatedRuntimeConfig,
     spec: &ValidatedSpec,
@@ -118,6 +129,20 @@ pub(crate) fn execute(
     artifacts: &ArtifactRoot,
     mode: MonitorMode<'_>,
 ) -> Result<Completed, InitializationFailure> {
+    execute_streaming(config, spec, binary, artifacts, mode, None)
+}
+
+pub(crate) fn execute_streaming(
+    config: &ValidatedRuntimeConfig,
+    spec: &ValidatedSpec,
+    binary: &Path,
+    artifacts: &ArtifactRoot,
+    mode: MonitorMode<'_>,
+    stream: Option<LiveStream<'_>>,
+) -> Result<Completed, InitializationFailure> {
+    let (pipes, mut notify) = stream.map_or((None, None), |stream| {
+        (Some(stream.pipes), Some(stream.notify))
+    });
     let mut owned = OwnedChildren::begin().map_err(|e| InitializationFailure {
         failure: error(ExecutionStage::Preparation, ErrorCode::OperationFailed, &e),
         cleanup_failure: None,
@@ -130,9 +155,15 @@ pub(crate) fn execute(
     let setup = (|| {
         let work = target.root().pin_work()?;
         let (lease, dir) = CaptureLease::prepare(config, spec)?;
-        let (pump, stdio) = PipePump::prepare(target.take_stdin(), spec, dir)?;
+        let (pump, stdio) = match pipes {
+            Some(pipes) => PipePump::prepare_streaming(None, spec, dir, Some(pipes))?,
+            None => PipePump::prepare(target.take_stdin(), spec, dir)?,
+        };
         crate::cleanup::verify_owned(config, spec, true)?;
         target.root_mut().target.prepare_execution(spec, stdio)?;
+        if let Some(notify) = &mut notify {
+            notify(StreamEvent::Ready)?;
+        }
         Ok::<_, io::Error>((work, lease, pump))
     })();
     let (work, mut lease, mut pump) = match setup {
@@ -305,7 +336,8 @@ pub(crate) fn execute(
                     _ => Ok(false),
                 };
                 match connection {
-                    Ok(true) => cancelled = Some(wall(&usage)),
+                    Ok(true) if main.is_none() && !finished => cancelled = Some(wall(&usage)),
+                    Ok(true) => {}
                     Err(e) => {
                         errors.push(error(ExecutionStage::Wait, ErrorCode::ProtocolFailed, &e));
                         monitoring_failed = true;
@@ -338,6 +370,15 @@ pub(crate) fn execute(
                 }
                 std::thread::sleep(Duration::from_millis(2));
             }
+        }
+        if let Some(notify) = &mut notify {
+            // Send only an early stop signal. The authenticated final report
+            // and reap proof are still required before producing a verdict.
+            let clean = main == Some(Termination::Exited { code: 0 })
+                && cancelled.is_none()
+                && output_limits.is_empty()
+                && errors.is_empty();
+            let _ = notify(StreamEvent::Terminal { clean });
         }
         pump.close_input();
         // One termination primitive for normal descendant cleanup and every fault.

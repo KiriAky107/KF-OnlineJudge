@@ -47,7 +47,7 @@ impl AuthorizedJob {
     }
     pub fn preparation_spec(&self, run_id: String) -> Result<ExecutionSpec, &'static str> {
         let m = &self.manifest;
-        let spec = match m.language {
+        let mut spec = match m.language {
             v2::Language::C17 | v2::Language::Cpp20 => {
                 let mut spec = compiler_spec(
                     if m.language == v2::Language::C17 {
@@ -88,6 +88,7 @@ impl AuthorizedJob {
                 }
             }
         };
+        append_extra_inputs(&mut spec.inputs, &m.user_extra_files);
         checked(spec)
     }
     /// Metadata is only accepted for this source/runtime/attempt. The adapter
@@ -138,6 +139,7 @@ impl AuthorizedJob {
                 path: f.path.clone(),
             })
             .collect();
+        append_extra_inputs(&mut inputs, &self.manifest.user_extra_files);
         let file_io = self.manifest.file_io();
         if let Some((input, _)) = file_io {
             inputs.push(InputArtifact {
@@ -158,13 +160,22 @@ impl AuthorizedJob {
             env: Default::default(),
             cwd: ".".into(),
             inputs,
-            stdin_artifact: file_io.is_none().then(|| "stdin".into()),
+            stdin_artifact: (file_io.is_none()
+                && self.manifest.judge_mode != v2::JudgeMode::Interactive)
+                .then(|| "stdin".into()),
             answer_file: file_io.map(|(_, output)| output.into()),
             outputs: vec![],
             limits: budget,
         })
     }
 }
+pub(crate) fn append_extra_inputs(inputs: &mut Vec<InputArtifact>, files: &v2::ExtraFiles) {
+    inputs.extend(files.keys().enumerate().map(|(index, name)| InputArtifact {
+        artifact_id: format!("extra-{index}"),
+        path: name.clone(),
+    }));
+}
+
 pub(crate) fn program_artifact_id(index: usize) -> String {
     format!("program-{index:03}")
 }

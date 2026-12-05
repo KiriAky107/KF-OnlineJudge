@@ -326,5 +326,9 @@ class ProblemService:
             output_file=version.output_file,
             judge_mode=v2.JudgeMode(version.judge_mode),
             checker=checker,
+            judge_case_mode=v2.JudgeCaseMode(version.judge_case_mode),
+            user_extra_files=version.user_extra_files,
+            judge_extra_files=version.judge_extra_files,
+            code_templates=version.code_templates,
             weighted_cases=version.oi_case_points is not None,
         )

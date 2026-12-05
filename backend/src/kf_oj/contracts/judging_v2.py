@@ -5,7 +5,7 @@ import unicodedata
 from enum import StrEnum
 from typing import Annotated, Literal, Self
 
-from pydantic import BeforeValidator, Field, model_validator
+from pydantic import AfterValidator, BeforeValidator, Field, model_validator
 
 from kf_oj.contracts import judging as v1
 from kf_oj.contracts.problem_io import ProblemIO
@@ -156,6 +156,57 @@ class JudgeMode(StrEnum):
     INTERACTIVE = "interactive"
 
 
+class JudgeCaseMode(StrEnum):
+    ALL = "all"
+    FAIL_FAST = "fail_fast"
+
+
+EXTRA_FILES_BYTES = 32 * 1024
+EXTRA_FILES_COUNT = 16
+EXTRA_RESERVED_NAMES = {
+    "main",
+    "main.c",
+    "main.cpp",
+    "main.py",
+    "main.java",
+    "a.out",
+    "program",
+    "checker",
+    "checker.cpp",
+    "interactor",
+    "testlib.h",
+    "include",
+    "classes",
+    "case.in",
+    "case.ans",
+    "dummy.out",
+    "user.out",
+}
+
+
+def validate_extra_files(files: dict[str, str]) -> dict[str, str]:
+    names = {name.lower() for name in files}
+    if len(names) != len(files) or any(
+        ".." in name or name in EXTRA_RESERVED_NAMES or name.endswith(".class") for name in names
+    ):
+        raise ValueError("extra file name conflicts with a sandbox path")
+    if (
+        sum(len(name) + len(content.encode()) for name, content in files.items())
+        > EXTRA_FILES_BYTES
+    ):
+        raise ValueError("extra files exceed 32 KiB")
+    return files
+
+
+ExtraFilename = Annotated[str, Field(pattern=r"^[A-Za-z0-9_][A-Za-z0-9._-]{0,63}$")]
+ExtraFile = Annotated[
+    str, Field(max_length=EXTRA_FILES_BYTES, pattern=r"^[^\x00-\x08\x0b\x0c\x0e-\x1f]*$")
+]
+ExtraFiles = Annotated[
+    dict[ExtraFilename, ExtraFile],
+    Field(max_length=EXTRA_FILES_COUNT),
+    AfterValidator(validate_extra_files),
+]
 CheckerTime = Annotated[int, Field(strict=True, ge=500, le=20000)]
 CheckerMemory = Annotated[int, Field(strict=True, ge=64, le=1024)]
 CheckerMessage = Annotated[str, Field(strict=True, max_length=256)]
@@ -218,11 +269,24 @@ class JobManifest(v1.JobManifest, ProblemIO):
     judge_mode: JudgeMode = Field(
         default=JudgeMode.STANDARD, exclude_if=lambda value: value == JudgeMode.STANDARD
     )
+    judge_case_mode: JudgeCaseMode = Field(
+        default=JudgeCaseMode.ALL, exclude_if=lambda value: value == JudgeCaseMode.ALL
+    )
+    user_extra_files: ExtraFiles = Field(default_factory=dict, exclude_if=lambda value: not value)
+    judge_extra_files: ExtraFiles = Field(default_factory=dict, exclude_if=lambda value: not value)
     checker: Checker | None = Field(default=None, exclude_if=lambda value: value is None)
     oi_scoring: v1.StrictBool = Field(default=False, exclude_if=lambda value: not value)
 
     def package_bytes(self) -> int:
-        return super().package_bytes() + (self.checker.source.bytes if self.checker else 0)
+        return (
+            super().package_bytes()
+            + (self.checker.source.bytes if self.checker else 0)
+            + sum(
+                len(name) + len(content.encode())
+                for files in (self.user_extra_files, self.judge_extra_files)
+                for name, content in files.items()
+            )
+        )
 
     def expected_byte_limit(self) -> int:
         return self.checker.run_limits.file_bytes if self.checker else super().expected_byte_limit()
@@ -238,8 +302,11 @@ class JobManifest(v1.JobManifest, ProblemIO):
             self.checker is not None and self.self_test
         ):
             raise ValueError("invalid judging mode for this execution")
-        if self.oi_scoring and self.judge_mode != JudgeMode.SPJ:
-            raise ValueError("checker scoring requires SPJ")
+        io_files = {file.lower() for file in (self.input_file, self.output_file) if file}
+        if io_files.intersection(name.lower() for name in self.user_extra_files):
+            raise ValueError("extra file conflicts with an IO filename")
+        if self.oi_scoring and self.checker is None:
+            raise ValueError("checker scoring requires a checker")
         if self.checker is not None:
             if self.run_limits.stdout_bytes > self.checker.run_limits.file_bytes or any(
                 case.input.bytes > self.checker.run_limits.file_bytes for case in self.cases
@@ -254,6 +321,18 @@ class JobManifest(v1.JobManifest, ProblemIO):
             if required > self.job_wall_time_us:
                 raise ValueError("job deadline cannot cover checker execution")
         return self
+
+
+def validate_code_templates(templates: dict[Language, str]) -> dict[Language, str]:
+    if any(len(code.encode()) > v1.MAX_SOURCE_BYTES for code in templates.values()):
+        raise ValueError("code template exceeds the source byte limit")
+    return templates
+
+
+CodeTemplate = Annotated[str, Field(max_length=v1.MAX_SOURCE_BYTES, pattern=r"^[^\x00]*$")]
+CodeTemplates = Annotated[
+    dict[Language, CodeTemplate], Field(max_length=4), AfterValidator(validate_code_templates)
+]
 
 
 class ProgramFile(v1.WireModel):
@@ -341,7 +420,14 @@ class JudgementReport(v1.JudgementReport):
         return self
 
     def validate_for_manifest(self, manifest: JobManifest, digest: str) -> None:
-        super().validate_for_manifest(manifest, digest)
+        self.validate_manifest_binding(manifest, digest)
+        if manifest.judge_case_mode == JudgeCaseMode.FAIL_FAST:
+            if any(case.verdict != v1.Verdict.ACCEPTED for case in self.cases[:-1]):
+                raise ValueError("fail-fast judgement continued after a failed testcase")
+            if self.verdict == v1.Verdict.ACCEPTED and len(self.cases) != len(manifest.cases):
+                raise ValueError("incomplete accepted judgement")
+        else:
+            self.validate_case_count(manifest)
         if any(
             (case.checker_message is not None and manifest.checker is None)
             or (case.score_ratio is not None and not manifest.oi_scoring)

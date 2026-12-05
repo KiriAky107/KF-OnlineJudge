@@ -1,6 +1,6 @@
 """Authorized immutable version projection; hidden references stay out of public DTOs."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Protocol
 from uuid import UUID
 
@@ -54,6 +54,7 @@ def project_problem_detail(problem, version, difficulty_level=None) -> ProblemDe
         source=version.source,
         io_mode=version.io_mode,
         judge_mode=version.judge_mode,
+        code_templates=version.code_templates,
         input_file=version.input_file,
         output_file=version.output_file,
         samples=tuple(PublicSample.model_validate(s) for s in version.public_samples),
@@ -90,6 +91,10 @@ class JudgingVersion:
     judge_mode: v2.JudgeMode = v2.JudgeMode.STANDARD
     checker: v2.Checker | None = None
     weighted_cases: bool = False
+    judge_case_mode: v2.JudgeCaseMode = v2.JudgeCaseMode.ALL
+    user_extra_files: v2.ExtraFiles = field(default_factory=dict, repr=False)
+    judge_extra_files: v2.ExtraFiles = field(default_factory=dict, repr=False)
+    code_templates: v2.CodeTemplates = field(default_factory=dict, repr=False)
 
     def storage_configuration(self):
         return dict(
@@ -99,6 +104,10 @@ class JudgingVersion:
             input_file=self.input_file,
             output_file=self.output_file,
             judge_mode=self.judge_mode.value,
+            judge_case_mode=self.judge_case_mode.value,
+            user_extra_files=self.user_extra_files,
+            judge_extra_files=self.judge_extra_files,
+            code_templates=self.code_templates,
             checker_language=self.checker.language if self.checker else None,
             checker_artifact_digest=self.checker.source.digest if self.checker else None,
             checker_toolchain=self.checker.toolchain.model_dump(mode="json")
@@ -190,7 +199,10 @@ class JudgingVersion:
             output_file=self.output_file,
             judge_mode=mode,
             checker=checker,
-            oi_scoring=mode == v2.JudgeMode.SPJ
+            judge_case_mode=v2.JudgeCaseMode.ALL if self_test else self.judge_case_mode,
+            user_extra_files=self.user_extra_files,
+            judge_extra_files={} if self_test else self.judge_extra_files,
+            oi_scoring=checker is not None
             and (self.weighted_cases if contest_oi is None else contest_oi),
             **limits,
         )

@@ -37,6 +37,7 @@ impl ImageKind {
                     | P::CompileCpp
                     | P::CompileChecker
                     | P::RunChecker
+                    | P::RunInteractor
                     | P::CompileCDiagnostic
                     | P::CompileCppDiagnostic
                     | P::CompileCUbsan
@@ -108,6 +109,8 @@ pub struct RuntimeConfig {
     /// Enable checker execution only on an explicitly verified deployment.
     #[serde(default, skip_serializing_if = "kf_contracts::judging::is_false")]
     pub allow_spj: bool,
+    #[serde(default, skip_serializing_if = "kf_contracts::judging::is_false")]
+    pub allow_interactive: bool,
     /// Additional immutable images share this factory's identity/delegation
     /// pools and aggregate budget. A request supplies only an exact identity.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -218,6 +221,12 @@ impl RuntimeConfig {
                     "missing_or_mismatched_identity",
                 ));
             }
+        }
+        if self.allow_interactive && (!self.allow_spj || self.max_concurrent_runs < 2) {
+            return Err(invalid(
+                "allow_interactive",
+                "requires_spj_and_two_run_slots",
+            ));
         }
         if (self.allow_ubsan_compilation || self.allow_spj)
             && (self.image_kind != ImageKind::LinuxGnuCxxX86_64V1

@@ -9,6 +9,8 @@ import { errorText } from '../api/transport'
 import { newRequestId } from '../lib/requestCrypto'
 import {
   checkerFields,
+  createProblemExtras,
+  judgingExtraFields,
   validChecker,
   visibilityNames,
   type CheckerSettings,
@@ -45,6 +47,7 @@ const metadata = ref<components['schemas']['LearningMetadataUpdate']>({
 const time = ref<number | ''>('')
 const memory = ref<number | ''>('')
 const ioMode = ref<NonNullable<components['schemas']['CreateProblem']['io_mode']>>('stdio')
+const extras = ref(createProblemExtras())
 const checker = ref<CheckerSettings>({ mode: 'standard', source: '', time: 5000, memory: 256 })
 const inputFile = ref('')
 const outputFile = ref('')
@@ -95,6 +98,7 @@ async function publish() {
       memory_limit_mb: memory.value === '' ? undefined : memory.value,
       io_mode: ioMode.value,
       ...checkerFields(checker.value),
+      ...judgingExtraFields(extras.value),
       input_file: ioMode.value === 'file' ? inputFile.value : undefined,
       output_file: ioMode.value === 'file' ? outputFile.value : undefined,
       metadata: metadata.value,
@@ -158,6 +162,7 @@ async function publish() {
         v-model:memory="memory"
         v-model:io-mode="ioMode"
         v-model:checker="checker"
+        v-model:extras="extras"
         v-model:input-file="inputFile"
         v-model:output-file="outputFile"
         :disabled="busy"

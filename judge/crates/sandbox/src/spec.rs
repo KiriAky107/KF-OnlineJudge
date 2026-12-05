@@ -20,6 +20,7 @@ pub enum ExecutionProfile {
     CompileCpp,
     CompileChecker,
     RunChecker,
+    RunInteractor,
     CompileCDiagnostic,
     CompileCppDiagnostic,
     CompileCUbsan,
@@ -36,6 +37,7 @@ impl ExecutionProfile {
         match self {
             Self::Native
             | Self::RunChecker
+            | Self::RunInteractor
             | Self::PythonCheck
             | Self::PythonRun
             | Self::JavaCompile
@@ -116,6 +118,7 @@ impl ResourceLimits {
         match profile {
             ExecutionProfile::Native
             | ExecutionProfile::RunChecker
+            | ExecutionProfile::RunInteractor
             | ExecutionProfile::PythonCheck
             | ExecutionProfile::PythonRun => Self::default(),
             ExecutionProfile::CompileC
@@ -411,6 +414,14 @@ fn validate_limits(limits: &ResourceLimits, cap: &ResourceLimits) -> Result<(), 
 }
 
 impl ExecutionSpec {
+    pub(crate) fn executable_input(&self, path: &str) -> bool {
+        self.argv.first().is_some_and(|command| {
+            command.strip_prefix("/work/") == Some(path)
+                || (self.profile == ExecutionProfile::RunInteractor
+                    && command.strip_prefix("./") == Some(path))
+        })
+    }
+
     /// Validate request structure in transport and when checking its report.
     /// The privileged factory checks its own image, limits and diagnostic policy.
     pub fn validate_for_factory_client(self) -> Result<ValidatedSpec, SpecError> {
@@ -429,7 +440,9 @@ impl ExecutionSpec {
         let ubsan = self.profile.ubsan_compiler();
         let checker = matches!(
             self.profile,
-            ExecutionProfile::CompileChecker | ExecutionProfile::RunChecker
+            ExecutionProfile::CompileChecker
+                | ExecutionProfile::RunChecker
+                | ExecutionProfile::RunInteractor
         );
         if checker && !policy.allow_spj
             || diagnostic && !policy.allow_diagnostic_compilation
@@ -445,6 +458,7 @@ impl ExecutionSpec {
             ExecutionProfile::CompileCpp
             | ExecutionProfile::CompileChecker
             | ExecutionProfile::RunChecker
+            | ExecutionProfile::RunInteractor
             | ExecutionProfile::CompileCppDiagnostic
             | ExecutionProfile::CompileCppUbsan => kf_contracts::judging_v2::Language::Cpp20,
             ExecutionProfile::PythonCheck | ExecutionProfile::PythonRun => {
@@ -501,7 +515,9 @@ impl ExecutionSpec {
         }
         if self.inputs.len()
             > if self.profile == ExecutionProfile::JavaRun {
-                kf_contracts::judging_v2::MAX_CLASS_FILES + usize::from(self.answer_file.is_some())
+                kf_contracts::judging_v2::MAX_CLASS_FILES
+                    + kf_contracts::judging_v2::MAX_EXTRA_FILES
+                    + usize::from(self.answer_file.is_some())
             } else {
                 64
             }
@@ -509,9 +525,19 @@ impl ExecutionSpec {
         {
             return Err(error("artifacts", ValidationCode::TooManyArtifacts));
         }
+        let mut extra_names = BTreeSet::new();
         let mut input_paths = BTreeSet::new();
         for input in &self.inputs {
             identifier(&input.artifact_id, "inputs.artifact_id")?;
+            if input.artifact_id.starts_with("extra-")
+                && (!crate::profiles::extra_artifact_id(&input.artifact_id)
+                    || !kf_contracts::judging_v2::valid_extra_filename(&input.path)
+                    || !extra_names.insert(input.path.to_ascii_lowercase())
+                    || extra_names.len() > kf_contracts::judging_v2::MAX_EXTRA_FILES
+                    || self.executable_input(&input.path))
+            {
+                return Err(error("inputs.path", ValidationCode::ConflictingPath));
+            }
             if self.profile == ExecutionProfile::JavaRun {
                 artifact_path(&input.path, "inputs.path")?;
             } else {
@@ -569,7 +595,9 @@ impl ExecutionSpec {
                 .is_some_and(|relative| input_paths.contains(relative)),
             ExecutionProfile::CompileC => executable == "/usr/bin/gcc",
             ExecutionProfile::CompileCpp => executable == "/usr/bin/g++",
-            ExecutionProfile::CompileChecker | ExecutionProfile::RunChecker => {
+            ExecutionProfile::CompileChecker
+            | ExecutionProfile::RunChecker
+            | ExecutionProfile::RunInteractor => {
                 if !crate::profiles::matches_checker(&self) {
                     return Err(error("profile", ValidationCode::InvalidArgv));
                 }

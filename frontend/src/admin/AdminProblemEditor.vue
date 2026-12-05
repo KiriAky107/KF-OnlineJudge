@@ -13,6 +13,8 @@ import { decodeAuthoringSample } from '../lib/problemAuthoringReview'
 import { sha256Fingerprint } from '../lib/requestCrypto'
 import {
   checkerFields,
+  createProblemExtras,
+  judgingExtraFields,
   languageNames,
   validChecker,
   type CheckerSettings,
@@ -56,6 +58,7 @@ const time = ref<number | ''>('')
 const memory = ref<number | ''>('')
 const ioMode = ref<NonNullable<components['schemas']['ReviseProblem']['io_mode']>>('stdio')
 const inputFile = ref('')
+const extras = ref(createProblemExtras())
 const checker = ref<CheckerSettings>({ mode: 'standard', source: '', time: 5000, memory: 256 })
 const outputFile = ref('')
 const draftGeneration = ref(0)
@@ -122,6 +125,12 @@ async function load() {
       time: value.checker_time_limit_ms ?? 5000,
       memory: value.checker_memory_limit_mb ?? 256,
     }
+    extras.value = createProblemExtras(
+      value.judge_case_mode,
+      value.user_extra_files,
+      value.judge_extra_files,
+      value.detail.code_templates,
+    )
     inputFile.value = value.detail.input_file ?? ''
     outputFile.value = value.detail.output_file ?? ''
     title.value = value.detail.title
@@ -177,6 +186,7 @@ async function publish() {
       memory_limit_mb: memory.value === '' ? undefined : memory.value,
       io_mode: ioMode.value,
       ...checkerFields(checker.value),
+      ...judgingExtraFields(extras.value),
       input_file: ioMode.value === 'file' ? inputFile.value : undefined,
       output_file: ioMode.value === 'file' ? outputFile.value : undefined,
       languages: languages.value,
@@ -281,6 +291,7 @@ onUnmounted(() => controller.abort())
           v-model:memory="memory"
           v-model:io-mode="ioMode"
           v-model:checker="checker"
+          v-model:extras="extras"
           v-model:input-file="inputFile"
           v-model:output-file="outputFile"
           :time-placeholder="currentTime"

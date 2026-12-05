@@ -31,10 +31,16 @@ fn denied() -> io::Error {
 #[serde(deny_unknown_fields)]
 pub(crate) struct Request {
     spec: ExecutionSpec,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    streaming: bool,
 }
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "event", rename_all = "snake_case", deny_unknown_fields)]
 pub(crate) enum Reply {
+    Ready {},
+    Terminal {
+        clean: bool,
+    },
     Completed {
         report: Box<ExecutionReport>,
     },
@@ -42,6 +48,17 @@ pub(crate) enum Reply {
         failure: ExecutionError,
         cleanup_failure: Option<ExecutionError>,
     },
+}
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Start {}
+
+impl crate::launcher::protocol::sealed::Sealed for Start {}
+impl WireMessage for Start {
+    const MAX_BYTES: usize = 16;
+    fn valid(&self) -> bool {
+        true
+    }
 }
 impl crate::launcher::protocol::sealed::Sealed for Request {}
 impl crate::launcher::protocol::sealed::Sealed for Reply {}
@@ -60,7 +77,7 @@ impl WireMessage for Reply {
                     && report.errors.len() <= 16
                     && report.limits.len() <= 9
             }
-            Self::Rejected { .. } => true,
+            Self::Rejected { .. } | Self::Ready {} | Self::Terminal { .. } => true,
         }
     }
 }
@@ -107,18 +124,45 @@ pub fn execute(
         .validate(&SpecPolicy::default())
         .map_err(|_| denied())?;
     let c = channel(UnixStream::connect(socket)?, 0, 0)?;
-    execute_channel(c, spec, publication, validated)
+    execute_channel(c, spec, publication, validated, None)
 }
+pub(crate) struct ClientStream<'a> {
+    pub pipes: &'a mut Option<crate::io::StreamPipes>,
+    pub notify: &'a mut dyn FnMut(run::StreamEvent) -> io::Result<()>,
+}
+
 pub(crate) fn execute_channel(
     mut c: ControlChannel,
     spec: ExecutionSpec,
     publication: &ArtifactRoot,
     validated: crate::spec::ValidatedSpec,
+    mut stream: Option<ClientStream<'_>>,
 ) -> io::Result<Executed> {
-    c.send(&Request { spec })?;
+    c.send(&Request {
+        spec,
+        streaming: stream.is_some(),
+    })?;
     c.send_fd(publication)?;
+    if let Some(stream) = stream.as_mut() {
+        let pipes = stream.pipes.take().ok_or_else(denied)?;
+        c.send_fd(&pipes.input)?;
+        c.send_fd(&pipes.output)?;
+    }
     c.request_deadline(validated.spec().limits.wall_time_us)?;
-    let report = match c.receive::<Reply>()? {
+    let mut reply = c.receive::<Reply>()?;
+    if let Some(stream) = stream
+        && matches!(reply, Reply::Ready {})
+    {
+        if (stream.notify)(run::StreamEvent::Ready).is_ok() {
+            c.send(&Start {})?;
+        }
+        reply = c.receive::<Reply>()?;
+        if let Reply::Terminal { clean } = reply {
+            (stream.notify)(run::StreamEvent::Terminal { clean })?;
+            reply = c.receive::<Reply>()?;
+        }
+    }
+    let report = match reply {
         Reply::Completed { report } => *report,
         Reply::Rejected {
             failure,
@@ -132,6 +176,7 @@ pub(crate) fn execute_channel(
                 },
             ));
         }
+        Reply::Ready {} | Reply::Terminal { .. } => return Err(denied()),
     };
     report.classify(&validated).map_err(|_| denied())?;
     let stdout = SnapshotFile::from_received(c.receive_fd()?, report.stdout.retained_bytes)?;
@@ -229,8 +274,29 @@ pub(crate) fn serve_stream(
         return Err(denied());
     }
     let artifacts = ArtifactRoot::from_worker_directory(c.receive_fd()?, ids.worker_uid)?;
+    let pipes = if request.streaming {
+        let pipes = crate::io::StreamPipes {
+            input: c.receive_fd()?,
+            output: c.receive_fd()?,
+        };
+        pipes.validate()?;
+        Some(pipes)
+    } else {
+        None
+    };
     let peer = c.duplicate_stream()?;
     c.request_deadline(request.spec.limits.wall_time_us)?;
+    let mut notify = |event| match event {
+        run::StreamEvent::Ready => {
+            c.send(&Reply::Ready {})?;
+            c.receive::<Start>().map(|_| ())
+        }
+        run::StreamEvent::Terminal { clean } => c.send(&Reply::Terminal { clean }),
+    };
+    let stream = pipes.map(|pipes| run::LiveStream {
+        pipes,
+        notify: &mut notify,
+    });
     match execution::execute(
         config,
         request.spec,
@@ -239,6 +305,7 @@ pub(crate) fn serve_stream(
             run::MonitorMode::FactoryPeers(&peer, g)
         }),
         images,
+        stream,
     ) {
         Ok((result, _)) => {
             let report = result.report;

@@ -136,15 +136,9 @@ test('pagehide preserves the selected language and keeps problem drafts separate
   second.code.value = '// another problem'
   env.page.dispatchEvent(new Event('pagehide'))
   assert.deepEqual(env.read('1001'), {
-    version: 1,
+    version: 2,
     language: 'python',
-    drafts: {
-      c: codeTemplates.value.c,
-      cpp: '// C++ draft',
-      python: '# Python draft',
-      java: codeTemplates.value.java,
-      rust: codeTemplates.value.rust,
-    },
+    drafts: { cpp: '// C++ draft', python: '# Python draft' },
   })
   assert.equal(env.read('1002')?.drafts.cpp, '// another problem')
   first.scope.stop()

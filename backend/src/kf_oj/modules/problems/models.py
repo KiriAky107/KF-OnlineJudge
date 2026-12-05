@@ -75,6 +75,15 @@ class ProblemVersion(CreatedAt, Base):
             "AND checker_memory_limit_mb BETWEEN 64 AND 1024",
             name="checker_limits",
         ),
+        CheckConstraint(
+            "judge_case_mode IN ('all', 'fail_fast') "
+            "AND jsonb_typeof(user_extra_files) = 'object' "
+            "AND jsonb_typeof(judge_extra_files) = 'object' "
+            "AND jsonb_typeof(code_templates) = 'object' "
+            "AND (judging_schema_version = 2 OR (judge_case_mode = 'all' "
+            "AND user_extra_files = '{}' AND judge_extra_files = '{}'))",
+            name="interactive_extras",
+        ),
         ForeignKeyConstraint(
             ["checker_artifact_digest", "checker_artifact_state"],
             ["artifacts.digest", "artifacts.state"],
@@ -130,6 +139,10 @@ class ProblemVersion(CreatedAt, Base):
     source: Mapped[str | None] = mapped_column(String(160))
     languages: Mapped[list[str]] = mapped_column(JSONB)
     judging_schema_version: Mapped[int] = mapped_column(SmallInteger, server_default="1")
+    judge_case_mode: Mapped[str] = mapped_column(String(16), server_default="all")
+    user_extra_files: Mapped[dict] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    judge_extra_files: Mapped[dict] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    code_templates: Mapped[dict] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
     judge_mode: Mapped[str] = mapped_column(String(16), server_default="standard")
     checker_language: Mapped[str | None] = mapped_column(String(16))
     checker_artifact_digest: Mapped[str | None] = mapped_column(String(64))

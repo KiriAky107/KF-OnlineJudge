@@ -134,7 +134,10 @@ impl WireMessage for NamespaceCommand {
             .valid(),
             Self::PrepareInputs { count, bytes } => {
                 // A validated Java run can bind the full class set and one test input.
-                *count <= kf_contracts::judging_v2::MAX_CLASS_FILES as u32 + 1
+                *count
+                    <= (kf_contracts::judging_v2::MAX_CLASS_FILES
+                        + kf_contracts::judging_v2::MAX_EXTRA_FILES) as u32
+                        + 1
                     && *bytes <= crate::artifacts::MAX_SNAPSHOT_BYTES
             }
             Self::AttachInput { path, bytes, .. } => {
@@ -566,16 +569,19 @@ mod tests {
                 .valid()
             );
         }
+        let max_inputs = (kf_contracts::judging_v2::MAX_CLASS_FILES
+            + kf_contracts::judging_v2::MAX_EXTRA_FILES) as u32
+            + 1;
         assert!(
             NamespaceCommand::PrepareInputs {
-                count: 257,
+                count: max_inputs,
                 bytes: 1024
             }
             .valid()
         );
         assert!(
             !NamespaceCommand::PrepareInputs {
-                count: 258,
+                count: max_inputs + 1,
                 bytes: 1024
             }
             .valid()

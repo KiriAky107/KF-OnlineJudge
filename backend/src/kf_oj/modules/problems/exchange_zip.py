@@ -8,7 +8,7 @@ from collections.abc import Iterable
 from typing import Annotated, BinaryIO, Literal
 from zipfile import ZIP_DEFLATED, ZipFile
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, RootModel
 
 from kf_oj.contracts.judging import MAX_PACKAGE_BYTES, MAX_SOURCE_BYTES, decode_wire
 from kf_oj.contracts.judging_v2 import CheckerMemory, CheckerTime
@@ -38,7 +38,8 @@ from kf_oj.modules.problems.web_format import decode_web_declaration
 
 MANIFEST = re.compile(r"problem_[a-zA-Z0-9][a-zA-Z0-9_.-]{0,119}\.json")
 EXAMPLE = re.compile(r"\s*<input>(.*?)</input>\s*<output>(.*?)</output>", re.S)
-HOJ_MANIFEST_BYTES = TEXT_BYTES + 6 * MAX_SOURCE_BYTES
+HOJ_MANIFEST_BYTES = TEXT_BYTES + 6 * (5 * MAX_SOURCE_BYTES + 64 * 1024)
+HOJ_LANGUAGES = {name: language for language, name in LANGUAGES.items()}
 
 
 class HOJProblem(BaseModel):
@@ -58,14 +59,14 @@ class HOJProblem(BaseModel):
     ioWriteFileName: str | None = None
     type: Literal[0, 1] = 0
     judgeMode: str | None = None
-    judgeCaseMode: str = "default"
+    judgeCaseMode: str | None = None
     isRemote: bool = False
     spjCode: str | None = None
     spjLanguage: str | None = None
     checkerTimeLimitMs: CheckerTime | None = None
     checkerMemoryLimitMb: CheckerMemory | None = None
-    userExtraFile: str | dict | None = None
-    judgeExtraFile: str | dict | None = None
+    userExtraFile: str | dict[str, str] | None = None
+    judgeExtraFile: str | dict[str, str] | None = None
 
 
 class HOJCase(BaseModel):
@@ -74,14 +75,21 @@ class HOJCase(BaseModel):
     score: Annotated[int, Field(strict=True, ge=1, le=10000)] | None = None
 
 
+class HOJTemplate(BaseModel):
+    language: str
+    code: str
+
+
 class HOJManifest(BaseModel):
     problem: HOJProblem
     tags: Annotated[list[str], Field(max_length=16)] = []
     samples: Annotated[list[HOJCase], Field(max_length=MAX_CASES)] = []
     languages: Annotated[list[str], Field(max_length=32)] = []
-    judgeMode: str = "default"
-    userExtraFile: dict | None = None
-    judgeExtraFile: dict | None = None
+    judgeMode: str | None = None
+    judgeCaseMode: str | None = None
+    userExtraFile: dict[str, str] | None = None
+    judgeExtraFile: dict[str, str] | None = None
+    codeTemplates: Annotated[list[HOJTemplate], Field(max_length=32)] | dict[str, str] = []
 
 
 def _public_examples(value: str):
@@ -97,21 +105,47 @@ def _public_examples(value: str):
     return tuple(examples)
 
 
+def _extra_files(outer, inner):
+    if inner is not None and isinstance(inner, str):
+        inner = decode_wire(RootModel[dict[str, str]], inner.encode()).root
+    if outer is not None and inner is not None and outer != inner:
+        raise ExchangeError("problem exchange extra file declarations conflict")
+    return outer if outer is not None else inner or {}
+
+
+def _templates(declaration):
+    pairs = (
+        declaration.items()
+        if isinstance(declaration, dict)
+        else ((item.language, item.code) for item in declaration)
+    )
+    templates = {}
+    for name, code in pairs:
+        language = HOJ_LANGUAGES.get(name, name)
+        if language in LANGUAGES:
+            if language in templates:
+                raise ExchangeError("problem exchange code templates conflict")
+            templates[language] = code
+    return templates
+
+
 def _hoj_problem(reader, name, sizes):
-    package = decode_wire(HOJManifest, reader.read(name, HOJ_MANIFEST_BYTES))
+    package = decode_wire(
+        HOJManifest, reader.read(name, HOJ_MANIFEST_BYTES), max_bytes=HOJ_MANIFEST_BYTES
+    )
     data = package.problem
     checker = data.spjCode if data.spjCode and data.spjCode.strip() else None
-    allowed_modes = (None, "default", "spj") if checker else (None, "default")
+    declared_modes = {
+        mode for mode in (package.judgeMode, data.judgeMode) if mode not in (None, "default")
+    }
+    case_modes = {mode for mode in (package.judgeCaseMode, data.judgeCaseMode) if mode is not None}
     if (
         data.isRemote
-        or package.judgeMode not in allowed_modes
-        or data.judgeMode not in allowed_modes
-        or data.judgeCaseMode not in ("default", "ergodic_without_error")
+        or len(declared_modes) > 1
+        or not declared_modes.issubset({"spj", "interactive"} if checker else set())
+        or len(case_modes) > 1
+        or not case_modes.issubset({"default", "ergodic_without_error"})
         or (checker and data.spjLanguage not in (None, "", "C++", "CPP", "C++20", "cpp20"))
-        or (not checker and sizes[name] > TEXT_BYTES)
-        or any(
-            (data.userExtraFile, data.judgeExtraFile, package.userExtraFile, package.judgeExtraFile)
-        )
     ):
         raise ExchangeError("problem exchange judging mode unsupported")
     directory = name.removesuffix(".json") + "/"
@@ -178,6 +212,11 @@ def _hoj_problem(reader, name, sizes):
         else None,
         oi_points=points,
         case_names=tuple(declared),
+        judge_mode=next(iter(declared_modes), "spj" if checker else "standard"),
+        judge_case_mode="fail_fast" if "ergodic_without_error" in case_modes else "all",
+        user_extra_files=_extra_files(package.userExtraFile, data.userExtraFile),
+        judge_extra_files=_extra_files(package.judgeExtraFile, data.judgeExtraFile),
+        code_templates=_templates(package.codeTemplates),
         checker_source=checker,
         checker_time_limit_ms=data.checkerTimeLimitMs if checker else None,
         checker_memory_limit_mb=data.checkerMemoryLimitMb if checker else None,
@@ -254,7 +293,11 @@ def write_hoj(file: BinaryIO, problems: Iterable[ExchangeProblem]):
     total, entries = 0, 0
     with ZipFile(file, "w", ZIP_DEFLATED, allowZip64=False) as archive:
         for item in problems:
-            judge_mode = "spj" if item.checker_source is not None else "default"
+            judge_mode = (
+                item.checker_settings().judge_mode.value
+                if item.checker_source is not None
+                else "default"
+            )
             directory = f"problem_{item.slug}"
             samples = [
                 {"input": f"{n}.in", "output": f"{n}.out"} for n in range(1, len(item.cases) + 1)
@@ -267,7 +310,10 @@ def write_hoj(file: BinaryIO, problems: Iterable[ExchangeProblem]):
                 "tags": item.tags,
                 "languages": [LANGUAGES[language] for language in item.languages or ()],
                 "samples": samples,
-                "codeTemplates": [],
+                "codeTemplates": [
+                    {"language": LANGUAGES[language], "code": code}
+                    for language, code in item.code_templates.items()
+                ],
                 "problem": {
                     "problemId": item.slug,
                     "title": item.title,
@@ -283,7 +329,11 @@ def write_hoj(file: BinaryIO, problems: Iterable[ExchangeProblem]):
                     "ioScore": sum(item.oi_points) if item.oi_points else 100,
                     "auth": {"public": 1, "hidden": 2, "contest_only": 3}[item.visibility],
                     "judgeMode": judge_mode,
-                    "judgeCaseMode": "default",
+                    "judgeCaseMode": (
+                        "ergodic_without_error"
+                        if item.judge_case_mode == "fail_fast"
+                        else "default"
+                    ),
                     "isRemote": False,
                     "isUploadCase": True,
                     "isRemoveEndBlank": False,
@@ -295,6 +345,10 @@ def write_hoj(file: BinaryIO, problems: Iterable[ExchangeProblem]):
                     "ioWriteFileName": item.io.output_file,
                 },
             }
+            if item.user_extra_files:
+                metadata["userExtraFile"] = item.user_extra_files
+            if item.judge_extra_files:
+                metadata["judgeExtraFile"] = item.judge_extra_files
             if item.checker_source is not None:
                 metadata["problem"].update(
                     spjCode=item.checker_source,
@@ -306,7 +360,7 @@ def write_hoj(file: BinaryIO, problems: Iterable[ExchangeProblem]):
             total += len(declaration) + sum(len(blob) for pair in item.cases for blob in pair)
             entries += 1 + 2 * len(samples)
             if (
-                len(declaration) > (HOJ_MANIFEST_BYTES if item.checker_source else TEXT_BYTES)
+                len(declaration) > HOJ_MANIFEST_BYTES
                 or total > MAX_EXCHANGE_BYTES
                 or entries > MAX_PROBLEM_ARCHIVE_FILES
             ):

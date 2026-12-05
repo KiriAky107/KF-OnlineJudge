@@ -359,6 +359,10 @@ class JudgementReport(WireModel):
         return self
 
     def validate_for_manifest(self, manifest: JobManifest, digest: str) -> None:
+        self.validate_manifest_binding(manifest, digest)
+        self.validate_case_count(manifest)
+
+    def validate_manifest_binding(self, manifest: JobManifest, digest: str) -> None:
         if not manifest.self_test and self.self_test_output is not None:
             raise ValueError("ordinary judgement cannot expose execution output")
         if self.binding.evaluation_id != manifest.evaluation_id or self.manifest_digest != digest:
@@ -367,6 +371,8 @@ class JudgementReport(WireModel):
             c.case_id for c in manifest.cases[: len(self.cases)]
         ]:
             raise ValueError("testcase results differ from authorized order")
+
+    def validate_case_count(self, manifest: JobManifest) -> None:
         if self.verdict not in (Verdict.COMPILATION_ERROR, Verdict.CANCELLED, Verdict.SYSTEM_ERROR):
             if len(self.cases) != len(manifest.cases):
                 raise ValueError("incomplete ordinary judgement")
@@ -420,9 +426,11 @@ WIRE_MODELS = {
 }
 
 
-def decode_wire[T: BaseModel](model: type[T], payload: bytes) -> T:
+def decode_wire[T: BaseModel](
+    model: type[T], payload: bytes, *, max_bytes: int = MAX_WIRE_BYTES
+) -> T:
     """UTF-8, bounded size and no ambiguous duplicate members before model validation."""
-    if len(payload) > MAX_WIRE_BYTES:
+    if len(payload) > max_bytes:
         raise ValueError("wire payload exceeds byte budget")
 
     def unique_members(pairs: list[tuple[str, object]]) -> dict[str, object]:

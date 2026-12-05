@@ -27,7 +27,7 @@ from kf_oj.modules.identity.public import AdministrationPort
 from kf_oj.modules.operations.public import MaintenanceAuditPort
 from kf_oj.modules.problems import repository
 from kf_oj.modules.problems.authoring import (
-    configure_checker,
+    configure_judging,
     configure_languages,
     configure_run_budget,
 )
@@ -170,7 +170,7 @@ class ProblemExchange:
             weighted_cases=item.oi_points is not None,
         )
         try:
-            version = configure_checker(
+            version = configure_judging(
                 version, item.checker_settings(), self.policy, self.artifacts.store, blobs
             )
         except TestDataError as error:
@@ -226,7 +226,7 @@ class ProblemExchange:
                         case_count=len(item.cases),
                         tags=item.tags,
                         conflict=conflict,
-                        judge_mode="spj" if item.checker_source is not None else "standard",
+                        judge_mode=item.checker_settings().judge_mode,
                     )
                 )
             return ExchangePreview(
@@ -315,10 +315,14 @@ class ProblemExchange:
                         raise ImportMissing("published problem unavailable")
                     version = row[0]
                     projection = await ProblemService._judging_version(db, row)
-                    if projection.judge_mode != v2.JudgeMode.STANDARD and (
-                        projection.judge_mode != v2.JudgeMode.SPJ or request.format != "hoj"
+                    if request.format != "hoj" and (
+                        projection.judge_mode != v2.JudgeMode.STANDARD
+                        or projection.judge_case_mode != v2.JudgeCaseMode.ALL
+                        or projection.user_extra_files
+                        or projection.judge_extra_files
+                        or projection.code_templates
                     ):
-                        raise ExchangeError("Special Judge export requires HOJ ZIP")
+                        raise ExchangeError("Exporting this judging configuration requires HOJ ZIP")
                     checker_source = None
                     if projection.checker is not None:
                         checker_source = (
@@ -380,6 +384,11 @@ class ProblemExchange:
                             if version.oi_case_points
                             else None,
                             visibility=problem.visibility,
+                            judge_mode=projection.judge_mode,
+                            judge_case_mode=projection.judge_case_mode,
+                            user_extra_files=projection.user_extra_files,
+                            judge_extra_files=projection.judge_extra_files,
+                            code_templates=projection.code_templates,
                             checker_source=checker_source,
                             checker_time_limit_ms=version.checker_time_limit_ms
                             if checker_source

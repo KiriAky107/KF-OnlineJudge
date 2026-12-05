@@ -56,6 +56,14 @@
       "title": "Checker",
       "type": "object"
     },
+    "JudgeCaseMode": {
+      "enum": [
+        "all",
+        "fail_fast"
+      ],
+      "title": "JudgeCaseMode",
+      "type": "string"
+    },
     "JudgeMode": {
       "enum": [
         "standard",
@@ -290,6 +298,22 @@
       "title": "Job Wall Time Us",
       "type": "integer"
     },
+    "judge_case_mode": {
+      "$ref": "#/$defs/JudgeCaseMode",
+      "default": "all"
+    },
+    "judge_extra_files": {
+      "maxProperties": 16,
+      "patternProperties": {
+        "^[A-Za-z0-9_][A-Za-z0-9._-]{0,63}$": {
+          "maxLength": 32768,
+          "pattern": "^[^\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f]*$",
+          "type": "string"
+        }
+      },
+      "title": "Judge Extra Files",
+      "type": "object"
+    },
     "judge_mode": {
       "$ref": "#/$defs/JudgeMode",
       "default": "standard"
@@ -348,6 +372,18 @@
     },
     "toolchain": {
       "$ref": "#/$defs/RuntimeIdentity"
+    },
+    "user_extra_files": {
+      "maxProperties": 16,
+      "patternProperties": {
+        "^[A-Za-z0-9_][A-Za-z0-9._-]{0,63}$": {
+          "maxLength": 32768,
+          "pattern": "^[^\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f]*$",
+          "type": "string"
+        }
+      },
+      "title": "User Extra Files",
+      "type": "object"
     }
   },
   "required": [

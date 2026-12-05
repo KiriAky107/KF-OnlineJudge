@@ -34,6 +34,7 @@ fn selected(config: &RuntimeConfig, image: &RegisteredImage) -> RuntimeConfig {
     c.image_kind = image.image_kind;
     c.allow_ubsan_compilation = false;
     c.allow_spj = config.allow_spj && image.image_kind == ImageKind::LinuxGnuCxxX86_64V1;
+    c.allow_interactive = config.allow_interactive && c.allow_spj;
     c.runtime_identity = Some(image.runtime_identity.clone());
     c.per_task_ceiling = image.per_task_ceiling.clone();
     c

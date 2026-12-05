@@ -64,6 +64,22 @@ pub(crate) fn with_publication<T>(
     }
     result
 }
+fn publish_extra_files(
+    publication: &mut StagePublication,
+    files: &v2::ExtraFiles,
+) -> Result<(), old::StageFailure> {
+    for (index, content) in files.values().enumerate() {
+        publication
+            .put(
+                &format!("extra-{index}"),
+                &mut content.as_bytes(),
+                content.len() as u64,
+            )
+            .map_err(artifact_error)?;
+    }
+    Ok(())
+}
+
 pub(crate) fn snapshot_reference(
     file: &SnapshotFile,
 ) -> Result<v1::ArtifactReference, old::StageFailure> {
@@ -133,6 +149,33 @@ impl<'a, A: ArtifactPort> RuntimeAttempt<'a, A> {
         self.io = self.io.with_trace(trace);
         self
     }
+    fn publish_program(
+        &self,
+        publication: &mut StagePublication,
+        program: &v2::CompiledProgram,
+    ) -> Result<(), old::StageFailure> {
+        let stored = self
+            .program
+            .as_ref()
+            .filter(|stored| {
+                &stored.metadata == program && stored.files.len() == program.files.len()
+            })
+            .ok_or_else(|| failure(v1::FailureCode::ArtifactUnavailable, true))?;
+        for (index, (info, file)) in program.files.iter().zip(&stored.files).enumerate() {
+            if snapshot_reference(file)? != info.artifact {
+                return Err(failure(v1::FailureCode::ArtifactUnavailable, true));
+            }
+            publication
+                .put(
+                    &crate::runtime_specs::program_artifact_id(index),
+                    &mut file.reader().map_err(artifact_error)?,
+                    info.artifact.bytes,
+                )
+                .map_err(artifact_error)?;
+        }
+        publish_extra_files(publication, &self.authorized.manifest().user_extra_files)
+    }
+
     pub fn into_stages(self) -> Vec<StageEvidence> {
         self.io.stages
     }
@@ -166,6 +209,7 @@ impl<A: ArtifactPort> engine::PreparationPort for RuntimeAttempt<'_, A> {
             publication
                 .put("source", &mut source.as_slice(), m.source.bytes)
                 .map_err(artifact_error)?;
+            publish_extra_files(publication, &m.user_extra_files)?;
             let checked_source = if m.language == v2::Language::Python313 {
                 // The ordinary Worker holds the verified bytes. The sandbox
                 // still resolves the staged source independently.
@@ -282,6 +326,16 @@ impl<A: ArtifactPort> engine::PreparationPort for RuntimeAttempt<'_, A> {
     }
 }
 impl<A: ArtifactPort> engine::RunPort for RuntimeAttempt<'_, A> {
+    fn run_interactive(
+        &mut self,
+        program: &v2::CompiledProgram,
+        case: &v1::TestCase,
+        limits: &v1::RunLimits,
+        run_id: &str,
+    ) -> Result<engine::Interaction, old::StageFailure> {
+        self.run_interaction(program, case, limits, run_id)
+    }
+
     fn run_checker(
         &mut self,
         checker: &v2::Checker,
@@ -313,14 +367,6 @@ impl<A: ArtifactPort> engine::RunPort for RuntimeAttempt<'_, A> {
             .authorized
             .run_spec(program, index, run_id.into())
             .map_err(|_| failure(v1::FailureCode::ArtifactUnavailable, true))?;
-        let stored = self
-            .program
-            .as_ref()
-            .filter(|s| &s.metadata == program)
-            .ok_or_else(|| failure(v1::FailureCode::ArtifactUnavailable, true))?;
-        if stored.files.len() != program.files.len() {
-            return Err(failure(v1::FailureCode::ArtifactUnavailable, true));
-        }
         let input = self
             .io
             .artifacts
@@ -330,20 +376,7 @@ impl<A: ArtifactPort> engine::RunPort for RuntimeAttempt<'_, A> {
         let publication = StagePublication::create(self.io.staging_path(), run_id)
             .map_err(|_| failure(v1::FailureCode::ArtifactUnavailable, false))?;
         with_publication(publication, |publication| {
-            for ((info, file), artifact) in
-                program.files.iter().zip(&stored.files).zip(&spec.inputs)
-            {
-                if snapshot_reference(file)? != info.artifact {
-                    return Err(failure(v1::FailureCode::ArtifactUnavailable, true));
-                }
-                publication
-                    .put(
-                        &artifact.artifact_id,
-                        &mut file.reader().map_err(artifact_error)?,
-                        info.artifact.bytes,
-                    )
-                    .map_err(artifact_error)?;
-            }
+            self.publish_program(publication, program)?;
             publication
                 .put("stdin", &mut input.as_slice(), case.input.bytes)
                 .map_err(artifact_error)?;
