@@ -7,6 +7,7 @@ import type { components } from '../api/generated/schema'
 import { errorText, unwrap } from '../api/transport'
 import { learningFailure } from '../lib/learningFailures'
 import DisclosureHeading from './DisclosureHeading.vue'
+import LearningResourceBadges from './LearningResourceBadges.vue'
 
 type Run = components['schemas']['AgentRunView']
 type Step = components['schemas']['AgentTraceStep']
@@ -30,6 +31,10 @@ const names = computed<Record<string, string>>(() => ({
   'responses-source-excerpt': t('本机模型分析源码片段'),
   'responses-plan-explanation': t('模型训练说明'),
   'responses-guided-chat': t('生成答复'),
+  'responses-guided-chat-mcp': t('生成答复'),
+  'responses-chat-submission': t('生成答复'),
+  'responses-chat-submission-mcp': t('生成答复'),
+  'responses-guided-choice-mcp': t('生成答复'),
 }))
 const states = computed(() => ({
   running: t('执行中'),
@@ -66,13 +71,6 @@ const activity = computed(() => {
   if (state === 'running' && liveStep.value) return stepTitle(liveStep.value) + t('中')
   return phases.value[state]
 })
-const resourceLabels = computed(() => ({
-  problem: t('公开题面'),
-  evaluations: t('评测统计'),
-  code: t('代码改动摘要'),
-  batch_diagnostics: t('批量诊断'),
-  recent_practice: t('近期做题概览'),
-}))
 const consultedResources = computed(() => props.chatRun?.result?.model_hint?.review_resources ?? [])
 const inProgress = computed(() => {
   const state = props.chatRun?.state
@@ -179,16 +177,9 @@ onBeforeUnmount(() => request?.abort())
         {{ inProgress || loading ? t('等待可显示的处理步骤…') : t('暂无可显示的处理步骤。') }}
       </p>
       <p v-if="trace?.truncated" class="small muted">{{ t('仅展示最近 12 步。') }}</p>
-      <p v-if="consultedResources.length" class="small muted">
-        {{
-          t(
-            '模型查阅了{0}。',
-            consultedResources.map((resource) => resourceLabels[resource]).join('、'),
-          )
-        }}
-      </p>
     </div>
   </details>
+  <LearningResourceBadges v-if="chatRun" :resources="consultedResources" />
   <details v-else class="run-trace" @toggle="toggle">
     <DisclosureHeading icon="clock" tone="accent">{{ t('查看执行步骤') }}</DisclosureHeading>
     <p v-if="error" role="alert">{{ error }}</p>

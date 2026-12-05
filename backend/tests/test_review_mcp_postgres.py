@@ -266,7 +266,9 @@ def test_review_mcp_returns_only_requested_evidence_with_shared_budget(
                 session = extra_session.json()["session_id"]
                 _, limited = await review(default_worker)
                 assert limited["model_hint"]["review_resources"] == []
-                assert json.loads(requests[-1]["input"][-1]["output"]) == {"unavailable": True}
+                assert json.loads(requests[-1]["input"][-1]["output"]) == {
+                    "status": "permission_denied"
+                }
 
                 other = await app.state.identity.create_account(
                     "mcp_review_other", secrets.token_urlsafe(24)

@@ -3596,6 +3596,8 @@ export interface components {
             reasoning?: string | null;
             /** Reasoning Kind */
             reasoning_kind?: "text" | null;
+            /** Review Resources */
+            review_resources?: ("problem" | "evaluations" | "code" | "batch_diagnostics" | "recent_practice" | "latest_submissions" | "submission_detail" | "problem_detail" | "problem_samples" | "problem_note" | "training_progress")[] | null;
             /**
              * Run Id
              * Format: uuid
@@ -6506,7 +6508,7 @@ export interface components {
             /** Review Focus */
             review_focus?: ("wrong_answer" | "compilation_error" | "later_accepted") | null;
             /** Review Resources */
-            review_resources?: ("problem" | "evaluations" | "code" | "batch_diagnostics" | "recent_practice")[] | null;
+            review_resources?: ("problem" | "evaluations" | "code" | "batch_diagnostics" | "recent_practice" | "latest_submissions" | "submission_detail" | "problem_detail" | "problem_samples" | "problem_note" | "training_progress")[] | null;
             /** Source Line */
             source_line?: number | null;
             /** Text */

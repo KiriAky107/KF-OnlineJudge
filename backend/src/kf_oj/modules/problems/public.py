@@ -428,3 +428,47 @@ def public_problem_count():
         .with_only_columns(func.count(), maintain_column_froms=True)
         .scalar_subquery()
     )
+
+
+async def learning_problem_content(session, version_id: UUID, *, samples: bool) -> dict | None:
+    """Read the published statement or samples using the learning Worker's public projection."""
+    from sqlalchemy import func, select
+
+    return await session.scalar(select(func.kf_learning_mcp_problem(version_id, samples)))
+
+
+async def learning_problem_is_public(session, version_id: UUID) -> bool:
+    from sqlalchemy import select
+
+    from .models import Problem, ProblemVersion
+
+    version = (
+        select(ProblemVersion.id)
+        .join(Problem, Problem.id == ProblemVersion.problem_id)
+        .where(
+            ProblemVersion.id == version_id,
+            ProblemVersion.published_at.is_not(None),
+            Problem.enabled,
+            Problem.visibility == "public",
+        )
+    )
+    return bool(await session.scalar(select(version.exists())))
+
+
+def learning_submission_title(version_id):
+    """Public title for an owned submission, without reading unpublished problem content."""
+    from sqlalchemy import select
+
+    from .models import Problem, ProblemVersion
+
+    return (
+        select(ProblemVersion.title)
+        .join(Problem, Problem.id == ProblemVersion.problem_id)
+        .where(
+            ProblemVersion.id == version_id,
+            ProblemVersion.published_at.is_not(None),
+            Problem.enabled,
+            Problem.visibility == "public",
+        )
+        .scalar_subquery()
+    )

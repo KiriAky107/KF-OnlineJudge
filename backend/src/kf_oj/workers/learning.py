@@ -10,6 +10,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from kf_oj.core.settings import Settings
+from kf_oj.infra.artifacts.store import ArtifactStore
 from kf_oj.infra.db.session import build_engine, build_session_factory
 from kf_oj.modules.learning.agent_model_budget import AgentModelLimits
 from kf_oj.modules.learning.agent_worker import LearningWorker
@@ -40,13 +41,25 @@ async def serve(settings: Settings, *, check: bool, once: bool) -> None:
     engine = build_engine(
         settings.model_copy(update={"database_url": settings.learning_database_url})
     )
+    store = None
     try:
         await verify_role(engine)
         sessions = build_session_factory(engine)
         assistant_api = AssistantApi(sessions, settings)
+        if (
+            not check
+            and settings.artifact_root is not None
+            and settings.learning_review_mcp_enabled
+        ):
+            store = ArtifactStore(settings.artifact_root)
+
+        async def read_source(reference):
+            return await asyncio.to_thread(store.read, reference)
+
         worker = LearningWorker(
             sessions,
             model_provider=assistant_api.runtime_model,
+            read_review_source=read_source if store is not None else None,
             model_limits=AgentModelLimits(
                 account_per_hour=settings.learning_model_account_calls_per_hour,
                 service_per_hour=settings.learning_model_service_calls_per_hour,
@@ -87,6 +100,8 @@ async def serve(settings: Settings, *, check: bool, once: bool) -> None:
             for signo in (signal.SIGINT, signal.SIGTERM):
                 loop.remove_signal_handler(signo)
     finally:
+        if store is not None:
+            store.close()
         await engine.dispose()
 
 

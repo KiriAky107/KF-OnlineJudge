@@ -37,6 +37,7 @@ from kf_oj.contracts.learning_model import (
     ModelReasoningKind,
     ModelTokenUsage,
     PartialChatAnswer,
+    ReviewResourceReads,
 )
 
 
@@ -271,6 +272,9 @@ class AgentConversationRun(ConversationMessage):
     training_id: Identifier | None = Field(default=None, exclude_if=lambda value: value is None)
     reasoning: ChatReasoning | None = Field(default=None, exclude_if=lambda value: value is None)
     reasoning_kind: ModelReasoningKind | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    review_resources: ReviewResourceReads | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
 

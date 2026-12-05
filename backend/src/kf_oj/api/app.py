@@ -200,6 +200,7 @@ def create_app(
                     app.state.sessions,
                     app.state.identity,
                     source_reader=source_reader,
+                    on_demand_tools=settings.learning_review_mcp_enabled,
                     hint_policy=HintPolicy(
                         settings.learning_chat_max_hint_level,
                         settings.learning_member_max_hint_level,

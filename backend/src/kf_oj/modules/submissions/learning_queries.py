@@ -22,6 +22,7 @@ from kf_oj.contracts.learning_model import (
     ReviewEvaluationCategory,
     ReviewEvaluationSummary,
 )
+from kf_oj.modules.contests.public import hide_contest_result
 from kf_oj.modules.submissions.models import Evaluation, SelfTestPublicComparison, Submission
 from kf_oj.modules.submissions.public import (
     LearningHistory,
@@ -287,7 +288,7 @@ async def practice(session, principal, version_ids, *, as_of):
     }
 
 
-async def progress(session, principal, version_ids, *, since, as_of=None):
+async def progress(session, principal, version_ids, *, since, as_of=None, visible_only=False):
     if since.utcoffset() is None or (as_of is not None and as_of.utcoffset() is None):
         raise ValueError("timezone required")
     if not version_ids:
@@ -319,6 +320,12 @@ async def progress(session, principal, version_ids, *, since, as_of=None):
             _TRAINING_GRADES,
         )
     )
+    if visible_only:
+        ranked = ranked.where(
+            ~hide_contest_result(
+                Submission.contest_key, Submission.created_at, Submission.upsolving, as_of
+            )
+        )
     if as_of is not None:
         ranked = ranked.where(Submission.created_at <= as_of, Evaluation.updated_at <= as_of)
     ranked = ranked.subquery()

@@ -34,8 +34,30 @@ MIN_MODEL_CONTEXT_BYTES = 8 * 1024
 MAX_MODEL_CONTEXT_BYTES = 256 * 1024
 ModelTopic = Literal["binary_search", "graph_traversal", "dynamic_programming"]
 ReviewResourceName = Literal[
-    "problem", "evaluations", "code", "batch_diagnostics", "recent_practice"
+    "problem",
+    "evaluations",
+    "code",
+    "batch_diagnostics",
+    "recent_practice",
+    "latest_submissions",
+    "submission_detail",
+    "problem_detail",
+    "problem_samples",
+    "problem_note",
+    "training_progress",
 ]
+
+
+ReviewResourceReads = Annotated[tuple[ReviewResourceName, ...], Field(max_length=11)]
+PRIVATE_REVIEW_RESOURCES = frozenset(
+    {
+        "recent_practice",
+        "latest_submissions",
+        "submission_detail",
+        "problem_note",
+        "training_progress",
+    }
+)
 
 
 ModelStatus = Literal[
@@ -371,7 +393,7 @@ class ModelHint(WireModel):
         default=None, exclude_if=lambda value: value is None
     )
     source_line: Counter | None = Field(default=None, exclude_if=lambda value: value is None)
-    review_resources: Annotated[tuple[ReviewResourceName, ...], Field(max_length=4)] | None = Field(
+    review_resources: ReviewResourceReads | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
 

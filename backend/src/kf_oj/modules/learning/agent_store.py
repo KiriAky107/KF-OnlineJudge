@@ -30,6 +30,7 @@ from kf_oj.contracts.agent_learning import (
 from kf_oj.contracts.agent_runtime import AgentPurpose, AgentRun, AgentSession, AgentStep, RunState
 from kf_oj.contracts.learning_model import (
     MODEL_REQUEST_SECONDS,
+    PRIVATE_REVIEW_RESOURCES,
     ModelOutputChannel,
     ModelTokenUsage,
 )
@@ -595,6 +596,7 @@ class PostgresAgentStorage:
                     "reasoning"
                 ),
                 case((reasoning_kind == "text", reasoning_kind)).label("reasoning_kind"),
+                model_hint["review_resources"].label("review_resources"),
                 training.label("training_request"),
                 AgentPlanLinkRow.plan_id.label("training_id"),
             )
@@ -770,6 +772,10 @@ class PostgresAgentStorage:
                     body.chat.include_submission_details
                     or body.chat_source
                     or body.chat.submission_lookup
+                    or PRIVATE_REVIEW_RESOURCES.intersection(
+                        ((workflow.result or {}).get("model_hint") or {}).get("review_resources")
+                        or ()
+                    )
                 )
             ),
             feedback=None
@@ -1010,12 +1016,16 @@ class PostgresAgentStorage:
         running: AgentRun,
         limits: AgentModelLimits,
         verify: Callable[[AsyncSession], Awaitable[None]],
+        *,
+        max_requests: int = 2,
     ) -> bool:
         async with self._sessions.begin() as db:
             # Model continuations use the same account-before-run lock order as previews.
             await verify(db)
             run = await self.require_running(db, running)
-            return await reserve_model_continuation(db, run.id, self._owner_id, limits)
+            return await reserve_model_continuation(
+                db, run.id, self._owner_id, limits, max_requests=max_requests
+            )
 
     async def take_source_excerpt(self, db: AsyncSession, running: AgentRun) -> bytes | None:
         return await db.scalar(

@@ -400,3 +400,37 @@ async def contest_submission_page(session, key, principal, after, limit, *, scor
     from .contest_queries import page
 
     return await page(session, key, principal, after, limit, scoring=scoring, hidden=hidden)
+
+
+ReviewSourceReader = Callable[[ArtifactReference], Awaitable[bytes]]
+
+
+async def latest_owned_submissions(
+    session, principal, problem_version_id: UUID | None, limit: int
+) -> list[dict]:
+    from .queries import latest_owned_submissions as read
+
+    return await read(session, principal, problem_version_id, limit)
+
+
+async def owned_submission_review(
+    session,
+    principal,
+    submission_id: UUID,
+    *,
+    authorize: Callable[[UUID], Awaitable[None]],
+    read_source: ReviewSourceReader | None,
+) -> dict:
+    from .queries import owned_submission_review as read
+
+    return await read(session, principal, submission_id, authorize, read_source)
+
+
+async def visible_learning_progress(
+    session, principal, version_ids: set[UUID], *, since: datetime, as_of: datetime
+) -> dict[UUID, LearningProgress]:
+    from .learning_queries import progress
+
+    return await progress(
+        session, principal, version_ids, since=since, as_of=as_of, visible_only=True
+    )

@@ -94,7 +94,9 @@ def _chat_messages(items: list[dict]) -> list[dict]:
     for item in items:
         if item.get("role") == "user":
             messages.append(item)
+            assistant = {}
         elif item["type"] == "function_call_output":
+            assistant = {}
             messages.append(
                 {"role": "tool", "tool_call_id": item["call_id"], "content": item["output"]}
             )
@@ -124,13 +126,16 @@ def _anthropic_messages(items: list[dict]) -> list[dict]:
     for item in items:
         if item.get("role") == "user":
             messages.append(item)
+            assistant, results = [], []
         elif item["type"] == "function_call_output":
+            assistant = []
             if not results:
                 messages.append({"role": "user", "content": results})
             results.append(
                 {"type": "tool_result", "tool_use_id": item["call_id"], "content": item["output"]}
             )
         else:
+            results = []
             if not assistant:
                 messages.append({"role": "assistant", "content": assistant})
             if item["type"] == "function_call":

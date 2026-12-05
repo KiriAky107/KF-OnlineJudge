@@ -92,7 +92,7 @@ async def reserve_model_attempt(
 
 
 async def reserve_model_continuation(
-    db: AsyncSession, run_id: UUID, owner_id: UUID, limits: AgentModelLimits
+    db: AsyncSession, run_id: UUID, owner_id: UUID, limits: AgentModelLimits, *, max_requests: int
 ) -> bool:
     await db.execute(text("SELECT pg_advisory_xact_lock(1262907471, 1)"))
     now: datetime = await db.scalar(select(func.clock_timestamp()))
@@ -100,14 +100,14 @@ async def reserve_model_continuation(
     if (
         attempt is None
         or attempt.owner_id != owner_id
-        or attempt.provider_requests != 1
+        or attempt.provider_requests >= max_requests
         or attempt.finished_at is not None
         or attempt.expires_at <= now
     ):
         return False
     if not await _within_hourly_limits(db, owner_id, now, limits):
         return False
-    attempt.provider_requests = 2
+    attempt.provider_requests += 1
     return True
 
 

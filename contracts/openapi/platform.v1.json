@@ -521,6 +521,34 @@
             ],
             "title": "Reasoning Kind"
           },
+          "review_resources": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "problem",
+                    "evaluations",
+                    "code",
+                    "batch_diagnostics",
+                    "recent_practice",
+                    "latest_submissions",
+                    "submission_detail",
+                    "problem_detail",
+                    "problem_samples",
+                    "problem_note",
+                    "training_progress"
+                  ],
+                  "type": "string"
+                },
+                "maxItems": 11,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Resources"
+          },
           "run_id": {
             "format": "uuid",
             "title": "Run Id",
@@ -8552,11 +8580,17 @@
                     "evaluations",
                     "code",
                     "batch_diagnostics",
-                    "recent_practice"
+                    "recent_practice",
+                    "latest_submissions",
+                    "submission_detail",
+                    "problem_detail",
+                    "problem_samples",
+                    "problem_note",
+                    "training_progress"
                   ],
                   "type": "string"
                 },
-                "maxItems": 4,
+                "maxItems": 11,
                 "type": "array"
               },
               {

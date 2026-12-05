@@ -1,7 +1,7 @@
 """The model capability offered to the learning runtime."""
 
 from collections import Counter
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable
 from typing import Protocol, runtime_checkable
 
 from kf_oj.contracts.agent_learning import (
@@ -28,6 +28,7 @@ from kf_oj.contracts.learning_model import (
     ReviewResourceName,
     SourceExcerptModelFacts,
 )
+from kf_oj.contracts.review_tools import ReviewResources
 from kf_oj.contracts.submission_evidence import CodeSubmissionRef
 
 
@@ -63,13 +64,26 @@ class ChatResourceModel(StreamingLearningHintModel, Protocol):
 
 
 @runtime_checkable
+class SiteChatResourceModel(StreamingLearningHintModel, Protocol):
+    supports_review_mcp: bool
+
+    async def chat_with_site_tools(
+        self,
+        content: GuidedChatModelFacts,
+        on_output: ModelOutput,
+        resources: ReviewResources,
+        continue_request: Callable[[tuple[ReviewResourceName, ...]], Awaitable[bool]],
+    ) -> ModelHint: ...
+
+
+@runtime_checkable
 class ReviewResourceModel(LearningHintModel, Protocol):
     supports_review_mcp: bool
 
     async def review_with_tools(
         self,
         content: ReviewModelFacts,
-        resources: Mapping[ReviewResourceName, Callable[[], Awaitable[str]]],
+        resources: ReviewResources,
         continue_request: Callable[[tuple[ReviewResourceName, ...]], Awaitable[bool]],
     ) -> ModelHint: ...
 
@@ -81,7 +95,7 @@ class StreamingReviewModel(LearningHintModel, Protocol):
         content: ReviewModelFacts | SourceExcerptModelFacts,
         on_output: ModelOutput,
         *,
-        resources: Mapping[ReviewResourceName, Callable[[], Awaitable[str]]] | None = None,
+        resources: ReviewResources | None = None,
         continue_request: Callable[[tuple[ReviewResourceName, ...]], Awaitable[bool]] | None = None,
     ) -> ModelHint: ...
 

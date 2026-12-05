@@ -2134,7 +2134,7 @@ onBeforeUnmount(() => {
               }}
             </small>
             <small v-else-if="toReview" class="muted">
-              {{ t('本轮会读取本人相关提交的评测和源码摘要，并发送给已配置的模型。') }}
+              {{ t('本轮可按需读取本人相关提交的评测和源码，并发送给已配置的模型。') }}
             </small>
             <small v-else-if="toPeriodic && periodicEnabled" class="muted">
               {{ t('根据本次可用时间和你的练习进度给出复习题单。') }}

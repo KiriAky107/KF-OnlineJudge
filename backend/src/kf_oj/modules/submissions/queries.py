@@ -762,3 +762,103 @@ class SubmissionQueries:
             return await self.artifacts.read(session, reference)
         except ArtifactError:
             raise SubmissionUnavailable("submission source unavailable") from None
+
+
+def _review_submissions(principal: Principal):
+    from kf_oj.modules.problems.public import learning_submission_title
+
+    return (
+        select(
+            Submission.id.label("submission_id"),
+            Submission.problem_version_id,
+            learning_submission_title(Submission.problem_version_id).label("problem_title"),
+            Submission.language,
+            Submission.created_at,
+            Evaluation.id.label("evaluation_id"),
+            Evaluation.state,
+            Evaluation.verdict,
+            Evaluation.failure_code,
+        )
+        .join_from(Submission, Evaluation, Evaluation.submission_id == Submission.id)
+        .where(
+            Submission.account_id == principal.account_id,
+            Evaluation.is_current,
+            ~hidden_result_at(datetime.now(UTC)),
+        )
+    )
+
+
+async def latest_owned_submissions(session, principal, problem_version_id, limit) -> list[dict]:
+    query = (
+        _review_submissions(principal)
+        .order_by(Submission.created_at.desc(), Submission.id.desc())
+        .limit(limit)
+    )
+    if problem_version_id is not None:
+        query = query.where(Submission.problem_version_id == problem_version_id)
+    query = query.add_columns(
+        func.kf_learning_mcp_submission(principal.account_id, Evaluation.id, False).label(
+            "measurements"
+        )
+    )
+    return [
+        {
+            **_review_submission_view(row),
+            "cpu_time_us": (row["measurements"] or {}).get("cpu_time_us"),
+            "memory_peak_bytes": (row["measurements"] or {}).get("memory_peak_bytes"),
+        }
+        for row in (await session.execute(query)).mappings()
+    ]
+
+
+async def owned_submission_review(
+    session, principal, submission_id, authorize, read_source
+) -> dict:
+    owner = (
+        await session.execute(
+            select(Submission.account_id, Submission.problem_version_id).where(
+                Submission.id == submission_id
+            )
+        )
+    ).one_or_none()
+    if owner is None:
+        raise LookupError
+    if owner.account_id != principal.account_id:
+        raise PermissionError
+    await authorize(owner.problem_version_id)
+    query = (
+        _review_submissions(principal)
+        .where(Submission.id == submission_id)
+        .add_columns(
+            func.kf_learning_mcp_submission(principal.account_id, Evaluation.id, True).label(
+                "detail"
+            )
+        )
+    )
+    row = (await session.execute(query)).mappings().one_or_none()
+    if row is None:
+        raise PermissionError
+    result = {**_review_submission_view(row), **row["detail"]}
+    reference = result.pop("source_ref", None)
+    if reference is None or read_source is None:
+        result["source_status"] = "unavailable"
+    else:
+        ref = ArtifactReference.model_validate(reference)
+        try:
+            result["source"] = (await read_source(ref)).decode("utf-8")
+        except (ArtifactError, UnicodeError):
+            result["source_status"] = "unavailable"
+    return result
+
+
+def _review_submission_view(row) -> dict:
+    return {
+        "submission_id": str(row["submission_id"]),
+        "problem_version_id": str(row["problem_version_id"]),
+        "problem_title": row["problem_title"],
+        "language": row["language"],
+        "created_at": row["created_at"].isoformat(),
+        "state": row["state"],
+        "verdict": row["verdict"],
+        "failure_code": row["failure_code"],
+    }

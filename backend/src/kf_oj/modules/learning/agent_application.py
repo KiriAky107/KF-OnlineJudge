@@ -64,6 +64,7 @@ from kf_oj.contracts.learning_model import (
     SourceExcerptModelContext,
     SourceExcerptModelFacts,
 )
+from kf_oj.contracts.review_tools import ReviewResources
 from kf_oj.modules.contests.public import AgentUnavailableDuringContest, require_agent_access
 from kf_oj.modules.identity.public import (
     AcceptedSession,
@@ -71,6 +72,7 @@ from kf_oj.modules.identity.public import (
     AuthenticationFailed,
     Principal,
 )
+from kf_oj.modules.learning.agent_mcp import chat_resources
 from kf_oj.modules.learning.agent_model_budget import DEFAULT_MODEL_LIMITS, AgentModelLimits
 from kf_oj.modules.learning.agent_queue import AgentQueue
 from kf_oj.modules.learning.agent_store import PostgresAgentStorage
@@ -102,6 +104,7 @@ from kf_oj.modules.skills.public import (
     load_builtin_skills,
 )
 from kf_oj.modules.submissions.public import (
+    ReviewSourceReader,
     SubmissionEvidencePort,
     SubmissionUnavailable,
     accepted_versions,
@@ -115,6 +118,7 @@ from kf_oj.runtime.model import (
     LearningHintModel,
     ModelBudgetExceeded,
     ReviewResourceModel,
+    SiteChatResourceModel,
     StreamingLearningHintModel,
     StreamingReviewModel,
     guided_help_model_facts,
@@ -169,6 +173,8 @@ class AgentLearning:
         catalog: BuiltinSkills | None = None,
         *,
         source_reader: SubmissionEvidencePort | None = None,
+        read_review_source: ReviewSourceReader | None = None,
+        on_demand_tools: bool = False,
         model: LearningHintModel | None = None,
         model_limits: AgentModelLimits = DEFAULT_MODEL_LIMITS,
         hint_policy: HintPolicy = DEFAULT_HINT_POLICY,
@@ -179,6 +185,8 @@ class AgentLearning:
         self._sessions = sessions
         self._identity = identity
         self._source_reader = source_reader
+        self._read_review_source = read_review_source
+        self._on_demand_tools = on_demand_tools
         self._model = model
         self._model_limits = model_limits
         self._hint_policy = hint_policy
@@ -464,11 +472,15 @@ class AgentLearning:
                 db, principal, chat, administrator, include_source=include_source
             )
             if chat.problem_version_id is not None:
-                context = await problems.learning_statement(db, chat.problem_version_id)
-                if context is None:
-                    raise AgentRecordUnavailable("problem statement unavailable")
-                title, statement, sample_count = context
-                statement = statement[:CHAT_STATEMENT_LIMIT]
+                if self._on_demand_tools:
+                    if not await problems.learning_problem_is_public(db, chat.problem_version_id):
+                        raise AgentRecordUnavailable("problem statement unavailable")
+                else:
+                    context = await problems.learning_statement(db, chat.problem_version_id)
+                    if context is None:
+                        raise AgentRecordUnavailable("problem statement unavailable")
+                    title, statement, sample_count = context
+                    statement = statement[:CHAT_STATEMENT_LIMIT]
 
         return GuidedChatModelFacts(
             question=chat.question,
@@ -909,7 +921,10 @@ class AgentLearning:
                 source_excerpt=source_excerpt,
                 freeze_workflow=freeze_chat_evaluation
                 if snapshot.chat is not None
-                and (snapshot.chat.include_submission_details or snapshot.chat.submission_lookup)
+                and (
+                    snapshot.chat.include_submission_details
+                    or (snapshot.chat.submission_lookup and not self._on_demand_tools)
+                )
                 else None,
             )
         except AgentRecordConflict:
@@ -1101,7 +1116,7 @@ class AgentLearning:
                 if not await reserve_review_evaluation_read(
                     db, principal.account_id, anchor.problem_version_id
                 ):
-                    raise LookupError("evaluation summary unavailable")
+                    raise PermissionError("evaluation summary quota exhausted")
                 category = await owned_review_evaluation_category(
                     db,
                     principal,
@@ -1228,6 +1243,26 @@ class AgentLearning:
             model if isinstance(model, ChatResourceModel) and model.supports_review_mcp else None
         )
 
+        site_model = (
+            model
+            if isinstance(model, SiteChatResourceModel) and model.supports_review_mcp
+            else None
+        )
+        submission_reads: set[tuple[UUID | None, bool]] = set()
+        if site_model is not None and isinstance(content, GuidedChatModelFacts):
+            content = content.model_copy(
+                update={
+                    "problem_statement": None,
+                    "public_sample_count": None,
+                    "recent_practice": (),
+                    "submission_summary": None,
+                    "submission_lookup_status": None,
+                }
+            )
+            practice_in_context = False
+            practice = ()
+            submission_summary = None
+
         async def verify_practice(db: AsyncSession) -> None:
             await self.skills.require_execution_configuration(
                 db,
@@ -1268,6 +1303,67 @@ class AgentLearning:
             if practice_in_context:
                 await verify_practice(db)
 
+        version_id = (chat.problem_version_id if chat else None) or (
+            page.problem_version_id if page else None
+        )
+        training_id = (chat.training_id if chat else None) or (page.training_id if page else None)
+        # Page-only training context restricts a submission review if it also identifies a problem.
+        submission_training = training_id if version_id is not None else None
+
+        async def verify_submission(
+            db: AsyncSession, version: UUID | None, include_source: bool
+        ) -> None:
+            administrator = await self._identity.require_active_session(db, principal)
+            if (
+                page is not None
+                and page.page_type == "submission"
+                and page.submission_id is None
+                and (version_id is None or chat.submission_lookup == "current")
+            ) or not await self._chat_review_allowed(
+                db, principal, administrator, version, submission_training
+            ):
+                raise HintCeilingDenied("submission review is outside the current policy")
+            if not automatic_review:
+                await verify_practice(db)
+                if include_source:
+                    await self.skills.require_execution_configuration(
+                        db,
+                        principal,
+                        running.skill_version_id,
+                        running.configuration_digest,
+                        required_tool=SOURCE_EVIDENCE,
+                    )
+
+        async def authorize_submission(
+            db: AsyncSession, version: UUID | None, include_source: bool
+        ) -> None:
+            try:
+                await verify_submission(db, version, include_source)
+            except (AuthenticationFailed, HintCeilingDenied, SkillBindingUnavailable):
+                raise PermissionError from None
+
+        async def verify_site_read(db: AsyncSession) -> None:
+            try:
+                await verify_chat(db)
+                await verify(db)
+                await storage.require_running(db, running)
+            except (
+                AgentRecordConflict,
+                AgentRecordUnavailable,
+                AgentUnavailableDuringContest,
+                AuthenticationFailed,
+                HintCeilingDenied,
+                SkillBindingUnavailable,
+            ):
+                raise PermissionError from None
+
+        async def verify_site_output(db: AsyncSession) -> None:
+            await verify_chat(db)
+            if site_model is not None:
+                await verify(db)
+            for version, include_source in submission_reads:
+                await verify_submission(db, version, include_source)
+
         async def verify(db: AsyncSession) -> None:
             await require_agent_access(db, principal.account_id)
             if running.configuration_digest != _BASIC_CHAT_DIGEST:
@@ -1290,6 +1386,7 @@ class AgentLearning:
                 if (
                     practice_granted
                     and chat_model is None
+                    and site_model is None
                     and not practice
                     and not practice_tool_only
                 ):
@@ -1318,7 +1415,7 @@ class AgentLearning:
                         "hint_level": None,
                         "hint_choices": choices,
                         "problem_statement": None,
-                        "history": (),
+                        "history": content.history if site_model is not None else (),
                     }
                 )
             elif not guarded_diagnostic:
@@ -1331,6 +1428,9 @@ class AgentLearning:
                     else "responses-guided-choice-v1"
                 )
                 content = content.model_copy(update={"hint_level": level, "hint_choices": choices})
+            if site_model is not None:
+                previous_invocations = (invocation,)
+                invocation = invocation.removesuffix("-v1") + "-mcp-v1"
             if chat is not None and chat.include_submission_details:
                 discarded_invocations += (invocation,)
                 invocation = invocation.removesuffix("-v1") + "-v2"
@@ -1438,7 +1538,7 @@ class AgentLearning:
         assert model is not None
 
         async def preview(channel: ModelOutputChannel, text: str) -> None:
-            await storage.publish_chat_output(running, channel, text, verify=verify_chat)
+            await storage.publish_chat_output(running, channel, text, verify=verify_site_output)
 
         async def read_practice() -> str:
             nonlocal practice_in_context
@@ -1459,14 +1559,14 @@ class AgentLearning:
 
         async def continue_request(resources: tuple[ReviewResourceName, ...]) -> bool:
             async def verify_resources(db: AsyncSession) -> None:
-                await verify_chat(db)
+                await verify_site_output(db)
                 await verify(db)
                 if review_resources is not None:
                     for resource in resources:
                         await self._review_resource_access(db, principal, running, resource)
 
             return await storage.begin_model_continuation(
-                running, self._model_limits, verify_resources
+                running, self._model_limits, verify_resources, max_requests=3 if site_model else 2
             )
 
         async def review_preview(channel: ModelOutputChannel, text: str) -> None:
@@ -1494,6 +1594,33 @@ class AgentLearning:
 
         try:
             if (
+                site_model is not None
+                and isinstance(content, GuidedChatModelFacts)
+                and not guarded_diagnostic
+            ):
+                site_resources: ReviewResources = chat_resources(
+                    self._sessions,
+                    principal,
+                    problem_version_id=version_id,
+                    training_id=training_id,
+                    private_submissions=automatic_review
+                    or (practice_granted and (version_id is None or content.hint_level == "L3")),
+                    verify=verify_site_read,
+                    verify_submission=authorize_submission,
+                    read_source=self._read_review_source,
+                    submission_reads=submission_reads,
+                )
+                if practice_granted:
+                    site_resources = {**site_resources, "recent_practice": read_practice}
+
+                async def site_preview(channel: ModelOutputChannel, text: str) -> None:
+                    if not choices:
+                        await preview(channel, text)
+
+                hint = await site_model.chat_with_site_tools(
+                    content, site_preview, site_resources, continue_request
+                )
+            elif (
                 open_chat
                 and isinstance(content, GuidedChatModelFacts)
                 and practice_granted
@@ -1566,6 +1693,7 @@ class AgentLearning:
                     latency_ms=hint.latency_ms,
                     usage=hint.usage,
                     source_line=source_line,
+                    review_resources=hint.review_resources,
                 )
             if isinstance(content, SourceExcerptModelFacts) and (
                 hint.source_line is None
@@ -1586,7 +1714,7 @@ class AgentLearning:
                 running.revision,
                 checkpoint=(ordinal, hint.model_dump(mode="json")),
                 model_usage=hint.usage,
-                verify=verify_chat if chat is not None else None,
+                verify=verify_site_output if chat is not None else None,
             )
         except (HintCeilingDenied, AuthenticationFailed, SkillBindingUnavailable) as error:
             await storage.record_step(

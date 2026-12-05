@@ -35,7 +35,7 @@ def test_submission_input_utf8_and_unknown_fields():
             CreateSubmission(**base, **extra)
 
 
-async def setup_app(postgres_url, tmp_path):
+async def setup_app(postgres_url, tmp_path, **settings):
     _, policy = import_fixture(tmp_path / "import")
     app = create_app(
         Settings(
@@ -44,6 +44,7 @@ async def setup_app(postgres_url, tmp_path):
             database_url=postgres_url,
             artifact_root=tmp_path / "artifacts",
             judge_admission=policy,
+            **settings,
         ),
         judge_ready=ready_consumer,
     )

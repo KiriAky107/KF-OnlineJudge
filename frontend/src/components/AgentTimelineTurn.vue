@@ -3,6 +3,7 @@ import { t } from '../i18n'
 import type { RouteLocationRaw } from 'vue-router'
 import type { components } from '../api/generated/schema'
 import LearningModelReasoning from './LearningModelReasoning.vue'
+import LearningResourceBadges from './LearningResourceBadges.vue'
 import StatementMarkdown from './StatementMarkdown.vue'
 
 defineProps<{
@@ -21,6 +22,7 @@ defineProps<{
       :text="turn.reasoning"
       :kind="turn.reasoning_kind"
     />
+    <LearningResourceBadges v-if="turn.review_resources" :resources="turn.review_resources" />
     <StatementMarkdown
       v-if="turn.answer"
       class="timeline-answer"
