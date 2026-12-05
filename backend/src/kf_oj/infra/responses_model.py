@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 import httpx
 from pydantic import SecretStr
 
-from kf_oj.contracts.assistant_api import AssistantApiProbe
+from kf_oj.contracts.assistant_api import AssistantApiProbe, ModelProtocol
 from kf_oj.contracts.learning_model import (
     CHAT_MODEL_REQUEST_SECONDS,
     DEFAULT_MODEL_CONTEXT_BYTES,
@@ -36,7 +36,8 @@ from kf_oj.contracts.learning_model import (
     SourceExcerptReview,
 )
 from kf_oj.infra.model_context import fit_model_context, fit_tool_continuation
-from kf_oj.infra.model_endpoint import ModelEndpointBlocked, model_destination, responses_endpoint
+from kf_oj.infra.model_endpoint import ModelEndpointBlocked, model_destination, model_endpoint
+from kf_oj.infra.model_wire import ModelWire
 from kf_oj.infra.review_mcp import review_session
 
 _LOG = logging.getLogger(__name__)
@@ -81,7 +82,7 @@ def _add_usage(
 
 
 async def _json_response(
-    response: httpx.Response, *, max_bytes: int = _MAX_RESPONSE_JSON_BYTES
+    response: httpx.Response, wire: ModelWire, *, max_bytes: int = _MAX_RESPONSE_JSON_BYTES
 ) -> dict:
     response.raise_for_status()
     body = bytearray()
@@ -90,18 +91,20 @@ async def _json_response(
         if len(body) > max_bytes:
             raise ValueError("response too large")
     result = json.loads(body)
-    if not isinstance(result, dict) or result.get("object") != "response":
-        raise ValueError("invalid Responses envelope")
-    return result
+    if not isinstance(result, dict):
+        raise ValueError("invalid model envelope")
+    return wire.decode(result)
 
 
-async def probe_responses(
+async def probe_model(
     endpoint: str,
     model: str,
     credential: SecretStr | None,
     temperature: float | None,
     timeout_seconds: int,
     trusted_endpoint: str | None,
+    *,
+    protocol: ModelProtocol = "openai_responses",
 ) -> AssistantApiProbe:
     start = monotonic()
     status = "connected"
@@ -116,18 +119,26 @@ async def probe_responses(
             ) as client,
         ):
             url, headers, extensions = await model_destination(endpoint, trusted_endpoint)
-            if credential:
-                headers["Authorization"] = f"Bearer {credential.get_secret_value()}"
+            wire = ModelWire(protocol, endpoint)
+            headers.update(wire.headers(credential))
             async with client.stream(
                 "POST",
                 url,
                 headers=headers,
                 extensions=extensions,
-                json=request,
+                json=wire.encode(request),
             ) as response:
-                result = await _json_response(response, max_bytes=64 * 1024)
+                result = await _json_response(response, wire, max_bytes=64 * 1024)
             if result.get("status") not in {"completed", "incomplete"} or not isinstance(
                 result.get("output"), list
+            ):
+                status = "invalid_response"
+            elif protocol != "openai_responses" and (
+                any(item["type"] == "function_call" for item in result["output"])
+                or (
+                    result["status"] == "completed"
+                    and not any(item["type"] == "message" for item in result["output"])
+                )
             ):
                 status = "invalid_response"
     except ModelEndpointBlocked:
@@ -138,13 +149,16 @@ async def probe_responses(
         status = "rejected"
     except (OSError, httpx.HTTPError):
         status = "unreachable"
-    except (RecursionError, TypeError, ValueError):
+    except (KeyError, RecursionError, TypeError, ValueError):
         status = "invalid_response"
     return AssistantApiProbe(status=status, elapsed_ms=round((monotonic() - start) * 1000))
 
 
 async def _read_review_tools(
-    output: list[dict], resources: Mapping[ReviewResourceName, Callable[[], Awaitable[str]]]
+    output: list[dict],
+    resources: Mapping[ReviewResourceName, Callable[[], Awaitable[str]]],
+    *,
+    allow_preamble: bool = False,
 ) -> tuple[list[dict], tuple[ReviewResourceName, ...]]:
     calls = []
     issued = set()
@@ -166,7 +180,11 @@ async def _read_review_tools(
         issued.add(call_id)
     if not calls:
         return [], ()
-    if any(item["type"] not in {"function_call", "reasoning"} or "role" in item for item in output):
+    if any(
+        (item["type"] not in {"function_call", "reasoning"} or "role" in item)
+        and not (allow_preamble and item["type"] == "message" and item.get("role") == "assistant")
+        for item in output
+    ):
         raise ValueError("invalid review tool response")
     if len(calls) > len(resources) or len({name for name, _ in calls}) != len(calls):
         raise ValueError("too many review tool calls")
@@ -254,6 +272,7 @@ def _reasoning_text(items: list[dict], streamed: str) -> str:
 
 async def _streamed_response(
     response: httpx.Response,
+    wire: ModelWire,
     on_output: ModelOutput,
     *,
     earlier_reasoning: str = "",
@@ -263,7 +282,7 @@ async def _streamed_response(
     parts: dict[str, list[str]] = {channel: [] for channel, _ in _STREAM_CHANNELS.values()}
     published = dict.fromkeys(parts, 0.0)
     item_types: dict[str, str] = {}
-    async for event in _response_events(response):
+    async for event in wire.stream_events(_response_events(response)):
         kind = event.get("type")
         if (source := _STREAM_CHANNELS.get(kind)) is not None:
             channel, expected_item = source
@@ -273,6 +292,9 @@ async def _streamed_response(
             if not isinstance(delta, str) or "\x00" in delta:
                 raise ValueError("invalid Responses text delta")
             if not delta:
+                continue
+            if channel == "answer" and allow_tools and wire.protocol != "openai_responses":
+                # New protocols can send an assistant preamble before announcing a tool call.
                 continue
             delta.encode("utf-8")
             parts[channel].append(delta)
@@ -320,6 +342,7 @@ class ResponsesLearningHint:
         model: str,
         credential: SecretStr | None,
         *,
+        protocol: ModelProtocol = "openai_responses",
         reasoning_effort: str | None = None,
         chat_reasoning_effort: str | None = None,
         review_mcp: bool = False,
@@ -334,7 +357,8 @@ class ResponsesLearningHint:
     ) -> None:
         if not MIN_MODEL_CONTEXT_BYTES <= context_bytes <= MAX_MODEL_CONTEXT_BYTES:
             raise ValueError("invalid model context budget")
-        self._endpoint = responses_endpoint(base_url, custom=custom_endpoint)
+        self._endpoint = model_endpoint(base_url, protocol, custom=custom_endpoint)
+        self._wire = ModelWire(protocol, self._endpoint)
         self._guarded_endpoint = guarded_endpoint
         self._trusted_endpoint = trusted_endpoint
         self._temperature = temperature
@@ -404,6 +428,33 @@ class ResponsesLearningHint:
         return await self._hint(
             content, on_output, resources=resources, continue_request=continue_request
         )
+
+    async def _send(
+        self,
+        client: httpx.AsyncClient,
+        url: str | httpx.URL,
+        headers: dict[str, str],
+        extensions: dict[str, str],
+        request: dict,
+        on_output: ModelOutput | None,
+        *,
+        earlier_reasoning: str = "",
+        allow_tools: bool = False,
+    ) -> tuple[dict, str]:
+        async with client.stream(
+            "POST", url, json=self._wire.encode(request), headers=headers, extensions=extensions
+        ) as response:
+            if on_output is not None and response.headers.get(
+                "content-type", ""
+            ).lower().startswith("text/event-stream"):
+                return await _streamed_response(
+                    response,
+                    self._wire,
+                    on_output,
+                    earlier_reasoning=earlier_reasoning,
+                    allow_tools=allow_tools,
+                )
+            return await _json_response(response, self._wire), ""
 
     async def _hint(
         self,
@@ -578,13 +629,9 @@ class ResponsesLearningHint:
             effort = self._chat_reasoning_effort if open_chat else self._guided_reasoning_effort
         elif typed_review:
             effort = self._review_reasoning_effort
-        if effort is not None:
+        if effort is not None and self._wire.protocol == "openai_responses":
             request["reasoning"] = {"effort": effort}
-        headers = (
-            {"Authorization": f"Bearer {self._credential.get_secret_value()}"}
-            if self._credential
-            else {}
-        )
+        headers = self._wire.headers(self._credential)
         start = monotonic()
         usage = None
         reasoning_preview = earlier_reasoning = ""
@@ -623,22 +670,24 @@ class ResponsesLearningHint:
                         for tool in available.tools
                     ]
                     request["tool_choice"] = "auto"
-                fit_model_context(request, self._context_bytes, chat=chat)
-                async with client.stream(
-                    "POST", url, json=request, headers=headers, extensions=extensions
-                ) as response:
-                    if on_output is not None and response.headers.get(
-                        "content-type", ""
-                    ).lower().startswith("text/event-stream"):
-                        result, reasoning_preview = await _streamed_response(
-                            response, on_output, allow_tools=bool(resources)
-                        )
-                    else:
-                        result = await _json_response(response)
+                fit_model_context(request, self._context_bytes, chat=chat, encode=self._wire.encode)
+                result, reasoning_preview = await self._send(
+                    client,
+                    url,
+                    headers,
+                    extensions,
+                    request,
+                    on_output,
+                    allow_tools=bool(resources),
+                )
                 if resources and result.get("status") == "completed":
                     initial_usage = _token_usage(result) if self._record_usage else None
                     usage = initial_usage
-                    results, used_resources = await _read_review_tools(result["output"], resources)
+                    results, used_resources = await _read_review_tools(
+                        result["output"],
+                        resources,
+                        allow_preamble=self._wire.protocol != "openai_responses",
+                    )
                     if results:
                         earlier_reasoning = _reasoning_text(result["output"], reasoning_preview)
                         reasoning_preview = ""
@@ -649,6 +698,7 @@ class ResponsesLearningHint:
                             self._context_bytes,
                             chat=chat,
                             usage=initial_usage,
+                            encode=self._wire.encode,
                         )
                         if continue_request is None or not await continue_request(used_resources):
                             raise ModelHintUnavailable(
@@ -656,17 +706,15 @@ class ResponsesLearningHint:
                                 code="model_budget_exhausted",
                                 usage=initial_usage,
                             )
-                        async with client.stream(
-                            "POST", url, json=request, headers=headers, extensions=extensions
-                        ) as response:
-                            if on_output is not None and response.headers.get(
-                                "content-type", ""
-                            ).lower().startswith("text/event-stream"):
-                                result, reasoning_preview = await _streamed_response(
-                                    response, on_output, earlier_reasoning=earlier_reasoning
-                                )
-                            else:
-                                result = await _json_response(response)
+                        result, reasoning_preview = await self._send(
+                            client,
+                            url,
+                            headers,
+                            extensions,
+                            request,
+                            on_output,
+                            earlier_reasoning=earlier_reasoning,
+                        )
                         if any(item["type"] == "function_call" for item in result["output"]):
                             raise ValueError("review provider proposed another tool round")
                         if self._record_usage:
@@ -685,7 +733,7 @@ class ResponsesLearningHint:
                     raise
             if at_output_limit:
                 raise ModelHintUnavailable(
-                    "Responses output reached its token limit",
+                    "Model output reached its token limit",
                     code="model_output_limit",
                     usage=usage,
                 )
@@ -745,23 +793,21 @@ class ResponsesLearningHint:
             )
         except httpx.HTTPStatusError as error:
             status = error.response.status_code
-            _LOG.warning("Responses provider returned HTTP %d", status)
+            _LOG.warning("Model provider returned HTTP %d for %s", status, self._wire.protocol)
             raise ModelHintUnavailable(
-                "Responses provider rejected the request",
+                "Model provider rejected the request",
                 code="model_rate_limited" if status == 429 else "model_provider_rejected",
                 usage=usage,
             ) from None
         except (TimeoutError, httpx.TimeoutException):
             raise ModelHintUnavailable(
-                "Responses request timed out", code="model_timeout", usage=usage
+                "Model request timed out", code="model_timeout", usage=usage
             ) from None
         except (httpx.HTTPError, OSError):
+            raise ModelHintUnavailable("Model endpoint could not be reached", usage=usage) from None
+        except (KeyError, RecursionError, TypeError, ValueError):
             raise ModelHintUnavailable(
-                "Responses endpoint could not be reached", usage=usage
-            ) from None
-        except (KeyError, TypeError, ValueError):
-            raise ModelHintUnavailable(
-                "Responses endpoint returned an invalid hint",
+                "Model endpoint returned an invalid hint",
                 code="model_invalid_response",
                 usage=usage,
             ) from None

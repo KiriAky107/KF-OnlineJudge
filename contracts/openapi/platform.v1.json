@@ -112,8 +112,11 @@
             "title": "Api Key Hint"
           },
           "api_type": {
-            "default": "openai_compatible",
+            "default": "openai_responses",
             "enum": [
+              "openai_chat",
+              "openai_responses",
+              "anthropic_messages",
               "openai_compatible",
               "custom"
             ],
@@ -11938,8 +11941,11 @@
             "title": "Api Key"
           },
           "api_type": {
-            "default": "openai_compatible",
+            "default": "openai_responses",
             "enum": [
+              "openai_chat",
+              "openai_responses",
+              "anthropic_messages",
               "openai_compatible",
               "custom"
             ],

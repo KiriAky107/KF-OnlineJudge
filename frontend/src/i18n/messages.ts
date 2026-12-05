@@ -93,6 +93,15 @@ export const enUS = {
   保存设置: 'Save settings',
   '站点设置已保存。': 'Site settings saved.',
   模型服务: 'Model service',
+  常用服务预设: 'Provider presets',
+  DeepSeek: 'DeepSeek',
+  'OpenAI Chat': 'OpenAI Chat',
+  'OpenAI Responses': 'OpenAI Responses',
+  'Anthropic Claude': 'Anthropic Claude',
+  '通义千问 DashScope': 'Alibaba Cloud DashScope',
+  '智谱 GLM': 'Zhipu GLM',
+  '月之暗面 Kimi': 'Moonshot Kimi',
+  '硅基流动 SiliconFlow': 'SiliconFlow',
   启用学习助手模型: 'Enable the learning assistant model',
   '尚未保存后台配置，学习助手使用部署环境中的模型设置。':
     'The learning assistant uses deployment settings until you save a configuration here.',
@@ -100,7 +109,7 @@ export const enUS = {
   '自定义 Responses 地址': 'Custom Responses endpoint',
   'API Base URL': 'API Base URL',
   '填写完整的 Responses 兼容接口地址。': 'Enter the full Responses-compatible endpoint URL.',
-  '请求会发送到此地址下的 /responses。': 'Requests go to /responses under this base URL.',
+  '请求会发送到此地址下的 {0}。': 'Requests go to {0} under this base URL.',
   模型名称: 'Model name',
   'API Key': 'API key',
   '已保存密钥，留空保留。': 'A key is saved. Leave blank to keep it.',
@@ -119,8 +128,8 @@ export const enUS = {
   无法连接模型服务: 'Could not reach the model service',
   '模型服务拒绝了请求，请核对地址、密钥和模型名称':
     'The model service rejected the request. Check the endpoint, key, and model name.',
-  '模型服务未返回有效的 Responses API 响应':
-    'The model service returned an invalid Responses API response',
+  '模型服务返回了无效响应，请核对接口类型':
+    'The model service returned an invalid response. Check the API type.',
   '更改接口地址或类型时，请更换或清除已保存的 API Key。':
     'Replace or clear the saved API key when changing the endpoint or API type.',
   '学习助手 API 配置已保存。': 'Learning assistant API settings saved.',

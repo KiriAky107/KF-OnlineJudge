@@ -3424,10 +3424,10 @@ export interface components {
             api_key_hint: string | null;
             /**
              * Api Type
-             * @default openai_compatible
+             * @default openai_responses
              * @enum {string}
              */
-            api_type: "openai_compatible" | "custom";
+            api_type: "openai_chat" | "openai_responses" | "anthropic_messages" | "openai_compatible" | "custom";
             /**
              * Base Url
              * @default
@@ -7808,10 +7808,10 @@ export interface components {
             api_key?: string | null;
             /**
              * Api Type
-             * @default openai_compatible
+             * @default openai_responses
              * @enum {string}
              */
-            api_type: "openai_compatible" | "custom";
+            api_type: "openai_chat" | "openai_responses" | "anthropic_messages" | "openai_compatible" | "custom";
             /**
              * Base Url
              * @default

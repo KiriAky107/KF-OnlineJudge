@@ -7,13 +7,24 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from kf_oj.contracts.assistant_api import ModelProtocol
+
 
 class ModelEndpointBlocked(ValueError):
     pass
 
 
-def responses_endpoint(base_url: str, *, custom: bool = False) -> str:
-    return base_url if custom else f"{base_url.rstrip('/')}/responses"
+_PATHS: dict[ModelProtocol, str] = {
+    "openai_chat": "/chat/completions",
+    "openai_responses": "/responses",
+    "anthropic_messages": "/messages",
+}
+
+
+def model_endpoint(
+    base_url: str, protocol: ModelProtocol = "openai_responses", *, custom: bool = False
+) -> str:
+    return base_url if custom else base_url.rstrip("/") + _PATHS[protocol]
 
 
 def validate_endpoint(endpoint: str, trusted_endpoint: str | None) -> None:

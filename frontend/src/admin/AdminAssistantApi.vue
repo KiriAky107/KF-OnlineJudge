@@ -8,8 +8,47 @@ import { useFeedback } from '../i18n/feedback'
 
 type Settings = components['schemas']['AdminAssistantApi']
 type Probe = components['schemas']['AssistantApiProbe']
+type ApiType = Settings['api_type']
+const paths = {
+  openai_chat: '/chat/completions',
+  openai_responses: '/responses',
+  openai_compatible: '/responses',
+  anthropic_messages: '/messages',
+} as const satisfies Record<Exclude<ApiType, 'custom'>, string>
+const presets = [
+  ['DeepSeek', 'openai_chat', 'https://api.deepseek.com/v1', 'deepseek-chat'],
+  ['OpenAI Chat', 'openai_chat', 'https://api.openai.com/v1', 'gpt-4o-mini'],
+  ['OpenAI Responses', 'openai_responses', 'https://api.openai.com/v1', 'gpt-4.1-mini'],
+  [
+    'Anthropic Claude',
+    'anthropic_messages',
+    'https://api.anthropic.com/v1',
+    'claude-3-7-sonnet-latest',
+  ],
+  [
+    '通义千问 DashScope',
+    'openai_chat',
+    'https://dashscope.aliyuncs.com/compatible-mode/v1',
+    'qwen-plus',
+  ],
+  ['智谱 GLM', 'openai_chat', 'https://open.bigmodel.cn/api/paas/v4', 'glm-4-plus'],
+  ['月之暗面 Kimi', 'openai_chat', 'https://api.moonshot.cn/v1', 'moonshot-v1-8k'],
+  [
+    '硅基流动 SiliconFlow',
+    'openai_chat',
+    'https://api.siliconflow.cn/v1',
+    'deepseek-ai/DeepSeek-V3',
+  ],
+] as const satisfies readonly (readonly [string, ApiType, string, string])[]
 const endpoint = '/api/v1/admin/settings/assistant-api'
 const draft = ref<Settings>()
+const apiType = computed({
+  get: () =>
+    draft.value?.api_type === 'openai_compatible' ? 'openai_responses' : draft.value?.api_type,
+  set: (value: ApiType) => {
+    if (draft.value) draft.value.api_type = value
+  },
+})
 const apiKey = ref('')
 const clearKey = ref(false)
 const canProbe = ref(false)
@@ -28,8 +67,12 @@ const probeLabel = computed(() => ({
   timeout: t('模型连接超时'),
   unreachable: t('无法连接模型服务'),
   rejected: t('模型服务拒绝了请求，请核对地址、密钥和模型名称'),
-  invalid_response: t('模型服务未返回有效的 Responses API 响应'),
+  invalid_response: t('模型服务返回了无效响应，请核对接口类型'),
 }))
+
+function applyPreset(settings: Settings, [, api_type, base_url, model]: (typeof presets)[number]) {
+  Object.assign(settings, { api_type, base_url, model })
+}
 
 function accept(settings: Settings) {
   draft.value = settings
@@ -108,6 +151,23 @@ onBeforeUnmount(() => controller.abort())
 <template>
   <form v-if="draft" class="admin-real-panel" @submit.prevent="save(draft)">
     <h2>{{ t('模型服务') }}</h2>
+    <div class="model-presets">
+      <h3 id="model-presets-label">{{ t('常用服务预设') }}</h3>
+      <div class="admin-actions" role="group" aria-labelledby="model-presets-label">
+        <button
+          v-for="preset in presets"
+          :key="preset[0]"
+          type="button"
+          :aria-pressed="
+            apiType === preset[1] && draft.base_url === preset[2] && draft.model === preset[3]
+          "
+          :disabled="blocked"
+          @click="applyPreset(draft, preset)"
+        >
+          {{ t(preset[0]) }}
+        </button>
+      </div>
+    </div>
     <label class="admin-actions">
       <input v-model="draft.enabled" type="checkbox" :disabled="blocked" />
       {{ t('启用学习助手模型') }}
@@ -118,8 +178,10 @@ onBeforeUnmount(() => controller.abort())
     <div class="model-fields">
       <label>
         {{ t('接口类型') }}
-        <select v-model="draft.api_type" :disabled="blocked">
-          <option value="openai_compatible">OpenAI Responses</option>
+        <select v-model="apiType" :disabled="blocked">
+          <option value="openai_chat">OpenAI Chat Completions</option>
+          <option value="openai_responses">OpenAI Responses</option>
+          <option value="anthropic_messages">Anthropic Messages</option>
           <option value="custom">{{ t('自定义 Responses 地址') }}</option>
         </select>
       </label>
@@ -141,7 +203,7 @@ onBeforeUnmount(() => controller.abort())
         <small>{{
           draft.api_type === 'custom'
             ? t('填写完整的 Responses 兼容接口地址。')
-            : t('请求会发送到此地址下的 /responses。')
+            : t('请求会发送到此地址下的 {0}。', paths[draft.api_type])
         }}</small>
       </label>
       <label>
@@ -178,7 +240,7 @@ onBeforeUnmount(() => controller.abort())
           v-model.number="draft.temperature"
           type="number"
           min="0"
-          max="2"
+          :max="apiType === 'anthropic_messages' ? 1 : 2"
           step="any"
           :placeholder="t('使用模型默认值')"
           :disabled="blocked"
@@ -228,6 +290,18 @@ onBeforeUnmount(() => controller.abort())
 </template>
 
 <style scoped>
+.model-presets {
+  display: grid;
+  gap: 10px;
+}
+.model-presets button {
+  border-radius: 999px;
+}
+.model-presets button[aria-pressed='true'] {
+  border-color: var(--el-color-primary);
+  color: var(--el-color-primary);
+  background: var(--el-color-primary-light-9);
+}
 .model-fields,
 .model-limits {
   display: grid;

@@ -1,6 +1,7 @@
-"""Fit a Responses request into its byte budget without another model call."""
+"""Fit a learning model request into its byte budget without another model call."""
 
 import json
+from collections.abc import Callable
 
 from kf_oj.contracts.learning_model import ModelHintUnavailable, ModelTokenUsage
 
@@ -9,10 +10,6 @@ _GAP = "\n[中间内容已压缩]\n"
 
 def _json(value: object) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
-
-
-def _fits(request: dict, budget: int) -> bool:
-    return len(_json(request).encode("utf-8")) <= budget
 
 
 def _clip(value: str, limit: int) -> str:
@@ -27,7 +24,7 @@ def _clip(value: str, limit: int) -> str:
     return data[:head].decode("utf-8", "ignore") + _GAP + data[-tail:].decode("utf-8", "ignore")
 
 
-def _compact_chat(request: dict, budget: int) -> bool:
+def _compact_chat(request: dict, fits: Callable[[], bool]) -> bool:
     if isinstance(request["input"], list):
         message, field = request["input"][0], "content"
     else:
@@ -38,7 +35,7 @@ def _compact_chat(request: dict, budget: int) -> bool:
 
     def fit() -> bool:
         message[field] = _json(context)
-        return _fits(request, budget)
+        return fits()
 
     for turn in history[:-1]:
         turn["question"] = _clip(turn["question"], 350)
@@ -69,7 +66,7 @@ def _compact_chat(request: dict, budget: int) -> bool:
     return fit()
 
 
-def _compact_tool_outputs(request: dict, budget: int) -> bool:
+def _compact_tool_outputs(request: dict, fits: Callable[[], bool]) -> bool:
     for item in request["input"][1:]:
         if item.get("type") == "function_call_output":
             field = "output"
@@ -87,7 +84,7 @@ def _compact_tool_outputs(request: dict, budget: int) -> bool:
                 output["statement"] = _clip(statement, size)
                 output["statement_truncated"] = True
                 item[field] = _json(envelope)
-                if _fits(request, budget):
+                if fits():
                     return True
 
         practice = output.get("recent_practice")
@@ -97,19 +94,27 @@ def _compact_tool_outputs(request: dict, budget: int) -> bool:
         while practice:
             practice.pop()
             item[field] = _json(envelope)
-            if _fits(request, budget):
+            if fits():
                 return True
-    return _fits(request, budget)
+    return fits()
 
 
 def fit_model_context(
-    request: dict, budget: int, *, chat: bool = False, usage: ModelTokenUsage | None = None
+    request: dict,
+    budget: int,
+    *,
+    chat: bool = False,
+    usage: ModelTokenUsage | None = None,
+    encode: Callable[[dict], dict] = dict,
 ) -> None:
-    if _fits(request, budget):
+    def fits() -> bool:
+        return len(_json(encode(request)).encode("utf-8")) <= budget
+
+    if fits():
         return
-    if chat and _compact_chat(request, budget):
+    if chat and _compact_chat(request, fits):
         return
-    if isinstance(request["input"], list) and _compact_tool_outputs(request, budget):
+    if isinstance(request["input"], list) and _compact_tool_outputs(request, fits):
         return
     raise ModelHintUnavailable(
         "model context exceeded its budget", code="model_context_limit", usage=usage
@@ -124,6 +129,7 @@ def fit_tool_continuation(
     *,
     chat: bool,
     usage: ModelTokenUsage | None,
+    encode: Callable[[dict], dict] = dict,
 ) -> dict:
     user = {"role": "user", "content": request["input"]}
     continuation = {
@@ -132,7 +138,7 @@ def fit_tool_continuation(
         "tool_choice": "none",
     }
     try:
-        fit_model_context(continuation, budget, chat=chat, usage=usage)
+        fit_model_context(continuation, budget, chat=chat, usage=usage, encode=encode)
     except ModelHintUnavailable:
         if not any(item["type"] == "reasoning" for item in first_output):
             raise
@@ -164,5 +170,5 @@ def fit_tool_continuation(
         }
         continuation.pop("tools")
         continuation.pop("tool_choice")
-        fit_model_context(continuation, budget, chat=chat, usage=usage)
+        fit_model_context(continuation, budget, chat=chat, usage=usage, encode=encode)
     return continuation

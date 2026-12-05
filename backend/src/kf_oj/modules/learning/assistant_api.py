@@ -8,8 +8,8 @@ from kf_oj.contracts.assistant_api import (
 )
 from kf_oj.core.secret_cipher import SecretCipher, SecretCipherUnavailable
 from kf_oj.core.settings import Settings
-from kf_oj.infra.model_endpoint import responses_endpoint, validate_endpoint
-from kf_oj.infra.responses_model import ResponsesLearningHint, probe_responses
+from kf_oj.infra.model_endpoint import model_endpoint, validate_endpoint
+from kf_oj.infra.responses_model import ResponsesLearningHint, probe_model
 from kf_oj.modules.identity.public import AdministrationPort, Principal
 from kf_oj.modules.learning.assistant_api_models import AssistantApiRow
 
@@ -24,14 +24,14 @@ class AssistantApi:
         self.settings = settings
         self.cipher = SecretCipher(settings.learning_model_encryption_key)
         self.trusted_endpoint = (
-            responses_endpoint(settings.learning_model_base_url)
+            model_endpoint(settings.learning_model_base_url)
             if settings.learning_model_base_url
             else None
         )
 
     @staticmethod
     def _endpoint(config: AssistantApiSettings) -> str:
-        return responses_endpoint(config.base_url, custom=config.api_type == "custom")
+        return model_endpoint(config.base_url, config.protocol, custom=config.api_type == "custom")
 
     @staticmethod
     def _view(row: AssistantApiRow) -> AdminAssistantApi:
@@ -69,10 +69,14 @@ class AssistantApi:
                     row.api_key_ciphertext = None
                 elif body.api_key is not None:
                     row.api_key_ciphertext = self.cipher.encrypt(body.api_key)
-                elif row.api_key_ciphertext is not None and (
-                    (body.base_url, body.api_type) != (row.base_url, row.api_type)
-                ):
-                    raise AssistantKeyReplacementRequired
+                elif row.api_key_ciphertext is not None:
+                    saved = self._view(row)
+                    if (
+                        body.base_url != saved.base_url
+                        or body.protocol != saved.protocol
+                        or self._endpoint(body) != self._endpoint(saved)
+                    ):
+                        raise AssistantKeyReplacementRequired
                 for name, value in body.model_dump(exclude={"api_key", "clear_api_key"}).items():
                     setattr(row, name, value)
             return self._view(row)
@@ -87,13 +91,14 @@ class AssistantApi:
             if not (config.base_url and config.model):
                 return AssistantApiProbe(status="unconfigured", elapsed_ms=0)
             credential = self._credential(row)
-        return await probe_responses(
+        return await probe_model(
             self._endpoint(config),
             config.model,
             credential,
             config.temperature,
             config.timeout_seconds,
             self.trusted_endpoint,
+            protocol=config.protocol,
         )
 
     async def runtime_model(self) -> ResponsesLearningHint | None:
@@ -114,6 +119,7 @@ class AssistantApi:
                     config.base_url,
                     config.model,
                     credential,
+                    protocol=config.protocol,
                     temperature=config.temperature,
                     max_tokens=config.max_tokens,
                     timeout_seconds=config.timeout_seconds,
