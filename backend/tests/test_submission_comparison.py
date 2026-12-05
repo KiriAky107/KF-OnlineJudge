@@ -47,13 +47,14 @@ def test_compare_requires_two_owned_submissions_before_source_reads(kind):
     )
     fixture = Path(__file__).parents[2] / "tests/fixtures/contracts/judge-result.valid.json"
 
-    def finished(verdict):
+    def finished(verdict, problem_version_id):
         evaluation_id = uuid4()
         report = json.loads(fixture.read_text())
         report["binding"]["evaluation_id"] = str(evaluation_id)
         report["verdict"] = report["cases"][-1]["verdict"] = verdict
         return SimpleNamespace(
             id=evaluation_id,
+            problem_version_id=problem_version_id,
             state="finished",
             updated_at=now,
             attempts_count=1,
@@ -63,8 +64,8 @@ def test_compare_requires_two_owned_submissions_before_source_reads(kind):
         )
 
     rows = {
-        left.id: (left, finished("wrong_answer"), False),
-        right.id: (right, finished("accepted"), False),
+        left.id: (left, finished("wrong_answer", left.problem_version_id), False),
+        right.id: (right, finished("accepted", right.problem_version_id), False),
     }
 
     async def execute(query):

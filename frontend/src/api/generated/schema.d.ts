@@ -1074,6 +1074,93 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/submissions/rejudge-jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Rejudge Jobs */
+        get: operations["list_rejudge_jobs_api_v1_admin_submissions_rejudge_jobs_get"];
+        put?: never;
+        /** Create Rejudge Job */
+        post: operations["create_rejudge_job_api_v1_admin_submissions_rejudge_jobs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/submissions/rejudge-jobs/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview Rejudge */
+        post: operations["preview_rejudge_api_v1_admin_submissions_rejudge_jobs_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/submissions/rejudge-jobs/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Rejudge Job */
+        get: operations["rejudge_job_api_v1_admin_submissions_rejudge_jobs__job_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/submissions/rejudge-jobs/{job_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel Rejudge Job */
+        post: operations["cancel_rejudge_job_api_v1_admin_submissions_rejudge_jobs__job_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/submissions/rejudge-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Rejudge Settings */
+        get: operations["rejudge_settings_api_v1_admin_submissions_rejudge_settings_get"];
+        /** Set Rejudge Settings */
+        put: operations["set_rejudge_settings_api_v1_admin_submissions_rejudge_settings_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/submissions/{submission_id}/rejudge": {
         parameters: {
             query?: never;
@@ -5070,6 +5157,22 @@ export interface components {
              */
             schema_version: 1;
         };
+        /** CreateRejudgeJob */
+        CreateRejudgeJob: {
+            /** Expected Total */
+            expected_total: number;
+            filters: components["schemas"]["RejudgeFilters"];
+            /**
+             * Operation Id
+             * Format: uuid
+             */
+            operation_id: string;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+        };
         /** CreateSelfTest */
         CreateSelfTest: {
             /** Contest Key */
@@ -6435,6 +6538,8 @@ export interface components {
             problem: components["schemas"]["MaintainedProblem"];
             /** Published Version Id */
             published_version_id?: string | null;
+            /** Rejudge Job Id */
+            rejudge_job_id?: string | null;
             /**
              * Schema Version
              * @default 1
@@ -7708,6 +7813,11 @@ export interface components {
              * Format: uuid
              */
             operation_id: string;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
         };
         /** RankedTeam */
         RankedTeam: {
@@ -7853,6 +7963,104 @@ export interface components {
             /** Enabled */
             enabled: boolean;
         };
+        /** RejudgeFilters */
+        RejudgeFilters: {
+            /** Contest Id */
+            contest_id?: string | null;
+            /** Problem Id */
+            problem_id?: string | null;
+            /**
+             * Submission Ids
+             * @default []
+             */
+            submission_ids: string[];
+            /** Submitted Before */
+            submitted_before?: string | null;
+            /** Submitted From */
+            submitted_from?: string | null;
+            /**
+             * Verdicts
+             * @default []
+             */
+            verdicts: components["schemas"]["Verdict"][];
+        };
+        /** RejudgeJobPage */
+        RejudgeJobPage: {
+            /** Items */
+            items: components["schemas"]["RejudgeJobView"][];
+            /** Next Before */
+            next_before: string | null;
+        };
+        /** RejudgeJobView */
+        RejudgeJobView: {
+            /** Completed Count */
+            completed_count: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Created By */
+            created_by: string | null;
+            /** Enqueued Count */
+            enqueued_count: number;
+            filters: components["schemas"]["RejudgeFilters"];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Operator */
+            operator: string | null;
+            /** Reason */
+            reason: string;
+            /** Scope */
+            scope: ("none" | "all" | "accepted_only" | "non_accepted_only") | null;
+            /** Skipped Count */
+            skipped_count: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "completed" | "cancelled";
+            /** Target Version Id */
+            target_version_id: string | null;
+            /** Total Count */
+            total_count: number;
+            /**
+             * Trigger
+             * @enum {string}
+             */
+            trigger: "manual_single" | "manual_batch" | "auto_problem_version" | "auto_system_error";
+        };
+        /** RejudgePreview */
+        RejudgePreview: {
+            /** Samples */
+            samples: components["schemas"]["RejudgeSample"][];
+            /** Total Count */
+            total_count: number;
+        };
+        /** RejudgeSample */
+        RejudgeSample: {
+            /** Contest Id */
+            contest_id: string | null;
+            /**
+             * Problem Id
+             * Format: uuid
+             */
+            problem_id: string;
+            /**
+             * Submission Id
+             * Format: uuid
+             */
+            submission_id: string;
+            /**
+             * Submitted At
+             * Format: date-time
+             */
+            submitted_at: string;
+            verdict: components["schemas"]["Verdict"] | null;
+        };
         /** ReviewComparison */
         ReviewComparison: {
             /**
@@ -7905,6 +8113,12 @@ export interface components {
         };
         /** ReviseProblem */
         ReviseProblem: {
+            /**
+             * Auto Rejudge Scope
+             * @default none
+             * @enum {string}
+             */
+            auto_rejudge_scope: "none" | "all" | "accepted_only" | "non_accepted_only";
             /**
              * Expected Active Version Id
              * Format: uuid
@@ -8247,6 +8461,11 @@ export interface components {
              * @enum {string}
              */
             visibility: "public" | "hidden" | "contest_only";
+        };
+        /** SetSystemErrorRejudge */
+        SetSystemErrorRejudge: {
+            /** Enabled */
+            enabled: boolean;
         };
         /** SettleContest */
         SettleContest: {
@@ -8948,6 +9167,11 @@ export interface components {
             /** Is Current */
             is_current: boolean;
             /**
+             * Problem Version Id
+             * Format: uuid
+             */
+            problem_version_id: string;
+            /**
              * State
              * @enum {string}
              */
@@ -9142,6 +9366,15 @@ export interface components {
             confirmed_public: boolean;
             /** Revision */
             revision: number;
+        };
+        /** SystemErrorRejudgeSettings */
+        SystemErrorRejudgeSettings: {
+            /** Enabled */
+            enabled: boolean;
+            /** Updated At */
+            updated_at: string | null;
+            /** Updated By */
+            updated_by: string | null;
         };
         /** TagStatistic */
         TagStatistic: {
@@ -12832,6 +13065,219 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_rejudge_jobs_api_v1_admin_submissions_rejudge_jobs_get: {
+        parameters: {
+            query?: {
+                before?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RejudgeJobPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_rejudge_job_api_v1_admin_submissions_rejudge_jobs_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateRejudgeJob"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RejudgeJobView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_rejudge_api_v1_admin_submissions_rejudge_jobs_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RejudgeFilters"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RejudgePreview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rejudge_job_api_v1_admin_submissions_rejudge_jobs__job_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RejudgeJobView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_rejudge_job_api_v1_admin_submissions_rejudge_jobs__job_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RejudgeJobView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rejudge_settings_api_v1_admin_submissions_rejudge_settings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SystemErrorRejudgeSettings"];
+                };
+            };
+        };
+    };
+    set_rejudge_settings_api_v1_admin_submissions_rejudge_settings_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetSystemErrorRejudge"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SystemErrorRejudgeSettings"];
+                };
             };
             /** @description Validation Error */
             422: {

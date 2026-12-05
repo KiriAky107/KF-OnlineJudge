@@ -55,6 +55,7 @@ from kf_oj.modules.problems.publication import (
 )
 from kf_oj.modules.problems.service import ProblemService
 from kf_oj.modules.problems.test_files import encode, prepare_test_cases
+from kf_oj.modules.submissions.public import queue_problem_version_rejudge
 
 
 def project_problem(problem, version):
@@ -331,7 +332,17 @@ class ProblemMaintenance:
         return digest, None
 
     async def _record(
-        self, session, principal, request, action, digest, problem, version, published=None
+        self,
+        session,
+        principal,
+        request,
+        action,
+        digest,
+        problem,
+        version,
+        published=None,
+        *,
+        rejudge_job_id=None,
     ):
         receipt = MaintenanceReceipt(
             operation_id=request.operation_id,
@@ -339,6 +350,7 @@ class ProblemMaintenance:
             completed_at=await session.scalar(select(func.clock_timestamp())),
             problem=project_problem(problem, version),
             published_version_id=published,
+            rejudge_job_id=rejudge_job_id,
         )
         session.add(
             ProblemMaintenanceOperation(
@@ -491,6 +503,8 @@ class ProblemMaintenance:
         if self.artifacts is None or self.policy is None or self._publishing.locked():
             raise ImportUnavailable("publication unavailable")
         async with self._publishing, self.transaction(principal) as session:
+            if request.auto_rejudge_scope != "none" and not principal.is_administrator:
+                raise MaintenanceDenied("administrator required for automatic rejudge")
             digest, replay = await self._replay(session, principal, "publish", request, problem_id)
             if replay:
                 return replay
@@ -556,8 +570,25 @@ class ProblemMaintenance:
             )
             await persist_published_version(session, problem, version, cases, names)
             await save_version_metadata(session, version.id, request.metadata, metadata)
+            job_id = None
+            if request.auto_rejudge_scope != "none":
+                job_id = await queue_problem_version_rejudge(
+                    session,
+                    principal.account_id,
+                    problem.id,
+                    version.id,
+                    request.auto_rejudge_scope,
+                )
             return await self._record(
-                session, principal, request, "publish", digest, problem, version, version.id
+                session,
+                principal,
+                request,
+                "publish",
+                digest,
+                problem,
+                version,
+                version.id,
+                rejudge_job_id=job_id,
             )
 
     async def availability(self, principal, problem_id, request, *, enabled):

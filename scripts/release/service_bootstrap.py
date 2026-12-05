@@ -37,7 +37,7 @@ PYTHON_MODULES = {
         "--backlog",
         "64",
     ],
-    "outbox": ["kf_oj.infra.messaging.publisher"],
+    "outbox": ["kf_oj.workers.outbox"],
     "problem-import": ["kf_oj.workers.problem_import"],
 }
 COMMON_ENVIRONMENT = {
@@ -57,7 +57,7 @@ ROLE_ENVIRONMENT = {
         "KF_OJ_COORDINATOR_URL",
         "KF_OJ_COORDINATOR_TOKEN",
     },
-    "outbox": COMMON_ENVIRONMENT | {"KF_OJ_AMQP_URL"},
+    "outbox": COMMON_ENVIRONMENT | {"KF_OJ_AMQP_URL", "KF_OJ_JUDGE_ADMISSION"},
     "problem-import": COMMON_ENVIRONMENT | {"KF_OJ_IMPORT_WORKER_CGROUP", "KF_OJ_JUDGE_ADMISSION"},
 }
 

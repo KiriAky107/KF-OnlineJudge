@@ -292,6 +292,7 @@ def compose(
                 **common,
                 "KF_OJ_DATABASE_URL": backend_url("api"),
                 "KF_OJ_AMQP_URL": endpoints["amqp"]["outbox"],
+                "KF_OJ_JUDGE_ADMISSION": canonical(admission).decode().strip(),
             }
         ),
         "import.env": environmental(

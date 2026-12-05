@@ -390,6 +390,13 @@ class ContestAttempt:
     team_id: UUID | None = None
 
 
+async def queue_problem_version_rejudge(session, actor, problem_id, version_id, scope):
+    """Snapshot the affected submissions within the publishing transaction."""
+    from .rejudge import create_problem_version_rejudge
+
+    return await create_problem_version_rejudge(session, actor, problem_id, version_id, scope)
+
+
 async def contest_attempts(session, key, starts_at, ends_at, *, scoring, account_id=None):
     from .contest_queries import attempts
 

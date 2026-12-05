@@ -2,12 +2,22 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from sqlalchemy.exc import DBAPIError
 
-from kf_oj.api.admin_dependencies import administrator_writer
+from kf_oj.api.admin_dependencies import administrator_reader, administrator_writer
 from kf_oj.api.dependencies import contest_client_ip, current_principal, unsafe_principal
 from kf_oj.api.submission_errors import admission_http_error
 from kf_oj.contracts.judging import MAX_SOURCE_BYTES
 from kf_oj.contracts.judging_v2 import Language
+from kf_oj.contracts.rejudge import (
+    CreateRejudgeJob,
+    RejudgeFilters,
+    RejudgeJobPage,
+    RejudgeJobView,
+    RejudgePreview,
+    SetSystemErrorRejudge,
+    SystemErrorRejudgeSettings,
+)
 from kf_oj.contracts.submission_evidence import SubmissionSourceExcerpt
 from kf_oj.contracts.submission_performance import SubmissionPerformance
 from kf_oj.contracts.submissions import (
@@ -39,6 +49,95 @@ router = APIRouter(prefix="/submissions", tags=["submissions"])
 admin_router = APIRouter(prefix="/admin/submissions", tags=["submission-maintenance"])
 
 
+def rejudge_service(request):
+    service = getattr(request.app.state, "rejudge", None)
+    if service is None:
+        raise HTTPException(503, "rejudge service unavailable")
+    return service
+
+
+async def rejudge_operation(awaitable):
+    try:
+        return await awaitable
+    except AdministrationDenied:
+        raise HTTPException(403, "administrator required") from None
+    except RejudgeConflict as error:
+        raise HTTPException(409, str(error)) from None
+    except SubmissionBusy as error:
+        raise HTTPException(429, str(error)) from None
+    except AdmissionUnavailable as error:
+        raise admission_http_error(error) from None
+    except SubmissionUnavailable as error:
+        raise HTTPException(404, str(error)) from None
+    except (ArtifactError, DBAPIError):
+        raise HTTPException(503, "rejudge service unavailable") from None
+    except ValueError:
+        raise HTTPException(422, "submission outside admission policy") from None
+
+
+@admin_router.post("/rejudge-jobs/preview", response_model=RejudgePreview)
+async def preview_rejudge(
+    body: RejudgeFilters,
+    request: Request,
+    principal: Annotated[Principal, Depends(administrator_writer)],
+):
+    return await rejudge_operation(rejudge_service(request).preview(principal, body))
+
+
+@admin_router.post("/rejudge-jobs", response_model=RejudgeJobView, status_code=202)
+async def create_rejudge_job(
+    body: CreateRejudgeJob,
+    request: Request,
+    principal: Annotated[Principal, Depends(administrator_writer)],
+):
+    return await rejudge_operation(rejudge_service(request).create(principal, body))
+
+
+@admin_router.get("/rejudge-jobs", response_model=RejudgeJobPage)
+async def list_rejudge_jobs(
+    request: Request,
+    principal: Annotated[Principal, Depends(administrator_reader)],
+    before: UUID | None = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+):
+    return await rejudge_operation(rejudge_service(request).page(principal, before, limit))
+
+
+@admin_router.get("/rejudge-jobs/{job_id}", response_model=RejudgeJobView)
+async def rejudge_job(
+    job_id: UUID,
+    request: Request,
+    principal: Annotated[Principal, Depends(administrator_reader)],
+):
+    return await rejudge_operation(rejudge_service(request).detail(principal, job_id))
+
+
+@admin_router.post("/rejudge-jobs/{job_id}/cancel", response_model=RejudgeJobView)
+async def cancel_rejudge_job(
+    job_id: UUID,
+    request: Request,
+    principal: Annotated[Principal, Depends(administrator_writer)],
+):
+    return await rejudge_operation(rejudge_service(request).detail(principal, job_id, cancel=True))
+
+
+@admin_router.get("/rejudge-settings", response_model=SystemErrorRejudgeSettings)
+async def rejudge_settings(
+    request: Request,
+    principal: Annotated[Principal, Depends(administrator_reader)],
+):
+    return await rejudge_operation(rejudge_service(request).settings(principal))
+
+
+@admin_router.put("/rejudge-settings", response_model=SystemErrorRejudgeSettings)
+async def set_rejudge_settings(
+    body: SetSystemErrorRejudge,
+    request: Request,
+    principal: Annotated[Principal, Depends(administrator_writer)],
+):
+    return await rejudge_operation(rejudge_service(request).settings(principal, body.enabled))
+
+
 @admin_router.post("/{submission_id}/rejudge", status_code=202, response_model=SubmissionCreated)
 async def rejudge(
     submission_id: UUID,
@@ -48,25 +147,7 @@ async def rejudge(
 ):
     if request.headers.get("content-type", "").split(";", 1)[0] != "application/json":
         raise HTTPException(415, "JSON request required")
-    service = getattr(request.app.state, "submissions", None)
-    if service is None:
-        raise HTTPException(503, "submission service unavailable")
-    try:
-        return await service.rejudge(principal, submission_id, body.operation_id)
-    except AdministrationDenied:
-        raise HTTPException(403, "administrator required") from None
-    except RejudgeConflict as error:
-        raise HTTPException(409, str(error)) from None
-    except SubmissionBusy as error:
-        raise HTTPException(429, str(error)) from None
-    except AdmissionUnavailable as error:
-        raise admission_http_error(error) from None
-    except SubmissionUnavailable:
-        raise HTTPException(404, "submission unavailable") from None
-    except ArtifactError:
-        raise HTTPException(503, "stored source unavailable") from None
-    except ValueError:
-        raise HTTPException(422, "submission outside admission policy") from None
+    return await rejudge_operation(rejudge_service(request).single(principal, submission_id, body))
 
 
 @router.post(

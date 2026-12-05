@@ -15,6 +15,7 @@ from kf_oj.contracts.judging import (
     WireModel,
 )
 from kf_oj.contracts.judging_v2 import Language
+from kf_oj.contracts.rejudge import RejudgeReason
 
 EvaluationState = Literal[
     "queued", "claimed", "compiling", "running", "cancelling", "finished", "cancelled", "failed"
@@ -54,6 +55,7 @@ class SubmissionCreated(WireModel):
 
 class QueueSubmissionRejudge(WireModel):
     operation_id: Identifier
+    reason: RejudgeReason = ""
 
 
 class SubmissionSummary(SubmissionCreated):
@@ -88,6 +90,7 @@ class SubmissionDetail(SubmissionSummary):
 
 class SubmissionEvaluationRevision(WireModel):
     evaluation_id: Identifier
+    problem_version_id: Identifier
     created_at: datetime
     state: EvaluationState
     verdict: Verdict | None

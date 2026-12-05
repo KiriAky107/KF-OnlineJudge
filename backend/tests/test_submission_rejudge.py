@@ -99,10 +99,16 @@ def test_rejudge_keeps_original_and_admits_one_new_evaluation(postgres_url, tmp_
                 assert second["items"][0]["evaluation_id"] == original
                 assert second["items"][0]["is_current"] is False
                 assert second["next_after"] is None
-                assert (await operator.get(detail + "/evaluations")).status_code == 404
-                assert (
-                    await operator.get(detail, params={"evaluation_id": original})
-                ).status_code == 404
+                admin_history = await operator.get(detail + "/evaluations")
+                assert admin_history.status_code == 200
+                assert [row["evaluation_id"] for row in admin_history.json()["items"]] == [
+                    current,
+                    original,
+                ]
+                admin_archive = await operator.get(detail, params={"evaluation_id": original})
+                assert admin_archive.status_code == 200
+                assert admin_archive.json()["owned"] is False
+                assert admin_archive.json()["evaluation_id"] == original
                 retry = await owner.post("/api/v1/submissions", json=submission)
                 assert retry.json()["evaluation_id"] == original
                 assert len((await owner.get("/api/v1/submissions")).json()["items"]) == 1

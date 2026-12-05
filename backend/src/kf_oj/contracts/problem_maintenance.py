@@ -12,6 +12,7 @@ from kf_oj.contracts.judging_v2 import Language
 from kf_oj.contracts.problem_io import ProblemIO
 from kf_oj.contracts.problem_learning import LearningMetadataUpdate, LearningMetadataView
 from kf_oj.contracts.problems import ProblemDetail, ProblemSummary, PublicSample
+from kf_oj.contracts.rejudge import AutoRejudgeScope
 
 MaintenanceAction = Literal["publish", "disable", "restore"]
 AuditAction = Literal[
@@ -179,6 +180,9 @@ class ProblemEditor(WireModel):
 
 class ReviseProblem(AuthoringFields):
     schema_version: Version = 1
+    auto_rejudge_scope: AutoRejudgeScope = Field(
+        default="none", exclude_if=lambda value: value == "none"
+    )
     operation_id: Identifier
     expected_active_version_id: Identifier
     languages: LanguageSelection | None = Field(
@@ -223,6 +227,7 @@ class MaintenanceReceipt(WireModel):
     completed_at: datetime
     problem: MaintainedProblem
     published_version_id: Identifier | None = None
+    rejudge_job_id: Identifier | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class MaintenanceAuditEvent(WireModel):

@@ -163,6 +163,18 @@ class JudgingVersion:
         )
 
 
+async def rejudge_version_revision(session, version_id: UUID) -> int:
+    from sqlalchemy import select
+
+    from .models import ProblemVersion
+
+    return (
+        await session.scalars(
+            select(ProblemVersion.revision).where(ProblemVersion.id == version_id)
+        )
+    ).one()
+
+
 class ProblemPort(Protocol):
     async def for_self_test(
         self, session, version_id: UUID, *, accepted=False, account_id=None, contest=False

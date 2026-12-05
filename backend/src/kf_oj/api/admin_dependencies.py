@@ -32,3 +32,11 @@ async def administrator_writer(
     if not principal.is_administrator:
         raise HTTPException(403, "administrator required")
     return principal
+
+
+async def administrator_reader(
+    principal: Annotated[Principal, Depends(current_principal)],
+) -> Principal:
+    if not principal.is_administrator:
+        raise HTTPException(403, "administrator required")
+    return principal

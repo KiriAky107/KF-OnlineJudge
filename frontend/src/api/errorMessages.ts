@@ -2,6 +2,7 @@ import type { Message } from '../i18n/messages.ts'
 export const discussionContestMessage = '比赛进行中，讨论与题解将在比赛结束后恢复。'
 
 export const apiErrorMessages = new Map<string, Message>([
+  ['rejudge preview changed', '匹配数量已变化，请重新预览。'],
   ['profile is private', '该用户已将个人主页设为私密。'],
   ['account muted', '账号已被禁言，暂时无法发布或点赞。'],
   ['invalid_discussion_image', '请使用有效的 PNG、JPEG 或 WebP 静态图片。'],

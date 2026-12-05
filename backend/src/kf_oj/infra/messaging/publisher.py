@@ -129,7 +129,7 @@ class ConfirmedBroker:
         self.connection = self.channel = None
 
 
-async def run(settings: Settings, stop: asyncio.Event):
+async def run(settings: Settings, stop: asyncio.Event, *, dispatch=None):
     _startup_phase = "configuration"
     if settings.amqp_url is None:
         raise ValueError("AMQP configuration required")
@@ -158,6 +158,11 @@ async def run(settings: Settings, stop: asyncio.Event):
         notify_ready()
         _startup_phase = "running"
         while not stop.is_set():
+            if dispatch is not None:
+                try:
+                    await dispatch(repository.sessions, settings)
+                except Exception:
+                    logger.warning("rejudge dispatch unavailable")
             try:
                 item = await repository.claim()
                 if item is not None:
@@ -179,13 +184,13 @@ async def run(settings: Settings, stop: asyncio.Event):
         await engine.dispose()
 
 
-def main():
+def main(*, dispatch=None):
     async def entry():
         stop = asyncio.Event()
         loop = asyncio.get_running_loop()
         for sig in (signal.SIGTERM, signal.SIGINT):
             loop.add_signal_handler(sig, stop.set)
-        await run(Settings(), stop)
+        await run(Settings(), stop, dispatch=dispatch)
 
     try:
         asyncio.run(entry())

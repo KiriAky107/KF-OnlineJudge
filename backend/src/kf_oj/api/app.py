@@ -67,6 +67,7 @@ from kf_oj.modules.submissions.performance import SubmissionPerformanceQueries
 from kf_oj.modules.submissions.public import JudgeReady
 from kf_oj.modules.submissions.queries import SubmissionQueries
 from kf_oj.modules.submissions.rankings import PracticeStatistics
+from kf_oj.modules.submissions.rejudge import RejudgeService
 from kf_oj.modules.submissions.self_tests import SelfTestService
 from kf_oj.modules.submissions.service import SubmissionService
 from kf_oj.modules.submissions.worker_access import WorkerAccess
@@ -173,6 +174,12 @@ def create_app(
                 app.state.problems = ProblemService(
                     app.state.sessions, artifacts, settings.judge_admission
                 )
+                app.state.rejudge = RejudgeService(
+                    app.state.sessions,
+                    app.state.problems,
+                    settings.judge_admission if artifacts is not None else None,
+                    app.state.identity,
+                )
                 if artifacts is not None:
                     app.state.submissions = SubmissionService(
                         app.state.sessions,
@@ -180,7 +187,6 @@ def create_app(
                         artifacts,
                         settings.judge_admission,
                         app.state.judge_ready,
-                        app.state.identity,
                     )
                     app.state.self_tests = SelfTestService(
                         app.state.sessions,
@@ -246,6 +252,7 @@ def create_app(
             app.state.problems = None
             app.state.worker_access = None
             app.state.self_tests = None
+            app.state.rejudge = None
             app.state.submissions = None
             app.state.submission_queries = None
             app.state.submission_performance = None

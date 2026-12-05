@@ -60,7 +60,6 @@ class WorkerAccess:
                 or manifest.evaluation_id != evaluation.id
                 or manifest.submission_id != submission.id
                 or manifest.problem_version_id != evaluation.problem_version_id
-                or manifest.problem_version_id != submission.problem_version_id
                 or manifest.language.value != submission.language
                 or manifest.source.digest != submission.source_digest
                 or not hmac.compare_digest(

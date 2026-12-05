@@ -52,6 +52,9 @@ const ioMode = ref<NonNullable<components['schemas']['ReviseProblem']['io_mode']
 const inputFile = ref('')
 const outputFile = ref('')
 const draftGeneration = ref(0)
+const autoRejudge =
+  ref<NonNullable<components['schemas']['ReviseProblem']['auto_rejudge_scope']>>('none')
+const isAdmin = computed(() => ['admin', 'super_admin'].includes(session.user.value?.role ?? ''))
 const reviewSamples = computed(() =>
   samples.value.map(({ input, output }) => ({
     input: decodeAuthoringSample(input),
@@ -123,6 +126,7 @@ async function load() {
     uploading.value = false
     time.value = ''
     memory.value = ''
+    autoRejudge.value = 'none'
     draftGeneration.value++
     conflict.value = false
   } catch (cause) {
@@ -150,6 +154,7 @@ async function publish() {
     const inherited = current.metadata.prerequisite_tags ?? []
     const body = {
       schema_version: 1 as const,
+      auto_rejudge_scope: isAdmin.value ? autoRejudge.value : ('none' as const),
       expected_active_version_id: current.detail.version_id,
       expected_metadata_revision: current.metadata.revision,
       title: title.value.trim(),
@@ -224,6 +229,9 @@ onUnmounted(() => controller.abort())
       >
         {{ t('查看新题面') }}
       </a>
+      <RouterLink v-if="receipt.rejudge_job_id" :to="{ path: '/submissions' }" class="text-link">
+        {{ t('查看重评任务') }}
+      </RouterLink>
     </p>
     <button
       v-if="conflict || (!editor && error)"
@@ -296,6 +304,15 @@ onUnmounted(() => controller.abort())
       <ProblemAuthoringReview :statement="statement" :samples="reviewSamples" />
       <p v-if="error" class="admin-feedback" role="alert">{{ error }}</p>
       <div class="admin-actions">
+        <label v-if="isAdmin">
+          {{ t('发布后自动重评既有提交') }}
+          <select v-model="autoRejudge" :disabled="!editable">
+            <option value="none">{{ t('不重评') }}</option>
+            <option value="all">{{ t('全部提交') }}</option>
+            <option value="accepted_only">{{ t('仅 AC') }}</option>
+            <option value="non_accepted_only">{{ t('仅非 AC') }}</option>
+          </select>
+        </label>
         <button class="admin-primary" type="submit" :disabled="!canPublish">
           {{ busy ? t('正在发布…') : t('发布新版本') }}
         </button>

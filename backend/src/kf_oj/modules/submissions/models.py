@@ -150,10 +150,6 @@ class Evaluation(CreatedAt, Base):
         ),
         UniqueConstraint("id", "problem_version_id"),
         ForeignKeyConstraint(
-            ["submission_id", "problem_version_id"],
-            ["submissions.id", "submissions.problem_version_id"],
-        ),
-        ForeignKeyConstraint(
             ["current_attempt_id", "id"],
             ["judge_attempts.id", "judge_attempts.evaluation_id"],
             name="fk_evaluations_current_attempt",
@@ -176,7 +172,7 @@ class Evaluation(CreatedAt, Base):
         ),
         Index("ix_evaluations_recovery", "state", "not_before", "id"),
         CheckConstraint(
-            "(rejudge_operation_id IS NULL) = (rejudge_actor_id IS NULL) "
+            "(rejudge_operation_id IS NOT NULL OR rejudge_actor_id IS NULL) "
             "AND (rejudge_operation_id IS NULL OR submission_id IS NOT NULL) "
             "AND (submission_id IS NOT NULL OR is_current)",
             name="rejudge_binding",
@@ -199,14 +195,14 @@ class Evaluation(CreatedAt, Base):
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True)
-    submission_id: Mapped[UUID | None]
+    submission_id: Mapped[UUID | None] = mapped_column(ForeignKey("submissions.id"))
     self_test_id: Mapped[UUID | None] = mapped_column(unique=True)
     is_current: Mapped[bool] = mapped_column(server_default=text("true"))
     rejudge_operation_id: Mapped[UUID | None]
     rejudge_actor_id: Mapped[UUID | None] = mapped_column(
         ForeignKey("accounts.id", name="fk_evaluations_rejudge_actor")
     )
-    problem_version_id: Mapped[UUID]
+    problem_version_id: Mapped[UUID] = mapped_column(ForeignKey("problem_versions.id"))
     state: Mapped[str] = mapped_column(String(16), server_default="queued")
     fencing_version: Mapped[int] = mapped_column(BigInteger, server_default="0")
     attempts_count: Mapped[int] = mapped_column(server_default="0")

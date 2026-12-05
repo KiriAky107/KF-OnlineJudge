@@ -32,6 +32,7 @@ from kf_oj.modules.skills import (  # noqa: F401
     report_models,
 )
 from kf_oj.modules.submissions import models as submission_models  # noqa: F401
+from kf_oj.modules.submissions import rejudge_models  # noqa: F401
 from kf_oj.modules.teams import models as team_models  # noqa: F401
 
 config = context.config

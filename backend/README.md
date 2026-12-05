@@ -55,11 +55,11 @@ make worker-check     # 检查所有后台入口配置
 make check-backend    # 运行 Ruff、格式、契约与 pytest
 ```
 
-独立运行 Outbox 发布器（将待评测事件推送至 RabbitMQ）：
+独立运行 Outbox 发布器，将待评测事件推送至 RabbitMQ，并按批次调度重评任务。API 和发布器使用相同的 `KF_OJ_JUDGE_ADMISSION`。
 
 ```bash
 cd backend
-uv run --locked python -m kf_oj.infra.messaging.publisher
+uv run --locked python -m kf_oj.workers.outbox
 ```
 
 ---

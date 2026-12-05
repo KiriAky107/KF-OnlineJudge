@@ -36,7 +36,7 @@ def _scored_cases(query):
     points = func.coalesce(scoring.c.case_points[CaseResult.position + 1], 1)
     return (
         query.join(*verified_attempt())
-        .outerjoin(scoring, scoring.c.id == Submission.problem_version_id)
+        .outerjoin(scoring, scoring.c.id == Evaluation.problem_version_id)
         .outerjoin(
             CaseResult,
             and_(

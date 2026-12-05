@@ -92,7 +92,7 @@ def oi_submission_scores():
         )
         .select_from(Submission)
         .join(Evaluation, and_(Evaluation.submission_id == Submission.id, Evaluation.is_current))
-        .join(scoring, scoring.c.id == Submission.problem_version_id)
+        .join(scoring, scoring.c.id == Evaluation.problem_version_id)
         .join(*verified_attempt())
         .outerjoin(
             CaseResult,
@@ -428,6 +428,7 @@ class SubmissionQueries:
             items=tuple(
                 SubmissionEvaluationRevision(
                     evaluation_id=e.id,
+                    problem_version_id=e.problem_version_id,
                     created_at=e.created_at,
                     state="queued" if hidden else e.state,
                     verdict=e.verdict
@@ -532,7 +533,7 @@ class SubmissionQueries:
                 right=self._project_detail(right[0], right[1], hidden=right[2]),
                 left_source=(await self._read_source(session, left[0])).decode("utf-8"),
                 right_source=(await self._read_source(session, right[0])).decode("utf-8"),
-                same_version=left[0].problem_version_id == right[0].problem_version_id,
+                same_version=left[1].problem_version_id == right[1].problem_version_id,
             )
 
     async def cancel(self, principal: Principal, submission_id: UUID) -> CancellationAccepted:

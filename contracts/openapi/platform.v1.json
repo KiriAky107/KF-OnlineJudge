@@ -4221,6 +4221,37 @@
         "title": "CreateProblemImport",
         "type": "object"
       },
+      "CreateRejudgeJob": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_total": {
+            "minimum": 1.0,
+            "title": "Expected Total",
+            "type": "integer"
+          },
+          "filters": {
+            "$ref": "#/components/schemas/RejudgeFilters"
+          },
+          "operation_id": {
+            "format": "uuid",
+            "title": "Operation Id",
+            "type": "string"
+          },
+          "reason": {
+            "default": "",
+            "maxLength": 400,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "operation_id",
+          "filters",
+          "expected_total"
+        ],
+        "title": "CreateRejudgeJob",
+        "type": "object"
+      },
       "CreateSelfTest": {
         "additionalProperties": false,
         "properties": {
@@ -7992,6 +8023,18 @@
             ],
             "title": "Published Version Id"
           },
+          "rejudge_job_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rejudge Job Id"
+          },
           "schema_version": {
             "const": 1,
             "default": 1,
@@ -11340,6 +11383,12 @@
             "format": "uuid",
             "title": "Operation Id",
             "type": "string"
+          },
+          "reason": {
+            "default": "",
+            "maxLength": 400,
+            "title": "Reason",
+            "type": "string"
           }
         },
         "required": [
@@ -11835,6 +11884,311 @@
         "title": "RegistrationPolicy",
         "type": "object"
       },
+      "RejudgeFilters": {
+        "additionalProperties": false,
+        "properties": {
+          "contest_id": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z0-9][a-z0-9_-]{0,79}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contest Id"
+          },
+          "problem_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem Id"
+          },
+          "submission_ids": {
+            "default": [],
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Submission Ids",
+            "type": "array"
+          },
+          "submitted_before": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submitted Before"
+          },
+          "submitted_from": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submitted From"
+          },
+          "verdicts": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Verdict"
+            },
+            "maxItems": 9,
+            "title": "Verdicts",
+            "type": "array"
+          }
+        },
+        "title": "RejudgeFilters",
+        "type": "object"
+      },
+      "RejudgeJobPage": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RejudgeJobView"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_before": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Before"
+          }
+        },
+        "required": [
+          "items",
+          "next_before"
+        ],
+        "title": "RejudgeJobPage",
+        "type": "object"
+      },
+      "RejudgeJobView": {
+        "additionalProperties": false,
+        "properties": {
+          "completed_count": {
+            "title": "Completed Count",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By"
+          },
+          "enqueued_count": {
+            "title": "Enqueued Count",
+            "type": "integer"
+          },
+          "filters": {
+            "$ref": "#/components/schemas/RejudgeFilters"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "operator": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operator"
+          },
+          "reason": {
+            "maxLength": 400,
+            "title": "Reason",
+            "type": "string"
+          },
+          "scope": {
+            "anyOf": [
+              {
+                "enum": [
+                  "none",
+                  "all",
+                  "accepted_only",
+                  "non_accepted_only"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scope"
+          },
+          "skipped_count": {
+            "title": "Skipped Count",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "queued",
+              "running",
+              "completed",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "target_version_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Version Id"
+          },
+          "total_count": {
+            "title": "Total Count",
+            "type": "integer"
+          },
+          "trigger": {
+            "enum": [
+              "manual_single",
+              "manual_batch",
+              "auto_problem_version",
+              "auto_system_error"
+            ],
+            "title": "Trigger",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "trigger",
+          "filters",
+          "target_version_id",
+          "scope",
+          "total_count",
+          "enqueued_count",
+          "completed_count",
+          "skipped_count",
+          "created_by",
+          "operator",
+          "reason",
+          "status",
+          "created_at"
+        ],
+        "title": "RejudgeJobView",
+        "type": "object"
+      },
+      "RejudgePreview": {
+        "additionalProperties": false,
+        "properties": {
+          "samples": {
+            "items": {
+              "$ref": "#/components/schemas/RejudgeSample"
+            },
+            "title": "Samples",
+            "type": "array"
+          },
+          "total_count": {
+            "title": "Total Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total_count",
+          "samples"
+        ],
+        "title": "RejudgePreview",
+        "type": "object"
+      },
+      "RejudgeSample": {
+        "additionalProperties": false,
+        "properties": {
+          "contest_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contest Id"
+          },
+          "problem_id": {
+            "format": "uuid",
+            "title": "Problem Id",
+            "type": "string"
+          },
+          "submission_id": {
+            "format": "uuid",
+            "title": "Submission Id",
+            "type": "string"
+          },
+          "submitted_at": {
+            "format": "date-time",
+            "title": "Submitted At",
+            "type": "string"
+          },
+          "verdict": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Verdict"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "submission_id",
+          "problem_id",
+          "contest_id",
+          "verdict",
+          "submitted_at"
+        ],
+        "title": "RejudgeSample",
+        "type": "object"
+      },
       "ReviewComparison": {
         "additionalProperties": false,
         "properties": {
@@ -11941,6 +12295,17 @@
       "ReviseProblem": {
         "additionalProperties": false,
         "properties": {
+          "auto_rejudge_scope": {
+            "default": "none",
+            "enum": [
+              "none",
+              "all",
+              "accepted_only",
+              "non_accepted_only"
+            ],
+            "title": "Auto Rejudge Scope",
+            "type": "string"
+          },
           "expected_active_version_id": {
             "format": "uuid",
             "title": "Expected Active Version Id",
@@ -12815,6 +13180,20 @@
           "visibility"
         ],
         "title": "SetProblemVisibility",
+        "type": "object"
+      },
+      "SetSystemErrorRejudge": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "title": "SetSystemErrorRejudge",
         "type": "object"
       },
       "SettleContest": {
@@ -14683,6 +15062,11 @@
             "title": "Is Current",
             "type": "boolean"
           },
+          "problem_version_id": {
+            "format": "uuid",
+            "title": "Problem Version Id",
+            "type": "string"
+          },
           "state": {
             "enum": [
               "queued",
@@ -14710,6 +15094,7 @@
         },
         "required": [
           "evaluation_id",
+          "problem_version_id",
           "created_at",
           "state",
           "verdict",
@@ -15231,6 +15616,46 @@
           "confirmed_public"
         ],
         "title": "SubmitSkillVersion",
+        "type": "object"
+      },
+      "SystemErrorRejudgeSettings": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "updated_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated By"
+          }
+        },
+        "required": [
+          "enabled",
+          "updated_by",
+          "updated_at"
+        ],
+        "title": "SystemErrorRejudgeSettings",
         "type": "object"
       },
       "TagStatistic": {
@@ -21065,6 +21490,294 @@
         "summary": "Test Smtp",
         "tags": [
           "registration-mail"
+        ]
+      }
+    },
+    "/api/v1/admin/submissions/rejudge-jobs": {
+      "get": {
+        "operationId": "list_rejudge_jobs_api_v1_admin_submissions_rejudge_jobs_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RejudgeJobPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Rejudge Jobs",
+        "tags": [
+          "submission-maintenance"
+        ]
+      },
+      "post": {
+        "operationId": "create_rejudge_job_api_v1_admin_submissions_rejudge_jobs_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateRejudgeJob"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RejudgeJobView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Rejudge Job",
+        "tags": [
+          "submission-maintenance"
+        ]
+      }
+    },
+    "/api/v1/admin/submissions/rejudge-jobs/preview": {
+      "post": {
+        "operationId": "preview_rejudge_api_v1_admin_submissions_rejudge_jobs_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RejudgeFilters"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RejudgePreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview Rejudge",
+        "tags": [
+          "submission-maintenance"
+        ]
+      }
+    },
+    "/api/v1/admin/submissions/rejudge-jobs/{job_id}": {
+      "get": {
+        "operationId": "rejudge_job_api_v1_admin_submissions_rejudge_jobs__job_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RejudgeJobView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Rejudge Job",
+        "tags": [
+          "submission-maintenance"
+        ]
+      }
+    },
+    "/api/v1/admin/submissions/rejudge-jobs/{job_id}/cancel": {
+      "post": {
+        "operationId": "cancel_rejudge_job_api_v1_admin_submissions_rejudge_jobs__job_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RejudgeJobView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Rejudge Job",
+        "tags": [
+          "submission-maintenance"
+        ]
+      }
+    },
+    "/api/v1/admin/submissions/rejudge-settings": {
+      "get": {
+        "operationId": "rejudge_settings_api_v1_admin_submissions_rejudge_settings_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemErrorRejudgeSettings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rejudge Settings",
+        "tags": [
+          "submission-maintenance"
+        ]
+      },
+      "put": {
+        "operationId": "set_rejudge_settings_api_v1_admin_submissions_rejudge_settings_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetSystemErrorRejudge"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemErrorRejudgeSettings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Rejudge Settings",
+        "tags": [
+          "submission-maintenance"
         ]
       }
     },
