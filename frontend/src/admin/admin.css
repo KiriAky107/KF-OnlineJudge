@@ -142,6 +142,18 @@
   align-items: center;
   gap: 12px;
 }
+.admin-brand-logo {
+  width: clamp(70px, 9vw, 120px);
+  height: 36px;
+  object-fit: contain;
+  object-position: left center;
+}
+.admin-header-brand .brand-name small {
+  max-width: 14rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .admin-nav-toggle {
   display: none;
   width: 40px;

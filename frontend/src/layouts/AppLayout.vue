@@ -11,7 +11,7 @@ import LocaleToggle from '../components/LocaleToggle.vue'
 import ThemeToggle from '../components/ThemeToggle.vue'
 import UiIcon from '../components/UiIcon.vue'
 import FloatingAssistant from '../components/FloatingAssistant.vue'
-import { loadSiteBranding, siteName } from '../composables/useSiteBranding'
+import { siteBranding, siteLogo, siteName } from '../composables/useSiteBranding'
 import { provideContestAgentAccess } from '../composables/useContestAgentAccess'
 import { useSession } from '../composables/useSession'
 import { assistantRouteName } from '../lib/assistantNavigation'
@@ -19,12 +19,8 @@ const { user } = useSession()
 const { blocked: contestBlocked, checking: contestChecking } = provideContestAgentAccess()
 const assistantUnavailable = computed(() => contestBlocked.value || contestChecking.value)
 const assistantPauseMessage = computed(() => t('比赛进行中，学习助手已暂停使用'))
-onMounted(() => {
-  void loadSiteBranding().catch(() => {})
-})
 const route = useRoute()
-const brandLogo =
-  import.meta.env.VITE_BRAND_LOGO_URL || `${import.meta.env.BASE_URL}images/kf-logo.svg`
+const copyright = computed(() => siteBranding.value?.footer_copyright || `© 2026 ${siteName.value}`)
 const mobileOpen = ref(false)
 const desktopNavigation = window.matchMedia('(min-width: 1200px)')
 function closeMobile() {
@@ -113,7 +109,7 @@ const showFloatingAssistant = computed(
             <UiIcon name="menu" />
           </button>
           <RouterLink to="/" class="brand header-brand" :aria-label="t('{0} 首页', siteName)">
-            <img :src="brandLogo" alt="" width="158" height="36" />
+            <img :src="siteLogo" alt="" width="158" height="36" />
           </RouterLink>
           <nav class="main-nav" :aria-label="t('主导航')">
             <template v-for="link in links" :key="link.to">
@@ -212,7 +208,7 @@ const showFloatingAssistant = computed(
           :aria-label="t('{0} 首页', siteName)"
           @click="closeMobile"
         >
-          <img :src="brandLogo" alt="" width="158" height="36" />
+          <img :src="siteLogo" alt="" width="158" height="36" />
         </RouterLink>
       </template>
 
@@ -271,12 +267,8 @@ const showFloatingAssistant = computed(
     <footer class="app-footer">
       <div class="footer-inner">
         <div class="footer-brand">
-          <span class="brand-mark">KF.</span>
-          <template v-if="activePath === '/about'">
-            <strong>{{ t('每一次提交，都有新的收获。') }}</strong>
-            <p>{{ t('一个面向练习、竞赛与交流的在线评测平台。') }}</p>
-          </template>
-          <strong v-else>OnlineJudge</strong>
+          <strong>{{ siteName }}</strong>
+          <p v-if="siteBranding?.site_subtitle">{{ siteBranding.site_subtitle }}</p>
         </div>
         <div>
           <h3>{{ t('开始练习') }}</h3>
@@ -292,18 +284,36 @@ const showFloatingAssistant = computed(
         </div>
         <div>
           <h3>{{ t('平台') }}</h3>
-          <RouterLink to="/about">{{ t('关于 KF OnlineJudge') }}</RouterLink
+          <RouterLink to="/about">{{ t('关于 {0}', siteName) }}</RouterLink
           ><RouterLink to="/about/developers">{{ t('开发者') }}</RouterLink
           ><RouterLink to="/about/developers#system">{{ t('系统状态') }}</RouterLink
           ><a href="/admin/index.html">{{ t('管理入口') }}</a>
         </div>
       </div>
       <div class="footer-bottom">
-        <span>© 2026 {{ siteName }}</span>
-        <template v-if="activePath === '/about'">
-          <span>{{ t('示例数据 · 备案信息待填写') }}</span
-          ><span>{{ t('编程 · 练习 · 成长') }}</span>
+        <span>{{ copyright }}</span>
+        <a
+          v-if="siteBranding?.icp_number"
+          href="https://beian.miit.gov.cn/"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          {{ siteBranding.icp_number }}
+        </a>
+        <template v-if="siteBranding?.police_filing_number">
+          <a
+            v-if="siteBranding.police_filing_url"
+            :href="siteBranding.police_filing_url"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {{ siteBranding.police_filing_number }}
+          </a>
+          <span v-else>{{ siteBranding.police_filing_number }}</span>
         </template>
+        <span v-if="siteBranding?.footer_note" class="footer-note">{{
+          siteBranding.footer_note
+        }}</span>
       </div>
     </footer>
   </div>
@@ -336,6 +346,20 @@ const showFloatingAssistant = computed(
   height: 36px;
   object-fit: contain;
   object-position: left center;
+}
+.footer-bottom {
+  justify-content: center;
+  gap: 8px 24px;
+  text-align: center;
+}
+.footer-bottom a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.footer-note {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
 }
 .main-nav {
   gap: 3px;

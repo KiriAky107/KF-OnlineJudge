@@ -4,6 +4,7 @@ import { trackNavigation } from '../router/progress'
 import { createRouter, createWebHashHistory } from 'vue-router'
 import { adminSections } from './navigation'
 import { useSession } from '../composables/useSession'
+import { siteName } from '../composables/useSiteBranding'
 import { canOpenSection } from './roles'
 export const adminRouter = createRouter({
   history: createWebHashHistory('/admin/index.html'),
@@ -86,5 +87,5 @@ watchEffect(() => {
   const to = adminRouter.currentRoute.value
   const section = adminSections.value.find((item) => item.id === (to.path.slice(1) || 'overview'))
   const title = to.meta.title ? t(to.meta.title) : (section?.title ?? t('管理员身份'))
-  document.title = t('{0} · KF 管理控制台', title)
+  document.title = `${title} · ${siteName.value}`
 })

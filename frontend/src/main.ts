@@ -8,9 +8,11 @@ import './styles/base.css'
 import './styles/blueprint.css'
 
 import { initLocale } from './i18n'
+import { initSiteBranding } from './composables/useSiteBranding'
 import { initSiteTheme } from './composables/useSiteTheme'
 
 initLocale()
+initSiteBranding()
 initSiteTheme()
 const app = createApp(App)
 registerUi(app)

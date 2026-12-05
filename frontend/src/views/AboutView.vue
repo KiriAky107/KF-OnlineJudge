@@ -5,6 +5,8 @@ import PanelCard from '../components/PanelCard.vue'
 import JudgementStatus from '../components/JudgementStatus.vue'
 import UiIcon from '../components/UiIcon.vue'
 import { useSiteTheme } from '../composables/useSiteTheme'
+import { siteName } from '../composables/useSiteBranding'
+import { t } from '../i18n'
 import { languageLabels } from '../composables/useCodeDraft'
 import { createEditorHighlighter, editorLanguage } from '../lib/editorHighlighting'
 const selected = ref<'c' | 'cpp' | 'python' | 'java'>('cpp')
@@ -77,7 +79,10 @@ const phases = [
 </script>
 
 <template>
-  <PageHeading title="简介" description="在 KF OnlineJudge 解题、自测、提交评测，并按题单练习。">
+  <PageHeading
+    title="简介"
+    :description="t('在 {0} 解题、自测、提交评测，并按题单练习。', siteName)"
+  >
     <RouterLink class="el-button el-button--primary" to="/problems">
       <UiIcon name="problems" /> 浏览题库
     </RouterLink>

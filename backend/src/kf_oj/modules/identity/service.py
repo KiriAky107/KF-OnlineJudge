@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 from uuid import UUID, uuid4
 
 from pydantic import SecretStr
-from sqlalchemy import func, select, text, update
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import async_sessionmaker
@@ -26,7 +26,7 @@ from kf_oj.contracts.identity import (
     RegisterRequest,
     RegistrationPolicy,
 )
-from kf_oj.contracts.site import SiteBranding, SiteSettings
+from kf_oj.contracts.site import SiteBranding, SiteImageKind, SiteSettings
 from kf_oj.modules.identity import repository
 from kf_oj.modules.identity.authority import (
     AccountMissing,
@@ -37,7 +37,7 @@ from kf_oj.modules.identity.authority import (
 from kf_oj.modules.identity.avatars import normalize_avatar
 from kf_oj.modules.identity.batch import BatchAccounts
 from kf_oj.modules.identity.mail import InvalidCode, RegistrationMail
-from kf_oj.modules.identity.models import Account, RegistrationSettings, Session
+from kf_oj.modules.identity.models import Account, RegistrationSettings, Session, SiteBrandImage
 from kf_oj.modules.identity.passwords import (
     HASHER,
     hash_password,
@@ -55,6 +55,7 @@ from kf_oj.modules.identity.public import (
     PrivateProfile,
     UsernameTaken,
 )
+from kf_oj.modules.identity.site_images import normalize_site_image
 
 TOKEN = re.compile(r"[0-9a-f]{64}\Z")
 
@@ -205,20 +206,70 @@ class IdentityService:
     async def site_branding(self) -> SiteBranding:
         async with self.sessions() as db:
             row = await db.get(RegistrationSettings, 1)
-            return SiteBranding(site_name=row.site_name)
+            return await self._site_branding(db, row)
 
     async def site_settings(
         self, principal: Principal, body: SiteSettings | None = None
-    ) -> SiteSettings:
+    ) -> SiteBranding:
         async with self.sessions.begin() as db:
             await self.require_super_admin(db, principal)
             row = await db.get(RegistrationSettings, 1, with_for_update=body is not None)
             if body is not None:
-                row.site_name = body.site_name
                 row.enabled = body.public_registration_enabled
-            return SiteSettings(
-                site_name=row.site_name, public_registration_enabled=self._registration_enabled(row)
+                fields = body.model_dump(
+                    mode="json", exclude_unset=True, exclude={"public_registration_enabled"}
+                )
+                for name, value in fields.items():
+                    setattr(row, name, value)
+            return await self._site_branding(db, row)
+
+    async def _site_branding(self, db, row: RegistrationSettings) -> SiteBranding:
+        images = await db.execute(select(SiteBrandImage.kind, SiteBrandImage.digest))
+        urls = {kind: f"/api/v1/site/branding/{kind}/{digest}" for kind, digest in images}
+        return SiteBranding(
+            site_name=row.site_name,
+            site_subtitle=row.site_subtitle,
+            footer_copyright=row.footer_copyright,
+            icp_number=row.icp_number,
+            police_filing_number=row.police_filing_number,
+            police_filing_url=row.police_filing_url,
+            footer_note=row.footer_note,
+            default_locale=row.default_locale,
+            public_registration_enabled=self._registration_enabled(row),
+            logo_url=urls.get("logo"),
+            favicon_url=urls.get("favicon"),
+        )
+
+    async def set_site_image(
+        self, principal: Principal, kind: SiteImageKind, upload: tuple[str, bytes] | None = None
+    ) -> SiteBranding:
+        async with self.sessions.begin() as db:
+            await self.require_super_admin(db, principal)
+            row = await db.get(RegistrationSettings, 1, with_for_update=True)
+            if upload is None:
+                await db.execute(delete(SiteBrandImage).where(SiteBrandImage.kind == kind))
+            else:
+                media_type, content = await asyncio.to_thread(normalize_site_image, kind, *upload)
+                fields = {
+                    "digest": hashlib.sha256(content).hexdigest(),
+                    "media_type": media_type,
+                    "content": content,
+                }
+                await db.execute(
+                    insert(SiteBrandImage)
+                    .values(kind=kind, **fields)
+                    .on_conflict_do_update(index_elements=[SiteBrandImage.kind], set_=fields)
+                )
+            return await self._site_branding(db, row)
+
+    async def site_image(self, kind: SiteImageKind, digest: str) -> tuple[str, bytes] | None:
+        async with self.sessions() as db:
+            result = await db.execute(
+                select(SiteBrandImage.media_type, SiteBrandImage.content).where(
+                    SiteBrandImage.kind == kind, SiteBrandImage.digest == digest
+                )
             )
+            return result.tuples().one_or_none()
 
     async def send_registration_code(self, email: str, peer: str) -> None:
         async with self.sessions.begin() as db:

@@ -865,6 +865,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/settings/site/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Upload Site Image */
+        put: operations["upload_site_image_api_v1_admin_settings_site__kind__put"];
+        post?: never;
+        /** Reset Site Image */
+        delete: operations["reset_site_image_api_v1_admin_settings_site__kind__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/skill-reports": {
         parameters: {
             query?: never;
@@ -2777,6 +2795,23 @@ export interface paths {
         };
         /** Site Branding */
         get: operations["site_branding_api_v1_site_branding_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/site/branding/{kind}/{digest}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Site Image */
+        get: operations["site_image_api_v1_site_branding__kind___digest__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -8006,8 +8041,44 @@ export interface components {
         };
         /** SiteBranding */
         SiteBranding: {
+            /**
+             * Default Locale
+             * @default zh-CN
+             * @enum {string}
+             */
+            default_locale: "zh-CN" | "en-US";
+            /** Favicon Url */
+            favicon_url: string | null;
+            /** Footer Copyright */
+            footer_copyright?: string | null;
+            /**
+             * Footer Note
+             * @default
+             */
+            footer_note: string;
+            /**
+             * Icp Number
+             * @default
+             */
+            icp_number: string;
+            /** Logo Url */
+            logo_url: string | null;
+            /**
+             * Police Filing Number
+             * @default
+             */
+            police_filing_number: string;
+            /** Police Filing Url */
+            police_filing_url?: string | null;
+            /** Public Registration Enabled */
+            public_registration_enabled: boolean;
             /** Site Name */
             site_name: string;
+            /**
+             * Site Subtitle
+             * @default
+             */
+            site_subtitle: string;
         };
         /** SiteNotice */
         SiteNotice: {
@@ -8030,10 +8101,40 @@ export interface components {
         };
         /** SiteSettings */
         SiteSettings: {
+            /**
+             * Default Locale
+             * @default zh-CN
+             * @enum {string}
+             */
+            default_locale: "zh-CN" | "en-US";
+            /** Footer Copyright */
+            footer_copyright?: string | null;
+            /**
+             * Footer Note
+             * @default
+             */
+            footer_note: string;
+            /**
+             * Icp Number
+             * @default
+             */
+            icp_number: string;
+            /**
+             * Police Filing Number
+             * @default
+             */
+            police_filing_number: string;
+            /** Police Filing Url */
+            police_filing_url?: string | null;
             /** Public Registration Enabled */
             public_registration_enabled: boolean;
             /** Site Name */
             site_name: string;
+            /**
+             * Site Subtitle
+             * @default
+             */
+            site_subtitle: string;
         };
         /** SkillBindingView */
         SkillBindingView: {
@@ -11725,7 +11826,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SiteSettings"];
+                    "application/json": components["schemas"]["SiteBranding"];
                 };
             };
             /** @description Session required */
@@ -11763,7 +11864,117 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SiteSettings"];
+                    "application/json": components["schemas"]["SiteBranding"];
+                };
+            };
+            /** @description Session required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Super administrator required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    upload_site_image_api_v1_admin_settings_site__kind__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: "logo" | "favicon";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "image/png": string;
+                "image/svg+xml": string;
+                "image/vnd.microsoft.icon": string;
+                "image/webp": string;
+                "image/x-icon": string;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SiteBranding"];
+                };
+            };
+            /** @description Session required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Super administrator required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Image exceeds 512 KiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unsupported media type for this site image */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid image or unsafe SVG */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    reset_site_image_api_v1_admin_settings_site__kind__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: "logo" | "favicon";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SiteBranding"];
                 };
             };
             /** @description Session required */
@@ -16246,6 +16457,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SiteBranding"];
+                };
+            };
+        };
+    };
+    site_image_api_v1_site_branding__kind___digest__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: "logo" | "favicon";
+                digest: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": string;
+                    "image/svg+xml": string;
+                };
+            };
+            /** @description Site image unavailable */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

@@ -4,6 +4,7 @@ import { enUS, type Message } from './messages.ts'
 export type Locale = 'zh-CN' | 'en-US'
 export const locale = ref<Locale>('zh-CN')
 const storageKey = 'kf-site-locale'
+let defaultLocale: Locale = 'zh-CN'
 
 function applyLocale(value: Locale) {
   locale.value = value
@@ -11,12 +12,20 @@ function applyLocale(value: Locale) {
 }
 
 export function initLocale() {
-  const restore = () =>
-    applyLocale(localStorage.getItem(storageKey) === 'en-US' ? 'en-US' : 'zh-CN')
-  restore()
+  restoreLocale()
   window.addEventListener('storage', (event) => {
-    if (event.key === storageKey || event.key === null) restore()
+    if (event.key === storageKey || event.key === null) restoreLocale()
   })
+}
+
+function restoreLocale() {
+  const saved = localStorage.getItem(storageKey)
+  applyLocale(saved === 'en-US' || saved === 'zh-CN' ? saved : defaultLocale)
+}
+
+export function setDefaultLocale(value: Locale) {
+  defaultLocale = value
+  restoreLocale()
 }
 
 export function setLocale(value: Locale) {

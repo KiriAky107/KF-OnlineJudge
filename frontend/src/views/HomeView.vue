@@ -16,6 +16,7 @@ import SubmissionChart from '../components/SubmissionChart.vue'
 import HomeCarousel from '../components/HomeCarousel.vue'
 import TagSphere from '../components/TagSphere.vue'
 import UiIcon from '../components/UiIcon.vue'
+import { siteName } from '../composables/useSiteBranding'
 
 const router = useRouter()
 const request = new AbortController()
@@ -216,7 +217,7 @@ function focusNoticeControl(panel: Element) {
     <nav class="practice-links" :aria-label="t('更多入口')">
       <RouterLink to="/discussions"><UiIcon name="discussions" />{{ t('讨论交流') }}</RouterLink>
       <RouterLink to="/teams/create"><UiIcon name="teams" />{{ t('创建团队') }}</RouterLink>
-      <RouterLink to="/about"><UiIcon name="about" />{{ t('关于 KF OJ') }}</RouterLink>
+      <RouterLink to="/about"><UiIcon name="about" />{{ t('关于 {0}', siteName) }}</RouterLink>
     </nav>
   </div>
 </template>

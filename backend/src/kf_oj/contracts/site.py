@@ -2,24 +2,60 @@ from datetime import date
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import AwareDatetime, Field, StringConstraints
+from pydantic import AfterValidator, AwareDatetime, Field, HttpUrl, StringConstraints
 
 from kf_oj.contracts.judging import WireModel
 
 CAROUSEL_IMAGE_BYTE_LIMIT = 5 * 1024 * 1024
+SITE_IMAGE_BYTE_LIMIT = 512 * 1024
+SiteImageKind = Literal["logo", "favicon"]
+SiteImageDigest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+SiteLocale = Literal["zh-CN", "en-US"]
 
 
-class SiteBranding(WireModel):
+def public_link(value: HttpUrl) -> HttpUrl:
+    if value.username is not None or value.password is not None:
+        raise ValueError("filing link cannot contain credentials")
+    return value
+
+
+class SiteSettings(WireModel):
     site_name: Annotated[
         str,
         StringConstraints(
             strip_whitespace=True, min_length=1, max_length=64, pattern=r"^[^\x00-\x1f\x7f]+$"
         ),
     ]
-
-
-class SiteSettings(SiteBranding):
+    site_subtitle: Annotated[
+        str,
+        StringConstraints(strip_whitespace=True, max_length=120, pattern=r"^[^\x00-\x1f\x7f]*$"),
+    ] = ""
+    footer_copyright: (
+        Annotated[
+            str,
+            StringConstraints(
+                strip_whitespace=True, max_length=160, pattern=r"^[^\x00-\x1f\x7f]*$"
+            ),
+        ]
+        | None
+    ) = None
+    icp_number: Annotated[
+        str, StringConstraints(strip_whitespace=True, max_length=64, pattern=r"^[^\x00-\x1f\x7f]*$")
+    ] = ""
+    police_filing_number: Annotated[
+        str, StringConstraints(strip_whitespace=True, max_length=64, pattern=r"^[^\x00-\x1f\x7f]*$")
+    ] = ""
+    police_filing_url: Annotated[HttpUrl, AfterValidator(public_link)] | None = None
+    footer_note: Annotated[
+        str, StringConstraints(strip_whitespace=True, max_length=320, pattern=r"^[^\x00]*$")
+    ] = ""
+    default_locale: SiteLocale = "zh-CN"
     public_registration_enabled: bool
+
+
+class SiteBranding(SiteSettings):
+    logo_url: str | None
+    favicon_url: str | None
 
 
 RankingOrder = Literal["acm", "oi", "cf", "solved", "rating"]

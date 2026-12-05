@@ -10,6 +10,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ElDrawer } from 'element-plus'
 import 'element-plus/es/components/drawer/style/css'
 import { useSession } from '../composables/useSession'
+import { siteLogo, siteName } from '../composables/useSiteBranding'
 import { clearIntents } from './intents'
 import { canOpenSection } from './roles'
 import { errorText } from '../api/transport'
@@ -101,10 +102,12 @@ onUnmounted(() => {
           >
             <UiIcon name="menu" />
           </button>
-          <a href="/admin/index.html" class="brand"
-            ><span class="brand-mark">KF.</span
-            ><span class="brand-name">{{ t('管理控制台') }}<small>KF OnlineJudge</small></span></a
-          >
+          <a href="/admin/index.html" class="brand">
+            <img class="admin-brand-logo" :src="siteLogo" alt="" width="120" height="36" />
+            <span class="brand-name"
+              >{{ t('管理控制台') }}<small>{{ siteName }}</small></span
+            >
+          </a>
         </div>
 
         <div class="admin-header-actions">

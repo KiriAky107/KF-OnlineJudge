@@ -7,7 +7,7 @@ from starlette.responses import JSONResponse
 
 from kf_oj.contracts.community import DISCUSSION_IMAGE_BYTE_LIMIT
 from kf_oj.contracts.identity import AVATAR_BYTE_LIMIT
-from kf_oj.contracts.site import CAROUSEL_IMAGE_BYTE_LIMIT
+from kf_oj.contracts.site import CAROUSEL_IMAGE_BYTE_LIMIT, SITE_IMAGE_BYTE_LIMIT
 
 
 class BodyLimitMiddleware:
@@ -36,6 +36,11 @@ class BodyLimitMiddleware:
             limit = 32 * 1024
         if scope["path"] == "/api/v1/auth/me/avatar":
             limit = AVATAR_BYTE_LIMIT
+        if scope["method"] == "PUT" and scope["path"] in {
+            "/api/v1/admin/settings/site/logo",
+            "/api/v1/admin/settings/site/favicon",
+        }:
+            limit = SITE_IMAGE_BYTE_LIMIT
         if scope["method"] == "POST" and scope["path"] == "/api/v1/admin/carousel/images":
             limit = CAROUSEL_IMAGE_BYTE_LIMIT
         if scope["method"] == "POST" and scope["path"] == "/api/v1/discussions/images":

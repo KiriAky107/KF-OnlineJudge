@@ -142,11 +142,31 @@ class RegistrationCode(Base):
 
 class RegistrationSettings(Base):
     __tablename__ = "identity_registration_settings"
-    __table_args__ = (CheckConstraint("id = 1", name="singleton"),)
+    __table_args__ = (
+        CheckConstraint("id = 1", name="singleton"),
+        CheckConstraint("default_locale IN ('zh-CN', 'en-US')", name="locale"),
+    )
 
     id: Mapped[int] = mapped_column(SmallInteger, primary_key=True, autoincrement=False)
     enabled: Mapped[bool | None]
     site_name: Mapped[str] = mapped_column(String(64), server_default="KF OnlineJudge")
+    site_subtitle: Mapped[str] = mapped_column(String(120), server_default="")
+    footer_copyright: Mapped[str | None] = mapped_column(String(160))
+    icp_number: Mapped[str] = mapped_column(String(64), server_default="")
+    police_filing_number: Mapped[str] = mapped_column(String(64), server_default="")
+    police_filing_url: Mapped[str | None] = mapped_column(String(2083))
+    footer_note: Mapped[str] = mapped_column(String(320), server_default="")
+    default_locale: Mapped[str] = mapped_column(String(5), server_default="zh-CN")
+
+
+class SiteBrandImage(Base):
+    __tablename__ = "identity_site_brand_images"
+    __table_args__ = (CheckConstraint("kind IN ('logo', 'favicon')", name="kind"),)
+
+    kind: Mapped[str] = mapped_column(String(7), primary_key=True)
+    digest: Mapped[str] = mapped_column(String(64))
+    media_type: Mapped[str] = mapped_column(String(32))
+    content: Mapped[bytes]
 
 
 class BatchSettings(Base):

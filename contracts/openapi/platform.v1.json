@@ -12461,16 +12461,109 @@
       "SiteBranding": {
         "additionalProperties": false,
         "properties": {
+          "default_locale": {
+            "default": "zh-CN",
+            "enum": [
+              "zh-CN",
+              "en-US"
+            ],
+            "title": "Default Locale",
+            "type": "string"
+          },
+          "favicon_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Favicon Url"
+          },
+          "footer_copyright": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "pattern": "^[^\\x00-\\x1f\\x7f]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Footer Copyright"
+          },
+          "footer_note": {
+            "default": "",
+            "maxLength": 320,
+            "pattern": "^[^\\x00]*$",
+            "title": "Footer Note",
+            "type": "string"
+          },
+          "icp_number": {
+            "default": "",
+            "maxLength": 64,
+            "pattern": "^[^\\x00-\\x1f\\x7f]*$",
+            "title": "Icp Number",
+            "type": "string"
+          },
+          "logo_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Logo Url"
+          },
+          "police_filing_number": {
+            "default": "",
+            "maxLength": 64,
+            "pattern": "^[^\\x00-\\x1f\\x7f]*$",
+            "title": "Police Filing Number",
+            "type": "string"
+          },
+          "police_filing_url": {
+            "anyOf": [
+              {
+                "format": "uri",
+                "maxLength": 2083,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Police Filing Url"
+          },
+          "public_registration_enabled": {
+            "title": "Public Registration Enabled",
+            "type": "boolean"
+          },
           "site_name": {
             "maxLength": 64,
             "minLength": 1,
             "pattern": "^[^\\x00-\\x1f\\x7f]+$",
             "title": "Site Name",
             "type": "string"
+          },
+          "site_subtitle": {
+            "default": "",
+            "maxLength": 120,
+            "pattern": "^[^\\x00-\\x1f\\x7f]*$",
+            "title": "Site Subtitle",
+            "type": "string"
           }
         },
         "required": [
-          "site_name"
+          "site_name",
+          "public_registration_enabled",
+          "logo_url",
+          "favicon_url"
         ],
         "title": "SiteBranding",
         "type": "object"
@@ -12523,6 +12616,63 @@
       "SiteSettings": {
         "additionalProperties": false,
         "properties": {
+          "default_locale": {
+            "default": "zh-CN",
+            "enum": [
+              "zh-CN",
+              "en-US"
+            ],
+            "title": "Default Locale",
+            "type": "string"
+          },
+          "footer_copyright": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "pattern": "^[^\\x00-\\x1f\\x7f]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Footer Copyright"
+          },
+          "footer_note": {
+            "default": "",
+            "maxLength": 320,
+            "pattern": "^[^\\x00]*$",
+            "title": "Footer Note",
+            "type": "string"
+          },
+          "icp_number": {
+            "default": "",
+            "maxLength": 64,
+            "pattern": "^[^\\x00-\\x1f\\x7f]*$",
+            "title": "Icp Number",
+            "type": "string"
+          },
+          "police_filing_number": {
+            "default": "",
+            "maxLength": 64,
+            "pattern": "^[^\\x00-\\x1f\\x7f]*$",
+            "title": "Police Filing Number",
+            "type": "string"
+          },
+          "police_filing_url": {
+            "anyOf": [
+              {
+                "format": "uri",
+                "maxLength": 2083,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Police Filing Url"
+          },
           "public_registration_enabled": {
             "title": "Public Registration Enabled",
             "type": "boolean"
@@ -12532,6 +12682,13 @@
             "minLength": 1,
             "pattern": "^[^\\x00-\\x1f\\x7f]+$",
             "title": "Site Name",
+            "type": "string"
+          },
+          "site_subtitle": {
+            "default": "",
+            "maxLength": 120,
+            "pattern": "^[^\\x00-\\x1f\\x7f]*$",
+            "title": "Site Subtitle",
             "type": "string"
           }
         },
@@ -19570,7 +19727,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SiteSettings"
+                  "$ref": "#/components/schemas/SiteBranding"
                 }
               }
             },
@@ -19605,7 +19762,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SiteSettings"
+                  "$ref": "#/components/schemas/SiteBranding"
                 }
               }
             },
@@ -19629,6 +19786,142 @@
           }
         },
         "summary": "Save Site Settings",
+        "tags": [
+          "system-settings"
+        ]
+      }
+    },
+    "/api/v1/admin/settings/site/{kind}": {
+      "delete": {
+        "operationId": "reset_site_image_api_v1_admin_settings_site__kind__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "logo",
+                "favicon"
+              ],
+              "title": "Kind",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SiteBranding"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Session required"
+          },
+          "403": {
+            "description": "Super administrator required"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reset Site Image",
+        "tags": [
+          "system-settings"
+        ]
+      },
+      "put": {
+        "operationId": "upload_site_image_api_v1_admin_settings_site__kind__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "logo",
+                "favicon"
+              ],
+              "title": "Kind",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "image/png": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            },
+            "image/svg+xml": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            },
+            "image/vnd.microsoft.icon": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            },
+            "image/webp": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            },
+            "image/x-icon": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SiteBranding"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Session required"
+          },
+          "403": {
+            "description": "Super administrator required"
+          },
+          "413": {
+            "description": "Image exceeds 512 KiB"
+          },
+          "415": {
+            "description": "Unsupported media type for this site image"
+          },
+          "422": {
+            "description": "Invalid image or unsafe SVG"
+          }
+        },
+        "summary": "Upload Site Image",
         "tags": [
           "system-settings"
         ]
@@ -25926,6 +26219,72 @@
           }
         },
         "summary": "Site Branding",
+        "tags": [
+          "system-settings"
+        ]
+      }
+    },
+    "/api/v1/site/branding/{kind}/{digest}": {
+      "get": {
+        "operationId": "site_image_api_v1_site_branding__kind___digest__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "logo",
+                "favicon"
+              ],
+              "title": "Kind",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "digest",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{64}$",
+              "title": "Digest",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/png": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/svg+xml": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Site image unavailable"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Site Image",
         "tags": [
           "system-settings"
         ]
