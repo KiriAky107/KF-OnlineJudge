@@ -15,6 +15,7 @@ class Team(CreatedAt, Base):
     id: Mapped[UUID] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(30))
     description: Mapped[str] = mapped_column(String(500))
+    team_rating: Mapped[int] = mapped_column(server_default="1500")
 
 
 class TeamMembership(CreatedAt, Base):

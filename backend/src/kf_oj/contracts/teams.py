@@ -30,6 +30,26 @@ class TeamPage(WireModel):
     truncated: bool = False
 
 
+class RankedTeamMember(PublicProfile):
+    cf_rating: int | None
+
+
+class RankedTeam(WireModel):
+    id: UUID
+    name: str
+    description: str
+    rank: int
+    team_rating: int
+    contests: int
+    solved: int
+    members: tuple[RankedTeamMember, ...]
+
+
+class TeamRankingPage(WireModel):
+    items: tuple[RankedTeam, ...]
+    next_offset: int | None
+
+
 class TeamMembershipView(WireModel):
     role: TeamRole | None
 

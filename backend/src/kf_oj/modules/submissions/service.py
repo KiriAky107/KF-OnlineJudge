@@ -55,6 +55,7 @@ class SubmissionService:
             state=evaluation.state,
             created_at=submission.created_at,
             contest_key=submission.contest_key,
+            team_id=submission.team_id,
             upsolving=submission.upsolving,
         )
 
@@ -100,7 +101,7 @@ class SubmissionService:
                 if existing[0].request_digest != request_digest:
                     raise IdempotencyConflict("idempotency key belongs to another request")
                 return self._response(*existing)
-            contest_key, upsolving = await submission_contest(
+            contest_key, upsolving, team_id = await submission_contest(
                 session, principal, request.problem_version_id, request.contest_key, client_ip, now
             )
             if self.admission is None:
@@ -136,6 +137,7 @@ class SubmissionService:
                 idempotency_key=request.idempotency_key,
                 request_digest=request_digest,
                 contest_key=contest_key,
+                team_id=team_id,
                 upsolving=upsolving,
                 created_at=now,
             )

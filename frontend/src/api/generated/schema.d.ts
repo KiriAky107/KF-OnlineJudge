@@ -2714,6 +2714,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/rankings/teams": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Team Rankings
+         * @description Rank teams with settled ACM team contests by their current team rating.
+         */
+        get: operations["team_rankings_api_v1_rankings_teams_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/self-tests": {
         parameters: {
             query?: never;
@@ -4158,6 +4178,8 @@ export interface components {
             captcha_id: string;
             /** Password */
             password?: string | null;
+            /** Team Id */
+            team_id?: string | null;
         };
         /** ConfirmPersonalMistake */
         ConfirmPersonalMistake: {
@@ -4285,11 +4307,22 @@ export interface components {
              */
             is_rated?: boolean;
             /**
+             * Max Team Size
+             * @description New contests default to 3.
+             */
+            max_team_size?: number;
+            /**
              * Oi Scoring Mode
              * @description New contests default to "best".
              * @enum {string}
              */
             oi_scoring_mode?: "best" | "last";
+            /**
+             * Participation Mode
+             * @description New contests default to "individual".
+             * @enum {string}
+             */
+            participation_mode?: "individual" | "team";
             /**
              * Public Standings
              * @description New contests default to true.
@@ -4363,11 +4396,22 @@ export interface components {
              */
             is_rated?: boolean;
             /**
+             * Max Team Size
+             * @description New contests default to 3.
+             */
+            max_team_size?: number;
+            /**
              * Oi Scoring Mode
              * @description New contests default to "best".
              * @enum {string}
              */
             oi_scoring_mode?: "best" | "last";
+            /**
+             * Participation Mode
+             * @description New contests default to "individual".
+             * @enum {string}
+             */
+            participation_mode?: "individual" | "team";
             /** Password */
             password: string | null;
             /**
@@ -4445,6 +4489,7 @@ export interface components {
             can_cancel: boolean;
             /** Confirmed */
             confirmed: boolean;
+            team?: components["schemas"]["ContestTeam"] | null;
         };
         /** ContestRegistrationCaptcha */
         ContestRegistrationCaptcha: {
@@ -4535,11 +4580,22 @@ export interface components {
             /** Key */
             key: string;
             /**
+             * Max Team Size
+             * @description New contests default to 3.
+             */
+            max_team_size?: number;
+            /**
              * Oi Scoring Mode
              * @description New contests default to "best".
              * @enum {string}
              */
             oi_scoring_mode?: "best" | "last";
+            /**
+             * Participation Mode
+             * @description New contests default to "individual".
+             * @enum {string}
+             */
+            participation_mode?: "individual" | "team";
             /**
              * Public Standings
              * @description New contests default to true.
@@ -4582,16 +4638,18 @@ export interface components {
              * Format: date-time
              */
             settled_at: string;
+            /**
+             * Teams
+             * @default 0
+             */
+            teams: number;
             /** Title */
             title: string;
         };
         /** ContestStandingRow */
         ContestStandingRow: {
-            /**
-             * Account Id
-             * Format: uuid
-             */
-            account_id: string;
+            /** Account Id */
+            account_id: string | null;
             /** Cells */
             cells: components["schemas"]["ContestProblemCell"][];
             /** Penalty Minutes */
@@ -4602,8 +4660,9 @@ export interface components {
             score: number | null;
             /** Solved */
             solved: number | null;
+            team?: components["schemas"]["ContestTeam"] | null;
             /** Username */
-            username: string;
+            username: string | null;
         };
         /** ContestStandings */
         ContestStandings: {
@@ -4616,6 +4675,12 @@ export interface components {
             freeze_at: string | null;
             /** Frozen */
             frozen: boolean;
+            /**
+             * Participation Mode
+             * @default individual
+             * @enum {string}
+             */
+            participation_mode: "individual" | "team";
             /** Rows */
             rows: components["schemas"]["ContestStandingRow"][];
             /** Version Ids */
@@ -4662,6 +4727,8 @@ export interface components {
             submission_id: string;
             /** Submitter */
             submitter?: string | null;
+            /** Team Id */
+            team_id?: string | null;
             /**
              * Updated At
              * Format: date-time
@@ -4680,6 +4747,18 @@ export interface components {
             items: components["schemas"]["ContestSubmission"][];
             /** Next After */
             next_after: string | null;
+        };
+        /** ContestTeam */
+        ContestTeam: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Members */
+            members: components["schemas"]["PublicProfile"][];
+            /** Name */
+            name: string;
         };
         /** ContestUnfreeze */
         ContestUnfreeze: {
@@ -7312,11 +7391,22 @@ export interface components {
             /** Key */
             key: string;
             /**
+             * Max Team Size
+             * @description New contests default to 3.
+             */
+            max_team_size?: number;
+            /**
              * Oi Scoring Mode
              * @description New contests default to "best".
              * @enum {string}
              */
             oi_scoring_mode?: "best" | "last";
+            /**
+             * Participation Mode
+             * @description New contests default to "individual".
+             * @enum {string}
+             */
+            participation_mode?: "individual" | "team";
             /** Password */
             password?: string | null;
             /**
@@ -7391,6 +7481,41 @@ export interface components {
              * Format: uuid
              */
             operation_id: string;
+        };
+        /** RankedTeam */
+        RankedTeam: {
+            /** Contests */
+            contests: number;
+            /** Description */
+            description: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Members */
+            members: components["schemas"]["RankedTeamMember"][];
+            /** Name */
+            name: string;
+            /** Rank */
+            rank: number;
+            /** Solved */
+            solved: number;
+            /** Team Rating */
+            team_rating: number;
+        };
+        /** RankedTeamMember */
+        RankedTeamMember: {
+            /** Avatar Id */
+            avatar_id?: string | null;
+            /** Cf Rating */
+            cf_rating: number | null;
+            /** Nickname */
+            nickname: string | null;
+            /** Signature */
+            signature?: string | null;
+            /** Username */
+            username: string;
         };
         /** RankingEntry */
         RankingEntry: {
@@ -8413,6 +8538,8 @@ export interface components {
              * Format: uuid
              */
             submission_id: string;
+            /** Team Id */
+            team_id?: string | null;
             /**
              * Upsolving
              * @default false
@@ -8460,6 +8587,8 @@ export interface components {
             submission_id: string;
             /** Submitter */
             submitter?: string | null;
+            /** Team Id */
+            team_id?: string | null;
             /**
              * Updated At
              * Format: date-time
@@ -8653,6 +8782,8 @@ export interface components {
             submission_id: string;
             /** Submitter */
             submitter?: string | null;
+            /** Team Id */
+            team_id?: string | null;
             /**
              * Updated At
              * Format: date-time
@@ -8742,6 +8873,13 @@ export interface components {
              * @default false
              */
             truncated: boolean;
+        };
+        /** TeamRankingPage */
+        TeamRankingPage: {
+            /** Items */
+            items: components["schemas"]["RankedTeam"][];
+            /** Next Offset */
+            next_offset: number | null;
         };
         /** TeamTrainingReview */
         TeamTrainingReview: {
@@ -9290,11 +9428,22 @@ export interface components {
              */
             is_rated?: boolean;
             /**
+             * Max Team Size
+             * @description New contests default to 3.
+             */
+            max_team_size?: number;
+            /**
              * Oi Scoring Mode
              * @description New contests default to "best".
              * @enum {string}
              */
             oi_scoring_mode?: "best" | "last";
+            /**
+             * Participation Mode
+             * @description New contests default to "individual".
+             * @enum {string}
+             */
+            participation_mode?: "individual" | "team";
             /** Password */
             password?: string | null;
             /**
@@ -15964,6 +16113,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RankingPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    team_rankings_api_v1_rankings_teams_get: {
+        parameters: {
+            query?: {
+                search?: string;
+                offset?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamRankingPage"];
                 };
             };
             /** @description Validation Error */

@@ -361,6 +361,7 @@ class ContestAttempt:
     pending: bool
     score: int | None
     upsolving: bool
+    team_id: UUID | None = None
 
 
 async def contest_attempts(session, key, starts_at, ends_at, *, scoring, account_id=None):

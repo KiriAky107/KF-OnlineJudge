@@ -72,7 +72,16 @@ async function manage(row: ContestSchedule, action: 'unfreeze' | 'settle') {
           signal: controller.signal,
         }),
       )
-      ElMessage.success(t('「{0}」已结算 {1} 位选手。', settled.title, settled.participants))
+      ElMessage.success(
+        settled.teams
+          ? t(
+              '「{0}」已结算 {1} 支队伍和 {2} 位选手。',
+              settled.title,
+              settled.teams,
+              settled.participants,
+            )
+          : t('「{0}」已结算 {1} 位选手。', settled.title, settled.participants),
+      )
     }
   } catch (cause) {
     if (cause !== 'cancel' && cause !== 'close' && !controller.signal.aborted)

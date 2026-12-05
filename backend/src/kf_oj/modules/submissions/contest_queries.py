@@ -76,6 +76,7 @@ async def attempts(session, key, starts_at, ends_at, *, scoring, account_id=None
             Evaluation.state.in_(PENDING),
             score,
             Submission.upsolving,
+            Submission.team_id,
         )
     )
     return tuple(ContestAttempt(*row) for row in rows)

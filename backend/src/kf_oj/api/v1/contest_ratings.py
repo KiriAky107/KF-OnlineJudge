@@ -1,9 +1,10 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 
 from kf_oj.api.dependencies import current_principal, unsafe_principal
 from kf_oj.contracts.contests import ContestRating, ContestSettlement, SettleContest
+from kf_oj.contracts.teams import TeamRankingPage
 from kf_oj.modules.contests.service import ContestRatings, SettlementConflict
 from kf_oj.modules.identity.public import AdministrationDenied, Principal
 
@@ -44,3 +45,14 @@ async def settle(
         raise HTTPException(422, str(error)) from None
     response.headers["Cache-Control"] = "no-store"
     return result
+
+
+@router.get("/rankings/teams")
+async def team_rankings(
+    ratings: Annotated[ContestRatings, Depends(service)],
+    search: Annotated[str, Query(max_length=30, pattern=r"^[^\x00]*$")] = "",
+    offset: Annotated[int, Query(ge=0, le=2147483647)] = 0,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+) -> TeamRankingPage:
+    """Rank teams with settled ACM team contests by their current team rating."""
+    return await ratings.team_rankings(search.strip(), offset, limit)

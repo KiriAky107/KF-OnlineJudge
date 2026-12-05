@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useFeedback } from '../i18n/feedback'
 import { t } from '../i18n'
-import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
+import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { ElInputNumber, ElMessageBox } from 'element-plus'
 import { Hide, View } from '@element-plus/icons-vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -21,6 +21,8 @@ const contest = ref<components['schemas']['ContestSchedule']>()
 const event = ref({ key, title: '', starts: '', ends: '' })
 const settings = ref({
   format: 'acm' as 'acm' | 'oi',
+  participation_mode: 'individual' as 'individual' | 'team',
+  max_team_size: 3,
   is_rated: false,
   oi_scoring_mode: 'best' as 'best' | 'last',
   freeze_minutes: 0,
@@ -29,6 +31,14 @@ const settings = ref({
     components['schemas']['ContestSchedule']['registration_mode']
   >,
   allow_upsolving: true,
+})
+const teamContest = computed(() => settings.value.participation_mode === 'team')
+watch(teamContest, (team) => {
+  if (!team) return
+  settings.value.format = 'acm'
+  if (settings.value.registration_mode === 'contest_accounts_only') {
+    settings.value.registration_mode = 'open'
+  }
 })
 const networks = ref('')
 const password = ref('')
@@ -97,6 +107,8 @@ onMounted(async () => {
       contest.value = schedule
       settings.value = {
         format: policy.format ?? 'acm',
+        participation_mode: policy.participation_mode ?? 'individual',
+        max_team_size: policy.max_team_size ?? 3,
         is_rated: policy.is_rated ?? false,
         oi_scoring_mode: policy.oi_scoring_mode ?? 'best',
         freeze_minutes: policy.freeze_minutes ?? 0,
@@ -260,8 +272,33 @@ async function disableTempAccounts() {
           /></label>
         </div>
         <div class="contest-settings">
+          <el-form-item :label="t('参赛模式')">
+            <el-select
+              v-model="settings.participation_mode"
+              :aria-label="t('参赛模式')"
+              :disabled="fixed"
+            >
+              <el-option :label="t('个人赛')" value="individual" />
+              <el-option :label="t('团队赛')" value="team" />
+            </el-select>
+          </el-form-item>
+          <el-form-item v-if="teamContest" :label="t('队伍人数上限')">
+            <ElInputNumber
+              v-model="settings.max_team_size"
+              :aria-label="t('队伍人数上限')"
+              :min="2"
+              :max="5"
+              :precision="0"
+              :value-on-clear="3"
+              :disabled="fixed"
+            />
+          </el-form-item>
           <el-form-item :label="t('赛制')">
-            <el-select v-model="settings.format" :aria-label="t('赛制')" :disabled="fixed">
+            <el-select
+              v-model="settings.format"
+              :aria-label="t('赛制')"
+              :disabled="fixed || teamContest"
+            >
               <el-option label="ACM" value="acm" />
               <el-option label="OI" value="oi" />
             </el-select>
@@ -306,7 +343,7 @@ async function disableTempAccounts() {
             <select v-model="settings.registration_mode" @change="reveal = false">
               <option value="open">{{ t('公开赛') }}</option>
               <option value="password">{{ t('密码赛') }}</option>
-              <option value="contest_accounts_only">{{ t('专场赛') }}</option>
+              <option v-if="!teamContest" value="contest_accounts_only">{{ t('专场赛') }}</option>
             </select>
           </label>
           <div v-if="settings.registration_mode === 'password'">
@@ -345,7 +382,7 @@ async function disableTempAccounts() {
           {{ t('开赛后，赛制、取分策略和封榜时长已锁定。') }}
         </p>
       </form>
-      <section v-if="contest" class="admin-real-panel">
+      <section v-if="contest && !teamContest" class="admin-real-panel">
         <h2>{{ t('临时赛号') }}</h2>
         <div class="admin-actions">
           <el-button @click="tempAccounts = true">{{ t('生成临时赛号') }}</el-button>

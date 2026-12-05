@@ -1,5 +1,40 @@
 // Chinese source messages form the zh-CN catalog. Each key has an en-US translation.
 export const enUS = {
+  参赛模式: 'Participation mode',
+  个人赛: 'Individual contest',
+  团队赛: 'Team contest',
+  队伍人数上限: 'Maximum team size',
+  参赛队伍: 'Team',
+  参赛队员: 'Contest team members',
+  团队报名: 'Register a team',
+  选择参赛队伍: 'Choose your team',
+  没有可选的队伍: 'No teams to choose from',
+  '{0}（{1} 人）': '{0} ({1} members)',
+  '仅队长可报名，每队最多 {0} 人。报名时的队员将一同参赛。':
+    'Only captains can register a team of up to {0}. The current roster enters together.',
+  '确定取消全队在本场比赛的报名吗？': 'Withdraw the entire team from this contest?',
+  暂无队伍入榜: 'No teams on the standings yet',
+  团队排行: 'Team rankings',
+  '团队 CF Rating': 'Team CF Rating',
+  搜索队伍: 'Search teams',
+  没有符合条件的队伍: 'No matching teams',
+  参赛场次: 'Contests',
+  '「{0}」已结算 {1} 支队伍和 {2} 位选手。':
+    '{0}: ratings settled for {1} teams and {2} contestants.',
+  '仅本队队长可报名或取消报名。': 'Only the team captain can register or withdraw the team.',
+  '队伍人数超过本场比赛上限。': 'This team exceeds the contest size limit.',
+  '本队已有队员报名了本场比赛。': 'A member of this team already entered this contest.',
+  '团队正在参赛，比赛结束后可增删队员。':
+    'This team is competing. You can change its membership after the contest ends.',
+  '请选择参赛队伍。': 'Choose a team to register.',
+  '团队赛仅支持普通账号。': 'Team contests require regular accounts.',
+  '团队赛仅支持 ACM 和普通账号报名。':
+    'Team contests require ACM and regular account registration.',
+  '队伍人数上限低于已报名队伍的人数。': 'The limit is below the size of a registered team.',
+  '已有选手报名，无法切换参赛模式。':
+    'Entries already exist. You cannot switch participation mode.',
+  '本场比赛采用个人报名。': 'This contest uses individual registration.',
+  '团队评分需要 2 至 512 支参赛队伍。': 'Rating requires 2 to 512 official teams.',
   思路启发: 'Find a starting point',
   代码查错: 'Debug your code',
   训练建议: 'Plan your practice',

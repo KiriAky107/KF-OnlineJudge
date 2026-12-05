@@ -26,6 +26,7 @@ from kf_oj.contracts.contests import (
     GenerateContestAccounts,
     PublishContest,
     UpdateContestEditorPolicy,
+    validate_team_settings,
 )
 from kf_oj.contracts.contests import ContestEditorProblem as PublicEditorProblem
 from kf_oj.contracts.problems import ProblemDetail
@@ -34,6 +35,7 @@ from kf_oj.modules.contests import captcha
 from kf_oj.modules.contests.models import (
     ContestEditorProblem,
     ContestEntrant,
+    ContestTeamRegistration,
     RegistrationCaptcha,
     ScheduledContest,
 )
@@ -57,6 +59,9 @@ from kf_oj.modules.identity.public import (
 )
 from kf_oj.modules.problems.public import ProblemUnavailable, editor_problem_titles, problem_detail
 from kf_oj.modules.submissions.public import contest_submission_page
+from kf_oj.modules.teams.public import TeamPermissionDenied, TeamUnavailable, captained_roster
+
+from .team_entries import contest_teams
 
 
 class ScheduleUnavailable(LookupError):
@@ -129,7 +134,13 @@ class ContestSchedules:
                     versions = policy.version_ids
                 optional = {*ContestSettings.model_fields, "agent_disabled", "discussion_disabled"}
                 updates = policy.model_dump(include=optional, exclude_unset=True)
-                timing_settings = {"format", "oi_scoring_mode", "freeze_minutes"}
+                timing_settings = {
+                    "format",
+                    "oi_scoring_mode",
+                    "freeze_minutes",
+                    "participation_mode",
+                    "max_team_size",
+                }
                 if started and any(
                     name in updates and updates[name] != getattr(contest, name)
                     for name in timing_settings
@@ -138,6 +149,29 @@ class ContestSchedules:
                         "contest scoring and freeze are fixed once the contest starts"
                     )
                 mode = updates.get("registration_mode", contest.registration_mode)
+                participation = updates.get("participation_mode", contest.participation_mode)
+                try:
+                    validate_team_settings(
+                        participation, updates.get("format", contest.format), mode
+                    )
+                except ValueError as error:
+                    raise ScheduleConflict(str(error)) from None
+                if participation != contest.participation_mode:
+                    entrants = select(ContestEntrant.account_id).where(
+                        ContestEntrant.contest_key == key
+                    )
+                    if await db.scalar(select(entrants.exists())):
+                        raise ScheduleConflict("contest_team_settings_have_registrants")
+                size = updates.get("max_team_size", contest.max_team_size)
+                if participation == "team" and size < contest.max_team_size:
+                    oversized = (
+                        select(ContestEntrant.team_id)
+                        .where(ContestEntrant.contest_key == key)
+                        .group_by(ContestEntrant.team_id)
+                        .having(func.count() > size)
+                    )
+                    if await db.scalar(select(oversized.exists())):
+                        raise ScheduleConflict("contest_team_size_below_registered_roster")
                 if mode == "contest_accounts_only" and mode != contest.registration_mode:
                     accounts = contest_account_profiles()
                     other_entrants = (
@@ -268,32 +302,35 @@ class ContestSchedules:
             return ContestSchedule.model_validate(values)
 
     @staticmethod
-    def _registration_status(
-        principal: Principal, contest: ScheduledContest, confirmed: bool
-    ) -> ContestRegistration:
+    async def _registration_status(db, principal: Principal, contest: ScheduledContest):
+        entrant = await db.get(ContestEntrant, (principal.account_id, contest.key))
+        if entrant is None:
+            return ContestRegistration(confirmed=False, can_cancel=False)
+        team = None
+        can_cancel = principal.role == "user" and principal.contest_temp_key != contest.key
+        if entrant.team_id is not None:
+            record = await db.get(ContestTeamRegistration, (contest.key, entrant.team_id))
+            team = (await contest_teams(db, contest.key, team_id=entrant.team_id))[entrant.team_id]
+            can_cancel = record.registered_by_account_id == principal.account_id
         return ContestRegistration(
-            confirmed=confirmed,
-            can_cancel=(
-                confirmed
-                and principal.role == "user"
-                and principal.contest_temp_key != contest.key
-                and datetime.now(UTC) < contest.starts_at
-            ),
+            confirmed=True,
+            team=team,
+            can_cancel=can_cancel and datetime.now(UTC) < contest.starts_at,
         )
 
     async def registration(self, principal: Principal, key: str) -> ContestRegistration:
         async with self.sessions.begin() as db:
-            contest = await self._contest(db, key)
+            contest = await db.get(ScheduledContest, key, with_for_update={"read": True})
+            if contest is None:
+                raise ScheduleUnavailable
             await self.identity.require_active_session(db, principal)
-            return self._registration_status(
-                principal, contest, await is_entrant(db, principal, key)
-            )
+            return await self._registration_status(db, principal, contest)
 
     async def _registration_contest(self, db, principal, key, client_ip, *, password=False):
         contest = await db.get(
             ScheduledContest,
             key,
-            with_for_update={"read": True},
+            with_for_update=True if password else {"read": True},
             options=(undefer(ScheduledContest.password_ciphertext),) if password else None,
         )
         if contest is None:
@@ -360,8 +397,10 @@ class ContestSchedules:
                     captcha.code_digest(body.captcha_id, code),
                 )
             ):
-                if await is_entrant(db, principal, key):
-                    return self._registration_status(principal, contest, True)
+                if contest.participation_mode == "individual" and await is_entrant(
+                    db, principal, key
+                ):
+                    return await self._registration_status(db, principal, contest)
                 if contest.registration_mode == "password" and (
                     body.password is None
                     or not compare_digest(
@@ -371,27 +410,99 @@ class ContestSchedules:
                 ):
                     failure = ContestAccessDenied("contest_password_incorrect")
                 else:
-                    await db.execute(
-                        insert(ContestEntrant)
-                        .values(account_id=principal.account_id, contest_key=key)
-                        .on_conflict_do_nothing()
-                    )
-                    return self._registration_status(principal, contest, True)
+                    try:
+                        if contest.participation_mode == "team":
+                            await self._register_team(
+                                db, principal, contest, body.team_id, client_ip
+                            )
+                        else:
+                            if body.team_id is not None:
+                                raise ScheduleConflict("contest_individual_registration_required")
+                            await db.execute(
+                                insert(ContestEntrant)
+                                .values(account_id=principal.account_id, contest_key=key)
+                                .on_conflict_do_nothing()
+                            )
+                    except (ContestAccessDenied, ScheduleConflict) as error:
+                        failure = error
+                    else:
+                        return await self._registration_status(db, principal, contest)
             else:
                 failure = InvalidRegistrationCaptcha()
         # Commit consumption even when the answer or contest password is incorrect.
         raise failure
+
+    @staticmethod
+    async def _register_team(db, principal, contest, team_id, client_ip):
+        if team_id is None:
+            raise ScheduleConflict("contest_team_selection_required")
+        if principal.contest_temp_key is not None:
+            raise ContestAccessDenied("contest_team_requires_regular_accounts")
+        try:
+            accounts = await captained_roster(db, principal, team_id)
+        except (TeamPermissionDenied, TeamUnavailable):
+            raise ContestAccessDenied("contest_team_captain_required") from None
+
+        now = datetime.now(UTC)
+        require_contest_ip(contest, principal, client_ip, now)
+        if contest.ends_at <= now:
+            raise ScheduleConflict("contest has already ended")
+        if await db.get(ContestTeamRegistration, (contest.key, team_id)) is not None:
+            return
+        if len(accounts) > contest.max_team_size:
+            raise ScheduleConflict("contest_team_size_exceeded")
+        profiles = contest_account_profiles()
+        temporary = select(profiles.c.id).where(
+            profiles.c.id.in_(accounts), profiles.c.contest_temp_key.is_not(None)
+        )
+        if await db.scalar(select(temporary.exists())):
+            raise ContestAccessDenied("contest_team_requires_regular_accounts")
+        conflicts = select(ContestEntrant.account_id).where(
+            ContestEntrant.contest_key == contest.key, ContestEntrant.account_id.in_(accounts)
+        )
+        if await db.scalar(select(conflicts.exists())):
+            raise ScheduleConflict("contest_team_member_already_registered")
+
+        db.add(
+            ContestTeamRegistration(
+                contest_key=contest.key,
+                team_id=team_id,
+                registered_by_account_id=principal.account_id,
+            )
+        )
+        await db.flush()
+        await db.execute(
+            insert(ContestEntrant),
+            [
+                {"contest_key": contest.key, "team_id": team_id, "account_id": aid}
+                for aid in accounts
+            ],
+        )
 
     async def cancel_registration(self, principal: Principal, key: str) -> ContestRegistration:
         async with self.sessions.begin() as db:
             contest = await db.get(
                 ScheduledContest,
                 key,
-                with_for_update={"read": True},
+                with_for_update=True,
             )
             if contest is None:
                 raise ScheduleUnavailable
             await self.identity.require_active_session(db, principal)
+            if contest.participation_mode == "team":
+                if contest.starts_at <= datetime.now(UTC):
+                    raise ScheduleConflict("contest_registration_cancellation_closed")
+                team = await db.scalar(
+                    select(ContestTeamRegistration).where(
+                        ContestTeamRegistration.contest_key == key,
+                        ContestTeamRegistration.registered_by_account_id == principal.account_id,
+                    )
+                )
+                if team is not None:
+                    await db.delete(team)
+                elif await is_entrant(db, principal, key):
+                    raise ContestAccessDenied("contest_team_captain_required")
+                return ContestRegistration(confirmed=False, can_cancel=False)
             if principal.contest_temp_key == key:
                 raise ContestAccessDenied("contest_temp_account_cannot_cancel")
             if principal.role != "user":
@@ -458,6 +569,8 @@ class ContestSchedules:
     ) -> ContestAccountBatch:
         async with self.sessions.begin() as db:
             contest = await self._contest(db, key, lock=True)
+            if contest.participation_mode == "team":
+                raise ScheduleConflict("contest_team_requires_regular_accounts")
             expires_at = body.expires_at or contest.ends_at + timedelta(hours=24)
             if expires_at <= datetime.now(UTC):
                 raise ScheduleConflict("contest_account_expiry_must_be_future")

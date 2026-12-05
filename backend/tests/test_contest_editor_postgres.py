@@ -92,6 +92,8 @@ def test_editor_policy_controls_registered_accounts_and_assigned_versions(
                         "agent_disabled": True,
                         "discussion_disabled": True,
                         "format": "acm",
+                        "participation_mode": "individual",
+                        "max_team_size": 3,
                         "is_rated": False,
                         "oi_scoring_mode": "best",
                         "freeze_minutes": 0,

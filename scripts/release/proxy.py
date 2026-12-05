@@ -67,8 +67,9 @@ def render(release_id: str, value: dict) -> bytes:
     self_test_detail = rf"^/api/v1/self-tests/{uuid}$"
     problem_authoring = rf"^/api/v1/admin/(problems/{uuid}/revisions|problem-test-files/prepare)$"
     contest = (
-        r"^/api/v1/contests/[a-z0-9][a-z0-9_-]{0,79}"
-        r"(/(registration|editor-problems|standings|resolver|unfreeze|submissions))?$"
+        r"^/api/v1/(contests/[a-z0-9][a-z0-9_-]{0,79}"
+        r"(/(registration(-captcha)?|editor-problems|standings|resolver|unfreeze|submissions))?"
+        r"|rankings/teams|teams/captained)$"
     )
     proxy = """
             proxy_pass http://127.0.0.1:8000;

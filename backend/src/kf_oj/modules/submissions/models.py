@@ -73,6 +73,7 @@ class Submission(CreatedAt, Base):
     idempotency_key: Mapped[UUID]
     request_digest: Mapped[str] = mapped_column(String(64))
     contest_key: Mapped[str | None] = mapped_column(String(80))
+    team_id: Mapped[UUID | None] = mapped_column(ForeignKey("teams.id"))
     upsolving: Mapped[bool] = mapped_column(server_default=false())
 
 

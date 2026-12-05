@@ -11,6 +11,7 @@ from kf_oj.contracts.submissions import PublicCaseResult, SubmissionSummary
 
 ContestKey = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,79}$")]
 ContestFormat = Literal["acm", "oi"]
+ParticipationMode = Literal["individual", "team"]
 RegistrationMode = Literal["open", "password", "contest_accounts_only"]
 ContestPassword = Annotated[SecretStr, Field(min_length=1, max_length=128)]
 
@@ -47,6 +48,7 @@ class ContestSettlement(WireModel):
     ended_at: AwareDatetime
     settled_at: AwareDatetime
     participants: int
+    teams: int = 0
 
 
 class RatingChange(WireModel):
@@ -77,6 +79,8 @@ class ContestSettings(WireModel):
     model_config = ConfigDict(json_schema_extra=_optional_settings_schema)
 
     format: ContestFormat = "acm"
+    participation_mode: ParticipationMode = "individual"
+    max_team_size: Annotated[int, Field(ge=2, le=5)] = 3
     is_rated: bool = False
     oi_scoring_mode: Literal["best", "last"] = "best"
     freeze_minutes: Annotated[int, Field(ge=0, le=2_147_483_647)] = 0
@@ -124,16 +128,29 @@ class ContestScheduleFields(ContestSettings):
     def ordered_window(self):
         if not self.title.strip() or self.starts_at >= self.ends_at:
             raise ValueError("contest end must follow its start")
+        validate_team_settings(self.participation_mode, self.format, self.registration_mode)
         return self
+
+
+def validate_team_settings(mode: str, format: str, registration_mode: str) -> None:
+    if mode == "team" and (format != "acm" or registration_mode == "contest_accounts_only"):
+        raise ValueError("contest_team_requires_acm_and_regular_accounts")
 
 
 class ContestSchedule(ContestScheduleFields):
     unfrozen_at: AwareDatetime | None = None
 
 
+class ContestTeam(WireModel):
+    id: UUID
+    name: str
+    members: tuple[PublicProfile, ...]
+
+
 class ContestRegistration(WireModel):
     confirmed: bool
     can_cancel: bool
+    team: ContestTeam | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class ContestRegistrationCaptcha(WireModel):
@@ -144,6 +161,7 @@ class ContestRegistrationCaptcha(WireModel):
 class ConfirmContestRegistration(WireModel):
     captcha_id: UUID
     captcha_code: SecretStr
+    team_id: UUID | None = None
     password: ContestPassword | None = None
 
 
@@ -242,8 +260,9 @@ class ContestProblemCell(WireModel):
 
 
 class ContestStandingRow(WireModel):
-    account_id: UUID
-    username: str
+    account_id: UUID | None
+    username: str | None
+    team: ContestTeam | None = Field(default=None, exclude_if=lambda value: value is None)
     rank: int
     solved: int | None
     penalty_minutes: int | None
@@ -253,6 +272,7 @@ class ContestStandingRow(WireModel):
 
 class ContestStandings(WireModel):
     format: ContestFormat
+    participation_mode: ParticipationMode = "individual"
     frozen: bool
     freeze_at: AwareDatetime | None
     version_ids: tuple[UUID, ...]

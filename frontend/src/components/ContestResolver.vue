@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import type { components } from '../api/generated/schema'
 import { t } from '../i18n'
-import { contestProblemLabel } from '../lib/contest'
+import { contestProblemLabel, standingId } from '../lib/contest'
 import ContestStandingsTable from './ContestStandingsTable.vue'
 
 const props = defineProps<{
@@ -24,7 +24,7 @@ const last = computed(() => props.sequence.events[index.value - 1])
 const reveal = computed(
   () =>
     last.value && {
-      account: last.value.row.account_id,
+      account: standingId(last.value.row),
       version: last.value.version_id,
     },
 )
@@ -39,7 +39,7 @@ function advance() {
   index.value++
   if (finished.value) playing.value = false
   void nextTick(() => {
-    const row = stage.value?.querySelector(`[data-standing-account="${event.row.account_id}"]`)
+    const row = stage.value?.querySelector(`[data-standing-account="${standingId(event.row)}"]`)
     row?.scrollIntoView({
       block: 'nearest',
       inline: 'nearest',
@@ -114,7 +114,7 @@ onBeforeUnmount(() => (playing.value = false))
       </div>
       <p role="status" class="resolver-status">
         <template v-if="last">
-          {{ last.row.username }} ·
+          {{ last.row.team?.name ?? last.row.username }} ·
           {{ contestProblemLabel(board.version_ids.indexOf(last.version_id)) }} ·
           {{ t('排位 {0} → {1}', last.from_position, last.to_position) }}
         </template>

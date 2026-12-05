@@ -150,7 +150,7 @@ class SelfTestService:
             # Bounded pending capacity and per-account idempotency serialize across API processes.
             # Two-key namespace is separate from artifact/slug advisory locks.
             await session.execute(text("SELECT pg_advisory_xact_lock(1262907470, 0)"))
-            contest_key, _ = await submission_contest(
+            contest_key, _, _ = await submission_contest(
                 session,
                 principal,
                 request.problem_version_id,

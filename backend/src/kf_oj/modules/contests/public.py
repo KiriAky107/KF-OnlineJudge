@@ -8,7 +8,12 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from kf_oj.contracts.contests import ContestAgentAccess
-from kf_oj.modules.contests.models import ContestEditorProblem, ContestEntrant, ScheduledContest
+from kf_oj.modules.contests.models import (
+    ContestEditorProblem,
+    ContestEntrant,
+    ContestTeamRegistration,
+    ScheduledContest,
+)
 from kf_oj.modules.identity.public import Principal
 
 
@@ -50,6 +55,21 @@ def require_contest_ip(
 
 async def is_entrant(db: AsyncSession, principal: Principal, key: str) -> bool:
     return await db.get(ContestEntrant, (principal.account_id, key)) is not None
+
+
+async def team_membership_locked(db: AsyncSession, team_id: UUID) -> bool:
+    """Read after acquiring the team membership lock in the team domain."""
+    now = func.clock_timestamp()
+    running = (
+        select(ContestTeamRegistration.team_id)
+        .join(ScheduledContest, ScheduledContest.key == ContestTeamRegistration.contest_key)
+        .where(
+            ContestTeamRegistration.team_id == team_id,
+            ScheduledContest.starts_at <= now,
+            ScheduledContest.ends_at > now,
+        )
+    )
+    return bool(await db.scalar(select(running.exists())))
 
 
 def _registered_contests(account_id: UUID):
@@ -145,7 +165,7 @@ async def submission_contest(
     key: str | None,
     client_ip: str | None,
     now: datetime,
-) -> tuple[str | None, bool]:
+) -> tuple[str | None, bool, UUID | None]:
     """Authorize a new submission and resolve its contest context."""
     query = (
         select(ScheduledContest)
@@ -167,7 +187,11 @@ async def submission_contest(
             require_contest_ip(contest, principal, client_ip, now)
         if len(matches) > 1:
             raise ContestAccessDenied("contest_context_required")
-        return (matches[0].key if matches else None), False
+        if not matches:
+            return None, False, None
+        contest = matches[0]
+        entrant = await db.get(ContestEntrant, (principal.account_id, contest.key))
+        return contest.key, False, entrant.team_id
 
     contest = await db.scalar(query.where(ScheduledContest.key == key))
     if contest is None:
@@ -175,12 +199,14 @@ async def submission_contest(
     require_contest_ip(contest, principal, client_ip, now)
     if now < contest.starts_at:
         raise ContestAccessDenied("contest_has_not_started")
-    if now >= contest.ends_at:
+    upsolving = now >= contest.ends_at
+    entrant = await db.get(ContestEntrant, (principal.account_id, key))
+    if upsolving:
         if not contest.allow_upsolving:
             raise ContestAccessDenied("contest_upsolving_disabled")
-    elif not await is_entrant(db, principal, key):
+    elif entrant is None:
         raise ContestAccessDenied("contest_registration_required")
-    return key, now >= contest.ends_at
+    return key, upsolving, entrant.team_id if entrant else None
 
 
 async def require_contest_retry_ip(db, key, principal, client_ip, now):

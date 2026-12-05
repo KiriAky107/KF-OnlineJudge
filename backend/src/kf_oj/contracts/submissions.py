@@ -1,5 +1,6 @@
 from datetime import date, datetime
 from typing import Annotated, Literal
+from uuid import UUID
 
 from pydantic import Field, model_validator
 
@@ -47,6 +48,7 @@ class SubmissionCreated(WireModel):
     state: EvaluationState
     created_at: datetime
     contest_key: str | None = None
+    team_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
     upsolving: bool = False
 
 

@@ -31,6 +31,7 @@ def test_compare_requires_two_owned_submissions_before_source_reads(kind):
         language="c17",
         created_at=now,
         contest_key=None,
+        team_id=None,
         upsolving=False,
     )
     right = SimpleNamespace(
@@ -41,6 +42,7 @@ def test_compare_requires_two_owned_submissions_before_source_reads(kind):
         language="c17",
         created_at=now,
         contest_key=None,
+        team_id=None,
         upsolving=False,
     )
     fixture = Path(__file__).parents[2] / "tests/fixtures/contracts/judge-result.valid.json"

@@ -16,13 +16,20 @@ from kf_oj.contracts.teams import (
     TeamView,
     UpdateTeamMember,
 )
+from kf_oj.modules.contests.public import team_membership_locked
 from kf_oj.modules.identity.public import ActiveSessionPort, Principal, enabled_account_profiles
 
 from .models import Team, TeamMembership
-from .public import TeamConflict, TeamUnavailable, require_team_role
+from .public import (
+    MEMBER_ROLES,
+    TeamConflict,
+    TeamMembershipLocked,
+    TeamUnavailable,
+    lock_team_membership,
+    require_team_role,
+)
 
 _PAGE_SIZE = 50
-_MEMBERS = ("captain", "member")
 
 
 def _view(team: Team, count: int) -> TeamView:
@@ -38,7 +45,7 @@ def _view(team: Team, count: int) -> TeamView:
 def _with_count():
     count = (
         select(func.count())
-        .where(TeamMembership.team_id == Team.id, TeamMembership.role.in_(_MEMBERS))
+        .where(TeamMembership.team_id == Team.id, TeamMembership.role.in_(MEMBER_ROLES))
         .scalar_subquery()
     )
     return select(Team, count)
@@ -136,7 +143,7 @@ class TeamService:
     async def leave(self, principal: Principal, team_id: UUID) -> None:
         async with self.sessions.begin() as session:
             await self.identity.require_active_session(session, principal)
-            await self._require_team(session, team_id)
+            await lock_team_membership(session, team_id)
             row = await session.get(
                 TeamMembership, (team_id, principal.account_id), with_for_update=True
             )
@@ -144,6 +151,8 @@ class TeamService:
                 return
             if row.role == "captain":
                 raise TeamConflict("captain role must remain assigned")
+            if row.role == "member":
+                await self._require_unlocked_membership(session, team_id)
             await session.delete(row)
 
     async def members(
@@ -179,6 +188,7 @@ class TeamService:
         self, principal: Principal, team_id: UUID, account_id: UUID, body: UpdateTeamMember
     ) -> TeamMembershipView:
         async with self.sessions.begin() as session:
+            await lock_team_membership(session, team_id)
             await require_team_role(session, self.identity, principal, team_id, captain=True)
             row = await session.get(TeamMembership, (team_id, account_id), with_for_update=True)
             if row is None:
@@ -188,14 +198,22 @@ class TeamService:
             if row.role == "captain":
                 raise TeamConflict("captain role must remain assigned")
             if body.decision == "remove":
+                if row.role == "member":
+                    await self._require_unlocked_membership(session, team_id)
                 await session.delete(row)
                 return TeamMembershipView(role=None)
             if account_id not in await enabled_account_profiles(session, {account_id}):
                 raise TeamUnavailable("team application unavailable")
             if row.role == "pending":
+                await self._require_unlocked_membership(session, team_id)
                 row.role = "member"
                 row.approved_at = func.clock_timestamp()
             return TeamMembershipView(role="member")
+
+    @staticmethod
+    async def _require_unlocked_membership(session: AsyncSession, team_id: UUID) -> None:
+        if await team_membership_locked(session, team_id):
+            raise TeamMembershipLocked("contest_team_membership_locked")
 
     @staticmethod
     async def _require_team(session: AsyncSession, team_id: UUID):

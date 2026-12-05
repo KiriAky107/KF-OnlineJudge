@@ -15,6 +15,7 @@ from kf_oj.infra.service_readiness import notify_ready
 from kf_oj.modules.identity.service import ReservedMaintenance
 from kf_oj.modules.operations.service import MaintenanceAudit
 from kf_oj.modules.problems.import_worker import ImportWorker, verify_worker_limits
+from kf_oj.modules.teams import models as team_models  # noqa: F401
 
 
 async def run():

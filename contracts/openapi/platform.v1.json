@@ -2224,6 +2224,18 @@
               }
             ],
             "title": "Password"
+          },
+          "team_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Team Id"
           }
         },
         "required": [
@@ -2506,6 +2518,13 @@
             "title": "Is Rated",
             "type": "boolean"
           },
+          "max_team_size": {
+            "description": "New contests default to 3.",
+            "maximum": 5.0,
+            "minimum": 2.0,
+            "title": "Max Team Size",
+            "type": "integer"
+          },
           "oi_scoring_mode": {
             "description": "New contests default to \"best\".",
             "enum": [
@@ -2513,6 +2532,15 @@
               "last"
             ],
             "title": "Oi Scoring Mode",
+            "type": "string"
+          },
+          "participation_mode": {
+            "description": "New contests default to \"individual\".",
+            "enum": [
+              "individual",
+              "team"
+            ],
+            "title": "Participation Mode",
             "type": "string"
           },
           "public_standings": {
@@ -2633,6 +2661,13 @@
             "title": "Is Rated",
             "type": "boolean"
           },
+          "max_team_size": {
+            "description": "New contests default to 3.",
+            "maximum": 5.0,
+            "minimum": 2.0,
+            "title": "Max Team Size",
+            "type": "integer"
+          },
           "oi_scoring_mode": {
             "description": "New contests default to \"best\".",
             "enum": [
@@ -2640,6 +2675,15 @@
               "last"
             ],
             "title": "Oi Scoring Mode",
+            "type": "string"
+          },
+          "participation_mode": {
+            "description": "New contests default to \"individual\".",
+            "enum": [
+              "individual",
+              "team"
+            ],
+            "title": "Participation Mode",
             "type": "string"
           },
           "password": {
@@ -2906,6 +2950,16 @@
           "confirmed": {
             "title": "Confirmed",
             "type": "boolean"
+          },
+          "team": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ContestTeam"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -3074,6 +3128,13 @@
             "title": "Key",
             "type": "string"
           },
+          "max_team_size": {
+            "description": "New contests default to 3.",
+            "maximum": 5.0,
+            "minimum": 2.0,
+            "title": "Max Team Size",
+            "type": "integer"
+          },
           "oi_scoring_mode": {
             "description": "New contests default to \"best\".",
             "enum": [
@@ -3081,6 +3142,15 @@
               "last"
             ],
             "title": "Oi Scoring Mode",
+            "type": "string"
+          },
+          "participation_mode": {
+            "description": "New contests default to \"individual\".",
+            "enum": [
+              "individual",
+              "team"
+            ],
+            "title": "Participation Mode",
             "type": "string"
           },
           "public_standings": {
@@ -3157,6 +3227,11 @@
             "title": "Settled At",
             "type": "string"
           },
+          "teams": {
+            "default": 0,
+            "title": "Teams",
+            "type": "integer"
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -3176,9 +3251,16 @@
         "additionalProperties": false,
         "properties": {
           "account_id": {
-            "format": "uuid",
-            "title": "Account Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Id"
           },
           "cells": {
             "items": {
@@ -3224,9 +3306,26 @@
             ],
             "title": "Solved"
           },
+          "team": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ContestTeam"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "username": {
-            "title": "Username",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Username"
           }
         },
         "required": [
@@ -3267,6 +3366,15 @@
           "frozen": {
             "title": "Frozen",
             "type": "boolean"
+          },
+          "participation_mode": {
+            "default": "individual",
+            "enum": [
+              "individual",
+              "team"
+            ],
+            "title": "Participation Mode",
+            "type": "string"
           },
           "rows": {
             "items": {
@@ -3399,6 +3507,18 @@
             ],
             "title": "Submitter"
           },
+          "team_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Team Id"
+          },
           "updated_at": {
             "format": "date-time",
             "title": "Updated At",
@@ -3465,6 +3585,34 @@
           "next_after"
         ],
         "title": "ContestSubmissionPage",
+        "type": "object"
+      },
+      "ContestTeam": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/PublicProfile"
+            },
+            "title": "Members",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "members"
+        ],
+        "title": "ContestTeam",
         "type": "object"
       },
       "ContestUnfreeze": {
@@ -10675,6 +10823,13 @@
             "title": "Key",
             "type": "string"
           },
+          "max_team_size": {
+            "description": "New contests default to 3.",
+            "maximum": 5.0,
+            "minimum": 2.0,
+            "title": "Max Team Size",
+            "type": "integer"
+          },
           "oi_scoring_mode": {
             "description": "New contests default to \"best\".",
             "enum": [
@@ -10682,6 +10837,15 @@
               "last"
             ],
             "title": "Oi Scoring Mode",
+            "type": "string"
+          },
+          "participation_mode": {
+            "description": "New contests default to \"individual\".",
+            "enum": [
+              "individual",
+              "team"
+            ],
+            "title": "Participation Mode",
             "type": "string"
           },
           "password": {
@@ -10855,6 +11019,120 @@
           "operation_id"
         ],
         "title": "QueueSubmissionRejudge",
+        "type": "object"
+      },
+      "RankedTeam": {
+        "additionalProperties": false,
+        "properties": {
+          "contests": {
+            "title": "Contests",
+            "type": "integer"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/RankedTeamMember"
+            },
+            "title": "Members",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "rank": {
+            "title": "Rank",
+            "type": "integer"
+          },
+          "solved": {
+            "title": "Solved",
+            "type": "integer"
+          },
+          "team_rating": {
+            "title": "Team Rating",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "description",
+          "rank",
+          "team_rating",
+          "contests",
+          "solved",
+          "members"
+        ],
+        "title": "RankedTeam",
+        "type": "object"
+      },
+      "RankedTeamMember": {
+        "additionalProperties": false,
+        "properties": {
+          "avatar_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avatar Id"
+          },
+          "cf_rating": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cf Rating"
+          },
+          "nickname": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nickname"
+          },
+          "signature": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signature"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "username",
+          "nickname",
+          "cf_rating"
+        ],
+        "title": "RankedTeamMember",
         "type": "object"
       },
       "RankingEntry": {
@@ -13619,6 +13897,18 @@
             "title": "Submission Id",
             "type": "string"
           },
+          "team_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Team Id"
+          },
           "upsolving": {
             "default": false,
             "title": "Upsolving",
@@ -13726,6 +14016,18 @@
               }
             ],
             "title": "Submitter"
+          },
+          "team_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Team Id"
           },
           "updated_at": {
             "format": "date-time",
@@ -14259,6 +14561,18 @@
             ],
             "title": "Submitter"
           },
+          "team_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Team Id"
+          },
           "updated_at": {
             "format": "date-time",
             "title": "Updated At",
@@ -14526,6 +14840,35 @@
           "items"
         ],
         "title": "TeamPage",
+        "type": "object"
+      },
+      "TeamRankingPage": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RankedTeam"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_offset": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Offset"
+          }
+        },
+        "required": [
+          "items",
+          "next_offset"
+        ],
+        "title": "TeamRankingPage",
         "type": "object"
       },
       "TeamTrainingReview": {
@@ -15988,6 +16331,13 @@
             "title": "Is Rated",
             "type": "boolean"
           },
+          "max_team_size": {
+            "description": "New contests default to 3.",
+            "maximum": 5.0,
+            "minimum": 2.0,
+            "title": "Max Team Size",
+            "type": "integer"
+          },
           "oi_scoring_mode": {
             "description": "New contests default to \"best\".",
             "enum": [
@@ -15995,6 +16345,15 @@
               "last"
             ],
             "title": "Oi Scoring Mode",
+            "type": "string"
+          },
+          "participation_mode": {
+            "description": "New contests default to \"individual\".",
+            "enum": [
+              "individual",
+              "team"
+            ],
+            "title": "Participation Mode",
             "type": "string"
           },
           "password": {
@@ -25391,6 +25750,76 @@
         "summary": "Rankings",
         "tags": [
           "site"
+        ]
+      }
+    },
+    "/api/v1/rankings/teams": {
+      "get": {
+        "description": "Rank teams with settled ACM team contests by their current team rating.",
+        "operationId": "team_rankings_api_v1_rankings_teams_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 30,
+              "pattern": "^[^\\x00]*$",
+              "title": "Search",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 2147483647,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamRankingPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Team Rankings",
+        "tags": [
+          "contest-ratings"
         ]
       }
     },

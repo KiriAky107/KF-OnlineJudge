@@ -5,12 +5,14 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     String,
     Text,
     UniqueConstraint,
     false,
     func,
+    text,
     true,
 )
 from sqlalchemy.dialects.postgresql import ARRAY
@@ -29,6 +31,7 @@ class RatedContest(Base):
     settled_by: Mapped[UUID] = mapped_column(ForeignKey("accounts.id"))
     payload_digest: Mapped[str] = mapped_column(String(64))
     participants: Mapped[int]
+    teams: Mapped[int] = mapped_column(server_default="0")
 
 
 class ContestRatingChange(Base):
@@ -44,11 +47,29 @@ class ContestRatingChange(Base):
     internal_rating: Mapped[int]
 
 
+class TeamRatingChange(Base):
+    __tablename__ = "contest_team_rating_changes"
+
+    contest_key: Mapped[str] = mapped_column(ForeignKey("rated_contests.key"), primary_key=True)
+    team_id: Mapped[UUID] = mapped_column(ForeignKey("teams.id"), primary_key=True, index=True)
+    rank: Mapped[int]
+    solved: Mapped[int]
+    old_rating: Mapped[int]
+    new_rating: Mapped[int]
+
+
 class ScheduledContest(Base):
     __tablename__ = "scheduled_contests"
     __table_args__ = (
         CheckConstraint("starts_at < ends_at", name="scheduled_contest_ordered_window"),
         CheckConstraint("format IN ('acm','oi')", name="format"),
+        CheckConstraint("participation_mode IN ('individual', 'team')", name="participation_mode"),
+        CheckConstraint("max_team_size BETWEEN 2 AND 5", name="max_team_size"),
+        CheckConstraint(
+            "participation_mode <> 'team' OR "
+            "(format = 'acm' AND registration_mode <> 'contest_accounts_only')",
+            name="team_requires_acm",
+        ),
         CheckConstraint("oi_scoring_mode IN ('best','last')", name="oi_scoring_mode"),
         CheckConstraint("freeze_minutes >= 0", name="freeze_minutes"),
         CheckConstraint(
@@ -66,6 +87,8 @@ class ScheduledContest(Base):
     starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     format: Mapped[str] = mapped_column(String(3), server_default="acm")
+    participation_mode: Mapped[str] = mapped_column(String(10), server_default="individual")
+    max_team_size: Mapped[int] = mapped_column(server_default="3")
     is_rated: Mapped[bool] = mapped_column(server_default=false())
     oi_scoring_mode: Mapped[str] = mapped_column(String(4), server_default="best")
     freeze_minutes: Mapped[int] = mapped_column(server_default="0")
@@ -97,12 +120,35 @@ class ContestEditorProblem(Base):
     position: Mapped[int]
 
 
+class ContestTeamRegistration(Base):
+    __tablename__ = "contest_team_registrations"
+    __table_args__ = (Index("ix_contest_team_registrations_team", "team_id", "contest_key"),)
+
+    contest_key: Mapped[str] = mapped_column(ForeignKey("scheduled_contests.key"), primary_key=True)
+    team_id: Mapped[UUID] = mapped_column(ForeignKey("teams.id"), primary_key=True)
+    registered_by_account_id: Mapped[UUID] = mapped_column(ForeignKey("accounts.id"))
+
+
 class ContestEntrant(Base):
     __tablename__ = "contest_entrants"
-    __table_args__ = (Index("ix_contest_entrants_contest", "contest_key"),)
+    __table_args__ = (
+        Index("ix_contest_entrants_contest", "contest_key"),
+        Index(
+            "ix_contest_entrants_team",
+            "contest_key",
+            "team_id",
+            postgresql_where=text("team_id IS NOT NULL"),
+        ),
+        ForeignKeyConstraint(
+            ["contest_key", "team_id"],
+            ["contest_team_registrations.contest_key", "contest_team_registrations.team_id"],
+            ondelete="CASCADE",
+        ),
+    )
 
     account_id: Mapped[UUID] = mapped_column(ForeignKey("accounts.id"), primary_key=True)
     contest_key: Mapped[str] = mapped_column(ForeignKey("scheduled_contests.key"), primary_key=True)
+    team_id: Mapped[UUID | None]
     registered_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), server_default=func.clock_timestamp()
     )

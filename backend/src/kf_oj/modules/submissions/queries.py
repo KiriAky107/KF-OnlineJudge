@@ -220,6 +220,7 @@ def summary(
         state="queued" if hidden else evaluation.state,
         created_at=submission.created_at,
         contest_key=submission.contest_key,
+        team_id=submission.team_id,
         upsolving=submission.upsolving,
         updated_at=submission.created_at if hidden else evaluation.updated_at,
         attempts=0 if hidden else evaluation.attempts_count,

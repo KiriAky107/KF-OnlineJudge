@@ -14,7 +14,12 @@ from kf_oj.contracts.teams import (
     UpdateTeamMember,
 )
 from kf_oj.modules.identity.public import AuthenticationFailed, Principal
-from kf_oj.modules.teams.public import TeamConflict, TeamPermissionDenied, TeamUnavailable
+from kf_oj.modules.teams.public import (
+    TeamConflict,
+    TeamMembershipLocked,
+    TeamPermissionDenied,
+    TeamUnavailable,
+)
 from kf_oj.modules.teams.service import TeamService
 
 router = APIRouter(prefix="/teams", tags=["teams"])
@@ -41,6 +46,8 @@ async def _action[Result](operation: Awaitable[Result]) -> Result:
         raise HTTPException(403, "team role required") from None
     except TeamUnavailable:
         raise HTTPException(404, "team resource unavailable") from None
+    except TeamMembershipLocked as error:
+        raise HTTPException(409, str(error)) from None
     except TeamConflict:
         raise HTTPException(409, "team request conflicts with existing state") from None
 

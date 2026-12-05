@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import type { components } from '../api/generated/schema'
 import { t } from '../i18n'
-import { contestProblemLabel } from '../lib/contest'
+import AccountName from './AccountName.vue'
+import { contestProblemLabel, standingId } from '../lib/contest'
 
 type Board = components['schemas']['ContestStandings']
 defineProps<{
   board: Board
-  reveal?: { account: string; version: string }
+  reveal?: { account: string | undefined; version: string }
   resolving?: boolean
 }>()
 
@@ -19,7 +20,7 @@ const balloonColors = ['#e65472', '#3e99df', '#e99c24', '#21a887', '#a479e3', '#
       <thead>
         <tr>
           <th scope="col">{{ resolving ? t('当前排位') : t('名次') }}</th>
-          <th scope="col">{{ t('选手') }}</th>
+          <th scope="col">{{ board.participation_mode === 'team' ? t('参赛队伍') : t('选手') }}</th>
           <th v-if="board.format === 'oi'" scope="col">{{ t('总分') }}</th>
           <template v-else>
             <th scope="col">{{ t('通过题数') }}</th>
@@ -33,9 +34,9 @@ const balloonColors = ['#e65472', '#3e99df', '#e99c24', '#21a887', '#a479e3', '#
       <TransitionGroup tag="tbody" :name="resolving ? 'contest-row' : undefined">
         <tr
           v-for="(row, position) in board.rows"
-          :key="row.account_id"
-          :data-standing-account="row.account_id"
-          :class="{ 'revealed-row': reveal?.account === row.account_id }"
+          :key="standingId(row)"
+          :data-standing-account="standingId(row)"
+          :class="{ 'revealed-row': reveal && reveal.account === standingId(row) }"
         >
           <td>
             {{
@@ -46,7 +47,19 @@ const balloonColors = ['#e65472', '#3e99df', '#e99c24', '#21a887', '#a479e3', '#
                   : row.rank
             }}
           </td>
-          <th scope="row">{{ row.username }}</th>
+          <th scope="row">
+            <template v-if="row.team">
+              <RouterLink :to="'/teams/' + row.team.id">{{ row.team.name }}</RouterLink>
+              <ul class="standing-members" :aria-label="t('参赛队员')">
+                <li v-for="member in row.team.members" :key="member.username">
+                  <RouterLink :to="'/users/' + member.username">
+                    <AccountName :username="member.username" :nickname="member.nickname" />
+                  </RouterLink>
+                </li>
+              </ul>
+            </template>
+            <template v-else>{{ row.username }}</template>
+          </th>
           <td v-if="board.format === 'oi'">{{ row.score ?? '—' }}</td>
           <template v-else>
             <td>{{ row.solved }}</td>
@@ -61,7 +74,9 @@ const balloonColors = ['#e65472', '#3e99df', '#e99c24', '#21a887', '#a479e3', '#
                 'cell-attempted':
                   !cell.frozen && board.format === 'acm' && !cell.solved && cell.attempts,
                 'revealed-cell':
-                  reveal?.account === row.account_id && reveal.version === cell.version_id,
+                  reveal &&
+                  reveal.account === standingId(row) &&
+                  reveal.version === cell.version_id,
               }"
             >
               <template v-if="cell.frozen">
@@ -111,7 +126,11 @@ const balloonColors = ['#e65472', '#3e99df', '#e99c24', '#21a887', '#a479e3', '#
         </tr>
       </TransitionGroup>
     </table>
-    <el-empty v-if="!board.rows.length" :description="t('暂无选手入榜')" :image-size="64" />
+    <el-empty
+      v-if="!board.rows.length"
+      :description="board.participation_mode === 'team' ? t('暂无队伍入榜') : t('暂无选手入榜')"
+      :image-size="64"
+    />
   </div>
 </template>
 
@@ -140,6 +159,17 @@ const balloonColors = ['#e65472', '#3e99df', '#e99c24', '#21a887', '#a479e3', '#
 .standings-table th:nth-child(2),
 .standings-table tbody th {
   text-align: left;
+}
+.standing-members {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.6rem;
+  margin: 0.25rem 0 0;
+  padding: 0;
+  font-size: 0.75rem;
+  font-weight: 400;
+  list-style: none;
+  color: var(--muted);
 }
 .standing-cell {
   display: grid;

@@ -34,6 +34,7 @@ import ContestStandingsTable from '../components/ContestStandingsTable.vue'
 import JudgementStatus from '../components/JudgementStatus.vue'
 import LoginPrompt from '../components/LoginPrompt.vue'
 import PageHeading from '../components/PageHeading.vue'
+import AccountName from '../components/AccountName.vue'
 
 type Problem = components['schemas']['ContestEditorProblem']
 type Submission = components['schemas']['ContestSubmission']
@@ -45,6 +46,12 @@ const key = String(route.params.id)
 const params = { path: { key } }
 const contest = ref<ContestSchedule>()
 const confirmed = ref(false)
+const registeredTeam = ref<components['schemas']['ContestTeam']>()
+const captainTeams = ref<components['schemas']['TeamView'][]>([])
+const teamId = ref('')
+const loadingTeams = ref(false)
+const teamError = useFeedback()
+let teamRequest: AbortController | undefined
 const canCancel = ref(false)
 const registrationDialog = ref(false)
 const registering = ref(false)
@@ -63,6 +70,8 @@ const ends = computed(() => Date.parse(contest.value?.ends_at ?? ''))
 const started = computed(() => now.value >= starts.value)
 const ended = computed(() => now.value >= ends.value)
 const frozen = computed(() => contest.value && contestFrozen(contest.value, now.value))
+const teamContest = computed(() => contest.value?.participation_mode === 'team')
+const maxTeamSize = computed(() => contest.value?.max_team_size ?? 3)
 const isOi = computed(() => contest.value?.format === 'oi')
 const admin = computed(() => user.value?.role === 'admin' || user.value?.role === 'super_admin')
 const canViewProblems = computed(
@@ -158,6 +167,7 @@ watch(
     sessionSignal = signal
     cleanup(() => request.abort())
     contest.value = undefined
+    registeredTeam.value = undefined
     confirmed.value = registering.value = live.value = false
     canCancel.value = registrationDialog.value = cancelling.value = captchaLoading.value = false
     sequence.value = undefined
@@ -171,6 +181,7 @@ watch(
       if (signal.aborted) return
       confirmed.value = registration?.confirmed ?? false
       canCancel.value = registration?.can_cancel ?? false
+      registeredTeam.value = registration?.team ?? undefined
       contest.value = schedule
     } catch (cause) {
       if (!signal.aborted) error.value = () => errorText(cause)
@@ -313,7 +324,33 @@ function openRegistration() {
   registrationError.value = ''
   contestPassword.value = ''
   registrationDialog.value = true
+  if (teamContest.value) {
+    teamId.value = ''
+    captainTeams.value = []
+    void loadCaptainTeams()
+  }
   void refreshCaptcha()
+}
+
+async function loadCaptainTeams(search = '') {
+  teamRequest?.abort()
+  teamRequest = new AbortController()
+  const signal = AbortSignal.any([sessionSignal, teamRequest.signal])
+  loadingTeams.value = true
+  teamError.value = ''
+  try {
+    const page = unwrap(
+      await api.GET('/api/v1/teams/captained', {
+        params: { query: { search: Array.from(search.trim()).slice(0, 30).join('') } },
+        signal,
+      }),
+    )
+    if (!signal.aborted) captainTeams.value = page.items
+  } catch (cause) {
+    if (!signal.aborted) teamError.value = () => errorText(cause)
+  } finally {
+    if (!signal.aborted) loadingTeams.value = false
+  }
 }
 
 async function refreshCaptcha() {
@@ -341,11 +378,18 @@ async function refreshCaptcha() {
 function applyRegistration(registration: components['schemas']['ContestRegistration']) {
   confirmed.value = registration.confirmed
   canCancel.value = registration.can_cancel
+  registeredTeam.value = registration.team ?? undefined
   notifyContestRegistration()
 }
 
 async function confirm() {
-  if (registering.value || !captcha.value || !captchaCode.value.trim()) return
+  if (
+    registering.value ||
+    !captcha.value ||
+    !captchaCode.value.trim() ||
+    (teamContest.value && !teamId.value)
+  )
+    return
   const signal = sessionSignal
   registrationError.value = ''
   registering.value = true
@@ -357,6 +401,7 @@ async function confirm() {
           captcha_id: captcha.value.captcha_id,
           captcha_code: captchaCode.value.trim(),
           password: contestPassword.value || undefined,
+          team_id: teamContest.value ? teamId.value : undefined,
         },
         headers: csrfHeaders(),
         signal,
@@ -379,11 +424,15 @@ async function cancelRegistration() {
   const signal = sessionSignal
   cancelling.value = true
   try {
-    await ElMessageBox.confirm(t('确定取消本场比赛的报名吗？'), t('取消报名'), {
-      type: 'warning',
-      confirmButtonText: t('确认取消报名'),
-      cancelButtonText: t('保留报名'),
-    })
+    await ElMessageBox.confirm(
+      teamContest.value ? t('确定取消全队在本场比赛的报名吗？') : t('确定取消本场比赛的报名吗？'),
+      t('取消报名'),
+      {
+        type: 'warning',
+        confirmButtonText: t('确认取消报名'),
+        cancelButtonText: t('保留报名'),
+      },
+    )
     if (signal.aborted) return
     const registration = unwrap(
       await api.DELETE('/api/v1/contests/{key}/registration', {
@@ -460,6 +509,7 @@ async function unfreeze() {
         <div>
           <div class="contest-tags">
             <el-tag effect="dark">{{ contest.contest_format }}</el-tag>
+            <el-tag v-if="teamContest" effect="plain">{{ t('团队赛') }}</el-tag>
             <el-tag v-if="contest.is_rated" type="warning" effect="plain">Rated</el-tag>
             <el-tag
               :type="frozen ? 'warning' : ended || started ? 'success' : 'info'"
@@ -507,7 +557,7 @@ async function unfreeze() {
               :disabled="captchaLoading"
               @click="openRegistration"
             >
-              {{ t('确认参赛') }}
+              {{ teamContest ? t('团队报名') : t('确认参赛') }}
             </el-button>
             <LoginPrompt v-else-if="!user">{{ t('登录后参赛') }}</LoginPrompt>
             <p v-if="contest.registration_mode === 'contest_accounts_only'">
@@ -515,6 +565,16 @@ async function unfreeze() {
             </p>
           </template>
         </div>
+      </div>
+      <div v-if="registeredTeam" class="registered-team">
+        <RouterLink :to="'/teams/' + registeredTeam.id">{{ registeredTeam.name }}</RouterLink>
+        <ul :aria-label="t('参赛队员')">
+          <li v-for="member in registeredTeam.members" :key="member.username">
+            <RouterLink :to="'/users/' + member.username">
+              <AccountName :username="member.username" :nickname="member.nickname" />
+            </RouterLink>
+          </li>
+        </ul>
       </div>
       <div class="contest-timing">
         <div class="contest-timing-label">
@@ -535,13 +595,37 @@ async function unfreeze() {
 
     <ElDialog
       v-model="registrationDialog"
-      :title="t('确认参赛')"
+      :title="teamContest ? t('团队报名') : t('确认参赛')"
       width="min(420px, calc(100% - 2rem))"
       :close-on-click-modal="!registering"
       :close-on-press-escape="!registering"
       :show-close="!registering"
     >
       <el-form label-position="top" @submit.prevent="confirm">
+        <el-form-item v-if="teamContest" :label="t('选择参赛队伍')">
+          <el-select
+            v-model="teamId"
+            :aria-label="t('选择参赛队伍')"
+            :disabled="registering"
+            :loading="loadingTeams"
+            :no-data-text="t('没有可选的队伍')"
+            filterable
+            remote
+            :remote-method="loadCaptainTeams"
+          >
+            <el-option
+              v-for="team in captainTeams"
+              :key="team.id"
+              :value="team.id"
+              :label="t('{0}（{1} 人）', team.name, team.member_count)"
+              :disabled="team.member_count > maxTeamSize"
+            />
+          </el-select>
+          <p v-if="teamError" role="alert">{{ teamError }}</p>
+          <p v-else class="muted">
+            {{ t('仅队长可报名，每队最多 {0} 人。报名时的队员将一同参赛。', maxTeamSize) }}
+          </p>
+        </el-form-item>
         <el-form-item
           v-if="contest.registration_mode === 'password'"
           :label="t('比赛密码')"
@@ -592,6 +676,7 @@ async function unfreeze() {
             :disabled="
               !captcha ||
               !captchaCode.trim() ||
+              (teamContest && !teamId) ||
               (contest.registration_mode === 'password' && !contestPassword)
             "
           >
@@ -858,6 +943,29 @@ async function unfreeze() {
 </template>
 
 <style scoped>
+.registered-team {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  padding: 0.65rem 0.85rem;
+  margin-block: 0.65rem;
+  background: var(--accent-bg);
+  border: 1px solid var(--accent-border);
+  border-radius: 0.5rem;
+}
+.registered-team > a {
+  font-weight: 700;
+}
+.registered-team ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.75rem;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
 .contest-captcha button {
   display: block;
   padding: 0;

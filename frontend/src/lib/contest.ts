@@ -28,6 +28,10 @@ export function contestProblemLink(id: string, key: string) {
   return { name: 'contest-detail', params: { id: key }, query: { tab: 'problems', problem: id } }
 }
 
+export function standingId(row: components['schemas']['ContestStandingRow']) {
+  return row.team?.id ?? row.account_id ?? undefined
+}
+
 export function contestProblemLabel(index: number) {
   return String.fromCharCode(65 + index)
 }

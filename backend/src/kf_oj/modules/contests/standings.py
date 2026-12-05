@@ -14,6 +14,7 @@ from kf_oj.contracts.contests import (
     ContestReveal,
     ContestStandingRow,
     ContestStandings,
+    ContestTeam,
 )
 from kf_oj.contracts.judging import Verdict
 from kf_oj.modules.contests.models import ContestEditorProblem, ContestEntrant, ScheduledContest
@@ -25,6 +26,8 @@ from kf_oj.modules.contests.public import (
 )
 from kf_oj.modules.identity.public import Principal, submission_account_names
 from kf_oj.modules.submissions.public import ContestAttempt, contest_attempts
+
+from .team_entries import contest_teams
 
 IGNORED = {None, Verdict.COMPILATION_ERROR, Verdict.SYSTEM_ERROR, Verdict.CANCELLED}
 CellKey = tuple[UUID, UUID]
@@ -136,6 +139,8 @@ class Board:
     first_bloods: dict[UUID, ContestAttempt]
     cutoff: datetime | None
     oi_hidden: bool
+    teams: dict[UUID, ContestTeam] | None = None
+    attempts: tuple[ContestAttempt, ...] = ()
 
     @classmethod
     async def load(cls, db, contest, now, *, cutoff=None, oi_hidden=False):
@@ -147,18 +152,35 @@ class Board:
             min(contest.ends_at, now),
             scoring=contest.format == "oi" and not oi_hidden,
         )
-        entries = set(
-            await db.scalars(
-                select(ContestEntrant.account_id).where(ContestEntrant.contest_key == contest.key)
+        if contest.participation_mode == "team":
+            teams = await contest_teams(db, contest.key)
+            names = {team.id: team.name for team in teams.values()}
+        else:
+            teams = None
+            entries = set(
+                await db.scalars(
+                    select(ContestEntrant.account_id).where(
+                        ContestEntrant.contest_key == contest.key
+                    )
+                )
             )
-        )
-        entries.update(s.account_id for s in attempts)
+            entries.update(s.account_id for s in attempts)
+            names = await submission_account_names(db, entries) if entries else {}
+        return cls.project(contest, versions, names, attempts, cutoff, oi_hidden, teams=teams)
+
+    @classmethod
+    def project(
+        cls, contest, versions, names, attempts, cutoff=None, oi_hidden=False, *, teams=None
+    ):
         cells = defaultdict(list)
         hidden = defaultdict(list)
         first_bloods = {}
         solved = set()
         for submission in attempts:
-            key = submission.account_id, submission.version_id
+            entrant = submission.team_id if teams is not None else submission.account_id
+            if entrant not in names:
+                continue
+            key = entrant, submission.version_id
             if key in solved:
                 continue
             target = hidden if cutoff is not None and submission.created_at >= cutoff else cells
@@ -166,8 +188,18 @@ class Board:
             if contest.format == "acm" and submission.verdict == Verdict.ACCEPTED:
                 first_bloods.setdefault(submission.version_id, submission)
                 solved.add(key)
-        names = await submission_account_names(db, entries) if entries else {}
-        return cls(contest, versions, names, cells, hidden, first_bloods, cutoff, oi_hidden)
+        return cls(
+            contest,
+            versions,
+            names,
+            cells,
+            hidden,
+            first_bloods,
+            cutoff,
+            oi_hidden,
+            teams,
+            attempts,
+        )
 
     def row(self, account_id):
         cells = []
@@ -187,8 +219,9 @@ class Board:
             )
         visible = tuple(c.view for c in cells)
         values = {
-            "account_id": account_id,
-            "username": self.names[account_id],
+            "account_id": account_id if self.teams is None else None,
+            "username": self.names[account_id] if self.teams is None else None,
+            "team": self.teams[account_id] if self.teams is not None else None,
             "rank": 0,
             "cells": visible,
         }
@@ -214,17 +247,25 @@ class Board:
 
     @staticmethod
     def rank(projected):
-        ordered = sorted(projected.values(), key=lambda item: (item[0], item[1].username))
+        ordered = sorted(
+            projected.items(),
+            key=lambda item: (
+                item[1][0],
+                item[1][1].team.name if item[1][1].team else item[1][1].username,
+                item[0],
+            ),
+        )
         position = 1
-        for _, tied in groupby(ordered, key=lambda item: item[0]):
+        for _, tied in groupby(ordered, key=lambda item: item[1][0]):
             group = tuple(tied)
-            for _, row in group:
+            for _, (_, row) in group:
                 yield row.model_copy(update={"rank": position})
             position += len(group)
 
     def standings(self, rows):
         return ContestStandings(
             format=self.contest.format,
+            participation_mode=self.contest.participation_mode,
             frozen=self.cutoff is not None,
             freeze_at=self.cutoff,
             version_ids=self.versions,
@@ -244,24 +285,23 @@ class Board:
             position, row = next(
                 (position, row)
                 for position, row in reversed(tuple(enumerate(rows, 1)))
-                if row.account_id in remaining
+                if row_id(row) in remaining
             )
-            candidates = [
-                version for version in self.versions if (row.account_id, version) in self.hidden
-            ]
+            entrant = row_id(row)
+            candidates = [version for version in self.versions if (entrant, version) in self.hidden]
             if not candidates:
-                remaining.remove(row.account_id)
+                remaining.remove(entrant)
                 continue
             # Reveal the selected team's earliest still-hidden submission first.
-            version = min(candidates, key=lambda v: self.hidden[row.account_id, v][0].created_at)
-            key = row.account_id, version
+            version = min(candidates, key=lambda v: self.hidden[entrant, v][0].created_at)
+            key = entrant, version
             self.cells[key].extend(self.hidden.pop(key))
-            projected[row.account_id] = self.row(row.account_id)
+            projected[entrant] = self.row(entrant)
             rows = tuple(self.rank(projected))
             new_position, revealed = next(
                 (i, candidate)
                 for i, candidate in enumerate(rows, 1)
-                if candidate.account_id == row.account_id
+                if row_id(candidate) == entrant
             )
             events.append(
                 ContestReveal(
@@ -272,6 +312,10 @@ class Board:
                 )
             )
         return ContestResolver(initial=initial, events=tuple(events))
+
+
+def row_id(row: ContestStandingRow) -> UUID:
+    return row.team.id if row.team is not None else row.account_id
 
 
 async def problem_progress(db, contest: ScheduledContest, principal: Principal, now: datetime):
