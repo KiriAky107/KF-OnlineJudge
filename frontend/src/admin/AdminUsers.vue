@@ -250,7 +250,6 @@ form {
   margin-top: 1rem;
   justify-content: flex-end;
 }
-select,
 input {
   background: var(--el-fill-color-blank);
   color: inherit;

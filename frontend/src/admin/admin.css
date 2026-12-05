@@ -70,7 +70,7 @@
   gap: 10px;
   color: var(--secondary-ink);
 }
-.admin-real-panel :is(input, select) {
+.admin-real-panel input:not(:where([type='checkbox'], [type='radio'])) {
   min-width: 0;
   max-width: 100%;
   min-height: 38px;
@@ -133,9 +133,149 @@
   opacity: 0.55;
   cursor: not-allowed;
 }
-.admin-application :is(button, a, input, select, [tabindex]):focus-visible {
+.admin-application :is(button, a, input, [tabindex]):focus-visible {
   outline: 2px solid #409eff;
   outline-offset: 3px;
+}
+.admin-page {
+  --admin-select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%234d698a' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+  --admin-control-highlight: color-mix(in srgb, var(--el-color-primary) 12%, var(--surface));
+}
+html.dark .admin-page {
+  --admin-select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23a6c9ef' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+}
+.admin-page select {
+  min-width: 0;
+  max-width: 100%;
+  min-height: 38px;
+  padding: 8px 12px;
+  color: var(--body-ink);
+  background-color: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  font: inherit;
+  line-height: 1.4;
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+.admin-page select:where(:not([multiple], [size]:not([size='1']))) {
+  appearance: none;
+  padding-inline-end: 36px;
+  background-image: var(--admin-select-chevron);
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  background-size: 16px;
+}
+.admin-page select:dir(rtl) {
+  background-position: left 12px center;
+}
+.admin-page select:enabled:hover {
+  border-color: var(--el-color-primary);
+  box-shadow: 0 0 0 2px var(--admin-control-highlight);
+}
+.admin-page select:focus {
+  border-color: var(--el-color-primary);
+  outline: 2px solid var(--el-color-primary);
+  outline-offset: 1px;
+}
+.admin-page select:disabled {
+  color: var(--muted);
+  background-color: var(--surface-raised);
+  opacity: 1;
+  cursor: not-allowed;
+}
+.admin-page select option {
+  color: var(--body-ink);
+  background-color: var(--surface);
+}
+.admin-page select option:disabled {
+  color: var(--muted);
+}
+@media (forced-colors: active) {
+  .admin-page select:where(:not([multiple], [size]:not([size='1']))) {
+    appearance: auto;
+    padding-inline-end: 12px;
+    background-image: none;
+  }
+}
+
+.admin-page details {
+  max-width: 100%;
+  min-width: 0;
+  padding-inline: 14px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.admin-page details[open] {
+  padding-block-end: 14px;
+}
+.admin-page details > summary:first-child {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: none;
+  min-height: 42px;
+  margin-inline: -14px;
+  padding: 10px 14px;
+  color: var(--strong-ink);
+  background: var(--surface-soft);
+  border-radius: 9px;
+  font-weight: 600;
+  list-style: none;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+.admin-page details > summary::-webkit-details-marker {
+  display: none;
+}
+.admin-page details > summary::marker {
+  content: '';
+}
+.admin-page details > summary:first-child:hover {
+  background-color: var(--admin-control-highlight);
+}
+.admin-page details > summary:first-child:focus-visible {
+  outline: 2px solid var(--el-color-primary);
+  outline-offset: -2px;
+}
+.admin-page details[open] > summary {
+  margin-block-end: 12px;
+  border-bottom: 1px solid var(--line);
+  border-end-start-radius: 0;
+  border-end-end-radius: 0;
+}
+.admin-page summary > .disclosure-chevron {
+  flex: none;
+  margin-inline-start: auto;
+  color: var(--accent-ink);
+  transition: transform 0.18s ease;
+}
+
+.admin-page
+  input:is([type='checkbox'], [type='radio']):not(
+    :where(.el-checkbox__original, .el-radio__original, .el-switch__input)
+  ) {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--el-color-primary);
+  vertical-align: middle;
+}
+.admin-page label:has(> :where(input[type='checkbox'], input[type='radio'])) {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .admin-page select,
+  .admin-page details > summary:first-child,
+  .admin-page summary > .disclosure-chevron {
+    transition: none;
+  }
 }
 .admin-header-brand {
   display: flex;
@@ -537,12 +677,6 @@
 }
 .language-options legend {
   margin-bottom: 10px;
-}
-.admin-real-panel input[type='checkbox'] {
-  min-height: 0;
-  width: 16px;
-  height: 16px;
-  accent-color: var(--accent-ink);
 }
 .spj-status {
   padding: 14px;

@@ -4,6 +4,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { api } from '../api/client'
 import type { components } from '../api/generated/schema'
 import { ApiError, csrfHeaders, errorText, unwrap } from '../api/transport'
+import DisclosureHeading from '../components/DisclosureHeading.vue'
 import { useSession } from '../composables/useSession'
 import { t } from '../i18n'
 import { useFeedback } from '../i18n/feedback'
@@ -465,7 +466,9 @@ function progress(job: Job) {
         <div v-if="preview" class="preview">
           <strong role="status">{{ t('命中 {0} 条提交', preview.result.total_count) }}</strong>
           <details v-if="preview.result.samples.length">
-            <summary>{{ t('查看提交样本（{0} 条）', preview.result.samples.length) }}</summary>
+            <DisclosureHeading>{{
+              t('查看提交样本（{0} 条）', preview.result.samples.length)
+            }}</DisclosureHeading>
             <ul>
               <li v-for="sample in preview.result.samples" :key="sample.submission_id">
                 <code>{{ sample.submission_id }}</code>
@@ -670,7 +673,13 @@ function progress(job: Job) {
 .compensation p {
   margin-top: 8px;
 }
+.preview {
+  display: grid;
+  justify-self: stretch;
+  gap: 8px;
+}
 .preview ul {
+  margin: 0;
   padding-inline-start: 22px;
 }
 .preview li {

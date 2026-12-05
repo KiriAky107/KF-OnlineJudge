@@ -95,14 +95,11 @@ function download(draft: BoundaryDraft) {
 .boundary-drafts {
   width: 100%;
   align-self: stretch;
-  border-top: 1px solid var(--line);
-  padding-top: 0.75rem;
 }
 .boundary-body {
   display: grid;
   gap: 0.7rem;
   justify-items: start;
-  margin-block-start: 0.7rem;
 }
 .boundary-fields {
   display: grid;

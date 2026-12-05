@@ -170,21 +170,11 @@ function download() {
 .statement-file {
   width: 100%;
   margin-block: 0.85rem;
-  padding: 0.7rem;
-  border: 1px solid var(--el-border-color);
-  border-radius: var(--el-border-radius-base);
-}
-.statement-file > summary {
-  cursor: pointer;
-  font-weight: 600;
 }
 .author-body {
   display: grid;
   gap: 0.6rem;
   min-width: 0;
-}
-.statement-file .author-body {
-  margin-block-start: 0.75rem;
 }
 .author-fields,
 .author-actions {

@@ -190,13 +190,7 @@ onUnmounted(() => controller?.abort())
 
 <style scoped>
 .review {
-  padding: 0.8rem 0;
-  border-bottom: 1px solid var(--line);
   overflow-wrap: anywhere;
-}
-.review summary {
-  cursor: pointer;
-  font-weight: 650;
 }
 .review label {
   display: grid;

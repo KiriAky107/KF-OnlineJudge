@@ -283,7 +283,7 @@ function download() {
 .dialog-form p {
   margin: 0;
 }
-.dialog-form :is(input, select, textarea) {
+.dialog-form :is(input, textarea) {
   box-sizing: border-box;
   border: 1px solid var(--el-border-color);
   border-radius: var(--el-border-radius-base);

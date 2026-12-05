@@ -142,13 +142,7 @@ onUnmounted(() => controller?.abort())
 
 <style scoped>
 .report {
-  padding: 0.8rem 0;
-  border-bottom: 1px solid var(--line);
   overflow-wrap: anywhere;
-}
-.report summary {
-  cursor: pointer;
-  font-weight: 650;
 }
 .report-text {
   white-space: pre-wrap;

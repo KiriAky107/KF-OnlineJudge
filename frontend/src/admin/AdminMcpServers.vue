@@ -393,7 +393,10 @@ fieldset {
   padding: 0;
   margin: 0;
 }
-.mcp-form :is(input:not([type='checkbox']), select) {
+.mcp-form select {
+  width: 100%;
+}
+.mcp-form input:not([type='checkbox']) {
   width: 100%;
   padding: 8px 12px;
   color: var(--body-ink);

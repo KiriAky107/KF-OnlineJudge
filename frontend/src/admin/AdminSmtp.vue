@@ -246,9 +246,6 @@ const expiryToken = '{{ expires_minutes }}'
   display: grid;
   gap: 4px;
 }
-.mail-form input[type='checkbox'] {
-  min-height: auto;
-}
 .mail-template-panes {
   display: grid;
   justify-self: stretch;
