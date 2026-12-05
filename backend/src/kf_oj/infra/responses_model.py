@@ -592,6 +592,13 @@ class ResponsesLearningHint:
                         "如果 recent_practice_truncated 为 true，说明练习概览只包含部分记录，"
                         "只根据实际返回的记录回答。"
                     )
+            if content.active_context is not None:
+                instructions += (
+                    "active_context 标明当前对话正在讨论的题目版本、公开题号和标题，"
+                    "以及相关的最近提交。"
+                    "用户沿用「这道题」或「题目」时，以此为当前目标。"
+                    "题目详情、样例及笔记工具可省略版本 ID 来读取当前题目。"
+                )
             if resources:
                 instructions += (
                     "需要站内事实时按需调用已提供的工具。"
@@ -601,7 +608,7 @@ class ResponsesLearningHint:
                     instructions += "复盘最新提交时先查询 latest_submissions。"
                 if "submission_detail" in resources:
                     instructions += (
-                        "查询提交详情时使用 page_context.submission_id 或查询所得的确切 ID。"
+                        "查询当前提交详情时可省略提交 ID，查询其他提交时使用工具返回的确切 ID。"
                     )
             text = content.model_dump_json(exclude_none=True)
         elif isinstance(content, ReviewModelFacts):

@@ -33,23 +33,22 @@ _DESCRIPTIONS: dict[ReviewResourceName, str] = {
     ),
     "latest_submissions": (
         "Read the authenticated learner's latest submissions and current results. When the "
-        "problem version is omitted, use the current page's problem, or all problems if none."
+        "problem version is omitted, use the active problem, or all problems for a global lookup."
     ),
     "submission_detail": (
         "Read one owned submission's source, current verdict, and compiler/runtime feedback. "
-        "Use an exact submission ID from page_context or latest_submissions."
+        "Omit the ID to use the active submission, or pass an exact submission ID."
     ),
     "problem_detail": (
         "Read a public problem version's full statement, time, memory and I/O limits. "
-        "Omit the ID to use the current page's problem."
+        "Omit the ID to use the active problem."
     ),
     "problem_samples": (
-        "Read only the published sample inputs and outputs. "
-        "Omit the ID to use the current page's problem."
+        "Read only the published sample inputs and outputs. Omit the ID to use the active problem."
     ),
     "problem_note": (
         "Read the authenticated learner's personal note for a public problem version. "
-        "Omit the ID to use the current page's problem."
+        "Omit the ID to use the active problem."
     ),
     "training_progress": (
         "Read the learner's progress and remaining problems in an owned training plan. "

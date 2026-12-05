@@ -34,6 +34,8 @@ class AgentSessionRow(CreatedAt, Base):
     id: Mapped[UUID] = mapped_column(primary_key=True)
     owner_id: Mapped[UUID] = mapped_column(ForeignKey("accounts.id"), index=True)
     purpose: Mapped[str] = mapped_column(String(24))
+    active_problem_version_id: Mapped[UUID | None]
+    active_submission_id: Mapped[UUID | None]
 
 
 class AgentConversationSessionRow(Base):

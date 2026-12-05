@@ -341,3 +341,130 @@ def test_ondemand_mcp_fetches_fresh_owned_evidence_and_sanitizes_errors(
             await worker_engine.dispose()
 
     asyncio.run(exercise())
+
+
+def test_follow_up_explains_problem_found_through_latest_submission(
+    postgres_url, tmp_path, monkeypatch
+):
+    client_type = httpx.AsyncClient
+    protocol = "openai_responses"
+
+    async def exercise():
+        app, engine, module = await setup_app(
+            postgres_url, tmp_path, learning_review_mcp_enabled=True
+        )
+        monkeypatch.setattr(module, "build_engine", lambda _: engine)
+        worker_engine = create_async_engine(postgres_url)
+
+        @event.listens_for(worker_engine.sync_engine, "connect")
+        def restrict_worker(connection, _):
+            cursor = connection.cursor()
+            cursor.execute("SET ROLE kf_oj_learning_worker")
+            cursor.close()
+
+        try:
+            async with (
+                app.router.lifespan_context(app),
+                client_type(
+                    transport=httpx.ASGITransport(app),
+                    base_url=_ORIGIN,
+                    headers={"origin": _ORIGIN},
+                ) as browser,
+            ):
+                password = secrets.token_urlsafe(24)
+                owner = await app.state.identity.create_account("sticky_context_owner", password)
+                login = await browser.post(
+                    "/api/v1/auth/login",
+                    json={"username": "sticky_context_owner", "password": password},
+                )
+                assert login.status_code == 200
+                browser.headers["x-csrf-token"] = browser.cookies["kf_csrf"]
+                version = await app.state.problems.import_directory(tmp_path / "import")
+                submission = await app.state.submissions.create(
+                    owner,
+                    CreateSubmission(
+                        problem_version_id=version,
+                        language="c17",
+                        source="int main(void) { return 0; }",
+                        idempotency_key=uuid4(),
+                    ),
+                )
+                created = await browser.post(f"{_ROOT}/sessions", json={"purpose": "guided_help"})
+                assert created.status_code == 201
+                session_id = created.json()["session_id"]
+
+                async def ask(question, *, lookup=None, previous=None):
+                    calls = 0
+                    facts = {}
+                    resource = "latest_submissions" if lookup else "problem_detail"
+
+                    def provider(request):
+                        nonlocal calls, facts
+                        calls += 1
+                        body = json.loads(request.content)
+                        if calls == 1:
+                            facts = json.loads(body["input"])
+                            tools = [("read", resource, {"limit": 1} if lookup else {})]
+                        else:
+                            result = json.loads(_read_results(protocol, body)["read"])
+                            if lookup:
+                                latest = result["submissions"][0]
+                                assert latest["submission_id"] == str(submission.submission_id)
+                                assert latest["problem_version_id"] == str(version)
+                            else:
+                                assert result["problem_version_id"] == str(version), result
+                                assert result["statement"] == "Public statement only"
+                                assert facts["question"] == question
+                                assert facts["active_context"] == {
+                                    "problem_version_id": str(version),
+                                    "submission_id": str(submission.submission_id),
+                                    "problem_slug": "fixture-problem",
+                                    "problem_title": "Synthetic problem",
+                                }
+                            tools = []
+                        events = _provider_events(protocol, tools, calls)
+                        return httpx.Response(
+                            200,
+                            headers={"content-type": "text/event-stream"},
+                            text="".join(f"data: {json.dumps(event)}\n\n" for event in events),
+                        )
+
+                    monkeypatch.setattr(
+                        httpx,
+                        "AsyncClient",
+                        lambda **kwargs: client_type(
+                            transport=httpx.MockTransport(provider), **kwargs
+                        ),
+                    )
+                    queued = await browser.post(
+                        f"{_ROOT}/sessions/{session_id}/runs",
+                        json={
+                            "request_id": str(uuid4()),
+                            "page_context": {"path": "/agent", "page_type": "assistant"},
+                            "chat": {
+                                "question": question,
+                                "submission_lookup": lookup,
+                                "previous_run_id": previous,
+                            },
+                        },
+                    )
+                    assert queued.status_code == 202, queued.text
+                    worker = LearningWorker(
+                        async_sessionmaker(worker_engine, expire_on_commit=False),
+                        ResponsesLearningHint(
+                            "https://provider.test/v1", "fixture", None, review_mcp=True
+                        ),
+                    )
+                    assert await worker.run_once()
+                    run_id = queued.json()["run_id"]
+                    run = (await browser.get(f"{_ROOT}/runs/{run_id}")).json()
+                    assert calls == 2
+                    assert run["result"]["model_hint"]["review_resources"] == [resource]
+                    return run_id
+
+                first = await ask("看看我最新的提交。", lookup="latest")
+                await ask("解释题目意思", previous=first)
+        finally:
+            await worker_engine.dispose()
+
+    asyncio.run(exercise())

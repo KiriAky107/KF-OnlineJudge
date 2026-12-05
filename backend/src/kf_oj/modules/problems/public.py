@@ -467,31 +467,35 @@ async def learning_problem_content(session, version_id: UUID, *, samples: bool) 
 
 
 async def learning_problem_is_public(session, version_id: UUID) -> bool:
-    from sqlalchemy import select
+    return await learning_problem_identity(session, version_id) is not None
 
+
+async def learning_problem_identity(session, version_id: UUID) -> tuple[str, str] | None:
+    """Return the catalog slug and exact version title of a public problem."""
     from .models import Problem, ProblemVersion
 
-    version = (
-        select(ProblemVersion.id)
-        .join(Problem, Problem.id == ProblemVersion.problem_id)
-        .where(
-            ProblemVersion.id == version_id,
-            ProblemVersion.published_at.is_not(None),
-            Problem.enabled,
-            Problem.visibility == "public",
+    row = (
+        await session.execute(
+            _public_learning_version(version_id, Problem.slug, ProblemVersion.title)
         )
-    )
-    return bool(await session.scalar(select(version.exists())))
+    ).one_or_none()
+    return (row.slug, row.title) if row is not None else None
 
 
 def learning_submission_title(version_id):
     """Public title for an owned submission, without reading unpublished problem content."""
+    from .models import ProblemVersion
+
+    return _public_learning_version(version_id, ProblemVersion.title).scalar_subquery()
+
+
+def _public_learning_version(version_id, *columns):
     from sqlalchemy import select
 
     from .models import Problem, ProblemVersion
 
     return (
-        select(ProblemVersion.title)
+        select(*columns)
         .join(Problem, Problem.id == ProblemVersion.problem_id)
         .where(
             ProblemVersion.id == version_id,
@@ -499,5 +503,4 @@ def learning_submission_title(version_id):
             Problem.enabled,
             Problem.visibility == "public",
         )
-        .scalar_subquery()
     )

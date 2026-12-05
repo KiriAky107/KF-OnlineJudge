@@ -278,6 +278,13 @@ class ChatSubmissionSummary(WireModel):
     memory_peak_bytes: Measurement | None = None
 
 
+class ActiveChatContext(WireModel):
+    problem_version_id: Identifier
+    submission_id: Identifier | None = None
+    problem_slug: str | None = None
+    problem_title: str | None = None
+
+
 class GuidedChatModelFacts(WireModel):
     question: LearningQuestion
     hint_level: ProgressiveHintLevel | None = Field(
@@ -292,6 +299,9 @@ class GuidedChatModelFacts(WireModel):
     recent_practice: Annotated[tuple[RecentPracticeFact, ...], Field(max_length=8)] = ()
     submission: ChatSubmissionDetails | None = None
     page_context: AssistantPageContext | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    active_context: ActiveChatContext | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
     submission_lookup_status: Literal["available", "unavailable", "restricted"] | None = Field(

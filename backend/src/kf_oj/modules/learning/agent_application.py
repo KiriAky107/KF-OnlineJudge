@@ -44,7 +44,9 @@ from kf_oj.contracts.learning_model import (
     MODEL_REQUEST_SECONDS,
     PROGRESSIVE_HINT_LEVELS,
     REVIEW_MODEL_REQUEST_SECONDS,
+    ActiveChatContext,
     AssistantPageContext,
+    ChatSubmissionDetails,
     GuidedChatModelFacts,
     GuidedDiagnosticChoice,
     GuidedHelpModelFacts,
@@ -542,8 +544,11 @@ class AgentLearning:
             and not version_id
         ):
             return unavailable
-        if chat.submission_lookup == "current" and anchor is None:
-            return unavailable
+        if chat.submission_lookup == "current":
+            if anchor is None and facts.active_context is not None:
+                anchor = facts.active_context.submission_id
+            if anchor is None:
+                return unavailable
         submission = await self._source_reader.chat_submission_summary(
             db,
             principal,
@@ -872,45 +877,59 @@ class AgentLearning:
                     raise SkillBindingUnavailable("source evidence unavailable")
             snapshot = snapshot.model_copy(update={"source_evidence": captured})
 
-        async def freeze_chat_evaluation(
+        async def freeze_chat(
             db: AsyncSession, workflow_input: StoredAgentLearningInput
         ) -> StoredAgentLearningInput:
             chat, facts = workflow_input.chat, workflow_input.chat_context
-            if chat is not None and chat.submission_lookup is not None:
-                facts = await self._capture_chat_submission(db, principal, workflow_input)
-                return workflow_input.model_copy(update={"chat_context": facts})
-            submission_id, as_of = workflow_input.submission_id, workflow_input.evidence_as_of
-            assert chat is not None and chat.problem_version_id is not None
-            assert facts is not None and submission_id is not None and as_of is not None
-            await require_agent_access(db, principal.account_id)
-            administrator = await self._identity.require_active_session(db, principal)
-            include_source = workflow_input.chat_source is not None
-            await self._require_chat_ceiling(
-                db, principal, chat, administrator, include_source=include_source
+            assert chat is not None and facts is not None
+            page = facts.page_context
+            version_id = chat.problem_version_id or (page.problem_version_id if page else None)
+            submission_id = page.submission_id if page else None
+            active = (
+                await storage.active_chat_context(db, session_id)
+                if submission_id is None and (page is None or page.page_type != "submission")
+                else None
             )
-            await self._require_chat_evidence_grants(
-                db,
-                principal,
-                skill_version_id,
-                configuration.digest,
-                chat,
-                include_source=include_source,
-            )
-            evidence = await owned_guided_submission_details(
-                db,
-                principal,
-                submission_id=submission_id,
-                problem_version_id=chat.problem_version_id,
-                as_of=as_of,
-            )
-            if evidence is None:
-                raise AgentRecordUnavailable("submission evidence unavailable")
-            if not await reserve_review_evaluation_read(
-                db, principal.account_id, chat.problem_version_id
-            ):
-                return workflow_input
+            if version_id is not None:
+                if submission_id is None and active and active.problem_version_id == version_id:
+                    submission_id = active.submission_id
+                active = ActiveChatContext(
+                    problem_version_id=version_id, submission_id=submission_id
+                )
+            facts = facts.model_copy(update={"active_context": active})
+            if chat.submission_lookup and not self._on_demand_tools:
+                facts = await self._capture_chat_submission(
+                    db, principal, workflow_input.model_copy(update={"chat_context": facts})
+                )
+                if (summary := facts.submission_summary) is not None:
+                    active = ActiveChatContext(
+                        problem_version_id=summary.problem_version_id,
+                        submission_id=summary.submission_id,
+                    )
+            elif chat.include_submission_details:
+                evidence = await self._freeze_guided_submission(
+                    db, principal, workflow_input, skill_version_id, configuration.digest
+                )
+                facts = facts.model_copy(update={"submission": evidence})
+                if evidence is not None:
+                    assert active is not None
+                    active = active.model_copy(
+                        update={"submission_id": workflow_input.submission_id}
+                    )
+            if workflow_input.chat_source is not None:
+                assert active is not None
+                active = active.model_copy(update={"submission_id": workflow_input.submission_id})
+            if active is not None:
+                identity = await problems.learning_problem_identity(db, active.problem_version_id)
+                if identity is not None:
+                    slug, title = identity
+                    active = active.model_copy(
+                        update={"problem_slug": slug, "problem_title": title}
+                    )
+                elif active.submission_id is None:
+                    active = None
             return workflow_input.model_copy(
-                update={"chat_context": facts.model_copy(update={"submission": evidence})}
+                update={"chat_context": facts.model_copy(update={"active_context": active})}
             )
 
         try:
@@ -923,13 +942,7 @@ class AgentLearning:
                 workflow_input=snapshot,
                 receipt=AcceptedSession.from_principal(principal),
                 source_excerpt=source_excerpt,
-                freeze_workflow=freeze_chat_evaluation
-                if snapshot.chat is not None
-                and (
-                    snapshot.chat.include_submission_details
-                    or (snapshot.chat.submission_lookup and not self._on_demand_tools)
-                )
-                else None,
+                freeze_workflow=freeze_chat if snapshot.chat is not None else None,
             )
         except AgentRecordConflict:
             existing = await storage.find_request(session_id, request_id)
@@ -937,6 +950,45 @@ class AgentLearning:
                 raise
             run = existing
         return await self.execution(principal, run.run_id)
+
+    async def _freeze_guided_submission(
+        self,
+        db: AsyncSession,
+        principal: Principal,
+        workflow_input: StoredAgentLearningInput,
+        skill_version_id: UUID,
+        configuration_digest: str,
+    ) -> ChatSubmissionDetails | None:
+        chat = workflow_input.chat
+        submission_id, as_of = workflow_input.submission_id, workflow_input.evidence_as_of
+        assert chat is not None and chat.problem_version_id is not None
+        assert submission_id is not None and as_of is not None
+        await require_agent_access(db, principal.account_id)
+        administrator = await self._identity.require_active_session(db, principal)
+        include_source = workflow_input.chat_source is not None
+        await self._require_chat_ceiling(
+            db, principal, chat, administrator, include_source=include_source
+        )
+        await self._require_chat_evidence_grants(
+            db,
+            principal,
+            skill_version_id,
+            configuration_digest,
+            chat,
+            include_source=include_source,
+        )
+        evidence = await owned_guided_submission_details(
+            db,
+            principal,
+            submission_id=submission_id,
+            problem_version_id=chat.problem_version_id,
+            as_of=as_of,
+        )
+        if evidence is None:
+            raise AgentRecordUnavailable("submission evidence unavailable")
+        if await reserve_review_evaluation_read(db, principal.account_id, chat.problem_version_id):
+            return evidence
+        return None
 
     async def history(
         self,
@@ -1234,6 +1286,7 @@ class AgentLearning:
             content.submission_summary if isinstance(content, GuidedChatModelFacts) else None
         )
         page = content.page_context if isinstance(content, GuidedChatModelFacts) else None
+        active = content.active_context if isinstance(content, GuidedChatModelFacts) else None
         model = self._model
         agent_settings: AgentSettings | None = getattr(model, "agent_settings", None)
         if source_context is not None and not getattr(model, "accepts_source_excerpt", False):
@@ -1376,6 +1429,9 @@ class AgentLearning:
                     db, principal, running.skill_version_id, running.configuration_digest
                 )
 
+        async def remember(db: AsyncSession, context: ActiveChatContext) -> None:
+            await storage.remember_chat_context(db, running.session_id, context)
+
         if (
             isinstance(content, GuidedChatModelFacts)
             and model is not None
@@ -1509,6 +1565,25 @@ class AgentLearning:
                     previous_invocations=previous_invocations,
                     discarded_invocations=discarded_invocations,
                 )
+                if (
+                    (dispatch or step is None)
+                    and active is not None
+                    and (version_id or submission_summary)
+                ):
+                    confirmed_submission = (
+                        submission_summary is not None
+                        or chat_source is not None
+                        or (
+                            isinstance(content, GuidedChatModelFacts)
+                            and content.submission is not None
+                        )
+                    )
+                    submission_id = (
+                        active.submission_id
+                        if confirmed_submission
+                        else (page.submission_id if page else None)
+                    )
+                    await remember(db, active.model_copy(update={"submission_id": submission_id}))
                 if dispatch and source_context is not None:
                     excerpt = await storage.take_source_excerpt(db, running)
                     if excerpt is None:
@@ -1615,12 +1690,20 @@ class AgentLearning:
                 site_resources: ReviewResources = chat_resources(
                     self._sessions,
                     principal,
-                    problem_version_id=version_id,
+                    problem_version_id=active.problem_version_id if active else version_id,
+                    submission_id=active.submission_id
+                    if active
+                    else (page.submission_id if page else None),
                     training_id=training_id,
+                    latest_across_problems=automatic_review
+                    and chat is not None
+                    and chat.submission_lookup == "latest"
+                    and version_id is None,
                     private_submissions=automatic_review
                     or (practice_granted and (version_id is None or content.hint_level == "L3")),
                     verify=verify_site_read,
                     verify_submission=authorize_submission,
+                    remember=remember,
                     read_source=self._read_review_source,
                     submission_reads=submission_reads,
                 )

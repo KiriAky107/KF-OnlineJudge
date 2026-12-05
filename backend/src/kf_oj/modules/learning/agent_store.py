@@ -4,7 +4,20 @@ from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import Uuid, and_, case, delete, extract, func, literal, or_, select, text, tuple_
+from sqlalchemy import (
+    Uuid,
+    and_,
+    case,
+    delete,
+    extract,
+    func,
+    literal,
+    or_,
+    select,
+    text,
+    tuple_,
+    update,
+)
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -31,6 +44,7 @@ from kf_oj.contracts.agent_runtime import AgentPurpose, AgentRun, AgentSession, 
 from kf_oj.contracts.learning_model import (
     MODEL_REQUEST_SECONDS,
     PRIVATE_REVIEW_RESOURCES,
+    ActiveChatContext,
     ModelOutputChannel,
     ModelTokenUsage,
 )
@@ -165,6 +179,40 @@ class PostgresAgentStorage:
             )
         )
         return root or session_id
+
+    async def active_chat_context(
+        self, db: AsyncSession, session_id: UUID
+    ) -> ActiveChatContext | None:
+        root = await self._session_row(db, await self._conversation_root(db, session_id))
+        if root.active_problem_version_id is None:
+            return None
+        return ActiveChatContext(
+            problem_version_id=root.active_problem_version_id,
+            submission_id=root.active_submission_id,
+        )
+
+    async def remember_chat_context(
+        self, db: AsyncSession, session_id: UUID, context: ActiveChatContext
+    ) -> None:
+        root_id = await self._conversation_root(db, session_id)
+        version_id = context.problem_version_id
+        await db.execute(
+            update(AgentSessionRow)
+            .where(AgentSessionRow.id == root_id, AgentSessionRow.owner_id == self._owner_id)
+            .values(
+                active_problem_version_id=version_id,
+                active_submission_id=(
+                    context.submission_id
+                    if context.submission_id is not None
+                    else case(
+                        (
+                            AgentSessionRow.active_problem_version_id == version_id,
+                            AgentSessionRow.active_submission_id,
+                        )
+                    )
+                ),
+            )
+        )
 
     async def create_session(
         self, purpose: AgentPurpose, *, conversation_session_id: UUID | None = None

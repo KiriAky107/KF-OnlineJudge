@@ -248,11 +248,18 @@ const historyError = ref('')
 const historyVisible = computed(() => historyOpen.value && !!user.value && assistantReady.value)
 let historyRequest: AbortController | undefined
 const run = ref<Run | null>(null)
-const hintProblem = computed(() => contextProblem.value ?? run.value?.chat?.problem_version_id)
+const hasPageTarget = computed(() => {
+  const page = pageContext.value
+  return Boolean(page.problem_version_id || page.submission_id || page.page_type === 'submission')
+})
+const hintProblem = computed(
+  () =>
+    contextProblem.value ?? (hasPageTarget.value ? undefined : run.value?.chat?.problem_version_id),
+)
 const hintTraining = computed(
   () =>
     contextTraining.value ??
-    (run.value?.chat?.problem_version_id === hintProblem.value
+    (!hasPageTarget.value && run.value?.chat?.problem_version_id === hintProblem.value
       ? (run.value?.chat?.training_id ?? undefined)
       : undefined),
 )
@@ -836,7 +843,7 @@ function start(
   const freeQuestion = Boolean(question && !workflow)
   const page = pageContext.value
   const previous = run.value
-  const problemVersion = contextProblem.value ?? previous?.chat?.problem_version_id ?? null
+  const problemVersion = hintProblem.value ?? null
   const chatBinding = chatSkill.value?.binding
   const practiceGranted = Boolean(
     chatBinding?.enabled &&
