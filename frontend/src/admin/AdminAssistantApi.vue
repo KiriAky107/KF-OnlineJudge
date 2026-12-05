@@ -16,30 +16,39 @@ const paths = {
   anthropic_messages: '/messages',
 } as const satisfies Record<Exclude<ApiType, 'custom'>, string>
 const presets = [
-  ['DeepSeek', 'openai_chat', 'https://api.deepseek.com/v1', 'deepseek-chat'],
-  ['OpenAI Chat', 'openai_chat', 'https://api.openai.com/v1', 'gpt-4o-mini'],
-  ['OpenAI Responses', 'openai_responses', 'https://api.openai.com/v1', 'gpt-4.1-mini'],
+  ['DeepSeek', 'openai_chat', 'https://api.deepseek.com/v1', 'deepseek-chat', 'deepseek.png'],
+  ['OpenAI Chat', 'openai_chat', 'https://api.openai.com/v1', 'gpt-4o-mini', 'openai.ico'],
+  [
+    'OpenAI Responses',
+    'openai_responses',
+    'https://api.openai.com/v1',
+    'gpt-4.1-mini',
+    'openai.ico',
+  ],
   [
     'Anthropic Claude',
     'anthropic_messages',
     'https://api.anthropic.com/v1',
-    'claude-3-7-sonnet-latest',
+    'claude-sonnet-4-5',
+    'anthropic.ico',
   ],
   [
     '通义千问 DashScope',
     'openai_chat',
     'https://dashscope.aliyuncs.com/compatible-mode/v1',
     'qwen-plus',
+    'qwen.png',
   ],
-  ['智谱 GLM', 'openai_chat', 'https://open.bigmodel.cn/api/paas/v4', 'glm-4-plus'],
-  ['月之暗面 Kimi', 'openai_chat', 'https://api.moonshot.cn/v1', 'moonshot-v1-8k'],
+  ['智谱 GLM', 'openai_chat', 'https://open.bigmodel.cn/api/paas/v4', 'glm-4-plus', 'zhipu.ico'],
+  ['月之暗面 Kimi', 'openai_chat', 'https://api.moonshot.cn/v1', 'moonshot-v1-8k', 'kimi.ico'],
   [
     '硅基流动 SiliconFlow',
     'openai_chat',
     'https://api.siliconflow.cn/v1',
     'deepseek-ai/DeepSeek-V3',
+    'siliconflow.png',
   ],
-] as const satisfies readonly (readonly [string, ApiType, string, string])[]
+] as const satisfies readonly (readonly [string, ApiType, string, string, string])[]
 const endpoint = '/api/v1/admin/settings/assistant-api'
 const draft = ref<Settings>()
 const apiType = computed({
@@ -164,6 +173,7 @@ onBeforeUnmount(() => controller.abort())
           :disabled="blocked"
           @click="applyPreset(draft, preset)"
         >
+          <img :src="`/images/providers/${preset[4]}`" alt="" width="16" height="16" />
           {{ t(preset[0]) }}
         </button>
       </div>
@@ -296,6 +306,10 @@ onBeforeUnmount(() => controller.abort())
 }
 .model-presets button {
   border-radius: 999px;
+}
+.model-presets img {
+  flex: none;
+  object-fit: contain;
 }
 .model-presets button[aria-pressed='true'] {
   border-color: var(--el-color-primary);
