@@ -343,7 +343,8 @@ const showFloatingAssistant = computed(
 }
 .header-brand img {
   display: block;
-  width: clamp(126px, 11vw, 158px);
+  width: auto;
+  max-width: clamp(126px, 11vw, 180px);
   height: 36px;
   object-fit: contain;
   object-position: left center;
