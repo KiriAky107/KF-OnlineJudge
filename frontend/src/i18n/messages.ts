@@ -2501,6 +2501,8 @@ export const enUS = {
   '问题、近期对话和公开题面': 'Your question, recent conversation and the public statement',
   问题和近期对话: 'Your question and recent conversation',
   '会发送给已配置的模型。': ' will be sent to the configured model.',
+  '本轮会读取本人相关提交的评测和源码摘要，并发送给已配置的模型。':
+    'This turn sends the judgment and source summary for your relevant submission to the configured model.',
   启用阶段复习: 'Enable periodic review',
   启用提交复盘: 'Enable submission review',
   发送: 'Send',

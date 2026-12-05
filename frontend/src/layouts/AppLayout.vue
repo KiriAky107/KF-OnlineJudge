@@ -14,7 +14,7 @@ import FloatingAssistant from '../components/FloatingAssistant.vue'
 import { siteBranding, siteLogo, siteName } from '../composables/useSiteBranding'
 import { provideContestAgentAccess } from '../composables/useContestAgentAccess'
 import { useSession } from '../composables/useSession'
-import { assistantRouteName } from '../lib/assistantNavigation'
+import { assistantPageContext, assistantRouteName } from '../lib/assistantNavigation'
 const { user } = useSession()
 const { blocked: contestBlocked, checking: contestChecking } = provideContestAgentAccess()
 const assistantUnavailable = computed(() => contestBlocked.value || contestChecking.value)
@@ -263,7 +263,7 @@ const showFloatingAssistant = computed(
     >
       <slot />
     </main>
-    <FloatingAssistant v-if="showFloatingAssistant" />
+    <FloatingAssistant v-if="showFloatingAssistant" :page-context="assistantPageContext(route)" />
     <footer class="app-footer">
       <div class="footer-inner">
         <div class="footer-brand">

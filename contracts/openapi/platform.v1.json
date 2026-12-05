@@ -1092,6 +1092,70 @@
         "title": "AssistantAvailability",
         "type": "object"
       },
+      "AssistantPageContext": {
+        "additionalProperties": false,
+        "properties": {
+          "page_type": {
+            "enum": [
+              "problem",
+              "submission",
+              "training",
+              "assistant",
+              "other"
+            ],
+            "title": "Page Type",
+            "type": "string"
+          },
+          "path": {
+            "maxLength": 200,
+            "pattern": "^/(?:[a-zA-Z0-9_:/.-]*)$",
+            "title": "Path",
+            "type": "string"
+          },
+          "problem_version_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem Version Id"
+          },
+          "submission_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submission Id"
+          },
+          "training_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Training Id"
+          }
+        },
+        "required": [
+          "path",
+          "page_type"
+        ],
+        "title": "AssistantPageContext",
+        "type": "object"
+      },
       "AuthoringCase": {
         "additionalProperties": false,
         "properties": {
@@ -6764,6 +6828,21 @@
             "pattern": "^[^\\x00]+$",
             "title": "Question",
             "type": "string"
+          },
+          "submission_lookup": {
+            "anyOf": [
+              {
+                "enum": [
+                  "current",
+                  "latest"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submission Lookup"
           },
           "training_id": {
             "anyOf": [
@@ -13736,6 +13815,16 @@
               }
             ],
             "title": "Model Topic"
+          },
+          "page_context": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AssistantPageContext"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "periodic_review": {
             "anyOf": [

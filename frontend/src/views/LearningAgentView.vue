@@ -39,7 +39,11 @@ import { useContestAgentAccess } from '../composables/useContestAgentAccess'
 import { useAssistantTimeline } from '../composables/useAssistantTimeline'
 import { useAssistantScroll } from '../composables/useAssistantScroll'
 import { displayTime } from '../lib/presentation'
-import { assistantPage } from '../lib/assistantNavigation'
+import {
+  assistantPage,
+  assistantPageContext,
+  isAssistantUuid as isUuid,
+} from '../lib/assistantNavigation'
 import { hintIndex, hintLevels, type HintLevel } from '../lib/hintLevels'
 import {
   hasTrainingCandidateAccess,
@@ -48,7 +52,11 @@ import {
   trainingChatSkill,
 } from '../lib/trainingSetChat'
 import { mistakePracticeTurn } from '../lib/mistakePractice'
-import { isSubmissionReviewQuestion } from '../lib/assistantReview'
+import {
+  isLatestSubmissionQuestion,
+  isSubmissionReviewQuestion,
+  skipsSubmissionEvidence,
+} from '../lib/assistantReview'
 import { periodicReviewTurn, type PeriodicReviewRequest } from '../lib/assistantPeriodicReview'
 
 type Skill = components['schemas']['SkillVersionView']
@@ -78,9 +86,6 @@ const toolNames = computed<Record<string, string>>(() => ({
   training_candidates: t('查询训练候选题及本人的通过记录'),
 }))
 const toolsKey = (tool: Skill['available_tools'][number]) => `${tool.name}:${tool.version}`
-const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
-const isUuid = (value: unknown): value is string =>
-  typeof value === 'string' && uuidPattern.test(value)
 const difficulties = computed(() => [
   { value: 'easy', label: t('简单') },
   { value: 'medium', label: t('中等') },
@@ -91,8 +96,7 @@ const props = defineProps<{
   embedded?: boolean
   floating?: boolean
   contextSubmission?: string
-  contextProblemVersion?: string
-  contextTrainingId?: string
+  pageContext?: components['schemas']['AssistantPageContext']
 }>()
 const trainingVisited = ref(false)
 const trainingChat = ref<InstanceType<typeof TrainingSetChatView>>()
@@ -149,19 +153,17 @@ watch(
   },
   { immediate: true },
 )
+const pageContext = computed(() => props.pageContext ?? assistantPageContext(route))
 const contextProblem = computed(() => {
-  if (props.contextProblemVersion) return props.contextProblemVersion
+  if (props.embedded && pageContext.value.path !== '/submissions/:id')
+    return pageContext.value.problem_version_id ?? undefined
   if (!props.embedded && isUuid(route.query.problem)) return route.query.problem
   return undefined
 })
 const contextTraining = computed(() => {
-  if (props.contextTrainingId) return props.contextTrainingId
-  if (!props.embedded && isUuid(route.query.training)) return route.query.training
-  return undefined
+  return contextProblem.value ? (pageContext.value.training_id ?? undefined) : undefined
 })
-const fullPage = computed(() =>
-  assistantPage(route.query, contextProblem.value, contextTraining.value),
-)
+const fullPage = computed(() => assistantPage(route.query, pageContext.value))
 type AssistantTab = 'agent' | 'training'
 const activeChat = computed<AssistantTab>(() => {
   const tab = route.query.assistantTab
@@ -386,7 +388,7 @@ const periodicEnabled = computed(
 )
 const authorizedChatTarget = computed(() => isUuid(submission.value.trim()))
 const composerSkill = computed(() =>
-  toPeriodic.value ? undefined : toReview.value ? reviewSkill.value : chatSkill.value,
+  toPeriodic.value ? undefined : toSkillReview.value ? reviewSkill.value : chatSkill.value,
 )
 const chatCanUseDetails = computed(
   () =>
@@ -400,7 +402,7 @@ const chatCanUseDetails = computed(
 const chatCanUseSource = computed(
   () =>
     authorizedChatTarget.value &&
-    (toReview.value || hintLevel.value === 'L3') &&
+    (toSkillReview.value || hintLevel.value === 'L3') &&
     composerSkill.value?.binding?.authorized_tools?.some((tool) => tool.name === 'source_evidence'),
 )
 const previousVersion = computed(() => {
@@ -824,10 +826,15 @@ function saveSkill(mode: 'settings' | 'review' | 'periodic' | 'practice' = 'sett
   })
 }
 
-function start(question?: string, workflow?: 'review' | PeriodicReviewRequest) {
+function start(
+  question?: string,
+  workflow?: 'review' | PeriodicReviewRequest,
+  lookup?: 'current' | 'latest',
+) {
   const review = workflow === 'review'
   const periodic = typeof workflow === 'object' ? workflow : undefined
   const freeQuestion = Boolean(question && !workflow)
+  const page = pageContext.value
   const previous = run.value
   const problemVersion = contextProblem.value ?? previous?.chat?.problem_version_id ?? null
   const chatBinding = chatSkill.value?.binding
@@ -835,17 +842,18 @@ function start(question?: string, workflow?: 'review' | PeriodicReviewRequest) {
     chatBinding?.enabled &&
     chatBinding.authorized_tools.some(({ name }) => name === 'submission_history'),
   )
-  const practiceToolOnly = freeQuestion && !problemVersion && practiceGranted
+  const practiceToolOnly = freeQuestion && !problemVersion && practiceGranted && !lookup
   const ownPracticeQuestion =
     !!question &&
     /(?:我(?:的|最近)(?:做题|刷题|练习|学习|提交|通过|做了)|(?:my|my recent) practice)/i.test(
       question,
     )
   const usesChatEvidence =
-    (chatCanUseDetails.value && chatIncludeDetails.value) ||
-    (chatCanUseSource.value && !!chatSourceExcerpt.value) ||
-    practiceToolOnly ||
-    (ownPracticeQuestion && practiceGranted)
+    !lookup &&
+    ((chatCanUseDetails.value && chatIncludeDetails.value) ||
+      (chatCanUseSource.value && !!chatSourceExcerpt.value) ||
+      practiceToolOnly ||
+      (ownPracticeQuestion && practiceGranted))
   const skill = review
     ? reviewSkill.value
     : periodic
@@ -875,8 +883,11 @@ function start(question?: string, workflow?: 'review' | PeriodicReviewRequest) {
       ? {
           question,
           problem_version_id: problemVersion,
+          submission_lookup: lookup,
           previous_run_id: parent?.run_id ?? null,
-          include_submission_details: Boolean(chatCanUseDetails.value && chatIncludeDetails.value),
+          include_submission_details: Boolean(
+            !lookup && chatCanUseDetails.value && chatIncludeDetails.value,
+          ),
           ...(practiceToolOnly ? { practice_tool_only: true } : {}),
           ...(problemVersion ? { hint_level: hintLevel.value } : {}),
           ...(hintTraining.value ? { training_id: hintTraining.value } : {}),
@@ -888,15 +899,16 @@ function start(question?: string, workflow?: 'review' | PeriodicReviewRequest) {
   const useModelVerdict = Boolean(
     !question && canUseModelVerdict.value && includeModelVerdict.value,
   )
-  const sourceExcerpt = periodic
-    ? null
-    : question
-      ? chatCanUseSource.value
-        ? chatSourceExcerpt.value
-        : null
-      : purpose === 'submission_review' && canUseCode.value
-        ? modelSourceExcerpt.value
-        : null
+  const sourceExcerpt =
+    periodic || lookup
+      ? null
+      : question
+        ? chatCanUseSource.value
+          ? chatSourceExcerpt.value
+          : null
+        : purpose === 'submission_review' && canUseCode.value
+          ? modelSourceExcerpt.value
+          : null
   const useModelReview =
     purpose === 'submission_review' &&
     (review || includeModelReview.value || Boolean(sourceExcerpt))
@@ -946,6 +958,8 @@ function start(question?: string, workflow?: 'review' | PeriodicReviewRequest) {
         (useEvidenceFocus ? ':review-evidence-focus' : '') +
         (explainPlan ? ':plan-explanation' : '') +
         (sourceExcerpt ? `:source:${sourceExcerpt.start_line}-${sourceExcerpt.end_line}` : '') +
+        ':page:' +
+        sha256Fingerprint(new TextEncoder().encode(JSON.stringify(page))) +
         (chat ? ':chat:' + sha256Fingerprint(new TextEncoder().encode(JSON.stringify(chat))) : '') +
         (review && question
           ? ':review:' + sha256Fingerprint(new TextEncoder().encode(question))
@@ -972,6 +986,7 @@ function start(question?: string, workflow?: 'review' | PeriodicReviewRequest) {
         params: { path: { session_id: session } },
         body: {
           request_id: intent.requestId,
+          page_context: page,
           skill_version_id: skillVersionId,
           submission_id: target || null,
           include_source_evidence: useCode,
@@ -1126,10 +1141,20 @@ const periodicTurn = computed(() => {
   return periodicReviewTurn(question, pendingPeriodicQuestion.value || undefined)
 })
 const toPeriodic = computed(() => Boolean(periodicTurn.value))
+const asksAboutSubmission = computed(
+  () =>
+    !skipsSubmissionEvidence(composer.value) &&
+    (isLatestSubmissionQuestion(composer.value) ||
+      isSubmissionReviewQuestion(
+        composer.value,
+        authorizedChatTarget.value || !!pageContext.value.submission_id || !!contextProblem.value,
+      )),
+)
 const toTraining = computed(
   () =>
     !mistakeTurn.value &&
     !toPeriodic.value &&
+    !asksAboutSubmission.value &&
     isTrainingMessage(
       composer.value,
       Boolean(trainingId.value),
@@ -1142,14 +1167,18 @@ const toReview = computed(
     !mistakeTurn.value &&
     !toTraining.value &&
     !toPeriodic.value &&
-    !hintTraining.value &&
-    (route.query.purpose === 'submission_review' ||
-      isSubmissionReviewQuestion(
-        composer.value,
-        authorizedChatTarget.value || !!contextProblem.value,
-      )),
+    (asksAboutSubmission.value ||
+      (route.query.purpose === 'submission_review' && !skipsSubmissionEvidence(composer.value))),
 )
 const reviewReady = computed(() => reviewEnabled.value && authorizedChatTarget.value)
+const toSkillReview = computed(
+  () =>
+    toReview.value &&
+    !hintTraining.value &&
+    !isLatestSubmissionQuestion(composer.value) &&
+    (route.query.purpose === 'submission_review' ||
+      /对拍|缩减反例|边界测量|测.{0,5}边界|诊断/.test(composer.value)),
+)
 watch([toReview, toPeriodic], () => {
   chatIncludeDetails.value = false
   chatSourceExcerpt.value = null
@@ -1207,7 +1236,16 @@ async function send() {
   }
   pendingPeriodicQuestion.value = periodicNotice.value = ''
   if (!toTraining.value || !practiceEnabled.value) {
-    start(question, toReview.value && reviewReady.value ? 'review' : undefined)
+    if (toSkillReview.value && reviewReady.value) {
+      start(question, 'review')
+    } else {
+      const lookup = toReview.value
+        ? pageContext.value.submission_id && !isLatestSubmissionQuestion(question)
+          ? 'current'
+          : 'latest'
+        : undefined
+      start(question, undefined, lookup)
+    }
     return
   }
   if (chatIncludeDetails.value || chatSourceExcerpt.value) {
@@ -1304,7 +1342,7 @@ watch(submission, () => {
   chatSourceExcerpt.value = null
 })
 watch(
-  () => props.contextSubmission,
+  () => props.contextSubmission ?? pageContext.value.submission_id,
   (next, previous) => {
     if (props.embedded && (!submission.value || submission.value === previous))
       submission.value = next ?? ''
@@ -1339,7 +1377,7 @@ watch(
     chatSourceExcerpt.value = null
     if (requestedSkillVersion.value) settingsOpen.value = true
     submission.value = props.embedded
-      ? (props.contextSubmission ?? '')
+      ? (props.contextSubmission ?? pageContext.value.submission_id ?? '')
       : isUuid(route.query.submission)
         ? route.query.submission
         : ''
@@ -2001,13 +2039,13 @@ onBeforeUnmount(() => {
           </button>
         </div>
         <LearningReviewSubmission
-          v-if="toReview && reviewEnabled"
+          v-if="toSkillReview && reviewEnabled"
           v-model="submission"
           :problem-version="contextProblem"
           :disabled="conversationBusy"
         />
         <LearningPublicDiagnostic
-          v-if="user && toReview && authorizedChatTarget"
+          v-if="user && toSkillReview && authorizedChatTarget"
           :key="user.id + ':' + submission.trim()"
           :account-id="user.id"
           :submission-id="submission.trim()"
@@ -2044,14 +2082,14 @@ onBeforeUnmount(() => {
               />
             </label>
             <p
-              v-if="catalogError && (toReview || toPeriodic || toTraining)"
+              v-if="catalogError && (toSkillReview || toPeriodic || toTraining)"
               class="small muted"
               role="status"
             >
               {{ t('暂时无法读取技能目录。') }}
               <button type="button" :disabled="loading" @click="load">{{ t('重试') }}</button>
             </p>
-            <p v-else-if="toReview && !reviewSkill" class="small muted" role="status">
+            <p v-else-if="toSkillReview && !reviewSkill" class="small muted" role="status">
               {{ t('当前没有可用的提交复盘技能。') }}
             </p>
             <p v-else-if="toPeriodic && !periodicSkill" class="small muted" role="status">
@@ -2088,12 +2126,15 @@ onBeforeUnmount(() => {
             <small v-if="mistakeTurn" class="muted">
               {{ t('使用本人已确认的错因与题库知识点。') }}
             </small>
-            <small v-else-if="toReview && reviewEnabled" class="muted">
+            <small v-else-if="toSkillReview && reviewReady" class="muted">
               {{
                 t(
                   '复盘会读取所选提交的评测和可用代码证据。远端模型可查阅公开题面、评测统计及获准的代码摘要。源码片段经单独确认后由本机模型分析。',
                 )
               }}
+            </small>
+            <small v-else-if="toReview" class="muted">
+              {{ t('本轮会读取本人相关提交的评测和源码摘要，并发送给已配置的模型。') }}
             </small>
             <small v-else-if="toPeriodic && periodicEnabled" class="muted">
               {{ t('根据本次可用时间和你的练习进度给出复习题单。') }}
@@ -2112,7 +2153,7 @@ onBeforeUnmount(() => {
             {{ t('启用阶段复习') }}
           </el-button>
           <el-button
-            v-if="toReview && reviewSkill && !reviewEnabled"
+            v-if="toSkillReview && reviewSkill && !reviewEnabled"
             text
             :disabled="conversationBusy"
             @click="saveSkill('review')"
@@ -2128,7 +2169,7 @@ onBeforeUnmount(() => {
               (!mistakeTurn &&
                 !!hintProblem &&
                 hintCeiling === null &&
-                !(toReview && reviewReady) &&
+                !(toSkillReview && reviewReady) &&
                 !(toTraining && practiceEnabled) &&
                 !(toPeriodic && periodicEnabled))
             "

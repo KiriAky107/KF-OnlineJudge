@@ -83,9 +83,23 @@ def _public_sections(statement: str) -> dict[str, str]:
 def hint_choices(
     facts: GuidedChatModelFacts, level: ProgressiveHintLevel | None
 ) -> tuple[str, ...]:
+    page = ()
+    if (context := facts.page_context) is not None:
+        kind = {
+            "problem": "题目",
+            "submission": "提交",
+            "training": "训练",
+            "assistant": "学习助手",
+            "other": "平台",
+        }[context.page_type]
+        location = f"你当前在{kind}页面 `{context.path}`。"
+        if facts.problem_title:
+            title = re.sub(r"([`*_\[\]<>])", r"\\\1", " ".join(facts.problem_title.split())[:120])
+            location += f"当前题目是「{title}」。"
+        page = (location,)
     if level == "L0":
         sections = _public_sections(facts.problem_statement or "")
-        return tuple(
+        return page + tuple(
             f"题面公开内容\n\n> {excerpt}\n\n{instruction}"
             if (excerpt := next((sections[title] for title in titles if title in sections), ""))
             else instruction
@@ -95,23 +109,27 @@ def hint_choices(
         sections = _public_sections(facts.problem_statement or "")
         constraints = next((sections[key] for key in _CLARIFICATIONS[2][0] if key in sections), "")
         if constraints:
-            return (
+            return page + (
                 *_DIRECTIONS[:2],
                 f"先根据这一段公开约束估算直接做法的操作次数。\n\n> {constraints}",
             )
-        return _DIRECTIONS
+        return page + _DIRECTIONS
     if level in ("L2", "L3"):
         category = facts.submission.evaluation.category if facts.submission else None
         check = _EVALUATION_CHECKS.get(category)
         if level == "L3":
-            return (LOCAL_SOURCE_REQUEST, check) if check is not None else (LOCAL_SOURCE_REQUEST,)
+            return (
+                (*page, LOCAL_SOURCE_REQUEST, check)
+                if check is not None
+                else (*page, LOCAL_SOURCE_REQUEST)
+            )
         options = _BOUNDARIES
         if facts.public_sample_count:
             options = (
                 "用题面样例 1 逐步列出中间状态，再和公开的预期输出比较。先找第一个分歧。",
                 *options,
             )
-        return (*options, check) if check is not None else options
+        return (*page, *options, check) if check is not None else (*page, *options)
     return ()
 
 

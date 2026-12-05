@@ -7,7 +7,11 @@ from typing import Literal, Protocol
 from uuid import UUID
 
 from kf_oj.contracts.judging import ArtifactReference, Verdict
-from kf_oj.contracts.learning_model import ChatSubmissionDetails, ReviewEvaluationCategory
+from kf_oj.contracts.learning_model import (
+    ChatSubmissionDetails,
+    ChatSubmissionSummary,
+    ReviewEvaluationCategory,
+)
 from kf_oj.contracts.submission_evidence import SubmissionCodeEvidence, SubmissionSourceExcerpt
 
 
@@ -235,6 +239,18 @@ async def owned_guided_submission_details(
     )
 
 
+async def owned_submission_version(session, principal, submission_id: UUID) -> UUID | None:
+    from sqlalchemy import select
+
+    from .models import Submission
+
+    return await session.scalar(
+        select(Submission.problem_version_id).where(
+            Submission.id == submission_id, Submission.account_id == principal.account_id
+        )
+    )
+
+
 async def accepted_versions(
     session, principal, version_ids: set[UUID], *, as_of: datetime | None = None
 ) -> set[UUID]:
@@ -334,6 +350,16 @@ class LearningProgress:
 
 
 class SubmissionEvidencePort(Protocol):
+    async def chat_submission_summary(
+        self,
+        session,
+        principal,
+        *,
+        as_of: datetime,
+        problem_version_id: UUID | None,
+        submission_id: UUID | None,
+    ) -> ChatSubmissionSummary | None: ...
+
     async def owned_source_excerpt(
         self, principal, submission_id: UUID, start_line: int, end_line: int
     ) -> SubmissionSourceExcerpt: ...

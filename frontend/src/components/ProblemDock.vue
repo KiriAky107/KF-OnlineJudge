@@ -218,7 +218,7 @@ function resize(event: PointerEvent, axis: 'left' | 'right') {
     apply(start + (left ? delta : -delta))
   })
 }
-defineExpose({ open })
+defineExpose({ open, isVisible: (tab: Tab) => opened.has(tab) && selected[positions[tab]] === tab })
 </script>
 
 <template>

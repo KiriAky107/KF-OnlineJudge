@@ -4,6 +4,7 @@ import { t } from '../i18n'
 import { showActionError } from '../lib/actionError'
 import LoginPrompt from '../components/LoginPrompt.vue'
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { api } from '../api/client'
 import { judgingFailure } from '../lib/judgingFailures'
 import { csrfHeaders, errorText, unwrap } from '../api/transport'
@@ -20,6 +21,7 @@ import { formatMeasurement } from '../lib/performance'
 import { useSiteTheme } from '../composables/useSiteTheme'
 import { editorThemePresets, savedEditorTheme, type EditorTheme } from '../lib/editorHighlighting'
 import { languageLabels } from '../composables/useCodeDraft'
+import { assistantPage, assistantPageContext } from '../lib/assistantNavigation'
 const CodeEditor = defineAsyncComponent(() => import('./CodeEditor.vue'))
 const props = defineProps<{
   submissionId: string
@@ -48,6 +50,13 @@ const compilationLabels = computed<Record<components['schemas']['CompilationStat
 const id = computed(() => props.submissionId)
 const session = useSession()
 const submission = ref<components['schemas']['SubmissionDetail'] | null>(null)
+const route = useRoute()
+const assistantContext = computed(() =>
+  assistantPageContext(route, {
+    submission_id: id.value,
+    problem_version_id: submission.value?.problem_version_id,
+  }),
+)
 const error = useFeedback()
 const notice = useFeedback()
 const source = ref<string | null>(null)
@@ -276,16 +285,13 @@ onBeforeUnmount(() => {
           <RouterLink v-if="!embedded" to="/submissions">{{ t('个人提交') }}</RouterLink>
           <RouterLink
             v-if="submission.owned && !embedded && !evaluationId"
-            :to="{ path: '/trainings/assistant', query: { submission: id } }"
+            :to="assistantPage(route.query, assistantContext)"
           >
             {{ t('针对这次提交答疑') }}
           </RouterLink>
           <RouterLink
             v-if="submission.owned && !embedded && !evaluationId"
-            :to="{
-              path: '/trainings/assistant',
-              query: { submission: id, purpose: 'submission_review' },
-            }"
+            :to="assistantPage(route.query, assistantContext, 'submission_review')"
           >
             {{ t('复盘这次提交') }}
           </RouterLink>

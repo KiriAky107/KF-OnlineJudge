@@ -6,15 +6,25 @@ from typing import Annotated, Literal, Self
 from pydantic import Field, StrictBool, StringConstraints, model_validator
 
 from kf_oj.contracts.diagnostic_batch import BatchDiagnosticOutcome, BatchPurpose
-from kf_oj.contracts.judging import Counter, Identifier, Measurement, Verdict, Version, WireModel
+from kf_oj.contracts.judging import (
+    CompilationStatus,
+    Counter,
+    Identifier,
+    Measurement,
+    Verdict,
+    Version,
+    WireModel,
+)
 from kf_oj.contracts.judging_v2 import Language
 from kf_oj.contracts.submission_evidence import (
     MAX_SOURCE_EXCERPT_BYTES,
     CodeControlFlowDiff,
     ComparisonCase,
     CompilerCorrectionKind,
+    CompilerLocation,
     SourceLineRange,
 )
+from kf_oj.contracts.submissions import EvaluationState
 
 MODEL_REQUEST_SECONDS = 15
 CHAT_MODEL_REQUEST_SECONDS = 120
@@ -94,8 +104,20 @@ class ReviewBatchOutcome(WireModel):
     outcome: BatchDiagnosticOutcome
 
 
+class AssistantPageContext(WireModel):
+    # Matched route template only. No query string, fragment, or free-form page content.
+    path: Annotated[str, StringConstraints(max_length=200, pattern=r"^/(?:[a-zA-Z0-9_:/.-]*)$")]
+    page_type: Literal["problem", "submission", "training", "assistant", "other"]
+    problem_version_id: Identifier | None = None
+    submission_id: Identifier | None = None
+    training_id: Identifier | None = None
+
+
 class ReviewModelFacts(WireModel):
     question: LearningQuestion | None = Field(default=None, exclude_if=lambda value: value is None)
+    page_context: AssistantPageContext | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     finished: Annotated[int, Field(strict=True, ge=1, le=50)]
     accepted: EvidenceCount
     wrong_answers: EvidenceCount
@@ -130,6 +152,9 @@ PlanGoalCount = Annotated[int, Field(strict=True, ge=0, le=10)]
 
 
 class PlanModelFacts(WireModel):
+    page_context: AssistantPageContext | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     easy: PlanExerciseCount
     medium: PlanExerciseCount
     hard: PlanExerciseCount
@@ -164,6 +189,9 @@ class LearningChatRequest(WireModel):
     hint_level: ProgressiveHintLevel | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
+    submission_lookup: Literal["current", "latest"] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
     def assisted_version(self) -> Identifier | None:
         return self.problem_version_id if self.hint_level in {"L1", "L2", "L3"} else None
@@ -194,6 +222,9 @@ class RecentPracticeFact(WireModel):
 class SourceExcerptModelContext(SourceLineRange):
     language: Language
     question: LearningQuestion | None = Field(default=None, exclude_if=lambda value: value is None)
+    page_context: AssistantPageContext | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
 class SourceExcerptModelFacts(SourceExcerptModelContext):
@@ -211,6 +242,20 @@ class ChatSubmissionDetails(WireModel):
     evaluation: ReviewEvaluationSummary
 
 
+class ChatSubmissionSummary(WireModel):
+    submission_id: Identifier
+    problem_version_id: Identifier
+    language: Language
+    state: EvaluationState
+    verdict: Verdict | None
+    source_lines: Measurement | None
+    compilation_status: CompilationStatus | None
+    compiler_locations: Annotated[tuple[CompilerLocation, ...], Field(max_length=8)] = ()
+    compiler_issue: CompilerCorrectionKind | None = None
+    cpu_time_us: Measurement | None = None
+    memory_peak_bytes: Measurement | None = None
+
+
 class GuidedChatModelFacts(WireModel):
     question: LearningQuestion
     hint_level: ProgressiveHintLevel | None = Field(
@@ -224,6 +269,15 @@ class GuidedChatModelFacts(WireModel):
     )
     recent_practice: Annotated[tuple[RecentPracticeFact, ...], Field(max_length=8)] = ()
     submission: ChatSubmissionDetails | None = None
+    page_context: AssistantPageContext | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    submission_lookup_status: Literal["available", "unavailable", "restricted"] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    submission_summary: ChatSubmissionSummary | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     source_excerpt: SourceExcerptModelFacts | None = None
     hint_choices: Annotated[tuple[str, ...], Field(max_length=6)] = Field(
         default=(), exclude_if=lambda value: not value

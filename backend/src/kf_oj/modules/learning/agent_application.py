@@ -43,6 +43,7 @@ from kf_oj.contracts.learning_model import (
     MODEL_REQUEST_SECONDS,
     PROGRESSIVE_HINT_LEVELS,
     REVIEW_MODEL_REQUEST_SECONDS,
+    AssistantPageContext,
     GuidedChatModelFacts,
     GuidedDiagnosticChoice,
     GuidedHelpModelFacts,
@@ -106,6 +107,7 @@ from kf_oj.modules.submissions.public import (
     accepted_versions,
     owned_guided_submission_details,
     owned_review_evaluation_category,
+    owned_submission_version,
     recent_practice_versions,
 )
 from kf_oj.runtime.model import (
@@ -383,6 +385,7 @@ class AgentLearning:
         chat: LearningChatRequest,
         *,
         include_source: bool,
+        page: AssistantPageContext | None,
     ) -> GuidedChatModelFacts:
         basic_chat = configuration.digest == _BASIC_CHAT_DIGEST
         level = (chat.hint_level or "L0") if chat.problem_version_id else None
@@ -420,7 +423,11 @@ class AgentLearning:
                 and isinstance(previous.result, GuidedHelpResult)
                 else None
             )
-            can_advance = prior_hint is not None and previous.chat.hint_level is not None
+            can_advance = (
+                prior_hint is not None
+                and previous.chat.hint_level is not None
+                and previous.chat.submission_lookup is None
+            )
             previous_level = PROGRESSIVE_HINT_LEVELS.index(previous.chat.hint_level or "L0")
             same_evidence_scope = previous.run.configuration_digest in (
                 configuration.digest,
@@ -470,7 +477,89 @@ class AgentLearning:
             problem_title=title,
             problem_statement=statement,
             public_sample_count=sample_count,
+            page_context=page,
         )
+
+    async def _resolve_page_context(
+        self, principal: Principal, body: AgentLearningInput
+    ) -> AssistantPageContext | None:
+        page = body.page_context
+        if page is None:
+            return None
+        version_id = (
+            body.chat.problem_version_id if body.chat else None
+        ) or page.problem_version_id
+        submission_id = page.submission_id
+        if submission_id is not None:
+            async with self._sessions() as db:
+                owned_version = await owned_submission_version(db, principal, submission_id)
+            if owned_version is None or (version_id is not None and version_id != owned_version):
+                submission_id = None
+            else:
+                version_id = owned_version
+        return page.model_copy(
+            update={"submission_id": submission_id, "problem_version_id": version_id}
+        )
+
+    async def _capture_chat_submission(
+        self, db: AsyncSession, principal: Principal, snapshot: StoredAgentLearningInput
+    ) -> GuidedChatModelFacts:
+        chat, facts, as_of = snapshot.chat, snapshot.chat_context, snapshot.evidence_as_of
+        assert chat is not None and facts is not None and as_of is not None
+        await require_agent_access(db, principal.account_id)
+        administrator = await self._identity.require_active_session(db, principal)
+        page = facts.page_context
+        version_id = chat.problem_version_id or (page.problem_version_id if page else None)
+        training_id = chat.training_id or (page.training_id if page and version_id else None)
+        if not await self._chat_review_allowed(
+            db, principal, administrator, version_id, training_id
+        ):
+            return facts.model_copy(update={"submission_lookup_status": "restricted"})
+        unavailable = facts.model_copy(update={"submission_lookup_status": "unavailable"})
+        if self._source_reader is None:
+            return unavailable
+        # A foreign or stale detail link cannot silently become a global lookup.
+        anchor = page.submission_id if page else None
+        if (
+            anchor is None
+            and page is not None
+            and page.page_type == "submission"
+            and not version_id
+        ):
+            return unavailable
+        if chat.submission_lookup == "current" and anchor is None:
+            return unavailable
+        submission = await self._source_reader.chat_submission_summary(
+            db,
+            principal,
+            as_of=as_of,
+            problem_version_id=version_id,
+            submission_id=anchor if chat.submission_lookup == "current" else None,
+        )
+        if submission is None or not await reserve_review_evaluation_read(
+            db, principal.account_id, submission.problem_version_id
+        ):
+            return unavailable
+        return facts.model_copy(
+            update={"submission_lookup_status": "available", "submission_summary": submission}
+        )
+
+    async def _chat_review_allowed(
+        self, db, principal, administrator, version_id: UUID | None, training_id: UUID | None
+    ) -> bool:
+        if training_id is None:
+            return self._hint_policy.role_ceiling(administrator) == "L3"
+        if version_id is None:
+            return False
+        try:
+            return (
+                await self._hint_policy.ceiling(
+                    db, principal.account_id, administrator, version_id, training_id
+                )
+                == "L3"
+            )
+        except HintCeilingDenied:
+            return False
 
     async def _chat_source(
         self,
@@ -520,7 +609,7 @@ class AgentLearning:
                 session.purpose != AgentPurpose.GUIDED_HELP
                 or body.chat is None
                 or body.chat.include_submission_details
-                or body.model_dump(exclude={"chat"}, exclude_defaults=True)
+                or body.model_dump(exclude={"chat", "page_context"}, exclude_defaults=True)
             ):
                 raise ValueError("this request needs an explicit skill grant")
             version = max(
@@ -554,6 +643,8 @@ class AgentLearning:
             != (body.chat.include_submission_details or body.model_source_excerpt is not None)
         ):
             raise ValueError("chat requires explicit consent for submission evidence")
+        if body.chat and body.chat.submission_lookup and body.submission_id is not None:
+            raise ValueError("automatic and manually attached submission evidence are exclusive")
         if body.model_topic and (
             session.purpose != AgentPurpose.GUIDED_HELP
             or (body.submission_id is not None and not body.include_model_verdict)
@@ -638,6 +729,7 @@ class AgentLearning:
                 required_tool=required_tool,
             )
         )
+        page_context = await self._resolve_page_context(principal, body)
         chat_context = (
             await self._chat_context(
                 principal,
@@ -646,6 +738,7 @@ class AgentLearning:
                 configuration,
                 body.chat,
                 include_source=selection is not None,
+                page=page_context,
             )
             if body.chat is not None
             else None
@@ -658,6 +751,7 @@ class AgentLearning:
             **body.model_dump(exclude={"chat"}),
             chat=chat,
             chat_context=chat_context,
+            resolved_page_context=page_context if chat_context is None else None,
             evidence_as_of=now,
             review_anchor=body.submission_id
             if session.purpose == AgentPurpose.SUBMISSION_REVIEW
@@ -766,6 +860,9 @@ class AgentLearning:
             db: AsyncSession, workflow_input: StoredAgentLearningInput
         ) -> StoredAgentLearningInput:
             chat, facts = workflow_input.chat, workflow_input.chat_context
+            if chat is not None and chat.submission_lookup is not None:
+                facts = await self._capture_chat_submission(db, principal, workflow_input)
+                return workflow_input.model_copy(update={"chat_context": facts})
             submission_id, as_of = workflow_input.submission_id, workflow_input.evidence_as_of
             assert chat is not None and chat.problem_version_id is not None
             assert facts is not None and submission_id is not None and as_of is not None
@@ -811,7 +908,8 @@ class AgentLearning:
                 receipt=AcceptedSession.from_principal(principal),
                 source_excerpt=source_excerpt,
                 freeze_workflow=freeze_chat_evaluation
-                if snapshot.chat is not None and snapshot.chat.include_submission_details
+                if snapshot.chat is not None
+                and (snapshot.chat.include_submission_details or snapshot.chat.submission_lookup)
                 else None,
             )
         except AgentRecordConflict:
@@ -1112,6 +1210,11 @@ class AgentLearning:
         chat: LearningChatRequest | None = None,
     ) -> WithHint:
         source_context = content if isinstance(content, SourceExcerptModelContext) else chat_source
+        automatic_review = chat is not None and chat.submission_lookup is not None
+        submission_summary = (
+            content.submission_summary if isinstance(content, GuidedChatModelFacts) else None
+        )
+        page = content.page_context if isinstance(content, GuidedChatModelFacts) else None
         model = self._model
         if source_context is not None and not getattr(model, "accepts_source_excerpt", False):
             model = None
@@ -1137,6 +1240,19 @@ class AgentLearning:
         async def verify_chat(db: AsyncSession) -> None:
             administrator = await self._identity.require_active_session(db, principal)
             if chat is not None:
+                if submission_summary is not None:
+                    await require_agent_access(db, principal.account_id)
+                    training_id = chat.training_id or (
+                        page.training_id if page and page.problem_version_id else None
+                    )
+                    if not await self._chat_review_allowed(
+                        db,
+                        principal,
+                        administrator,
+                        submission_summary.problem_version_id,
+                        training_id,
+                    ):
+                        raise HintCeilingDenied("submission review is outside the current policy")
                 include_source = chat_source is not None
                 await self._require_chat_ceiling(
                     db, principal, chat, administrator, include_source=include_source
@@ -1162,6 +1278,7 @@ class AgentLearning:
         if (
             isinstance(content, GuidedChatModelFacts)
             and model is not None
+            and not automatic_review
             and running.configuration_digest != _BASIC_CHAT_DIGEST
         ):
             async with self._sessions.begin() as db:
@@ -1192,9 +1309,21 @@ class AgentLearning:
             invocation = "responses-guided-chat-v1"
             level = chat.bounded_hint_level() if chat is not None else None
             guarded_diagnostic = level == "L3" and chat_source is not None
-            if not guarded_diagnostic:
+            if automatic_review:
+                invocation = "responses-chat-submission-v1"
+                if content.submission_lookup_status == "restricted":
+                    choices = ("当前提示权限不允许读取提交复盘摘要。",)
+                content = content.model_copy(
+                    update={
+                        "hint_level": None,
+                        "hint_choices": choices,
+                        "problem_statement": None,
+                        "history": (),
+                    }
+                )
+            elif not guarded_diagnostic:
                 choices = hint_choices(content, level)
-            if choices or guarded_diagnostic:
+            if (choices or guarded_diagnostic) and not automatic_review:
                 discarded_invocations = (invocation,)
                 invocation = (
                     "responses-guided-diagnostic-v1"
@@ -1630,7 +1759,9 @@ class AgentLearning:
                         storage,
                         running,
                         result,
-                        source_context,
+                        source_context.model_copy(
+                            update={"page_context": body.resolved_page_context}
+                        ),
                         ordinal + 1,
                     )
             elif (
@@ -1663,7 +1794,12 @@ class AgentLearning:
                         update={"model_review_basis": basis, "evidence_as_of": body.evidence_as_of}
                     )
                     result = await self._add_model_hint(
-                        principal, storage, running, result, facts, ordinal + 1
+                        principal,
+                        storage,
+                        running,
+                        result,
+                        facts.model_copy(update={"page_context": body.resolved_page_context}),
+                        ordinal + 1,
                     )
                     choice = result.model_hint.review_focus if result.model_hint else None
                     if choice is not None and (target := targets.get(choice)) is not None:
@@ -1686,7 +1822,14 @@ class AgentLearning:
             ):
                 if result.items:
                     result = await self._add_model_hint(
-                        principal, storage, running, result, plan_model_facts(result), ordinal + 1
+                        principal,
+                        storage,
+                        running,
+                        result,
+                        plan_model_facts(result).model_copy(
+                            update={"page_context": body.resolved_page_context}
+                        ),
+                        ordinal + 1,
                     )
                 else:
                     result = result.model_copy(update={"model_status": "insufficient_evidence"})

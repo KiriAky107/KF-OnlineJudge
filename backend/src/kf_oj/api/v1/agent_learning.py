@@ -464,6 +464,7 @@ async def start_run(
                     body.request_id,
                     body.skill_version_id,
                     AgentLearningInput(
+                        page_context=body.page_context,
                         submission_id=body.submission_id,
                         include_source_evidence=body.include_source_evidence,
                         model_topic=body.model_topic,

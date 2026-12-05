@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from kf_oj.contracts.judging import MAX_SOURCE_BYTES, ArtifactReference, Verdict
 from kf_oj.contracts.judging_versions import decode_report
+from kf_oj.contracts.learning_model import ChatSubmissionSummary
 from kf_oj.contracts.submission_evidence import (
     CodeSubmissionRef,
     SubmissionCodeEvidence,
@@ -639,6 +640,63 @@ class SubmissionQueries:
             and report is not None
             and report.compilation_status == "compilation_error"
             else None,
+        )
+
+    async def chat_submission_summary(
+        self,
+        session,
+        principal: Principal,
+        *,
+        as_of: datetime,
+        problem_version_id: UUID | None,
+        submission_id: UUID | None,
+    ) -> ChatSubmissionSummary | None:
+        query = (
+            select(Submission, Evaluation, hidden_result_at(as_of))
+            .join(Evaluation, Evaluation.submission_id == Submission.id)
+            .where(
+                Submission.account_id == principal.account_id,
+                Submission.created_at <= as_of,
+                Evaluation.is_current,
+            )
+            .order_by(Submission.created_at.desc(), Submission.id.desc())
+            .limit(1)
+        )
+        if problem_version_id is not None:
+            query = query.where(Submission.problem_version_id == problem_version_id)
+        if submission_id is not None:
+            query = query.where(Submission.id == submission_id)
+        row = (await session.execute(query)).one_or_none()
+        if row is None or row[2]:
+            return None
+        submission, evaluation, _ = row
+        detail = self._project_detail(submission, evaluation)
+        report = detail.result
+        try:
+            line_count = len((await self._read_source(session, submission)).splitlines())
+        except SubmissionUnavailable:
+            line_count = None
+        diagnostics = (
+            compiler_evidence(
+                submission.language, report.diagnostics, line_count, report.diagnostics_truncated
+            )
+            if report and line_count
+            else None
+        )
+        return ChatSubmissionSummary(
+            submission_id=submission.id,
+            problem_version_id=submission.problem_version_id,
+            language=submission.language,
+            state=detail.state,
+            verdict=detail.verdict,
+            source_lines=line_count,
+            compilation_status=report.compilation_status if report else None,
+            compiler_locations=diagnostics.locations if diagnostics else (),
+            compiler_issue=diagnostics.correction.kind
+            if diagnostics and diagnostics.correction
+            else None,
+            cpu_time_us=report.cpu_time_us if report else None,
+            memory_peak_bytes=report.memory_peak_bytes if report else None,
         )
 
     @staticmethod

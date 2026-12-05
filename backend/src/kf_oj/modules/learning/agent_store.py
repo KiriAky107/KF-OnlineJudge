@@ -764,7 +764,13 @@ class PostgresAgentStorage:
             partial_reasoning=partial_reasoning if show_preview else None,
             chat_history=body.chat_context.history if body and body.chat_context else (),
             chat_private_turn=bool(
-                body and body.chat and (body.chat.include_submission_details or body.chat_source)
+                body
+                and body.chat
+                and (
+                    body.chat.include_submission_details
+                    or body.chat_source
+                    or body.chat.submission_lookup
+                )
             ),
             feedback=None
             if feedback is None

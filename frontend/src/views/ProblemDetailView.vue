@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { assistantPageContext } from '../lib/assistantNavigation'
 import { useFeedback } from '../i18n/feedback'
 import { t } from '../i18n'
 import { sample } from '../lib/publicSample'
@@ -122,6 +123,13 @@ function consumeSelfTestSample(index: number) {
   void router.replace({ path: route.path, query, hash: route.hash })
 }
 const selectedSubmission = ref<string | null>(null)
+const assistantContext = computed(() =>
+  assistantPageContext(route, {
+    problem_version_id: problem.value?.version_id,
+    training_id: props.trainingId,
+    submission_id: dock.value?.isVisible('result') ? selectedSubmission.value : undefined,
+  }),
+)
 const detailPane = ref<HTMLDivElement>()
 function selectSubmission(id: string) {
   selectedSubmission.value = id
@@ -804,8 +812,7 @@ onBeforeUnmount(() => {
     <template #assistant>
       <LearningAgent
         embedded
-        :context-problem-version="problem?.version_id"
-        :context-training-id="trainingId"
+        :page-context="assistantContext"
         :context-submission="
           selectedSubmission ??
           (recentSubmission?.state === 'finished' ? recentSubmission.submission_id : undefined)
@@ -825,7 +832,7 @@ onBeforeUnmount(() => {
   <FloatingAssistant
     v-if="problem && !versionId"
     :key="problem.version_id"
-    :problem-version="problem.version_id"
+    :page-context="assistantContext"
     :problem-title="problem.title"
   />
 </template>

@@ -28,6 +28,7 @@ from kf_oj.contracts.learning import (
     WeeklyTrainingSessions,
 )
 from kf_oj.contracts.learning_model import (
+    AssistantPageContext,
     ChatReasoning,
     GuidedChatModelFacts,
     LearningChatHistory,
@@ -190,6 +191,9 @@ class TrainingSetDraft(LearningParameters):
 
 
 class AgentLearningInput(WireModel):
+    page_context: AssistantPageContext | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     submission_id: Identifier | None = None
     include_source_evidence: StrictBool = False
     model_topic: ModelTopic | None = None
@@ -227,6 +231,9 @@ class AgentLearningInput(WireModel):
 
 
 class StoredAgentLearningInput(AgentLearningInput):
+    resolved_page_context: AssistantPageContext | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     chat_context: GuidedChatModelFacts | None = Field(
         default=None, exclude_if=lambda value: value is None
     )

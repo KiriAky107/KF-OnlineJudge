@@ -12,11 +12,15 @@ import {
 } from 'vue'
 import { useRoute } from 'vue-router'
 import { assistantPage } from '../lib/assistantNavigation'
+import type { components } from '../api/generated/schema'
 import { useContestAgentAccess } from '../composables/useContestAgentAccess'
 import UiIcon from './UiIcon.vue'
 
 const LearningAgent = defineAsyncComponent(() => import('../views/LearningAgentView.vue'))
-const props = defineProps<{ problemVersion?: string; problemTitle?: string }>()
+const props = defineProps<{
+  pageContext: components['schemas']['AssistantPageContext']
+  problemTitle?: string
+}>()
 const route = useRoute()
 const dialogId = useId()
 const open = ref(false)
@@ -24,7 +28,7 @@ const { blocked, checking } = useContestAgentAccess()
 const available = computed(() => !blocked.value && !checking.value)
 const launcher = ref<HTMLButtonElement>()
 const panel = ref<HTMLElement>()
-const fullPage = computed(() => assistantPage(route.query, props.problemVersion))
+const fullPage = computed(() => assistantPage(route.query, props.pageContext))
 const position = ref<{ left: number; top: number }>()
 const dragging = ref(false)
 let pointer: { id: number; left: number; top: number } | undefined
@@ -172,7 +176,7 @@ async function toggle() {
           </div>
         </header>
         <div class="assistant-panel-body">
-          <LearningAgent embedded floating :context-problem-version="problemVersion" />
+          <LearningAgent embedded floating :page-context="pageContext" />
         </div>
       </section>
       <button

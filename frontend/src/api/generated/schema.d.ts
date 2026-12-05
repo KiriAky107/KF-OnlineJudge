@@ -3772,6 +3772,22 @@ export interface components {
             /** Available */
             available: boolean;
         };
+        /** AssistantPageContext */
+        AssistantPageContext: {
+            /**
+             * Page Type
+             * @enum {string}
+             */
+            page_type: "problem" | "submission" | "training" | "assistant" | "other";
+            /** Path */
+            path: string;
+            /** Problem Version Id */
+            problem_version_id?: string | null;
+            /** Submission Id */
+            submission_id?: string | null;
+            /** Training Id */
+            training_id?: string | null;
+        };
         /** AuthoringCase */
         AuthoringCase: {
             /** Input */
@@ -5913,6 +5929,8 @@ export interface components {
             problem_version_id?: string | null;
             /** Question */
             question: string;
+            /** Submission Lookup */
+            submission_lookup?: ("current" | "latest") | null;
             /** Training Id */
             training_id?: string | null;
         };
@@ -8526,6 +8544,7 @@ export interface components {
             model_source_excerpt?: components["schemas"]["SourceLineRange"] | null;
             /** Model Topic */
             model_topic?: ("binary_search" | "graph_traversal" | "dynamic_programming") | null;
+            page_context?: components["schemas"]["AssistantPageContext"] | null;
             periodic_review?: components["schemas"]["PeriodicReviewRequest"] | null;
             /**
              * Request Id
