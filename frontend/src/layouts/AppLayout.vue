@@ -301,7 +301,7 @@ const showFloatingAssistant = computed(
           {{ siteBranding.icp_number }}
         </a>
         <span v-if="siteBranding?.police_filing_number" class="police-filing">
-          <img src="/images/police-beian.svg" alt="" width="16" height="16" />
+          <img src="/images/police-beian.png" alt="" width="16" height="17" />
           <a
             v-if="siteBranding.police_filing_url"
             :href="siteBranding.police_filing_url"
@@ -365,6 +365,7 @@ const showFloatingAssistant = computed(
 }
 .police-filing img {
   flex: none;
+  object-fit: contain;
 }
 .footer-note {
   white-space: pre-line;
