@@ -1,10 +1,16 @@
 """Live administrator projections and actor-bound immutable mutations."""
 
+import asyncio
+import os
+from functools import partial
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from sqlalchemy.exc import DBAPIError
+from starlette.background import BackgroundTask
+from starlette.requests import ClientDisconnect
+from starlette.responses import StreamingResponse
 
 from kf_oj.api.admin_dependencies import (
     administrator_writer,
@@ -12,6 +18,13 @@ from kf_oj.api.admin_dependencies import (
     maintenance_writer,
 )
 from kf_oj.contracts.difficulty import DifficultyKey, DifficultyLevel, DifficultySettings
+from kf_oj.contracts.problem_exchange import (
+    MAX_EXCHANGE_BYTES,
+    ExchangeImportReceipt,
+    ExchangePreview,
+    ExportProblems,
+    ImportVisibility,
+)
 from kf_oj.contracts.problem_learning import LearningMetadataUpdate, LearningMetadataView
 from kf_oj.contracts.problem_maintenance import (
     AuditAction,
@@ -33,6 +46,7 @@ from kf_oj.contracts.problem_maintenance import (
 )
 from kf_oj.infra.artifacts.store import ArtifactError
 from kf_oj.modules.identity.public import AdministrationDenied, MaintenanceDenied, Principal
+from kf_oj.modules.problems.exchange_format import ExchangeError
 from kf_oj.modules.problems.imports import ImportConflict, ImportMissing, ImportUnavailable
 from kf_oj.modules.problems.public import ProblemUnavailable
 from kf_oj.modules.problems.test_files import TestDataError
@@ -58,7 +72,7 @@ async def operation(awaitable):
         raise HTTPException(404, "maintenance object unavailable") from None
     except (ImportUnavailable, ArtifactError, ProblemUnavailable, OSError, DBAPIError):
         raise HTTPException(503, "problem maintenance unavailable") from None
-    except TestDataError as error:
+    except (TestDataError, ExchangeError) as error:
         raise HTTPException(422, str(error)) from None
     except ValueError:
         raise HTTPException(422, "invalid maintenance request") from None
@@ -263,3 +277,103 @@ async def update_learning_metadata(
     principal: Annotated[Principal, Depends(maintenance_writer)],
 ):
     return await operation(service(request).learning_metadata(principal, version_id, body))
+
+
+EXCHANGE_UPLOAD = {
+    "requestBody": {
+        "required": True,
+        "content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}},
+    }
+}
+
+
+async def exchange_upload(request: Request) -> bytes:
+    if request.headers.get("content-type") != "application/octet-stream":
+        raise HTTPException(415, "problem exchange media type invalid")
+    declared = request.headers.get("content-length")
+    if declared is not None and (
+        not declared.isascii()
+        or not declared.isdecimal()
+        or len(declared) > 9
+        or not 1 <= int(declared) <= MAX_EXCHANGE_BYTES
+    ):
+        raise HTTPException(413, "problem exchange size limit")
+
+    buffer = bytearray()
+    chunks = 0
+    try:
+        async with asyncio.timeout(30):
+            async for chunk in request.stream():
+                chunks += 1
+                if len(buffer) + len(chunk) > MAX_EXCHANGE_BYTES or chunks > 4096:
+                    raise HTTPException(413, "problem exchange size limit")
+                buffer.extend(chunk)
+    except TimeoutError:
+        raise HTTPException(408, "problem exchange upload timed out") from None
+    except ClientDisconnect:
+        raise HTTPException(400, "problem exchange upload interrupted") from None
+    return bytes(buffer)
+
+
+@router.post(
+    "/problem-exchange/preview", response_model=ExchangePreview, openapi_extra=EXCHANGE_UPLOAD
+)
+async def preview_exchange(
+    request: Request, principal: Annotated[Principal, Depends(administrator_writer)]
+):
+    return await operation(
+        service(request, "problem_exchange").preview(principal, partial(exchange_upload, request))
+    )
+
+
+@router.post(
+    "/problem-exchange/confirm",
+    status_code=201,
+    response_model=ExchangeImportReceipt,
+    openapi_extra=EXCHANGE_UPLOAD,
+)
+async def confirm_exchange(
+    request: Request,
+    principal: Annotated[Principal, Depends(administrator_writer)],
+    visibility: ImportVisibility,
+    x_preview_token: Annotated[str, Header(max_length=91)],
+):
+    return await operation(
+        service(request, "problem_exchange").confirm(
+            principal, partial(exchange_upload, request), x_preview_token, visibility
+        )
+    )
+
+
+@router.post(
+    "/problem-exchange/export",
+    response_class=StreamingResponse,
+    responses={
+        200: {
+            "content": {
+                "application/zip": {"schema": {"type": "string", "format": "binary"}},
+                "application/xml": {"schema": {"type": "string", "format": "binary"}},
+            }
+        }
+    },
+)
+async def export_exchange(
+    body: ExportProblems,
+    request: Request,
+    principal: Annotated[Principal, Depends(administrator_writer)],
+):
+    file = await operation(service(request, "problem_exchange").export(principal, body))
+    extension, media_type = (
+        ("zip", "application/zip") if body.format == "hoj" else ("xml", "application/xml")
+    )
+    return StreamingResponse(
+        iter(partial(file.read, 64 * 1024), b""),
+        media_type=media_type,
+        headers={
+            "Content-Disposition": f'attachment; filename="problems-{body.format}.{extension}"',
+            "Content-Length": str(os.fstat(file.fileno()).st_size),
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+        background=BackgroundTask(file.close),
+    )

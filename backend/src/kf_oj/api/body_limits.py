@@ -18,6 +18,13 @@ class BodyLimitMiddleware:
         if scope["type"] != "http" or scope["method"] in {"GET", "HEAD", "OPTIONS"}:
             await self.app(scope, receive, send)
             return
+        if scope["method"] == "POST" and scope["path"] in {
+            "/api/v1/admin/problem-exchange/preview",
+            "/api/v1/admin/problem-exchange/confirm",
+        }:
+            # These handlers enforce a deadline and byte/chunk caps after administrator checks.
+            await self.app(scope, receive, send)
+            return
         if scope["method"] == "PUT" and re.fullmatch(
             r"/api/v1/admin/problem-imports/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/archive",
             scope["path"],

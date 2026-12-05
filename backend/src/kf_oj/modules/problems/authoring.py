@@ -76,13 +76,18 @@ def configure_languages(version, languages, policy):
 
 
 def configure_run_limits(version, request, policy):
+    return configure_run_budget(
+        version,
+        None if request.time_limit_ms is None else request.time_limit_ms * 1000,
+        None if request.memory_limit_mb is None else request.memory_limit_mb * 1024**2,
+        policy,
+    )
+
+
+def configure_run_budget(version, cpu_us, memory_bytes, policy):
     def limits(run):
-        cpu = run.cpu_time_us if request.time_limit_ms is None else request.time_limit_ms * 1000
-        memory = (
-            run.memory_bytes
-            if request.memory_limit_mb is None
-            else request.memory_limit_mb * 1024**2
-        )
+        cpu = run.cpu_time_us if cpu_us is None else cpu_us
+        memory = run.memory_bytes if memory_bytes is None else memory_bytes
         return v1.RunLimits.model_validate(
             run.model_dump()
             | {
@@ -93,7 +98,7 @@ def configure_run_limits(version, request, policy):
             }
         )
 
-    if request.time_limit_ms is not None or request.memory_limit_mb is not None:
+    if cpu_us is not None or memory_bytes is not None:
         if version.run_limits is not None:
             version = replace(version, run_limits=limits(version.run_limits))
         else:

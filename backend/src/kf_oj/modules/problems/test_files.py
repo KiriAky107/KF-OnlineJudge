@@ -42,17 +42,22 @@ def _natural_key(name: str):
     ]
 
 
-def _pair_names(sizes: Mapping[str, int]):
+def pair_names(
+    sizes: Mapping[str, int],
+    *,
+    file_limit: int = TEST_FILE_BYTES,
+    total_limit: int = TEST_UPLOAD_BYTES,
+):
     if not 1 <= len(sizes) <= 512:
         raise TestDataError("Select files for 1 to 256 test cases.")
-    if sum(sizes.values()) > TEST_UPLOAD_BYTES:
-        raise TestDataError("Total test data exceeds 8 MiB.")
+    if sum(sizes.values()) > total_limit:
+        raise TestDataError(f"Total test data exceeds {total_limit // 1024**2} MiB.")
     groups: dict[str, dict[str, str]] = {}
     for name, size in sizes.items():
         if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}", name):
             raise TestDataError("Unsafe test filename. Use plain ASCII filenames without paths.")
-        if size > TEST_FILE_BYTES:
-            raise TestDataError(f"Test file exceeds 1 MiB: {name}")
+        if size > file_limit:
+            raise TestDataError(f"Test file exceeds {file_limit // 1024**2} MiB: {name}")
         stem, _, extension = name.lower().rpartition(".")
         if not stem or extension not in ("in", "out", "ans"):
             raise TestDataError(f"Expected an .in, .out or .ans file: {name}")
@@ -81,7 +86,7 @@ def prepare_test_cases(upload) -> PreparedTestCases:
                 archive.write(raw)
                 archive.flush()
                 reader = ArchiveReader(archive.fileno(), len(raw), deadline=time.monotonic() + 5)
-                pairs = _pair_names({member.name: member.bytes for member in reader.members})
+                pairs = pair_names({member.name: member.bytes for member in reader.members})
                 files = {
                     name: TestFile(name=name, data=encode(reader.read(name, TEST_FILE_BYTES)))
                     for pair in pairs
@@ -99,7 +104,7 @@ def prepare_test_cases(upload) -> PreparedTestCases:
                 raise TestDataError(f"Duplicate test file: {file.name}")
             sizes[file.name] = len(decode(file.data, TEST_FILE_BYTES))
             files[file.name] = file
-        pairs = _pair_names(sizes)
+        pairs = pair_names(sizes)
     return PreparedTestCases(
         cases=tuple(UploadedTestCase(input_file=files[i], output_file=files[o]) for i, o in pairs)
     )
@@ -109,6 +114,6 @@ def uploaded_bytes(case: UploadedTestCase):
     files = case.input_file, case.output_file
     data = tuple(decode(file.data, TEST_FILE_BYTES) for file in files)
     sizes = {file.name: len(raw) for file, raw in zip(files, data, strict=True)}
-    if _pair_names(sizes) != [(files[0].name, files[1].name)]:
+    if pair_names(sizes) != [(files[0].name, files[1].name)]:
         raise TestDataError("Test case requires the matching input and output files in order.")
     return data

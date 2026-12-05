@@ -1371,7 +1371,7 @@ def test_proxy_cache_locations_preserve_their_own_security_headers():
     # assets and all API boundaries; a server-only header cannot pass.
     blocks = re.findall(r"^        location ([^\n]+) \{\n(.*?)^        \}", contents, re.M | re.S)
     cached = [(location, body) for location, body in blocks if "add_header Cache-Control" in body]
-    assert len(cached) == 16
+    assert len(cached) == 17
     assert {
         location for location, _ in cached if location.startswith("/admin/") or location == "/"
     } == {
@@ -1408,6 +1408,16 @@ def test_proxy_cache_locations_preserve_their_own_security_headers():
         )
         assert "client_max_body_size 16m;" in limits
         assert "limit_except POST { deny all; }" in limits
+    for action in ("preview", "confirm"):
+        path = f"/api/v1/admin/problem-exchange/{action}"
+        (limits,) = (
+            body
+            for location, body in api_routes
+            if location.startswith('~ "') and re.fullmatch(location[3:-1], path)
+        )
+        assert "client_max_body_size 64m;" in limits
+        assert "limit_except POST { deny all; }" in limits
+    assert forwarded("/api/v1/admin/problem-exchange/export")
     create_limits = dict(api_routes)["= /api/v1/admin/problems"]
     assert "client_max_body_size 16m;" in create_limits
     assert "limit_except GET POST { deny all; }" in create_limits

@@ -59,6 +59,10 @@ test('maintenance views keep readable records without rendering raw internal ide
   }
   const html = await renderTemplate('../src/admin/AdminProblems.vue', {
     session: { user: { value: { role: 'admin' } } },
+    canExchange: true,
+    exportSelection: [],
+    importDialog: false,
+    exportDialog: undefined,
     displayTime,
     displayRuntimeVersion,
     importStateLabels,

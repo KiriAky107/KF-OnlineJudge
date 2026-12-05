@@ -20,6 +20,7 @@ import { boundedPoll } from '../api/polling'
 import { auditActionLabels, importFailureLabels, importStateLabels } from './presentation'
 import StatementMarkdown from '../components/StatementMarkdown.vue'
 import ProblemAuthoringReview from './ProblemAuthoringReview.vue'
+import ProblemExchangeDialog from './ProblemExchangeDialog.vue'
 import StatementFileAuthor from './StatementFileAuthor.vue'
 import { decodeAuthoringSample } from '../lib/problemAuthoringReview'
 import { difficultyName, displayRuntimeVersion, displayTime } from '../lib/presentation'
@@ -120,8 +121,26 @@ const reviewSamples = computed(() =>
   })),
 )
 const permitted = computed(() => hasMaintenance(session.user.value))
+const canExchange = computed(() =>
+  ['admin', 'super_admin'].some((role) => session.user.value?.role === role),
+)
+const importDialog = ref(false)
+const exportDialog = ref<string[]>()
+const exportSelection = ref<string[]>([])
+function exchangeImported(count: number) {
+  void run(async () => {
+    info.value = () => t('已导入 {0} 道题。', count)
+    await loadProblems()
+  })
+}
+function closeExchange() {
+  importDialog.value = false
+  exportDialog.value = undefined
+}
 function fence() {
   generation++
+  closeExchange()
+  exportSelection.value = []
   for (const c of controllers) c.abort()
   controllers.clear()
   poll?.dispose()
@@ -528,6 +547,24 @@ function sampleText(encoded: string) {
     <section class="admin-real-panel" aria-labelledby="managed-problems-title">
       <h2 id="managed-problems-title">{{ t('已发布题目') }}</h2>
       <div class="admin-real-toolbar">
+        <button
+          v-if="canExchange"
+          class="admin-primary"
+          :disabled="busy"
+          @click="importDialog = true"
+        >
+          {{ t('导入题目') }}
+        </button>
+        <button
+          v-if="canExchange"
+          :disabled="busy || !exportSelection.length"
+          @click="exportDialog = [...exportSelection]"
+        >
+          {{ t('批量导出（{0}）', exportSelection.length) }}
+        </button>
+        <button v-if="canExchange && exportSelection.length" @click="exportSelection = []">
+          {{ t('清除勾选') }}
+        </button>
         <label
           >{{ t('可见性')
           }}<select v-model="filterVisibility" :disabled="busy" @change="run(() => loadProblems())">
@@ -560,6 +597,7 @@ function sampleText(encoded: string) {
         <table>
           <thead>
             <tr>
+              <th v-if="canExchange" scope="col">{{ t('勾选') }}</th>
               <th>{{ t('题目') }}</th>
               <th>{{ t('当前版本') }}</th>
               <th>{{ t('可见性') }}</th>
@@ -569,6 +607,16 @@ function sampleText(encoded: string) {
           </thead>
           <tbody>
             <tr v-for="p in problems" :key="p.id" :data-problem-slug="p.slug">
+              <td v-if="canExchange">
+                <input
+                  v-if="p.active_version_id"
+                  v-model="exportSelection"
+                  type="checkbox"
+                  :value="p.id"
+                  :aria-label="t('勾选 {0}', p.slug)"
+                  :disabled="exportSelection.length >= 50 && !exportSelection.includes(p.id)"
+                />
+              </td>
               <td>
                 <strong>{{ p.title ?? p.slug }}</strong
                 ><small>{{ p.slug }}</small>
@@ -599,6 +647,13 @@ function sampleText(encoded: string) {
                     class="text-link"
                     >{{ t('编辑题目') }}</RouterLink
                   >
+                  <button
+                    v-if="canExchange && p.active_version_id"
+                    :disabled="busy"
+                    @click="exportDialog = [p.id]"
+                  >
+                    {{ t('导出题目') }}
+                  </button>
                   <button :disabled="busy" @click="chooseProblem(p)">{{ t('版本与状态') }}</button>
                 </div>
               </td>
@@ -611,6 +666,12 @@ function sampleText(encoded: string) {
         {{ t('下一页题目') }}
       </button>
     </section>
+    <ProblemExchangeDialog
+      v-if="canExchange && (importDialog || exportDialog)"
+      :export-ids="exportDialog"
+      @close="closeExchange"
+      @imported="exchangeImported"
+    />
     <section v-if="selected" class="admin-real-panel">
       <h2>{{ t('{0} 的版本历史', selected.slug) }}</h2>
       <p class="admin-muted">{{ t('当前版本 {0}', selected.revision) }}</p>

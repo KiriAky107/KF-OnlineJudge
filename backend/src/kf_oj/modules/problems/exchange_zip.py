@@ -1,0 +1,302 @@
+"""HOJ ZIP and the existing single-level KF package. Members are never extracted."""
+
+import json
+import re
+import tempfile
+import time
+from collections.abc import Iterable
+from typing import Annotated, BinaryIO, Literal
+from zipfile import ZIP_DEFLATED, ZipFile
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from kf_oj.contracts.judging import MAX_PACKAGE_BYTES, decode_wire
+from kf_oj.contracts.problem_exchange import MAX_EXCHANGE_BYTES, MAX_EXCHANGE_PROBLEMS
+from kf_oj.contracts.problem_io import ProblemIO
+from kf_oj.infra.artifacts.archive_reader import (
+    MAX_PROBLEM_ARCHIVE_FILES,
+    ArchiveError,
+    ArchiveReader,
+)
+from kf_oj.modules.problems.exchange_format import (
+    CASE_FILE_BYTES,
+    LANGUAGES,
+    MAX_CASES,
+    MAX_SAMPLES,
+    PROBLEM_BYTES,
+    TEXT_BYTES,
+    ExchangeError,
+    ExchangeProblem,
+    combine_statement,
+    display_budget,
+    split_statement,
+)
+from kf_oj.modules.problems.import_format import ProblemImport
+from kf_oj.modules.problems.test_files import pair_names
+from kf_oj.modules.problems.web_format import decode_web_declaration
+
+MANIFEST = re.compile(r"problem_[a-zA-Z0-9][a-zA-Z0-9_.-]{0,119}\.json")
+EXAMPLE = re.compile(r"\s*<input>(.*?)</input>\s*<output>(.*?)</output>", re.S)
+
+
+class HOJProblem(BaseModel):
+    model_config = ConfigDict(strict=True)
+    problemId: str
+    title: str
+    description: str
+    timeLimit: int
+    memoryLimit: int
+    input: str | None = None
+    output: str | None = None
+    hint: str | None = None
+    source: str | None = None
+    examples: str | None = None
+    isFileIO: bool = False
+    ioReadFileName: str | None = None
+    ioWriteFileName: str | None = None
+    type: Literal[0, 1] = 0
+    judgeMode: str | None = None
+    judgeCaseMode: str = "default"
+    isRemote: bool = False
+    spjCode: str | None = None
+    userExtraFile: str | dict | None = None
+    judgeExtraFile: str | dict | None = None
+
+
+class HOJCase(BaseModel):
+    input: str
+    output: str
+    score: Annotated[int, Field(strict=True, ge=1, le=10000)] | None = None
+
+
+class HOJManifest(BaseModel):
+    problem: HOJProblem
+    tags: Annotated[list[str], Field(max_length=16)] = []
+    samples: Annotated[list[HOJCase], Field(max_length=MAX_CASES)] = []
+    languages: Annotated[list[str], Field(max_length=32)] = []
+    judgeMode: str = "default"
+    userExtraFile: dict | None = None
+    judgeExtraFile: dict | None = None
+
+
+def _public_examples(value: str):
+    cursor = 0
+    examples = []
+    for match in EXAMPLE.finditer(value):
+        if match.start() != cursor or len(examples) == MAX_SAMPLES:
+            raise ExchangeError("problem exchange fields invalid")
+        examples.append(tuple(text.encode() for text in match.groups()))
+        cursor = match.end()
+    if value[cursor:].strip():
+        raise ExchangeError("problem exchange fields invalid")
+    return tuple(examples)
+
+
+def _hoj_problem(reader, name, sizes):
+    package = decode_wire(HOJManifest, reader.read(name, TEXT_BYTES))
+    data = package.problem
+    if (
+        data.isRemote
+        or package.judgeMode != "default"
+        or data.judgeMode not in (None, "default")
+        or data.judgeCaseMode not in ("default", "ergodic_without_error")
+        or data.spjCode
+        or any(
+            (data.userExtraFile, data.judgeExtraFile, package.userExtraFile, package.judgeExtraFile)
+        )
+    ):
+        raise ExchangeError("problem exchange judging mode unsupported")
+    directory = name.removesuffix(".json") + "/"
+    files = {
+        path.removeprefix(directory): size
+        for path, size in sizes.items()
+        if path.startswith(directory) and path not in (directory, directory + "info")
+    }
+    if directory in sizes:
+        reader.read(directory, 0)
+    if directory + "info" in sizes:
+        # HOJ includes its generated judge cache beside the actual case files.
+        reader.read(directory + "info", TEXT_BYTES)
+    if (
+        not 2 <= len(files) <= 2 * MAX_CASES
+        or sum(files.values()) > PROBLEM_BYTES
+        or any(size > CASE_FILE_BYTES for size in files.values())
+    ):
+        raise ExchangeError("problem exchange size limit")
+    # Use the upstream ordering when samples declare the hidden pairs, including OI scores.
+    declared = [(row.input, row.output) for row in package.samples]
+    if declared:
+        names = [file for pair in declared for file in pair]
+        if (
+            len(set(names)) != len(names)
+            or set(names) != files.keys()
+            or any(
+                not i.lower().endswith(".in") or not o.lower().endswith((".out", ".ans"))
+                for i, o in declared
+            )
+        ):
+            raise ExchangeError("problem exchange cases invalid")
+    else:
+        # Standard HOJ pairs share a basename, with numbered cases ordered numerically.
+        declared = pair_names(files, file_limit=CASE_FILE_BYTES, total_limit=PROBLEM_BYTES)
+    points = None
+    if data.type == 1:
+        points = tuple(case.score for case in package.samples)
+    return ExchangeProblem(
+        slug=data.problemId.strip().lower(),
+        title=data.title.strip(),
+        statement=combine_statement(
+            data.description, input=data.input or "", output=data.output or "", hint=data.hint or ""
+        ),
+        time_limit_ms=data.timeLimit,
+        memory_limit_bytes=data.memoryLimit * 1024**2,
+        cases=tuple(
+            (
+                reader.read(directory + i, CASE_FILE_BYTES),
+                reader.read(directory + o, CASE_FILE_BYTES),
+            )
+            for i, o in declared
+        ),
+        samples=_public_examples(data.examples or ""),
+        source=data.source.strip() or None if data.source else None,
+        tags=tuple(dict.fromkeys(tag.strip() for tag in package.tags if tag.strip())),
+        io=ProblemIO(
+            io_mode="file" if data.isFileIO else "stdio",
+            input_file=data.ioReadFileName if data.isFileIO else None,
+            output_file=data.ioWriteFileName if data.isFileIO else None,
+        ),
+        languages=tuple(key for key, value in LANGUAGES.items() if value in package.languages)
+        if package.languages
+        else None,
+        oi_points=points,
+        case_names=tuple(declared),
+    )
+
+
+def _kf_problem(reader):
+    declared = decode_web_declaration(reader.read("problem.json", TEXT_BYTES))
+    if {m.name for m in reader.members} != declared.members:
+        raise ExchangeError("problem exchange package invalid")
+    manifest = declared.manifest
+    statement = reader.read(manifest.statement_file, TEXT_BYTES).decode()
+    files = {}
+    for name in declared.members - {"problem.json", manifest.statement_file}:
+        files[name] = reader.read(name, MAX_PACKAGE_BYTES)
+    limits = (
+        (manifest.run_limits,)
+        if isinstance(manifest, ProblemImport)
+        else tuple(config.run_limits for config in manifest.language_configurations)
+    )
+    time_limit, memory_limit = display_budget(limits)
+    return ExchangeProblem(
+        slug=manifest.slug,
+        title=manifest.title,
+        statement=statement,
+        time_limit_ms=time_limit,
+        memory_limit_bytes=memory_limit,
+        cases=tuple((files[c.input_file], files[c.expected_file]) for c in manifest.cases),
+        samples=tuple((files[s.input_file], files[s.output_file]) for s in manifest.samples),
+        manifest=manifest,
+        oi_points=manifest.oi_case_points,
+        case_names=tuple((c.input_file, c.expected_file) for c in manifest.cases),
+    )
+
+
+def read_zip(payload: bytes):
+    try:
+        with tempfile.NamedTemporaryFile() as file:
+            file.write(payload)
+            file.flush()
+            deadline = time.monotonic() + 10
+            reader = ArchiveReader(
+                file.fileno(), len(payload), deadline=deadline, problem_directories=True
+            )
+            sizes = {member.name: member.bytes for member in reader.members}
+            if "problem.json" in sizes:
+                # The original KF parser still applies its strict flat ZIP rules.
+                reader = ArchiveReader(file.fileno(), len(payload), deadline=deadline)
+                return "kf", (_kf_problem(reader),)
+            manifests = sorted(name for name in sizes if MANIFEST.fullmatch(name))
+            directories = {name.removesuffix(".json") for name in manifests}
+            if not 1 <= len(manifests) <= MAX_EXCHANGE_PROBLEMS or any(
+                name not in manifests
+                and ("/" not in name or name.partition("/")[0] not in directories)
+                for name in sizes
+            ):
+                raise ExchangeError("problem exchange package invalid")
+            return "hoj", tuple(_hoj_problem(reader, name, sizes) for name in manifests)
+    except ArchiveError:
+        raise ExchangeError("problem exchange ZIP unsafe or invalid") from None
+
+
+def _example_text(raw: bytes) -> str:
+    try:
+        text = raw.decode()
+    except UnicodeError:
+        raise ExchangeError("problem exchange requires text samples") from None
+    if "</input>" in text or "</output>" in text:
+        raise ExchangeError("problem exchange HOJ sample contains reserved markup")
+    return text
+
+
+def write_hoj(file: BinaryIO, problems: Iterable[ExchangeProblem]):
+    total, entries = 0, 0
+    with ZipFile(file, "w", ZIP_DEFLATED, allowZip64=False) as archive:
+        for item in problems:
+            directory = f"problem_{item.slug}"
+            samples = [
+                {"input": f"{n}.in", "output": f"{n}.out"} for n in range(1, len(item.cases) + 1)
+            ]
+            if item.oi_points is not None:
+                for case, score in zip(samples, item.oi_points, strict=True):
+                    case["score"] = score
+            metadata = {
+                "judgeMode": "default",
+                "tags": item.tags,
+                "languages": [LANGUAGES[language] for language in item.languages or ()],
+                "samples": samples,
+                "codeTemplates": [],
+                "problem": {
+                    "problemId": item.slug,
+                    "title": item.title,
+                    **split_statement(item.statement),
+                    "examples": "".join(
+                        f"<input>{_example_text(i)}</input><output>{_example_text(o)}</output>"
+                        for i, o in item.samples
+                    ),
+                    "source": item.source or "",
+                    "timeLimit": item.time_limit_ms,
+                    "memoryLimit": (item.memory_limit_bytes + 1024**2 - 1) // 1024**2,
+                    "type": int(item.oi_points is not None),
+                    "ioScore": sum(item.oi_points) if item.oi_points else 100,
+                    "auth": {"public": 1, "hidden": 2, "contest_only": 3}[item.visibility],
+                    "judgeMode": "default",
+                    "judgeCaseMode": "default",
+                    "isRemote": False,
+                    "isUploadCase": True,
+                    "isRemoveEndBlank": False,
+                    "openCaseResult": False,
+                    "difficulty": 0,
+                    "codeShare": False,
+                    "isFileIO": item.io.io_mode == "file",
+                    "ioReadFileName": item.io.input_file,
+                    "ioWriteFileName": item.io.output_file,
+                },
+            }
+            declaration = json.dumps(metadata, ensure_ascii=False, separators=(",", ":")).encode()
+            total += len(declaration) + sum(len(blob) for pair in item.cases for blob in pair)
+            entries += 1 + 2 * len(samples)
+            if (
+                len(declaration) > TEXT_BYTES
+                or total > MAX_EXCHANGE_BYTES
+                or entries > MAX_PROBLEM_ARCHIVE_FILES
+            ):
+                raise ExchangeError("problem exchange size limit")
+            archive.writestr(directory + ".json", declaration)
+            for case, (input_data, output_data) in zip(samples, item.cases, strict=True):
+                archive.writestr(directory + "/" + case["input"], input_data)
+                archive.writestr(directory + "/" + case["output"], output_data)
+            if file.tell() > MAX_EXCHANGE_BYTES:
+                raise ExchangeError("problem exchange size limit")
+    if file.tell() > MAX_EXCHANGE_BYTES:
+        raise ExchangeError("problem exchange size limit")

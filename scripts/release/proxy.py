@@ -52,8 +52,9 @@ def render(release_id: str, value: dict) -> bytes:
         raise DeliveryError("invalid proxy release identity")
     host = urlsplit(value["origin"]).hostname
     uuid = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
-    # Only the canonical ZIP route gets the existing 64-MiB upload allowance.
+    # Keep the legacy ZIP endpoint and the two exchange uploads narrowly scoped.
     upload = rf"^/api/v1/admin/problem-imports/{uuid}/archive$"
+    exchange_upload = r"^/api/v1/admin/problem-exchange/(preview|confirm)$"
     agent = (
         rf"agent/(skills(/{uuid})?|skill-drafts(/{uuid}(/(releases|trials))?)?"
         rf"|skill-library(/{uuid}(/(favorite|rating|reports))?)?|skill-versions/{uuid}/withdraw"
@@ -151,6 +152,11 @@ http {
             limit_except PUT { deny all; }
             PROXY
         }
+        location ~ "EXCHANGE_UPLOAD" {
+            client_max_body_size 64m;
+            limit_except POST { deny all; }
+            PROXY
+        }
         location = /api/v1/admin/carousel/images {
             client_max_body_size 5m;
             limit_except POST { deny all; }
@@ -220,6 +226,7 @@ http {
 }
 """.replace("HOST", host)
         .replace("RELEASE", release_id)
+        .replace("EXCHANGE_UPLOAD", exchange_upload)
         .replace("UPLOAD", upload)
         .replace("SELF_TEST_DETAIL", self_test_detail)
         .replace("PROBLEM_AUTHORING", problem_authoring)

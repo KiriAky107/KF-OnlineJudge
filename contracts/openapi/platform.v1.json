@@ -6010,6 +6010,122 @@
         "title": "EvaluationState",
         "type": "string"
       },
+      "ExchangeImportReceipt": {
+        "additionalProperties": false,
+        "properties": {
+          "slugs": {
+            "items": {
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+              "type": "string"
+            },
+            "title": "Slugs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "slugs"
+        ],
+        "title": "ExchangeImportReceipt",
+        "type": "object"
+      },
+      "ExchangePreview": {
+        "additionalProperties": false,
+        "properties": {
+          "format": {
+            "enum": [
+              "hoj",
+              "fps",
+              "kf"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "preview_token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preview Token"
+          },
+          "problems": {
+            "items": {
+              "$ref": "#/components/schemas/ExchangeProblemPreview"
+            },
+            "title": "Problems",
+            "type": "array"
+          }
+        },
+        "required": [
+          "format",
+          "problems",
+          "preview_token"
+        ],
+        "title": "ExchangePreview",
+        "type": "object"
+      },
+      "ExchangeProblemPreview": {
+        "additionalProperties": false,
+        "properties": {
+          "case_count": {
+            "title": "Case Count",
+            "type": "integer"
+          },
+          "conflict": {
+            "anyOf": [
+              {
+                "enum": [
+                  "existing",
+                  "duplicate"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conflict"
+          },
+          "memory_limit_bytes": {
+            "title": "Memory Limit Bytes",
+            "type": "integer"
+          },
+          "slug": {
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+            "title": "Slug",
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
+          "time_limit_ms": {
+            "title": "Time Limit Ms",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "title",
+          "time_limit_ms",
+          "memory_limit_bytes",
+          "case_count",
+          "tags",
+          "conflict"
+        ],
+        "title": "ExchangeProblemPreview",
+        "type": "object"
+      },
       "ExistingTestCase": {
         "additionalProperties": false,
         "properties": {
@@ -6023,6 +6139,35 @@
           "case_id"
         ],
         "title": "ExistingTestCase",
+        "type": "object"
+      },
+      "ExportProblems": {
+        "additionalProperties": false,
+        "properties": {
+          "format": {
+            "enum": [
+              "hoj",
+              "fps"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "problem_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Problem Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "format",
+          "problem_ids"
+        ],
+        "title": "ExportProblems",
         "type": "object"
       },
       "FailureCode": {
@@ -19397,6 +19542,154 @@
           }
         },
         "summary": "Update Difficulty Level",
+        "tags": [
+          "problem-maintenance"
+        ]
+      }
+    },
+    "/api/v1/admin/problem-exchange/confirm": {
+      "post": {
+        "operationId": "confirm_exchange_api_v1_admin_problem_exchange_confirm_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "visibility",
+            "required": true,
+            "schema": {
+              "enum": [
+                "public",
+                "private",
+                "contest_only"
+              ],
+              "title": "Visibility",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-preview-token",
+            "required": true,
+            "schema": {
+              "maxLength": 91,
+              "title": "X-Preview-Token",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExchangeImportReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Confirm Exchange",
+        "tags": [
+          "problem-maintenance"
+        ]
+      }
+    },
+    "/api/v1/admin/problem-exchange/export": {
+      "post": {
+        "operationId": "export_exchange_api_v1_admin_problem_exchange_export_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExportProblems"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/xml": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "application/zip": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Export Exchange",
+        "tags": [
+          "problem-maintenance"
+        ]
+      }
+    },
+    "/api/v1/admin/problem-exchange/preview": {
+      "post": {
+        "operationId": "preview_exchange_api_v1_admin_problem_exchange_preview_post",
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExchangePreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Preview Exchange",
         "tags": [
           "problem-maintenance"
         ]

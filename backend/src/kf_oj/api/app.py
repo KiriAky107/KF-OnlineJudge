@@ -59,6 +59,7 @@ from kf_oj.modules.learning.service import LearningService
 from kf_oj.modules.notifications.service import NotificationInbox
 from kf_oj.modules.operations.queries import MaintenanceAuditQueries
 from kf_oj.modules.operations.service import MaintenanceAudit
+from kf_oj.modules.problems.exchange import ProblemExchange
 from kf_oj.modules.problems.imports import ProblemImports
 from kf_oj.modules.problems.maintenance import ProblemMaintenance
 from kf_oj.modules.problems.service import ProblemService
@@ -168,6 +169,13 @@ def create_app(
                     artifacts,
                     settings.judge_admission,
                 )
+                app.state.problem_exchange = ProblemExchange(
+                    app.state.sessions,
+                    app.state.identity,
+                    MaintenanceAudit(),
+                    artifacts,
+                    settings.judge_admission,
+                )
                 app.state.maintenance_audit = MaintenanceAuditQueries(
                     app.state.sessions, app.state.identity
                 )
@@ -258,6 +266,7 @@ def create_app(
             app.state.submission_performance = None
             app.state.problem_imports = None
             app.state.problem_maintenance = None
+            app.state.problem_exchange = None
             app.state.maintenance_audit = None
             if engine is not None:
                 await engine.dispose()

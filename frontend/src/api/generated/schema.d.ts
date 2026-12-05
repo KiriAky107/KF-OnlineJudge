@@ -486,6 +486,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/problem-exchange/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirm Exchange */
+        post: operations["confirm_exchange_api_v1_admin_problem_exchange_confirm_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/problem-exchange/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Export Exchange */
+        post: operations["export_exchange_api_v1_admin_problem_exchange_export_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/problem-exchange/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview Exchange */
+        post: operations["preview_exchange_api_v1_admin_problem_exchange_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/problem-imports": {
         parameters: {
             query?: never;
@@ -5819,6 +5870,40 @@ export interface components {
          * @enum {string}
          */
         EvaluationState: "queued" | "claimed" | "compiling" | "running" | "cancelling" | "finished" | "cancelled" | "failed";
+        /** ExchangeImportReceipt */
+        ExchangeImportReceipt: {
+            /** Slugs */
+            slugs: string[];
+        };
+        /** ExchangePreview */
+        ExchangePreview: {
+            /**
+             * Format
+             * @enum {string}
+             */
+            format: "hoj" | "fps" | "kf";
+            /** Preview Token */
+            preview_token: string | null;
+            /** Problems */
+            problems: components["schemas"]["ExchangeProblemPreview"][];
+        };
+        /** ExchangeProblemPreview */
+        ExchangeProblemPreview: {
+            /** Case Count */
+            case_count: number;
+            /** Conflict */
+            conflict: ("existing" | "duplicate") | null;
+            /** Memory Limit Bytes */
+            memory_limit_bytes: number;
+            /** Slug */
+            slug: string;
+            /** Tags */
+            tags: string[];
+            /** Time Limit Ms */
+            time_limit_ms: number;
+            /** Title */
+            title: string;
+        };
         /** ExistingTestCase */
         ExistingTestCase: {
             /**
@@ -5826,6 +5911,16 @@ export interface components {
              * Format: uuid
              */
             case_id: string;
+        };
+        /** ExportProblems */
+        ExportProblems: {
+            /**
+             * Format
+             * @enum {string}
+             */
+            format: "hoj" | "fps";
+            /** Problem Ids */
+            problem_ids: string[];
         };
         /**
          * FailureCode
@@ -11453,6 +11548,101 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    confirm_exchange_api_v1_admin_problem_exchange_confirm_post: {
+        parameters: {
+            query: {
+                visibility: "public" | "private" | "contest_only";
+            };
+            header: {
+                "x-preview-token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExchangeImportReceipt"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_exchange_api_v1_admin_problem_exchange_export_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExportProblems"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/xml": string;
+                    "application/zip": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_exchange_api_v1_admin_problem_exchange_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExchangePreview"];
                 };
             };
         };

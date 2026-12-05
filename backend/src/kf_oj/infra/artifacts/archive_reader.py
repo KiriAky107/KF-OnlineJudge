@@ -1,4 +1,4 @@
-"""Bounded single-level ZIP reader; no extractall, metadata restoration or content execution."""
+"""Bounded ZIP reader; no extractall, metadata restoration or content execution."""
 
 import binascii
 import hashlib
@@ -18,6 +18,11 @@ from kf_oj.contracts.admin_problems import (
 )
 
 NAME = re.compile(rb"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}\Z")
+EXCHANGE_NAME = re.compile(
+    rb"(?:problem_[a-zA-Z0-9][a-zA-Z0-9_.-]{0,119}/)?"
+    rb"(?:[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127})?\Z"
+)
+MAX_PROBLEM_ARCHIVE_FILES = 4096
 CHUNK = 65536
 LOCAL = struct.Struct("<4s5H3I2H")
 CENTRAL = struct.Struct("<4s6H3I5H2I")
@@ -40,8 +45,18 @@ class ArchiveMember:
 
 
 class ArchiveReader:
-    def __init__(self, descriptor: int, expected_bytes: int, *, deadline: float):
+    def __init__(
+        self,
+        descriptor: int,
+        expected_bytes: int,
+        *,
+        deadline: float,
+        problem_directories: bool = False,
+    ):
         self.descriptor, self.deadline = descriptor, deadline
+        self.problem_directories = problem_directories
+        self.max_files = MAX_PROBLEM_ARCHIVE_FILES if problem_directories else MAX_ARCHIVE_FILES
+        self.max_steps = 65536 if problem_directories else 8192
         self.before = os.fstat(descriptor)
         if (
             not stat.S_ISREG(self.before.st_mode)
@@ -59,7 +74,7 @@ class ArchiveReader:
 
     def _tick(self) -> None:
         self.steps += 1
-        if self.steps > 8192 or time.monotonic() >= self.deadline:
+        if self.steps > self.max_steps or time.monotonic() >= self.deadline:
             raise ArchiveError("archive_deadline")
 
     def _read(self, offset: int, size: int) -> bytes:
@@ -101,7 +116,7 @@ class ArchiveReader:
             or disk != 0
             or cd_disk != 0
             or disk_count != count
-            or not 1 <= count <= MAX_ARCHIVE_FILES
+            or not 1 <= count <= self.max_files
             or comment > 1024
             or end_offset + END.size + comment != self.size
             or not 46 <= cd_bytes <= 1024**2
@@ -141,14 +156,12 @@ class ArchiveReader:
                 or (method == 8 and needed != 20)
                 or flags & ~allowed_flags
                 or disk != 0
-                or not 1 <= name_size <= 128
+                or not 1 <= name_size <= (257 if self.problem_directories else 128)
                 or extra_size > 1024
                 or comment_size > 256
                 or size > MAX_UNPACKED_BYTES
                 or compressed > MAX_ARCHIVE_BYTES
                 or local_offset + LOCAL.size > cd_offset
-                or attributes & 0x10
-                or stat.S_IFMT(attributes >> 16) not in (0, stat.S_IFREG)
             ):
                 raise ArchiveError("invalid_archive")
             start = offset + CENTRAL.size
@@ -156,7 +169,14 @@ class ArchiveReader:
             if finish > len(directory):
                 raise ArchiveError("invalid_archive")
             name_bytes = directory[start : start + name_size]
-            if not NAME.fullmatch(name_bytes):
+            directory_entry = name_bytes.endswith(b"/")
+            name_pattern = EXCHANGE_NAME if self.problem_directories else NAME
+            kind = stat.S_IFMT(attributes >> 16)
+            if (
+                not name_pattern.fullmatch(name_bytes)
+                or (directory_entry and (size or crc or kind not in (0, stat.S_IFDIR)))
+                or (not directory_entry and (attributes & 0x10 or kind not in (0, stat.S_IFREG)))
+            ):
                 raise ArchiveError("invalid_archive")
             name = name_bytes.decode("ascii")
             if name.lower() in names:
@@ -303,6 +323,8 @@ class ArchiveReader:
         return b"".join(self.chunks(name, maximum))
 
     def extract_remaining(self, directory: int) -> dict[str, tuple[str, int]]:
+        if self.problem_directories:
+            raise ArchiveError("invalid_extraction_directory")
         info = os.fstat(directory)
         if (
             not stat.S_ISDIR(info.st_mode)
