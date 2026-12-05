@@ -20,6 +20,8 @@ const notice = useFeedback()
 const loadingPage = ref(false)
 const session = useSession()
 const allAccounts = ref(false)
+const slugInput = ref('')
+const problemSlug = ref<string>()
 const administrator = computed(() =>
   ['admin', 'super_admin'].includes(session.user.value?.role ?? ''),
 )
@@ -28,6 +30,7 @@ function load(after?: string) {
   poll?.dispose()
   if (after !== current.value) page.value = null
   current.value = after
+  const problem_slug = problemSlug.value
   loadingPage.value = true
   error.value = ''
   notice.value = ''
@@ -36,7 +39,12 @@ function load(after?: string) {
       unwrap(
         await api.GET('/api/v1/submissions', {
           params: {
-            query: { after, limit: 20, all_accounts: administrator.value && allAccounts.value },
+            query: {
+              after,
+              limit: 20,
+              all_accounts: administrator.value && allAccounts.value,
+              problem_slug,
+            },
           },
           signal,
         }),
@@ -60,9 +68,14 @@ function load(after?: string) {
   visibility()
   poll.start()
 }
-function changeScope() {
+function restartHistory() {
+  page.value = null
   previous.value = []
   load()
+}
+function filterByProblem() {
+  problemSlug.value = slugInput.value.trim() || undefined
+  restartHistory()
 }
 function visibility() {
   poll?.visible(document.visibilityState === 'visible')
@@ -83,6 +96,9 @@ watch(
     page.value = null
     current.value = undefined
     previous.value = []
+    allAccounts.value = false
+    slugInput.value = ''
+    problemSlug.value = undefined
     loadingPage.value = false
     notice.value = ''
     if (owner) load()
@@ -100,11 +116,22 @@ onBeforeUnmount(() => {
 <template>
   <PageHeading :title="administrator && allAccounts ? t('全站提交') : t('个人提交')" />
   <label v-if="administrator" class="scope-switch"
-    ><el-switch v-model="allAccounts" @change="changeScope" /> {{ t('查看全站提交') }}</label
+    ><el-switch v-model="allAccounts" @change="restartHistory" /> {{ t('查看全站提交') }}</label
   >
-  <PanelCard :title="t('提交记录')" icon="submissions"
-    ><LoginPrompt v-if="!session.user.value">{{ t('登录后查看个人提交') }}</LoginPrompt>
-    <p v-else-if="error" role="alert">{{ error }}</p>
+  <PanelCard :title="t('提交记录')" icon="submissions">
+    <LoginPrompt v-if="!session.user.value">{{ t('登录后查看个人提交') }}</LoginPrompt>
+    <form v-else class="submission-filters" @submit.prevent="filterByProblem">
+      <el-input
+        v-model="slugInput"
+        :aria-label="t('按题号筛选')"
+        :placeholder="t('按题号筛选')"
+        :maxlength="64"
+        clearable
+        @clear="filterByProblem"
+      />
+      <el-button native-type="submit">{{ t('搜索') }}</el-button>
+    </form>
+    <p v-if="error && session.user.value" role="alert">{{ error }}</p>
     <p v-if="notice" role="status">{{ notice }}</p>
     <el-table
       :data="page?.items ?? []"
@@ -123,6 +150,19 @@ onBeforeUnmount(() => {
           }}</RouterLink></template
         ></el-table-column
       >
+      <el-table-column :label="t('题目')" min-width="220">
+        <template #default="{ row }">
+          <RouterLink
+            v-if="row.problem_available"
+            :to="{ name: 'problem-workspace', params: { id: row.problem_version_id } }"
+            class="text-link"
+          >
+            {{ row.problem_slug }} · {{ row.problem_title }}
+          </RouterLink>
+          <span v-else-if="row.problem_slug">{{ row.problem_slug }} · {{ row.problem_title }}</span>
+          <span v-else>—</span>
+        </template>
+      </el-table-column>
       <el-table-column prop="language" :label="t('语言')" width="100" /><el-table-column
         :label="t('状态')"
         min-width="130"
@@ -150,3 +190,12 @@ onBeforeUnmount(() => {
     </div>
   </PanelCard>
 </template>
+
+<style scoped>
+.submission-filters {
+  display: flex;
+  gap: 0.5rem;
+  max-width: 24rem;
+  margin-bottom: 1rem;
+}
+</style>

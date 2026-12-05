@@ -374,6 +374,23 @@ def public_version_titles(*, version_id: UUID | None = None, lock: bool = False)
     return query
 
 
+def submission_version_labels(*, include_nonpublic: bool):
+    """Select labels for submission history and indicate whether the public detail is readable."""
+    from sqlalchemy import select
+
+    from .models import Problem, ProblemVersion
+
+    available = Problem.enabled & (Problem.visibility == "public")
+    query = (
+        select(ProblemVersion.id, Problem.slug, ProblemVersion.title, available.label("available"))
+        .join(Problem, Problem.id == ProblemVersion.problem_id)
+        .where(ProblemVersion.published_at.is_not(None))
+    )
+    if not include_nonpublic:
+        query = query.where(available)
+    return query.subquery()
+
+
 async def editor_problem_titles(
     session, version_ids: tuple[UUID, ...], *, contest=False, account_id=None
 ) -> dict[UUID, str]:

@@ -1904,6 +1904,7 @@ export const enUS = {
   '当前版本 · 我的提交': 'Current version · My submissions',
   语言: 'Language',
   提交语言筛选: 'Filter submissions by language',
+  按题号筛选: 'Filter by problem ID',
   全部语言: 'All languages',
   刷新列表: 'Refresh list',
   登录后查看本题提交: 'Sign in to view your submissions',

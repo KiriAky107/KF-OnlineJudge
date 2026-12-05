@@ -30,6 +30,7 @@ from kf_oj.contracts.submissions import (
     SubmissionDetail,
     SubmissionEvaluationPage,
     SubmissionEvaluationRevision,
+    SubmissionListItem,
     SubmissionPage,
     SubmissionProblemVersion,
     SubmissionSource,
@@ -40,7 +41,11 @@ from kf_oj.infra.artifacts.repository import ArtifactRepository
 from kf_oj.infra.artifacts.store import ArtifactError
 from kf_oj.modules.contests.public import hide_contest_result, uses_last_oi_score
 from kf_oj.modules.identity.public import Principal, submission_account_names
-from kf_oj.modules.problems.public import learning_version_labels, oi_scoring_versions
+from kf_oj.modules.problems.public import (
+    learning_version_labels,
+    oi_scoring_versions,
+    submission_version_labels,
+)
 from kf_oj.modules.submissions.models import CaseResult, Evaluation, JudgeAttempt, Submission
 from kf_oj.modules.submissions.public import (
     CancellationPort,
@@ -261,14 +266,24 @@ class SubmissionQueries:
         problem_version_id: UUID | None = None,
         language: str | None = None,
         *,
+        problem_slug: str | None = None,
         include_problem_versions: bool = False,
         all_accounts: bool = False,
     ) -> SubmissionPage:
         if not 1 <= limit <= 100:
             raise ValueError("invalid history limit")
+        labels = submission_version_labels(include_nonpublic=principal.is_administrator)
         query = (
-            select(Submission, Evaluation)
+            select(
+                Submission,
+                Evaluation,
+                hidden_for(principal),
+                labels.c.slug,
+                labels.c.title,
+                labels.c.available,
+            )
             .join(Evaluation, Evaluation.submission_id == Submission.id)
+            .outerjoin(labels, labels.c.id == Submission.problem_version_id)
             .where(Evaluation.is_current)
             .order_by(Submission.created_at.desc(), Submission.id.desc())
             .limit(limit + 1)
@@ -278,34 +293,44 @@ class SubmissionQueries:
             query = query.where(Submission.account_id == principal.account_id)
         if problem_version_id is not None:
             query = query.where(Submission.problem_version_id == problem_version_id)
+        if problem_slug:
+            query = query.where(labels.c.slug == problem_slug)
         if language is not None:
             query = query.where(Submission.language == language)
         if after is not None:
             query = query.where(tuple_(Submission.created_at, Submission.id) < cursor_decode(after))
         async with self.sessions() as session:
-            rows = (await session.execute(query.add_columns(hidden_for(principal)))).all()
+            rows = (await session.execute(query)).all()
+            entries = rows[:limit]
             names = (
-                await submission_account_names(session, {s.account_id for s, _, _ in rows[:limit]})
-                if site_wide and rows
+                await submission_account_names(
+                    session, {row.Submission.account_id for row in entries}
+                )
+                if site_wide and entries
                 else {}
             )
             problem_versions = {}
-            if include_problem_versions and rows:
+            if include_problem_versions and entries:
                 versions = learning_version_labels()
-                identifiers = {submission.problem_version_id for submission, _, _ in rows[:limit]}
-                labels = await session.execute(
+                identifiers = {row.Submission.problem_version_id for row in entries}
+                version_labels = await session.execute(
                     select(versions.c.id, versions.c.title, versions.c.available).where(
                         versions.c.id.in_(identifiers)
                     )
                 )
                 problem_versions = {
                     identifier: SubmissionProblemVersion(title=title, available=available)
-                    for identifier, title, available in labels
+                    for identifier, title, available in version_labels
                 }
         return SubmissionPage(
             items=tuple(
-                summary(s, e, names.get(s.account_id), hidden=hidden)
-                for s, e, hidden in rows[:limit]
+                SubmissionListItem(
+                    **summary(s, e, names.get(s.account_id), hidden=hidden).model_dump(),
+                    problem_slug=slug,
+                    problem_title=title,
+                    problem_available=bool(available),
+                )
+                for s, e, hidden, slug, title, available in entries
             ),
             next_after=cursor_encode(rows[limit - 1][0]) if len(rows) > limit else None,
             problem_versions=problem_versions,

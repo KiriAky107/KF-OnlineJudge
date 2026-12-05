@@ -9273,10 +9273,65 @@ export interface components {
             state: "queued" | "claimed" | "compiling" | "running" | "cancelling" | "finished" | "cancelled" | "failed";
             verdict: components["schemas"]["Verdict"] | null;
         };
+        /** SubmissionListItem */
+        SubmissionListItem: {
+            /** Attempts */
+            attempts: number;
+            /** Contest Key */
+            contest_key?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Evaluation Id
+             * Format: uuid
+             */
+            evaluation_id: string;
+            failure_code: components["schemas"]["FailureCode"] | null;
+            language: components["schemas"]["kf_oj__contracts__judging_v2__Language"];
+            /** Problem Available */
+            problem_available: boolean;
+            /** Problem Slug */
+            problem_slug: string | null;
+            /** Problem Title */
+            problem_title: string | null;
+            /**
+             * Problem Version Id
+             * Format: uuid
+             */
+            problem_version_id: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "queued" | "claimed" | "compiling" | "running" | "cancelling" | "finished" | "cancelled" | "failed";
+            /**
+             * Submission Id
+             * Format: uuid
+             */
+            submission_id: string;
+            /** Submitter */
+            submitter?: string | null;
+            /** Team Id */
+            team_id?: string | null;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /**
+             * Upsolving
+             * @default false
+             */
+            upsolving: boolean;
+            verdict: components["schemas"]["Verdict"] | null;
+        };
         /** SubmissionPage */
         SubmissionPage: {
             /** Items */
-            items: components["schemas"]["SubmissionSummary"][];
+            items: components["schemas"]["SubmissionListItem"][];
             /** Next After */
             next_after: string | null;
             /** Problem Versions */
@@ -17692,6 +17747,7 @@ export interface operations {
                 after?: string | null;
                 limit?: number;
                 problem_version_id?: string | null;
+                problem_slug?: string | null;
                 language?: components["schemas"]["Language-Input"] | null;
                 include_problem_versions?: boolean;
                 all_accounts?: boolean;

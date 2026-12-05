@@ -10,6 +10,7 @@ from kf_oj.contracts.judging import (
     CompilationStatus,
     FailureCode,
     Identifier,
+    Label,
     Measurement,
     Verdict,
     WireModel,
@@ -115,8 +116,14 @@ class SubmissionProblemVersion(WireModel):
     available: bool
 
 
+class SubmissionListItem(SubmissionSummary):
+    problem_slug: Label | None
+    problem_title: str | None
+    problem_available: bool
+
+
 class SubmissionPage(WireModel):
-    items: tuple[SubmissionSummary, ...]
+    items: tuple[SubmissionListItem, ...]
     next_after: str | None
     problem_versions: dict[Identifier, SubmissionProblemVersion] = Field(
         default_factory=dict, exclude_if=lambda value: not value
