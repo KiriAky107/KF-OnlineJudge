@@ -2,12 +2,23 @@
 
 import asyncio
 import socket
-from ipaddress import ip_address
+from ipaddress import IPv4Address, IPv4Network, IPv6Address, IPv6Network, ip_address
 from urllib.parse import urlsplit
 
 import httpx
 
 from kf_oj.contracts.assistant_api import ModelProtocol
+
+# Standard transparent-proxy Fake-IP ranges (e.g. Clash/Mihomo) used when a host
+# routes outbound HTTPS traffic through a local TUN/DNS proxy.
+_FAKE_IP_NETWORKS = (
+    IPv4Network("198.18.0.0/15"),
+    IPv6Network("fc00::/7"),
+)
+
+
+def _is_fake_ip(address: IPv4Address | IPv6Address) -> bool:
+    return any(address in network for network in _FAKE_IP_NETWORKS)
 
 
 class ModelEndpointBlocked(ValueError):
@@ -60,7 +71,11 @@ async def model_destination(
         hostname, url.port or 443, type=socket.SOCK_STREAM
     )
     addresses = [ip_address(entry[4][0]) for entry in resolved]
-    if not addresses or any(
+    if not addresses:
+        raise ModelEndpointBlocked("model endpoint must resolve to public addresses")
+    if all(_is_fake_ip(address) for address in addresses):
+        return endpoint, {}, {}
+    if any(
         not address.is_global or address.is_multicast or address.is_reserved
         for address in addresses
     ):
