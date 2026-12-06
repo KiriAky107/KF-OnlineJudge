@@ -172,6 +172,133 @@ export const enUS = {
   '关于 {0}': 'About {0}',
   '在 {0} 解题、自测、提交评测，并按题单练习。':
     'Solve problems, run self-tests, submit for judging, and follow practice sets on {0}.',
+  '在 {0} 完成算法刷题、在线评测、竞赛训练与 AI 辅助学习。':
+    'Practice algorithms, submit solutions for judging, train for contests, and learn with AI on {0}.',
+  进入比赛: 'Go to contests',
+  '刷题、训练与竞赛': 'Problems, training, and contests',
+  选题与编写: 'Choose a problem and write code',
+  '从题库打开结构化题面（支持 Markdown 与 KaTeX 公式），按语言自动载入题目模板并在 Monaco 工作区编写代码。':
+    'Open a problem statement with Markdown and KaTeX support. The Monaco workspace loads the starter code for your language.',
+  自测与提交: 'Run self-tests and submit',
+  '普通题与特判题支持公开样例或自定义输入在线自测；提交后在评测详情页查看各测试点状态、耗时、内存与脱敏校验反馈。':
+    'For standard and special-judge problems, run self-tests with public samples or custom input. After submitting, open the judging details to see each test case’s status, runtime, memory usage, and sanitized checker feedback.',
+  题单与笔记: 'Problem sets and notes',
+  '按官方训练集、团队训练集或个人计划推进刷题进度，随时在题目侧栏记录思路与边界笔记。':
+    'Track your progress with official or team training sets or personal plans. Use the problem sidebar to note ideas and edge cases.',
+  '个人赛与 ACM 团队赛': 'Individual and ACM team contests',
+  '支持个人参赛与队长一键替全队报名的 ACM 团队赛，实时更新赛时榜单并维护个人与团队双轨 Rating 排名。':
+    'Enter individually or have your captain register the entire team for an ACM team contest. Standings update live, and individual and team ratings have separate rankings.',
+  '学习助手与 MCP 工具': 'Learning assistant and MCP tools',
+  打开助手: 'Open assistant',
+  多轮上下文感知: 'Context across messages',
+  '自动识别当前所在题面与页面上下文，并在同一会话中持续保留已读取的题目与提交信息，支持连贯追问。':
+    'The assistant detects the current problem and page context, and keeps the problem and submission details it has read for follow-up questions in the same conversation.',
+  '按需只读 MCP 工具': 'On-demand read-only MCP tools',
+  '助手可按需安全调用只读工具检索题面、样例、最近提交、个人笔记与训练进度，并支持管理员扩展只读外部 MCP 服务。':
+    'The assistant can use read-only tools to look up statements, samples, recent submissions, personal notes, and training progress. Administrators can add read-only external MCP services.',
+  对话式创建训练集: 'Create training sets in chat',
+  '在学习助手中描述知识点、难度与题量，审阅生成的题单草案后即可一键创建专属训练集。':
+    'Tell the assistant which topics to cover, the difficulty, and the number of problems. Review the draft, then create your own training set in one click.',
+  赛时自动锁定: 'Automatic contest lock',
+  '报名并进入进行中的比赛后，学习助手与相关入口将自动锁定以确保竞赛公平，比赛结束后自动恢复。':
+    'When you register and enter a live contest, the learning assistant and its entry points are locked to keep the contest fair. Access resumes when the contest ends.',
+  评测模式与判题能力: 'Judging modes and capabilities',
+  '将选手输出与标准答案逐字节比对（支持标准 IO 与指定文件名的文件 IO）。':
+    'Compares the contestant’s output with the expected answer byte for byte. Supports standard I/O and file I/O with specified filenames.',
+  '内置官方 testlib.h，适用于多解、浮点误差容忍与 OI 部分分评分，在独立只读沙箱内运行校验器。':
+    'Includes the official testlib.h for multiple valid answers, floating-point tolerances, and OI partial scoring. The checker runs in a separate read-only sandbox.',
+  交互判题: 'Interactive judging',
+  '双沙箱全双工实时管道交互，选手程序与交互器同步通信。交互题每次输出后请及时刷新缓冲区，暂不支持静态样例自测。':
+    'The contestant’s program and the interactor communicate in real time over full-duplex pipes between two sandboxes. Flush after each output. Self-testing with static samples is currently unavailable.',
+  评测策略与额外文件: 'Judging strategies and extra files',
+  '支持全部评测与遇错止评（顺序评测），支持为选手程序或特判/交互程序只读注入额外文件，并提供分语言初始代码模板。':
+    'Run every test case or stop at the first failure in sequential mode. Provide extra read-only files to contestant programs, checkers, or interactors, and set starter code for each language.',
+  编译器与例题: 'Compilers and example problem',
+  示例语言: 'Example language',
+  '从 main 函数开始执行，支持标准 C17 库。':
+    'Execution starts in main. The C17 standard library is available.',
+  '从 main 函数开始执行，可使用 C++20 标准库。':
+    'Execution starts in main. The C++20 standard library is available.',
+  '单文件程序，提交前先执行语法检查，可使用 Python 标准库。':
+    'Use a single file. Submissions undergo a syntax check, and the Python standard library is available.',
+  '使用默认包，主类名固定为 Main。': 'Use the default package and name the main class Main.',
+  '具体时间与内存限额可在题目工作区顶部查看。':
+    'See the top of the problem workspace for time and memory limits.',
+  '读入两个整数，输出它们的和。': 'Read two integers and print their sum.',
+  '标准 IO 题从标准输入读取并向标准输出写答案；文件 IO 题请按题面要求读写指定文件名。交互题请在每次输出后刷新输出缓冲（如':
+    'For standard I/O, read from stdin and write to stdout. For file I/O, use the filenames in the statement. For interactive problems, flush after each output (e.g.',
+  '）。': ').',
+  评测状态说明: 'Judging status reference',
+  '提交已接收，正在等待判题节点执行。': 'The submission is waiting for a judge node.',
+  '正在独立沙箱中执行编译或语法检查。':
+    'The compiler or syntax checker is running in a separate sandbox.',
+  '程序正在运行测试用例，页面会自动更新进度与结果。':
+    'The program is running against the test cases. Progress and results update automatically.',
+  '通过了本次评测的全部用例。': 'The submission passed all test cases.',
+  '输出与预期答案不一致，或未通过特判/交互校验。':
+    'The output differed from the expected answer or failed special-judge or interactive validation.',
+  '编译或语法检查失败，详情页会显示编译器诊断信息。':
+    'Compilation or syntax checking failed. See the details page for diagnostics.',
+  '程序异常退出（如越界、除零、未捕获异常等）。':
+    'The program terminated abnormally, for example due to an out-of-bounds access, division by zero, or an uncaught exception.',
+  '程序运行超过题目时间限制或交互静默超时。':
+    'The program exceeded the time limit or was silent for too long during interaction.',
+  '程序使用的内存超过题目限制。': 'The program used more memory than the problem allows.',
+  '程序输出或交互通信流量超过允许上限。':
+    'The program’s output or interactive traffic exceeded the limit.',
+  '本次评测已取消或停止。': 'Judging was canceled or stopped.',
+  '评测服务或特判/交互器执行异常，可稍后重试或联系管理员。':
+    'The judging service, checker, or interactor failed. Try again later or contact an administrator.',
+  '了解平台技术架构、跨服务契约与工程实践，查阅文档或参与贡献。':
+    'Explore the platform architecture, service contracts, and engineering practices. Read the docs or contribute to the project.',
+  技术栈与架构分层: 'Technology stack and architecture',
+  前端工作台: 'Frontend workspace',
+  'Blueprint 亮/暗双主题、Monaco 代码编辑器、分栏 Markdown/KaTeX 题面编辑、Shiki 语法高亮与 OpenAPI 生成类型。':
+    'Blueprint light and dark themes, Monaco code editing, split-pane Markdown and KaTeX problem editing, Shiki syntax highlighting, and types generated from OpenAPI.',
+  '平台后端（模块化单体）': 'Platform backend (modular monolith)',
+  '业务域通过 public.py 边界解耦，涵盖版本化题库、HOJ/FPS 题目导入导出、ACM 团队赛与双轨 Rating、批量重测 Outbox 与多协议加密 LLM/MCP 网关。':
+    'Domains communicate through public.py boundaries. The backend covers versioned problems, HOJ/FPS import and export, ACM team contests with separate individual and team ratings, an outbox for batch rejudging, and an encrypted multiprotocol LLM/MCP gateway.',
+  评测引擎与沙箱: 'Judging engine and sandbox',
+  'Linux 隔离沙箱执行编译与运行，支持标准 IO / 文件 IO、内置官方 testlib.h 的 SPJ 编译缓存、双沙箱全双工管道交互判题、遇错止评与只读额外文件注入。':
+    'Linux sandboxes isolate compilation and execution. The engine supports standard and file I/O, cached special-judge builds with the official testlib.h, full-duplex interactive judging across two sandboxes, early stopping, and extra read-only files.',
+  跨服务契约与治理: 'Service contracts and governance',
+  'Python 与 Rust 共享版本化评测协议与校验样例，通过自动化架构脚本守卫模块边界与 Crate 依赖方向。':
+    'Python and Rust share versioned judging contracts and validation fixtures. Automated architecture checks enforce module boundaries and the direction of crate dependencies.',
+  源码与文档: 'Source code and documentation',
+  项目说明: 'Project overview',
+  '工程目录、本地启动与统一检查命令': 'Project layout, local startup, and check commands',
+  部署说明: 'Deployment guide',
+  生产容器与原生判题机部署指引: 'Production containers and native judge host setup',
+  判题引擎: 'Judging engine',
+  'Rust 沙箱、SPJ/交互执行与调度架构':
+    'Rust sandbox, special and interactive judging, and scheduling',
+  接口契约: 'API contracts',
+  'OpenAPI 规范、judging_v2 与共享样例': 'OpenAPI specification, judging_v2, and shared examples',
+  '平台 API': 'Platform API',
+  正在检查: 'Checking',
+  'API 已连接': 'API connected',
+  'API 暂未连接': 'API unavailable',
+  '实时检测后端 API 服务健康状态与当前运行版本。':
+    'Checks whether the backend API is reachable and displays its current version.',
+  重新检查: 'Check again',
+  核心工程特性: 'Core engineering features',
+  沙箱安全与判题隔离: 'Sandbox security and judging isolation',
+  '编译与运行分阶段隔离，无网络访问、独立只读数据挂载、严格 CPU/墙钟/内存/PID 限额与零僵尸进程回收。':
+    'Compilation and execution are isolated in separate stages with no network access, separate read-only data mounts, strict CPU, wall-clock, memory, and PID limits, and cleanup that leaves no zombie processes.',
+  不可变题目版本与重测: 'Immutable problem versions and rejudging',
+  '题目配置与测试数据按不可变版本与内容摘要固化，支持多条件筛选预览、分批 Outbox 重测与取消剩余任务。':
+    'Problem configuration and test data are stored as immutable versions with content digests. Filter and preview rejudges, dispatch them in batches through an outbox, and cancel remaining tasks.',
+  '可控 AI 与只读 MCP': 'AI controls and read-only MCP',
+  '支持 OpenAI / Anthropic 多协议加密接入、按需只读 MCP 工具调用与赛时强制锁定，兼顾学习效率与竞赛公平。':
+    'Supports encrypted access via OpenAI and Anthropic protocols, on-demand read-only MCP calls, and enforced contest locks to balance learning and fair competition.',
+  参与贡献: 'Contribute',
+  '提交缺陷反馈时，请附上复现步骤、预期行为与实际结果。代码变更请通过 Pull Request 提交，并按受影响模块运行':
+    'Include steps to reproduce, expected behavior, and actual results in bug reports. Open a pull request for code changes and run the relevant checks:',
+  '、': ', ',
+  与: 'and',
+  '（涉及协议变更时同步运行': ' (for protocol changes, also run',
+  反馈问题: 'Report an issue',
+  '查看 Pull Requests': 'View pull requests',
   '关闭后，访客无法自行创建账号。': 'When disabled, visitors cannot create their own accounts.',
   保存设置: 'Save settings',
   '站点设置已保存。': 'Site settings saved.',

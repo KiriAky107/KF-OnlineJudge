@@ -9,33 +9,36 @@ import { siteName } from '../composables/useSiteBranding'
 import { t } from '../i18n'
 import { languageLabels } from '../composables/useCodeDraft'
 import { createEditorHighlighter, editorLanguage } from '../lib/editorHighlighting'
+
 const selected = ref<'c' | 'cpp' | 'python' | 'java'>('cpp')
+
 const languages = {
   c: {
     profile: 'GNU C · C17',
     file: 'main.c',
-    note: '从 main 函数开始执行。',
+    note: '从 main 函数开始执行，支持标准 C17 库。',
     code: '#include <stdio.h>\n\nint main(void) {\n    int a, b;\n    scanf("%d %d", &a, &b);\n    printf("%d\\n", a + b);\n    return 0;\n}\n',
   },
   cpp: {
     profile: 'GNU C++ · C++20',
     file: 'main.cpp',
-    note: '从 main 函数开始执行，可使用标准库。',
+    note: '从 main 函数开始执行，可使用 C++20 标准库。',
     code: '#include <iostream>\nusing namespace std;\n\nint main() {\n    int a, b;\n    cin >> a >> b;\n    cout << a + b << endl;\n    return 0;\n}\n',
   },
   python: {
     profile: 'CPython 3.13.16',
     file: 'main.py',
-    note: '单文件程序，使用 Python 标准库。',
+    note: '单文件程序，提交前先执行语法检查，可使用 Python 标准库。',
     code: 'import sys\n\na, b = map(int, sys.stdin.read().split())\nprint(a + b)\n',
   },
   java: {
     profile: 'OpenJDK 21',
     file: 'Main.java',
-    note: '使用默认包，主类名为 Main。',
+    note: '使用默认包，主类名固定为 Main。',
     code: 'import java.util.Scanner;\n\npublic class Main {\n    public static void main(String[] args) {\n        Scanner in = new Scanner(System.in);\n        int a = in.nextInt();\n        int b = in.nextInt();\n        System.out.println(a + b);\n    }\n}\n',
   },
-}
+} as const
+
 const current = computed(() => languages[selected.value])
 const { theme } = useSiteTheme()
 const highlighter = shallowRef<Awaited<ReturnType<typeof createEditorHighlighter>>>()
@@ -46,6 +49,7 @@ const highlighted = computed(
       theme: theme.value === 'dark' ? 'github-dark' : 'github-light',
     }).tokens,
 )
+
 let alive = true
 onMounted(async () => {
   try {
@@ -60,79 +64,164 @@ onBeforeUnmount(() => {
   alive = false
   highlighter.value?.dispose()
 })
+
+const judgeModes = [
+  {
+    badge: 'Standard',
+    title: '标准评测',
+    description: '将选手输出与标准答案逐字节比对（支持标准 IO 与指定文件名的文件 IO）。',
+  },
+  {
+    badge: 'Special Judge',
+    title: '特判（SPJ）',
+    description:
+      '内置官方 testlib.h，适用于多解、浮点误差容忍与 OI 部分分评分，在独立只读沙箱内运行校验器。',
+  },
+  {
+    badge: 'Interactive',
+    title: '交互判题',
+    description:
+      '双沙箱全双工实时管道交互，选手程序与交互器同步通信。交互题每次输出后请及时刷新缓冲区，暂不支持静态样例自测。',
+  },
+  {
+    badge: 'Strategies',
+    title: '评测策略与额外文件',
+    description:
+      '支持全部评测与遇错止评（顺序评测），支持为选手程序或特判/交互程序只读注入额外文件，并提供分语言初始代码模板。',
+  },
+] as const
+
 const verdicts = [
   ['accepted', '通过了本次评测的全部用例。'],
-  ['wrong_answer', '输出与预期答案不一致。'],
-  ['compilation_error', '编译或语法检查失败，详情页会显示诊断。'],
-  ['runtime_error', '程序异常退出。'],
-  ['time_limit_exceeded', '程序运行超过题目时间限制。'],
-  ['memory_limit_exceeded', '程序使用的内存超过限制。'],
-  ['output_limit_exceeded', '程序输出超过允许大小。'],
-  ['cancelled', '本次评测已停止。'],
-  ['system_error', '评测服务执行失败，可稍后重试。'],
+  ['wrong_answer', '输出与预期答案不一致，或未通过特判/交互校验。'],
+  ['compilation_error', '编译或语法检查失败，详情页会显示编译器诊断信息。'],
+  ['runtime_error', '程序异常退出（如越界、除零、未捕获异常等）。'],
+  ['time_limit_exceeded', '程序运行超过题目时间限制或交互静默超时。'],
+  ['memory_limit_exceeded', '程序使用的内存超过题目限制。'],
+  ['output_limit_exceeded', '程序输出或交互通信流量超过允许上限。'],
+  ['cancelled', '本次评测已取消或停止。'],
+  ['system_error', '评测服务或特判/交互器执行异常，可稍后重试或联系管理员。'],
 ] as const
+
 const phases = [
-  ['queued', '提交已接收，正在等待执行。'],
-  ['compiling', '编译或语法检查正在进行。'],
-  ['running', '程序正在运行测试用例，页面会自动更新。'],
+  ['queued', '提交已接收，正在等待判题节点执行。'],
+  ['compiling', '正在独立沙箱中执行编译或语法检查。'],
+  ['running', '程序正在运行测试用例，页面会自动更新进度与结果。'],
 ] as const
 </script>
 
 <template>
   <PageHeading
-    title="简介"
-    :description="t('在 {0} 解题、自测、提交评测，并按题单练习。', siteName)"
+    class="about-heading"
+    :title="t('简介')"
+    :description="t('在 {0} 完成算法刷题、在线评测、竞赛训练与 AI 辅助学习。', siteName)"
   >
     <RouterLink class="el-button el-button--primary" to="/problems">
-      <UiIcon name="problems" /> 浏览题库
+      <UiIcon name="problems" /> {{ t('浏览题库') }}
     </RouterLink>
     <RouterLink class="el-button" to="/trainings">
-      <UiIcon name="trainings" /> 查看训练集
+      <UiIcon name="trainings" /> {{ t('查看训练集') }}
+    </RouterLink>
+    <RouterLink class="el-button" to="/contests">
+      <UiIcon name="contests" /> {{ t('进入比赛') }}
     </RouterLink>
   </PageHeading>
+
   <div class="about-guide">
     <div class="guide-overview">
-      <PanelCard title="开始练习" icon="problems">
+      <PanelCard :title="t('刷题、训练与竞赛')" icon="problems">
         <ol class="guide-steps">
           <li>
-            <strong>选题和编写</strong><span>从题库打开题目，在工作区选择语言并编写代码。</span>
+            <strong>{{ t('选题与编写') }}</strong>
+            <span>{{
+              t(
+                '从题库打开结构化题面（支持 Markdown 与 KaTeX 公式），按语言自动载入题目模板并在 Monaco 工作区编写代码。',
+              )
+            }}</span>
           </li>
-          <li><strong>自测</strong><span>用公开样例或自定义输入查看输出和编译信息。</span></li>
-          <li><strong>提交评测</strong><span>在当前题目查看判定，点击状态打开评测详情。</span></li>
           <li>
-            <strong>按题单练习</strong><span>在训练题单查看进度，打开笔记记录解法和边界。</span>
+            <strong>{{ t('自测与提交') }}</strong>
+            <span>{{
+              t(
+                '普通题与特判题支持公开样例或自定义输入在线自测；提交后在评测详情页查看各测试点状态、耗时、内存与脱敏校验反馈。',
+              )
+            }}</span>
+          </li>
+          <li>
+            <strong>{{ t('题单与笔记') }}</strong>
+            <span>{{
+              t(
+                '按官方训练集、团队训练集或个人计划推进刷题进度，随时在题目侧栏记录思路与边界笔记。',
+              )
+            }}</span>
+          </li>
+          <li>
+            <strong>{{ t('个人赛与 ACM 团队赛') }}</strong>
+            <span>{{
+              t(
+                '支持个人参赛与队长一键替全队报名的 ACM 团队赛，实时更新赛时榜单并维护个人与团队双轨 Rating 排名。',
+              )
+            }}</span>
           </li>
         </ol>
       </PanelCard>
-      <PanelCard title="学习助手" icon="assistant">
+
+      <PanelCard :title="t('学习助手与 MCP 工具')" icon="assistant">
         <template #actions>
-          <RouterLink class="el-button el-button--small" to="/trainings/assistant"
-            >打开助手</RouterLink
-          >
+          <RouterLink class="el-button el-button--small" to="/trainings/assistant">{{
+            t('打开助手')
+          }}</RouterLink>
         </template>
         <ul class="guide-steps">
           <li>
-            <strong>自由提问</strong>
-            <span>题目侧栏可参考当前公开题面及近 30 天最近做过的最多 8 道题。</span>
+            <strong>{{ t('多轮上下文感知') }}</strong>
+            <span>{{
+              t(
+                '自动识别当前所在题面与页面上下文，并在同一会话中持续保留已读取的题目与提交信息，支持连贯追问。',
+              )
+            }}</span>
           </li>
           <li>
-            <strong>授权提交与源码</strong>
-            <span>提交详情需逐轮确认。获准的源码片段仅由本机模型分析。</span>
+            <strong>{{ t('按需只读 MCP 工具') }}</strong>
+            <span>{{
+              t(
+                '助手可按需安全调用只读工具检索题面、样例、最近提交、个人笔记与训练进度，并支持管理员扩展只读外部 MCP 服务。',
+              )
+            }}</span>
           </li>
           <li>
-            <strong>聊天创建训练集</strong>
-            <span>指定知识点、难度和题量，审阅草案后创建。</span>
+            <strong>{{ t('对话式创建训练集') }}</strong>
+            <span>{{
+              t('在学习助手中描述知识点、难度与题量，审阅生成的题单草案后即可一键创建专属训练集。')
+            }}</span>
           </li>
           <li>
-            <strong>比赛期间暂停</strong>
-            <span>确认参赛后，比赛期间暂停使用学习助手，赛后自动恢复。</span>
+            <strong>{{ t('赛时自动锁定') }}</strong>
+            <span>{{
+              t(
+                '报名并进入进行中的比赛后，学习助手与相关入口将自动锁定以确保竞赛公平，比赛结束后自动恢复。',
+              )
+            }}</span>
           </li>
         </ul>
       </PanelCard>
     </div>
+
+    <PanelCard :title="t('评测模式与判题能力')" icon="submissions">
+      <div class="mode-grid">
+        <article v-for="item in judgeModes" :key="item.badge" class="mode-item">
+          <div class="mode-head">
+            <span class="tag">{{ item.badge }}</span>
+            <h3>{{ t(item.title) }}</h3>
+          </div>
+          <p>{{ t(item.description) }}</p>
+        </article>
+      </div>
+    </PanelCard>
+
     <div class="guide-reference">
-      <PanelCard title="编译器与例题" icon="document">
-        <el-tabs v-model="selected" aria-label="示例语言">
+      <PanelCard :title="t('编译器与例题')" icon="document">
+        <el-tabs v-model="selected" :aria-label="t('示例语言')">
           <el-tab-pane
             v-for="(_, language) in languages"
             :key="language"
@@ -144,17 +233,19 @@ const phases = [
           <strong>{{ current.profile }}</strong>
           <code class="tag">{{ current.file }}</code>
         </div>
-        <p class="small muted">{{ current.note }} 运行版本和限额可在题目工作区查看。</p>
+        <p class="small muted">
+          {{ t(current.note) }} {{ t('具体时间与内存限额可在题目工作区顶部查看。') }}
+        </p>
         <div class="about-example">
           <h3>A + B</h3>
-          <p>读入两个整数，输出它们的和。</p>
+          <p>{{ t('读入两个整数，输出它们的和。') }}</p>
           <div class="about-samples">
             <div>
-              <h4>样例输入</h4>
+              <h4>{{ t('样例输入') }}</h4>
               <pre class="sample-block">1 2</pre>
             </div>
             <div>
-              <h4>样例输出</h4>
+              <h4>{{ t('样例输出') }}</h4>
               <pre class="sample-block">3</pre>
             </div>
           </div>
@@ -165,19 +256,25 @@ const phases = [
           <pre v-else class="sample-block about-code">{{ current.code }}</pre>
         </div>
         <p class="small muted">
-          从标准输入读取数据，向标准输出写答案。普通题采用精确字节比较，注意空格和换行。C、C++ 与
-          Java 先编译，Python 先做语法检查。
+          {{
+            t(
+              '标准 IO 题从标准输入读取并向标准输出写答案；文件 IO 题请按题面要求读写指定文件名。交互题请在每次输出后刷新输出缓冲（如',
+            )
+          }}
+          <code>fflush(stdout)</code> / <code>std::endl</code> / <code>flush=True</code
+          >{{ t('）。') }}
         </p>
       </PanelCard>
-      <PanelCard title="评测状态" icon="submissions">
+
+      <PanelCard :title="t('评测状态说明')" icon="submissions">
         <dl class="guide-statuses">
           <div v-for="[state, description] in phases" :key="state">
             <dt><JudgementStatus :state="state" :verdict="null" /></dt>
-            <dd>{{ description }}</dd>
+            <dd>{{ t(description) }}</dd>
           </div>
           <div v-for="[verdict, description] in verdicts" :key="verdict">
             <dt><JudgementStatus state="finished" :verdict="verdict" /></dt>
-            <dd>{{ description }}</dd>
+            <dd>{{ t(description) }}</dd>
           </div>
         </dl>
       </PanelCard>
@@ -186,6 +283,9 @@ const phases = [
 </template>
 
 <style scoped>
+.about-heading :deep(.page-heading-actions) {
+  flex-wrap: wrap;
+}
 .about-guide,
 .guide-overview,
 .guide-reference {
@@ -205,14 +305,43 @@ const phases = [
   margin: 0;
   padding-inline-start: 1.25rem;
   color: var(--secondary-ink);
-  line-height: 1.6;
+  line-height: 1.65;
 }
 .guide-steps li + li {
-  margin-top: 0.5rem;
+  margin-top: 0.6rem;
 }
 .guide-steps strong {
   display: block;
   color: var(--strong-ink);
+}
+.mode-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.9rem;
+}
+.mode-item {
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.mode-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  margin-bottom: 0.45rem;
+}
+.mode-head h3 {
+  margin: 0;
+  font-size: 0.95rem;
+  color: var(--strong-ink);
+}
+.mode-item p {
+  margin: 0;
+  color: var(--secondary-ink);
+  font-size: 0.875rem;
+  line-height: 1.6;
 }
 .profile-row {
   display: flex;
@@ -263,7 +392,8 @@ const phases = [
 }
 @media (max-width: 850px) {
   .guide-overview,
-  .guide-reference {
+  .guide-reference,
+  .mode-grid {
     grid-template-columns: minmax(0, 1fr);
   }
 }

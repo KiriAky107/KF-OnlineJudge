@@ -81,9 +81,11 @@ const accountLinks = computed(() => [
   { to: '/submissions', label: t('我的提交') },
   { to: '/account/settings', label: t('账户设置') },
 ])
-const activePath = computed(() =>
-  route.name === assistantRouteName ? route.path : '/' + route.path.split('/')[1],
-)
+const activePath = computed(() => {
+  if (route.name === assistantRouteName) return route.path
+  const path = route.matched.at(-1)?.aliasOf?.path ?? route.path
+  return '/' + path.split('/')[1]
+})
 const showFloatingAssistant = computed(
   () =>
     route.name !== assistantRouteName &&

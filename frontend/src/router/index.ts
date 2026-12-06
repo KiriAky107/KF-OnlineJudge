@@ -187,6 +187,7 @@ export const router = createRouter({
     },
     {
       path: '/about/developers',
+      alias: '/developers',
       meta: { title: '开发者' },
       component: () => import('../views/DevelopersView.vue'),
     },
