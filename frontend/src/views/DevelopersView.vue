@@ -27,14 +27,14 @@ const stack = [
     text: '业务域通过 public.py 边界解耦，涵盖版本化题库、HOJ/FPS 题目导入导出、ACM 团队赛与双轨 Rating、批量重测 Outbox 与多协议加密 LLM/MCP 网关。',
   },
   {
-    name: '评测引擎与沙箱',
+    name: '评测引擎与分布式集群',
     tools: 'Rust · kf-coordinator · kf-worker · kf-sandbox',
-    text: 'Linux 隔离沙箱执行编译与运行，支持标准 IO / 文件 IO、内置官方 testlib.h 的 SPJ 编译缓存、双沙箱全双工管道交互判题、遇错止评与只读额外文件注入。',
+    text: '支持多节点注册与心跳治理、优雅排空（Drain）与租约故障转移；Linux 隔离沙箱支持标准/文件 IO、内置 testlib.h 的 SPJ 编译缓存、双沙箱全双工交互判题、遇错止评与只读额外文件注入。',
   },
   {
-    name: '跨服务契约与治理',
-    tools: 'OpenAPI · JSON Schema (judging_v2) · Architecture Checks',
-    text: 'Python 与 Rust 共享版本化评测协议与校验样例，通过自动化架构脚本守卫模块边界与 Crate 依赖方向。',
+    name: '缓存、消息队列与智能调度',
+    tools: 'Redis 7 · RabbitMQ · OpenAPI · JSON Schema (judging_v2)',
+    text: 'Redis 提供热点短 TTL 缓存与事务失效、Lua 滑动窗口分布式限流及分布式锁（支持无 Redis 优雅降级）；RabbitMQ 与 Coordinator 协同实现 P0–P3 四级优先级、防饥饿公平配额、能力路由与指数退避/死信隔离。',
   },
 ] as const
 
@@ -44,8 +44,8 @@ const capabilities = [
     text: '编译与运行分阶段隔离，无网络访问、独立只读数据挂载、严格 CPU/墙钟/内存/PID 限额与零僵尸进程回收。',
   },
   {
-    title: '不可变题目版本与重测',
-    text: '题目配置与测试数据按不可变版本与内容摘要固化，支持多条件筛选预览、分批 Outbox 重测与取消剩余任务。',
+    title: '分布式调度与高可用治理',
+    text: '支持多 Worker 横向扩展、按语言与 SPJ/Interactive 能力路由、单用户公平配额与批量重测自动让路，以及节点失联自动重派与死信审计。',
   },
   {
     title: '可控 AI 与只读 MCP',
