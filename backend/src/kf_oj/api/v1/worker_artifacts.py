@@ -51,10 +51,11 @@ async def manifest(
     worker: Annotated[UUID, Header(alias="X-Worker-ID")],
     fence: Annotated[int, Header(alias="X-Fencing-Version", ge=1)],
     credentials: Annotated[HTTPAuthorizationCredentials | None, Security(bearer)],
+    node_token: Annotated[str | None, Header(alias="X-Node-Token")] = None,
 ):
     binding, token = grant(evaluation_id, attempt_id, worker, fence, credentials)
     try:
-        payload = await component(request).manifest(binding, token)
+        payload = await component(request).manifest(binding, token, node_token)
     except WorkerAccessDenied:
         raise HTTPException(404, "worker grant rejected") from None
     except WorkerReadBusy:
@@ -81,10 +82,11 @@ async def artifact(
     worker: Annotated[UUID, Header(alias="X-Worker-ID")],
     fence: Annotated[int, Header(alias="X-Fencing-Version", ge=1)],
     credentials: Annotated[HTTPAuthorizationCredentials | None, Security(bearer)],
+    node_token: Annotated[str | None, Header(alias="X-Node-Token")] = None,
 ):
     binding, token = grant(evaluation_id, attempt_id, worker, fence, credentials)
     try:
-        payload = await component(request).artifact(binding, token, digest)
+        payload = await component(request).artifact(binding, token, digest, node_token)
     except WorkerAccessDenied:
         raise HTTPException(404, "worker grant rejected") from None
     except WorkerReadBusy:

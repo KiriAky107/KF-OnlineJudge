@@ -1,8 +1,10 @@
 //! Ordinary transport adapter. AMQP is a bounded wake-up; claim is sole authority.
 use crate::attempt_trace::{AttemptTrace, micros_since};
+use crate::cluster::{Managed, Telemetry};
 use crate::pipeline::{ArtifactPort, Attempt};
 use crate::{pipeline_v2::RuntimeAttempt, runtime_specs::AuthorizedJob};
 use futures_lite::{StreamExt, future::block_on};
+use kf_contracts::judge_nodes::{HeartbeatReply, NodeStatus};
 use kf_contracts::judging_v2 as v2;
 use kf_contracts::judging_versions::{
     self as versions, JobManifest as VersionedManifest, NodeAdmission,
@@ -82,10 +84,17 @@ fn error() -> io::Error {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
+    #[serde(alias = "node_id")]
     pub worker_id: Identifier,
-    pub service_token: LeaseToken,
+    pub service_token: Option<LeaseToken>,
+    pub node_token: Option<LeaseToken>,
+    pub max_concurrency: Option<u32>,
+    pub heartbeat_url: Option<String>,
+    #[serde(default)]
+    pub node_tags: Vec<String>,
     pub coordinator_url: String,
     pub platform_url: String,
+    #[serde(default)]
     pub amqp_url: String,
     /// Optional PEM CA bundle for the control plane and broker.
     #[serde(default)]
@@ -100,6 +109,11 @@ fn default_control_timeout_ms() -> u64 {
     2000
 }
 impl Config {
+    pub(crate) fn slots(&self) -> u32 {
+        self.max_concurrency
+            .unwrap_or_else(|| self.admission.max_concurrent_jobs())
+    }
+
     fn control_timeout(&self) -> io::Result<Duration> {
         (1000..=5000)
             .contains(&self.control_timeout_ms)
@@ -119,7 +133,20 @@ impl Config {
         let c: Self = serde_json::from_slice(&fs::read(path)?).map_err(|_| error())?;
         endpoint(&c.coordinator_url, false)?;
         endpoint(&c.platform_url, false)?;
-        endpoint(&c.amqp_url, true)?;
+        if c.node_token.is_some() == c.service_token.is_some() {
+            return Err(error());
+        }
+        if c.node_token.is_some() {
+            endpoint(c.heartbeat_url.as_deref().unwrap_or(&c.platform_url), false)?;
+            if !(1..=c.admission.max_concurrent_jobs()).contains(&c.slots())
+                || c.node_tags.len() > 16
+                || c.node_tags.iter().any(|tag| !valid_tag(tag))
+            {
+                return Err(error());
+            }
+        } else {
+            amqp_uri(&c.amqp_url)?;
+        }
         c.ca_pem()?;
         if !c.socket.is_absolute()
             || !c.staging.is_absolute()
@@ -129,10 +156,16 @@ impl Config {
         }
         c.admission.validate().map_err(|_| error())?;
         c.control_timeout()?;
-        amqp_uri(&c.amqp_url)?;
         Ok(c)
     }
 }
+fn valid_tag(tag: &str) -> bool {
+    let alnum = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit();
+    (1..=32).contains(&tag.len())
+        && tag.as_bytes().first().is_some_and(|b| alnum(*b))
+        && tag.bytes().all(|b| alnum(b) || matches!(b, b'_' | b'-'))
+}
+
 /// Cleartext remains local-only; remote endpoints require normal TLS verification.
 fn endpoint(raw: &str, broker: bool) -> io::Result<reqwest::Url> {
     let url = reqwest::Url::parse(raw).map_err(|_| error())?;
@@ -192,6 +225,8 @@ struct Remote {
     artifact_client: Client,
     base: String,
     service: String,
+    node_id: Option<String>,
+    managed: Option<Arc<Managed>>,
     factory_status: Arc<Mutex<Option<(Instant, bool)>>>,
 }
 impl Remote {
@@ -225,9 +260,32 @@ impl Remote {
             artifact_client,
             base: c.coordinator_url.trim_end_matches('/').into(),
             factory_status: Arc::default(),
-            service: c.service_token.expose_secret().into(),
+            service: c
+                .node_token
+                .as_ref()
+                .or(c.service_token.as_ref())
+                .ok_or_else(error)?
+                .expose_secret()
+                .into(),
+            node_id: c
+                .node_token
+                .as_ref()
+                .map(|_| c.worker_id.as_uuid().to_string()),
+            managed: c.node_token.as_ref().map(|_| Arc::new(Managed::default())),
         })
     }
+    fn control_headers(
+        &self,
+        request: reqwest::blocking::RequestBuilder,
+    ) -> reqwest::blocking::RequestBuilder {
+        let request = request.bearer_auth(&self.service);
+        if let Some(node_id) = &self.node_id {
+            request.header("x-judge-node-id", node_id)
+        } else {
+            request
+        }
+    }
+
     fn post<T: serde::Serialize>(
         &self,
         route: &str,
@@ -235,9 +293,7 @@ impl Remote {
         grant: Option<&Grant>,
     ) -> io::Result<reqwest::blocking::Response> {
         let mut r = self
-            .client
-            .post(format!("{}{route}", self.base))
-            .bearer_auth(&self.service)
+            .control_headers(self.client.post(format!("{}{route}", self.base)))
             .json(body);
         if let Some(g) = grant {
             r = r.header("x-lease-token", g.lease_token.expose_secret());
@@ -288,8 +344,8 @@ impl Remote {
         } else {
             request
         };
-        let r = request
-            .bearer_auth(&self.service)
+        let r = self
+            .control_headers(request)
             .send()
             .map_err(|_| transport_error("coordinator_pending", "send"))?;
         let b = Self::bytes(r, 16384)?;
@@ -359,9 +415,16 @@ struct RemoteArtifacts {
     client: Client,
     base: String,
     grant: Grant,
+    node_token: Option<LeaseToken>,
+    managed: Option<Arc<Managed>>,
 }
 impl RemoteArtifacts {
     fn headers(&self, r: reqwest::blocking::RequestBuilder) -> reqwest::blocking::RequestBuilder {
+        let r = if let Some(token) = &self.node_token {
+            r.header("x-node-token", token.expose_secret())
+        } else {
+            r
+        };
         r.bearer_auth(self.grant.lease_token.expose_secret())
             .header(
                 "x-worker-id",
@@ -430,6 +493,11 @@ fn authorized_manifest(raw: &[u8], grant: &Grant) -> io::Result<VersionedManifes
 }
 impl ArtifactPort for RemoteArtifacts {
     fn read(&mut self, reference: &ArtifactReference) -> io::Result<Vec<u8>> {
+        if let Some(managed) = &self.managed
+            && let Some(cached) = managed.cache.lock().map_err(|_| error())?.read(reference)
+        {
+            return Ok(cached);
+        }
         let bytes = self.get(
             &format!("/artifacts/{}", reference.digest.as_str()),
             reference.bytes as usize,
@@ -438,6 +506,13 @@ impl ArtifactPort for RemoteArtifacts {
             || format!("{:x}", Sha256::digest(&bytes)) != reference.digest.as_str()
         {
             return Err(error());
+        }
+        if let Some(managed) = &self.managed {
+            managed
+                .cache
+                .lock()
+                .map_err(|_| error())?
+                .insert_verified(reference.digest.clone(), &bytes);
         }
         Ok(bytes)
     }
@@ -531,6 +606,8 @@ fn execute(c: &Config, r: &Remote, g: Grant, stop: &AtomicBool) -> io::Result<()
         client: r.artifact_client.clone(),
         base: c.platform_url.trim_end_matches('/').into(),
         grant: g.clone(),
+        node_token: c.node_token.clone(),
+        managed: r.managed.clone(),
     };
     let manifest = artifacts.manifest();
     if let Some(trace) = &mut trace {
@@ -554,7 +631,8 @@ fn execute(c: &Config, r: &Remote, g: Grant, stop: &AtomicBool) -> io::Result<()
     std::thread::scope(|scope| {
         let renew = scope.spawn(|| {
             let mut deadline = initial;
-            let mut next = Instant::now() + Duration::from_secs(1);
+            let renew_period = Duration::from_secs(if c.node_token.is_some() { 10 } else { 1 });
+            let mut next = Instant::now() + renew_period;
             while !done.load(Ordering::Acquire) {
                 let local_failure = if stop.load(Ordering::Acquire) {
                     Some(ControlFailure::WorkerShutdown)
@@ -575,7 +653,7 @@ fn execute(c: &Config, r: &Remote, g: Grant, stop: &AtomicBool) -> io::Result<()
                             break;
                         }
                     }
-                    next = Instant::now() + Duration::from_secs(1);
+                    next = Instant::now() + renew_period;
                 }
                 std::thread::sleep(Duration::from_millis(20));
             }
@@ -789,7 +867,13 @@ fn reconcile_idle(c: &Config, r: &Remote, gate: &RwLock<()>, ready: bool) -> io:
     let _idle = gate.write().map_err(|_| error())?;
     r.reconcile(c)
 }
-async fn consume(c: &Config, r: &Remote, stop: &AtomicBool, gate: &RwLock<()>) -> io::Result<()> {
+async fn consume(
+    c: &Config,
+    r: &Remote,
+    stop: &AtomicBool,
+    drain: &AtomicBool,
+    gate: &RwLock<()>,
+) -> io::Result<()> {
     if !reconcile_idle(c, r, gate, false)? {
         return Err(error());
     }
@@ -837,7 +921,7 @@ async fn consume(c: &Config, r: &Remote, stop: &AtomicBool, gate: &RwLock<()>) -
         ),
     )
     .await?;
-    while !stop.load(Ordering::Acquire) {
+    while !stop.load(Ordering::Acquire) && !drain.load(Ordering::Acquire) {
         // A bounded read wait also reconciles revoked/expired attempts with no message.
         let delivery = tokio::time::timeout(Duration::from_secs(1), consumer.next()).await;
         let delivery = match delivery {
@@ -862,7 +946,7 @@ async fn consume(c: &Config, r: &Remote, stop: &AtomicBool, gate: &RwLock<()>) -
             }
         };
         let active = gate.read().map_err(|_| error())?;
-        if stop.load(Ordering::Acquire) {
+        if stop.load(Ordering::Acquire) || drain.load(Ordering::Acquire) {
             break;
         }
         let grant = r.post("/internal/claim", &notice, None)?;
@@ -888,34 +972,51 @@ async fn consume(c: &Config, r: &Remote, stop: &AtomicBool, gate: &RwLock<()>) -
     bounded("amqp_close", connection.close(200, "worker stopped")).await?;
     Ok(())
 }
-pub fn run(c: Config, stop: Arc<AtomicBool>) -> io::Result<()> {
+pub fn run(c: Config, stop: Arc<AtomicBool>, drain: Arc<AtomicBool>) -> io::Result<()> {
     StagePublication::recover(&c.staging)?;
     let remote = Remote::new(&c)?;
     let gate = RwLock::new(());
     let runtime = tokio::runtime::Handle::current();
+    let heartbeat_done = AtomicBool::new(false);
     std::thread::scope(|scope| {
-        let slots: Vec<_> = (0..c.admission.max_concurrent_jobs())
+        if let Some(managed) = &remote.managed {
+            scope.spawn(|| heartbeat_loop(&c, &remote, managed, &stop, &drain, &heartbeat_done));
+        }
+        let slots: Vec<_> = (0..c.slots())
             .map(|_| {
-                let (c, remote, stop, gate, runtime) = (&c, &remote, &stop, &gate, &runtime);
+                let (c, remote, stop, drain, gate, runtime) =
+                    (&c, &remote, &stop, &drain, &gate, &runtime);
                 scope.spawn(move || {
                     let _runtime = runtime.enter();
-                    run_slot(c, remote, stop, gate);
+                    if let Some(managed) = &remote.managed {
+                        managed_slot(c, remote, managed, stop, drain, gate);
+                    } else {
+                        run_slot(c, remote, stop, drain, gate);
+                    }
                 })
             })
             .collect();
+        let mut joined = Ok(());
         for slot in slots {
-            slot.join().map_err(|_| error())?;
+            if slot.join().is_err() {
+                joined = Err(error());
+            }
         }
-        Ok::<_, io::Error>(())
+        heartbeat_done.store(true, Ordering::Release);
+        joined
     })?;
     // All slots have finished before a global cleanup proof is requested.
     let _ = remote.reconcile(&c);
     Ok(())
 }
-fn run_slot(c: &Config, remote: &Remote, stop: &AtomicBool, gate: &RwLock<()>) {
+fn run_slot(c: &Config, remote: &Remote, stop: &AtomicBool, drain: &AtomicBool, gate: &RwLock<()>) {
     let mut failures = 0u32;
     while !stop.load(Ordering::Acquire) {
-        let result = block_on(consume(c, remote, stop, gate));
+        if drain.load(Ordering::Acquire) {
+            std::thread::sleep(Duration::from_millis(100));
+            continue;
+        }
+        let result = block_on(consume(c, remote, stop, drain, gate));
         if stop.load(Ordering::Acquire) {
             break;
         }
@@ -936,6 +1037,95 @@ fn run_slot(c: &Config, remote: &Remote, stop: &AtomicBool, gate: &RwLock<()>) {
         let deadline = Instant::now() + Duration::from_secs(2u64.pow(failures).min(30));
         while Instant::now() < deadline && !stop.load(Ordering::Acquire) {
             std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+}
+
+fn heartbeat_loop(
+    config: &Config,
+    remote: &Remote,
+    managed: &Managed,
+    stop: &AtomicBool,
+    drain: &AtomicBool,
+    done: &AtomicBool,
+) {
+    let mut telemetry = Telemetry::default();
+    let base = config
+        .heartbeat_url
+        .as_deref()
+        .unwrap_or(&config.platform_url);
+    let url = format!(
+        "{}/api/v1/internal/judge-nodes/{}/heartbeat",
+        base.trim_end_matches('/'),
+        config.worker_id.as_uuid()
+    );
+    while !done.load(Ordering::Acquire) {
+        let draining = stop.load(Ordering::Acquire) || drain.load(Ordering::Acquire);
+        let ready = remote.factory_available(&config.socket);
+        let heartbeat = telemetry.sample(config, managed, ready, draining);
+        let response = remote
+            .client
+            .post(&url)
+            .bearer_auth(&remote.service)
+            .json(&heartbeat)
+            .send()
+            .ok()
+            .and_then(|response| Remote::bytes(response, 1024).ok())
+            .and_then(|payload| serde_json::from_slice::<HeartbeatReply>(&payload).ok());
+        managed.observe(response.map_or(NodeStatus::Offline, |reply| reply.status));
+        for _ in 0..50 {
+            if done.load(Ordering::Acquire) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+}
+
+fn managed_slot(
+    config: &Config,
+    remote: &Remote,
+    managed: &Managed,
+    stop: &AtomicBool,
+    drain: &AtomicBool,
+    gate: &RwLock<()>,
+) {
+    // Process shutdown and Drain both close admission. The execution loop
+    // still honours user cancellation, lease loss and sandbox deadlines.
+    let running = AtomicBool::new(false);
+    while !stop.load(Ordering::Acquire) {
+        let result = (|| -> io::Result<bool> {
+            if !managed.can_claim(drain) || !remote.factory_available(&config.socket) {
+                return Ok(false);
+            }
+            let mut next = managed.next_claim.lock().map_err(|_| error())?;
+            if next.is_some_and(|deadline| deadline > Instant::now()) {
+                return Ok(false);
+            }
+            *next = Some(Instant::now() + Duration::from_secs(1));
+            let admitted = reconcile_idle(config, remote, gate, true)?;
+            let active = gate.read().map_err(|_| error())?;
+            if !admitted || stop.load(Ordering::Acquire) || !managed.can_claim(drain) {
+                return Ok(false);
+            }
+            let response = remote.post("/internal/claim-next", &config.admission, None)?;
+            match response.status().as_u16() {
+                204 | 429 => return Ok(false),
+                200 => {}
+                _ => return Err(error()),
+            }
+            let grant: versions::LeaseGrant =
+                decode_wire(&Remote::bytes(response, MAX_WIRE_BYTES)?).map_err(|_| error())?;
+            *next = None;
+            drop(next);
+            let job = managed.active_job();
+            let result = execute(config, remote, grant.into(), &running);
+            drop(job);
+            drop(active);
+            result.map(|()| true)
+        })();
+        if !matches!(result, Ok(true)) {
+            std::thread::sleep(Duration::from_millis(150));
         }
     }
 }
@@ -1103,6 +1293,8 @@ mod tests {
                 client: Remote::new(&c).unwrap().artifact_client,
                 base,
                 grant: grant.into(),
+                node_token: None,
+                managed: None,
             };
             let start = Instant::now();
             let result = artifacts.get("/fixture", 2);
@@ -1517,6 +1709,8 @@ mod tests {
                 client,
                 base,
                 service: "fixture".into(),
+                node_id: None,
+                managed: None,
             };
             let grant: versions::LeaseGrant = decode_wire(include_bytes!(
                 "../../../../tests/fixtures/contracts-v2/judge-lease.valid.json"

@@ -219,6 +219,37 @@ class Evaluation(CreatedAt, Base):
     final_report_digest: Mapped[str | None] = mapped_column(String(64))
 
 
+class JudgeNode(CreatedAt, Base):
+    __tablename__ = "judge_nodes"
+    __table_args__ = (
+        CheckConstraint("status IN ('online','draining','offline','disabled')", name="status"),
+        CheckConstraint("token_hash ~ '^[0-9a-f]{64}$'", name="token_digest"),
+        CheckConstraint(
+            "max_concurrency BETWEEN 1 AND 64 AND active_jobs BETWEEN 0 AND max_concurrency",
+            name="slots",
+        ),
+    )
+
+    node_id: Mapped[UUID] = mapped_column(primary_key=True)
+    display_name: Mapped[str] = mapped_column(String(80))
+    token_hash: Mapped[str] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(16), server_default="offline")
+    drain_requested: Mapped[bool] = mapped_column(server_default=text("false"))
+    max_concurrency: Mapped[int]
+    active_jobs: Mapped[int] = mapped_column(server_default="0")
+    cpu_usage_pct: Mapped[float | None]
+    memory_used_mb: Mapped[int | None] = mapped_column(BigInteger)
+    memory_total_mb: Mapped[int | None] = mapped_column(BigInteger)
+    supported_languages: Mapped[list] = mapped_column(JSONB, server_default="[]")
+    supports_spj: Mapped[bool] = mapped_column(server_default=text("false"))
+    supports_interactive: Mapped[bool] = mapped_column(server_default=text("false"))
+    capabilities: Mapped[dict] = mapped_column(JSONB, server_default="{}")
+    last_heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    version: Mapped[str | None] = mapped_column(String(64))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class JudgeAttempt(CreatedAt, Base):
     __tablename__ = "judge_attempts"
     __table_args__ = (
@@ -243,12 +274,20 @@ class JudgeAttempt(CreatedAt, Base):
             "worker_id",
             postgresql_where=text("cleanup_complete IS DISTINCT FROM TRUE"),
         ),
+        CheckConstraint("node_id IS NULL OR node_id = worker_id", name="node_identity"),
+        Index(
+            "ix_judge_attempts_node_outstanding",
+            "node_id",
+            postgresql_where=text("node_id IS NOT NULL AND cleanup_complete IS DISTINCT FROM TRUE"),
+        ),
         Index("ix_judge_attempts_retries", "created_at", "id", postgresql_where=text("number > 1")),
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True)
     evaluation_id: Mapped[UUID] = mapped_column(ForeignKey("evaluations.id"))
     worker_id: Mapped[UUID]
+    node_id: Mapped[UUID | None] = mapped_column(ForeignKey("judge_nodes.node_id"))
+    interrupted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     number: Mapped[int]
     fencing_version: Mapped[int] = mapped_column(BigInteger)
     lease_token_hash: Mapped[str] = mapped_column(String(64))

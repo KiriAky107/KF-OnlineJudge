@@ -40,6 +40,7 @@ impl WorkerIdentity {
 pub struct Config {
     pub listen: SocketAddr,
     pub database_url: String,
+    #[serde(default)]
     pub workers: Vec<WorkerIdentity>,
     pub platform_token: LeaseToken,
     pub admission: NodeAdmission,
@@ -64,7 +65,6 @@ impl Config {
         if !v.listen.ip().is_loopback()
             || !(5..=300).contains(&v.lease_seconds)
             || !(1..=60).contains(&v.recovery_seconds)
-            || v.workers.is_empty()
             || v.workers.len() > 64
             || v.workers.iter().map(|w| w.id).collect::<HashSet<_>>().len() != v.workers.len()
             || v.workers

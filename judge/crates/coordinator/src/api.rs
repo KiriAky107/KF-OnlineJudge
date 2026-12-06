@@ -73,7 +73,7 @@ fn equal(a: &str, b: &str) -> bool {
             .fold(0u8, |v, (a, b)| v | (a ^ b))
             == 0
 }
-fn worker(app: &App, h: &HeaderMap) -> ApiResult<Identifier> {
+fn legacy_worker(app: &App, h: &HeaderMap) -> ApiResult<Identifier> {
     let token = token(h).ok_or(ApiError(Error::Rejected))?;
     app.config
         .workers
@@ -81,6 +81,32 @@ fn worker(app: &App, h: &HeaderMap) -> ApiResult<Identifier> {
         .find(|w| equal(token, w.token.expose_secret()))
         .map(|w| w.id)
         .ok_or(ApiError(Error::Rejected))
+}
+
+fn node_credentials(h: &HeaderMap) -> ApiResult<(Identifier, String)> {
+    let token = token(h)
+        .filter(|token| {
+            token.len() == 64
+                && token
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        })
+        .ok_or(ApiError(Error::Rejected))?;
+    let id = h
+        .get("x-judge-node-id")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.to_owned().try_into().ok())
+        .ok_or(ApiError(Error::Rejected))?;
+    Ok((id, crate::repository::hash(token.as_bytes())))
+}
+
+async fn worker(app: &App, h: &HeaderMap) -> ApiResult<(Identifier, bool)> {
+    if !h.contains_key("x-judge-node-id") {
+        return Ok((legacy_worker(app, h)?, true));
+    }
+    let (node_id, digest) = node_credentials(h)?;
+    let ready = app.repository.authenticate_node(node_id, &digest).await?;
+    Ok((node_id, ready))
 }
 fn platform(app: &App, h: &HeaderMap) -> ApiResult<()> {
     if token(h).is_some_and(|v| equal(v, app.config.platform_token.expose_secret())) {
@@ -102,15 +128,17 @@ fn lease(h: &HeaderMap) -> ApiResult<&str> {
 fn decode<T: serde::de::DeserializeOwned>(body: &Bytes) -> ApiResult<T> {
     decode_wire(body).map_err(|_| ApiError(Error::Invalid))
 }
-fn bound_worker(app: &App, h: &HeaderMap, b: &LeaseBinding) -> ApiResult<()> {
-    if worker(app, h)? != b.worker_id {
+async fn bound_worker(app: &App, h: &HeaderMap, b: &LeaseBinding) -> ApiResult<()> {
+    if worker(app, h).await?.0 != b.worker_id {
         return Err(ApiError(Error::Rejected));
     }
     Ok(())
 }
 async fn guard(State(app): State<App>, req: Request, next: Next) -> Response {
     if req.uri().path().starts_with("/internal/")
-        && !(worker(&app, req.headers()).is_ok() || platform(&app, req.headers()).is_ok())
+        && !(legacy_worker(&app, req.headers()).is_ok()
+            || node_credentials(req.headers()).is_ok()
+            || platform(&app, req.headers()).is_ok())
     {
         return (
             StatusCode::UNAUTHORIZED,
@@ -189,7 +217,7 @@ async fn notification_probe_id(
     ))
 }
 async fn claim(State(app): State<App>, h: HeaderMap, b: Bytes) -> ApiResult<Response> {
-    let w = worker(&app, &h)?;
+    let w = legacy_worker(&app, &h)?;
     let n: JudgeTaskNotification = decode(&b)?;
     let eid = n
         .evaluation_id
@@ -201,40 +229,52 @@ async fn claim(State(app): State<App>, h: HeaderMap, b: Bytes) -> ApiResult<Resp
         None => StatusCode::NO_CONTENT.into_response(),
     })
 }
+async fn claim_next(State(app): State<App>, h: HeaderMap, body: Bytes) -> ApiResult<Response> {
+    let (node_id, digest) = node_credentials(&h)?;
+    let policy = decode(&body)?;
+    Ok(
+        match app.repository.claim_next(node_id, &digest, &policy).await? {
+            Some(grant) => Json(grant).into_response(),
+            None => StatusCode::NO_CONTENT.into_response(),
+        },
+    )
+}
 async fn renew(State(app): State<App>, h: HeaderMap, b: Bytes) -> ApiResult<Json<Value>> {
     let binding: LeaseBinding = decode(&b)?;
-    bound_worker(&app, &h, &binding)?;
+    bound_worker(&app, &h, &binding).await?;
     Ok(Json(
         json!({"expires_at_unix_ms":app.repository.renew(&binding,lease(&h)?).await?}),
     ))
 }
 async fn progress(State(app): State<App>, h: HeaderMap, b: Bytes) -> ApiResult<Json<Value>> {
     let binding: LeaseBinding = decode(&b)?;
-    bound_worker(&app, &h, &binding)?;
+    bound_worker(&app, &h, &binding).await?;
     Ok(Json(app.repository.progress(&binding, lease(&h)?).await?))
 }
 async fn stage(State(app): State<App>, h: HeaderMap, b: Bytes) -> ApiResult<StatusCode> {
     let r: StageReport = decode(&b)?;
-    bound_worker(&app, &h, r.fields().binding)?;
+    bound_worker(&app, &h, r.fields().binding).await?;
     app.repository.stage(&r, lease(&h)?).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 async fn report(State(app): State<App>, h: HeaderMap, b: Bytes) -> ApiResult<StatusCode> {
     let r: JudgementReport = decode(&b)?;
-    bound_worker(&app, &h, r.fields().binding)?;
+    bound_worker(&app, &h, r.fields().binding).await?;
     app.repository.report(&r, lease(&h)?).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 async fn stopped(State(app): State<App>, h: HeaderMap, b: Bytes) -> ApiResult<StatusCode> {
     let r: StoppedReport = decode(&b)?;
-    bound_worker(&app, &h, r.binding())?;
+    bound_worker(&app, &h, r.binding()).await?;
     app.repository.stopped(&r).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 async fn pending(State(app): State<App>, h: HeaderMap) -> ApiResult<Json<Value>> {
-    let pending = app.repository.pending_stops(worker(&app, &h)?).await?;
-    if h.get("x-judge-consumer-ready")
-        .is_some_and(|value| value == "1")
+    let (worker_id, ready) = worker(&app, &h).await?;
+    let pending = app.repository.pending_stops(worker_id).await?;
+    if ready
+        && h.get("x-judge-consumer-ready")
+            .is_some_and(|value| value == "1")
         && pending.as_array().is_some_and(Vec::is_empty)
     {
         *app.last_ready.lock().expect("readiness lock") = Some(Instant::now());
@@ -268,6 +308,7 @@ pub fn application(app: App) -> Router {
         )
         .route("/internal/operations/probe-id", get(notification_probe_id))
         .route("/internal/claim", post(claim))
+        .route("/internal/claim-next", post(claim_next))
         .route("/internal/renew", post(renew))
         .route("/internal/stage", post(stage))
         .route("/internal/progress", post(progress))

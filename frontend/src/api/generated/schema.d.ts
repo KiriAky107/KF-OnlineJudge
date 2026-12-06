@@ -277,6 +277,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/judge-nodes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Judge Nodes */
+        get: operations["judge_nodes_api_v1_admin_judge_nodes_get"];
+        put?: never;
+        /** Create Judge Node */
+        post: operations["create_judge_node_api_v1_admin_judge_nodes_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/judge-nodes/{node_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Judge Node */
+        delete: operations["delete_judge_node_api_v1_admin_judge_nodes__node_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/judge-nodes/{node_id}/actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Change Judge Node */
+        post: operations["change_judge_node_api_v1_admin_judge_nodes__node_id__actions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/judge-status": {
         parameters: {
             query?: never;
@@ -1954,6 +2006,23 @@ export interface paths {
         get: operations["manifest_api_v1_internal_evaluations__evaluation_id__attempts__attempt_id__manifest_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/internal/judge-nodes/{node_id}/heartbeat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Judge Node Heartbeat */
+        post: operations["judge_node_heartbeat_api_v1_internal_judge_nodes__node_id__heartbeat_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5135,6 +5204,13 @@ export interface components {
             /** Reply To Id */
             reply_to_id?: string | null;
         };
+        /** CreateJudgeNode */
+        CreateJudgeNode: {
+            /** Display Name */
+            display_name: string;
+            /** Max Concurrency */
+            max_concurrency: number;
+        };
         /** CreateLearningSession */
         CreateLearningSession: {
             /** Conversation Session Id */
@@ -6190,6 +6266,18 @@ export interface components {
          * @enum {string}
          */
         JudgeCaseMode: "all" | "fail_fast";
+        /** JudgeClusterView */
+        JudgeClusterView: {
+            /** Active Jobs */
+            active_jobs: number;
+            /** Nodes */
+            nodes: components["schemas"]["JudgeNodeView"][];
+            /** Online Nodes */
+            online_nodes: number;
+            queue_depth: components["schemas"]["JudgeQueueDepth"];
+            /** Total Slots */
+            total_slots: number;
+        };
         /** JudgeCounters */
         JudgeCounters: {
             cleanup_unconfirmed: components["schemas"]["JudgeBoundedCount"];
@@ -6203,6 +6291,83 @@ export interface components {
          * @enum {string}
          */
         JudgeMode: "standard" | "spj" | "interactive";
+        /** JudgeNodeAction */
+        JudgeNodeAction: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "drain" | "enable" | "disable" | "rotate";
+        };
+        /** JudgeNodeToken */
+        JudgeNodeToken: {
+            /**
+             * Node Id
+             * Format: uuid
+             */
+            node_id: string;
+            /** Node Token */
+            node_token: string;
+        };
+        /** JudgeNodeView */
+        JudgeNodeView: {
+            /** Active Jobs */
+            active_jobs: number;
+            capabilities: components["schemas"]["NodeCapabilities"];
+            /** Cpu Usage Pct */
+            cpu_usage_pct: number | null;
+            /** Display Name */
+            display_name: string;
+            /** Last Heartbeat At */
+            last_heartbeat_at: string | null;
+            /** Max Concurrency */
+            max_concurrency: number;
+            /** Memory Total Mb */
+            memory_total_mb: number | null;
+            /** Memory Used Mb */
+            memory_used_mb: number | null;
+            /**
+             * Node Id
+             * Format: uuid
+             */
+            node_id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "online" | "draining" | "offline" | "disabled";
+            /** Supported Languages */
+            supported_languages: ("c17" | "cpp20" | "python313" | "java21")[];
+            /** Supports Interactive */
+            supports_interactive: boolean;
+            /** Supports Spj */
+            supports_spj: boolean;
+            /** Version */
+            version: string | null;
+        };
+        /** JudgeQueueDepth */
+        JudgeQueueDepth: {
+            /**
+             * Contest
+             * @default 0
+             */
+            contest: number;
+            /**
+             * Normal
+             * @default 0
+             */
+            normal: number;
+            /**
+             * Realtime
+             * @default 0
+             */
+            realtime: number;
+            /**
+             * Rejudge
+             * @default 0
+             */
+            rejudge: number;
+        };
         /** JudgeResourceBudget */
         JudgeResourceBudget: {
             /** Cpu Millicores */
@@ -6933,6 +7098,64 @@ export interface components {
             output_tokens: number;
             /** Total Tokens */
             total_tokens: number;
+        };
+        /** NodeCapabilities */
+        NodeCapabilities: {
+            /** Cache Hit Pct */
+            cache_hit_pct?: number | null;
+            /** Disk Free Mb */
+            disk_free_mb?: number | null;
+            /**
+             * File Io
+             * @default false
+             */
+            file_io: boolean;
+            /** Manifest Versions */
+            manifest_versions?: (1 | 2)[];
+            /**
+             * Ready
+             * @default false
+             */
+            ready: boolean;
+            /** Tags */
+            tags?: string[];
+            /** Worker Slots */
+            worker_slots?: number | null;
+        };
+        /** NodeHeartbeat */
+        NodeHeartbeat: {
+            /** Active Jobs */
+            active_jobs: number;
+            capabilities: components["schemas"]["NodeCapabilities"];
+            /** Cpu Usage Pct */
+            cpu_usage_pct?: number | null;
+            /**
+             * Draining
+             * @default false
+             */
+            draining: boolean;
+            /** Max Concurrency */
+            max_concurrency: number;
+            /** Memory Total Mb */
+            memory_total_mb?: number | null;
+            /** Memory Used Mb */
+            memory_used_mb?: number | null;
+            /** Supported Languages */
+            supported_languages: ("c17" | "cpp20" | "python313" | "java21")[];
+            /** Supports Interactive */
+            supports_interactive: boolean;
+            /** Supports Spj */
+            supports_spj: boolean;
+            /** Version */
+            version: string;
+        };
+        /** NodeHeartbeatReply */
+        NodeHeartbeatReply: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "online" | "draining" | "offline" | "disabled";
         };
         /** NotificationItem */
         NotificationItem: {
@@ -11145,6 +11368,123 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DisabledContestAccounts"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    judge_nodes_api_v1_admin_judge_nodes_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JudgeClusterView"];
+                };
+            };
+        };
+    };
+    create_judge_node_api_v1_admin_judge_nodes_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateJudgeNode"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JudgeNodeToken"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_judge_node_api_v1_admin_judge_nodes__node_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                node_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change_judge_node_api_v1_admin_judge_nodes__node_id__actions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                node_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JudgeNodeAction"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JudgeNodeToken"] | null;
                 };
             };
             /** @description Validation Error */
@@ -15453,6 +15793,7 @@ export interface operations {
             header: {
                 "X-Worker-ID": string;
                 "X-Fencing-Version": number;
+                "X-Node-Token"?: string | null;
             };
             path: {
                 evaluation_id: string;
@@ -15489,6 +15830,7 @@ export interface operations {
             header: {
                 "X-Worker-ID": string;
                 "X-Fencing-Version": number;
+                "X-Node-Token"?: string | null;
             };
             path: {
                 evaluation_id: string;
@@ -15505,6 +15847,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["JobManifest"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    judge_node_heartbeat_api_v1_internal_judge_nodes__node_id__heartbeat_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                node_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NodeHeartbeat"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeHeartbeatReply"];
                 };
             };
             /** @description Validation Error */

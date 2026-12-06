@@ -91,3 +91,25 @@ Worker 保持原有安全取消、请求超时和重试次数，不再把所有�
 并发续租和阶段上报共享首个取消原因，后到的停机/拒绝不覆盖它。清理失败仍保持原来的失败优先级，不被诊断标签掩盖。日志仅记录操作、Worker/evaluation/attempt标识、stage序号、状态分类，以及续租耗时和剩余租期；不记录token、URL或响应正文。
 
 两个新增值同时用于v1/v2结果枚举。新读取端仍可读取旧结果，但旧的严格读取端会拒绝新值，因此不能先单独升级Worker。部署顺序：排空并停止旧Worker → 升级Backend与Coordinator的同版契约/结果读取能力（以及显示枚举的前端）→ 验证控制端启动 → 启动新版Worker。无需数据库迁移；回滚旧读取端前须确认不会再收到或读取包含新值的结果，不能仅回滚二进制并假定兼容。
+
+## 后台注册节点
+
+迁移到 `0110_judge_nodes_cluster`，部署同版平台与 Coordinator，然后在后台「判题节点」注册节点。记录一次性显示的 Token，合入 Worker 的 0600 配置。启用注册模式时使用以下字段，并保留原有 `coordinator_url`、`platform_url`、`admission`、`socket`、`staging` 与 TLS 设置。
+
+```json
+{
+  "node_id": "11111111-1111-4111-8111-111111111111",
+  "node_token": "REPLACE_WITH_ISSUED_TOKEN",
+  "max_concurrency": 2,
+  "heartbeat_url": "https://control.example:8444/",
+  "node_tags": ["default"]
+}
+```
+
+`node_id` 替换原 `worker_id`，`node_token` 替换 `service_token`。省略 `heartbeat_url` 时使用平台 origin。节点槽位取注册上限与 Worker 上限的较小值，仍受全局 Coordinator 准入和本机 factory 约束。通过平台的受信 TLS origin 上报心跳和读取制品，通过 Coordinator 的受信 TLS origin 领取、续租和上报。Worker 依旧只读取经有效租约与节点身份共同授权的制品。Worker 对校验后的制品使用进程内 64 MiB、256 项 LRU。
+
+注册节点从 Coordinator 领取兼容的持久化队列记录。Outbox 继续投递 RabbitMQ 通知，供以原静态配置运行的 Worker 使用。两种模式共用同一个领取事务，可并存。纯注册部署可以省略 Coordinator 的 `workers` 和 Worker 的 `amqp_url`。
+
+Worker 每 5 秒上报心跳。已启用 Redis 时，平台写入 15 秒 TTL 的节点心跳键。PostgreSQL 保存节点和任务权威状态，Redis 故障时心跳与任务继续工作。注册节点每 10 秒尝试续租，续租期限至少 30 秒。Coordinator 在节点心跳超时且租约到期后作废旧领取，同一评测最多重派两次。原节点恢复时仍要取得本地停止与清理证明，才能释放该节点原占用的槽位。
+
+后台排空立即关闭领取。轮换会吊销正在使用的 Token，应先排空并等待在途数归零。Worker 可以用 `SIGUSR1` 停止领取，用 `SIGUSR2` 恢复本地领取许可。后台设置的排空或禁用继续由管理员解除。启用注册模式的 Worker 收到 `SIGTERM` 后先等待在途评测收尾。后台删除只对离线且无在途评测的节点开放，历史归属保留。更换节点 ID 时使用独立 staging 和对应的 factory。

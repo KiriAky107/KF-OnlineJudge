@@ -4035,6 +4035,28 @@
         "title": "CreateDiscussionComment",
         "type": "object"
       },
+      "CreateJudgeNode": {
+        "properties": {
+          "display_name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Display Name",
+            "type": "string"
+          },
+          "max_concurrency": {
+            "maximum": 64.0,
+            "minimum": 1.0,
+            "title": "Max Concurrency",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "display_name",
+          "max_concurrency"
+        ],
+        "title": "CreateJudgeNode",
+        "type": "object"
+      },
       "CreateLearningSession": {
         "additionalProperties": false,
         "properties": {
@@ -7033,6 +7055,41 @@
         "title": "JudgeCaseMode",
         "type": "string"
       },
+      "JudgeClusterView": {
+        "properties": {
+          "active_jobs": {
+            "title": "Active Jobs",
+            "type": "integer"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/JudgeNodeView"
+            },
+            "title": "Nodes",
+            "type": "array"
+          },
+          "online_nodes": {
+            "title": "Online Nodes",
+            "type": "integer"
+          },
+          "queue_depth": {
+            "$ref": "#/components/schemas/JudgeQueueDepth"
+          },
+          "total_slots": {
+            "title": "Total Slots",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "nodes",
+          "online_nodes",
+          "total_slots",
+          "active_jobs",
+          "queue_depth"
+        ],
+        "title": "JudgeClusterView",
+        "type": "object"
+      },
       "JudgeCounters": {
         "additionalProperties": false,
         "properties": {
@@ -7069,6 +7126,201 @@
         ],
         "title": "JudgeMode",
         "type": "string"
+      },
+      "JudgeNodeAction": {
+        "properties": {
+          "action": {
+            "enum": [
+              "drain",
+              "enable",
+              "disable",
+              "rotate"
+            ],
+            "title": "Action",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "title": "JudgeNodeAction",
+        "type": "object"
+      },
+      "JudgeNodeToken": {
+        "properties": {
+          "node_id": {
+            "format": "uuid",
+            "title": "Node Id",
+            "type": "string"
+          },
+          "node_token": {
+            "title": "Node Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "node_id",
+          "node_token"
+        ],
+        "title": "JudgeNodeToken",
+        "type": "object"
+      },
+      "JudgeNodeView": {
+        "properties": {
+          "active_jobs": {
+            "title": "Active Jobs",
+            "type": "integer"
+          },
+          "capabilities": {
+            "$ref": "#/components/schemas/NodeCapabilities"
+          },
+          "cpu_usage_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cpu Usage Pct"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "last_heartbeat_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Heartbeat At"
+          },
+          "max_concurrency": {
+            "maximum": 64.0,
+            "minimum": 1.0,
+            "title": "Max Concurrency",
+            "type": "integer"
+          },
+          "memory_total_mb": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memory Total Mb"
+          },
+          "memory_used_mb": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memory Used Mb"
+          },
+          "node_id": {
+            "format": "uuid",
+            "title": "Node Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "online",
+              "draining",
+              "offline",
+              "disabled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "supported_languages": {
+            "items": {
+              "enum": [
+                "c17",
+                "cpp20",
+                "python313",
+                "java21"
+              ],
+              "type": "string"
+            },
+            "title": "Supported Languages",
+            "type": "array"
+          },
+          "supports_interactive": {
+            "title": "Supports Interactive",
+            "type": "boolean"
+          },
+          "supports_spj": {
+            "title": "Supports Spj",
+            "type": "boolean"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "node_id",
+          "display_name",
+          "status",
+          "max_concurrency",
+          "active_jobs",
+          "cpu_usage_pct",
+          "memory_used_mb",
+          "memory_total_mb",
+          "supported_languages",
+          "supports_spj",
+          "supports_interactive",
+          "capabilities",
+          "last_heartbeat_at",
+          "version"
+        ],
+        "title": "JudgeNodeView",
+        "type": "object"
+      },
+      "JudgeQueueDepth": {
+        "properties": {
+          "contest": {
+            "default": 0,
+            "title": "Contest",
+            "type": "integer"
+          },
+          "normal": {
+            "default": 0,
+            "title": "Normal",
+            "type": "integer"
+          },
+          "realtime": {
+            "default": 0,
+            "title": "Realtime",
+            "type": "integer"
+          },
+          "rejudge": {
+            "default": 0,
+            "title": "Rejudge",
+            "type": "integer"
+          }
+        },
+        "title": "JudgeQueueDepth",
+        "type": "object"
       },
       "JudgeResourceBudget": {
         "additionalProperties": false,
@@ -7188,7 +7440,6 @@
               "$ref": "#/components/schemas/JudgeWorkerStatus"
             },
             "maxItems": 64,
-            "minItems": 1,
             "title": "Workers",
             "type": "array"
           }
@@ -9256,6 +9507,206 @@
           "total_tokens"
         ],
         "title": "ModelTokenUsage",
+        "type": "object"
+      },
+      "NodeCapabilities": {
+        "additionalProperties": false,
+        "properties": {
+          "cache_hit_pct": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cache Hit Pct"
+          },
+          "disk_free_mb": {
+            "anyOf": [
+              {
+                "maximum": 9007199254740991.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disk Free Mb"
+          },
+          "file_io": {
+            "default": false,
+            "title": "File Io",
+            "type": "boolean"
+          },
+          "manifest_versions": {
+            "items": {
+              "enum": [
+                1,
+                2
+              ],
+              "type": "integer"
+            },
+            "maxItems": 2,
+            "title": "Manifest Versions",
+            "type": "array"
+          },
+          "ready": {
+            "default": false,
+            "title": "Ready",
+            "type": "boolean"
+          },
+          "tags": {
+            "items": {
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$",
+              "type": "string"
+            },
+            "maxItems": 16,
+            "title": "Tags",
+            "type": "array"
+          },
+          "worker_slots": {
+            "anyOf": [
+              {
+                "maximum": 64.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Worker Slots"
+          }
+        },
+        "title": "NodeCapabilities",
+        "type": "object"
+      },
+      "NodeHeartbeat": {
+        "additionalProperties": false,
+        "properties": {
+          "active_jobs": {
+            "maximum": 64.0,
+            "minimum": 0.0,
+            "title": "Active Jobs",
+            "type": "integer"
+          },
+          "capabilities": {
+            "$ref": "#/components/schemas/NodeCapabilities"
+          },
+          "cpu_usage_pct": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cpu Usage Pct"
+          },
+          "draining": {
+            "default": false,
+            "title": "Draining",
+            "type": "boolean"
+          },
+          "max_concurrency": {
+            "maximum": 64.0,
+            "minimum": 1.0,
+            "title": "Max Concurrency",
+            "type": "integer"
+          },
+          "memory_total_mb": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 9007199254740991.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memory Total Mb"
+          },
+          "memory_used_mb": {
+            "anyOf": [
+              {
+                "maximum": 9007199254740991.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memory Used Mb"
+          },
+          "supported_languages": {
+            "items": {
+              "enum": [
+                "c17",
+                "cpp20",
+                "python313",
+                "java21"
+              ],
+              "type": "string"
+            },
+            "maxItems": 4,
+            "minItems": 1,
+            "title": "Supported Languages",
+            "type": "array"
+          },
+          "supports_interactive": {
+            "title": "Supports Interactive",
+            "type": "boolean"
+          },
+          "supports_spj": {
+            "title": "Supports Spj",
+            "type": "boolean"
+          },
+          "version": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "max_concurrency",
+          "active_jobs",
+          "supported_languages",
+          "supports_spj",
+          "supports_interactive",
+          "capabilities",
+          "version"
+        ],
+        "title": "NodeHeartbeat",
+        "type": "object"
+      },
+      "NodeHeartbeatReply": {
+        "properties": {
+          "status": {
+            "enum": [
+              "online",
+              "draining",
+              "offline",
+              "disabled"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "NodeHeartbeatReply",
         "type": "object"
       },
       "NotificationItem": {
@@ -18519,6 +18970,10 @@
       }
     },
     "securitySchemes": {
+      "JudgeNodeToken": {
+        "scheme": "bearer",
+        "type": "http"
+      },
       "WorkerLease": {
         "scheme": "bearer",
         "type": "http"
@@ -19404,6 +19859,163 @@
         "summary": "Disable Temp Accounts",
         "tags": [
           "contest-schedule"
+        ]
+      }
+    },
+    "/api/v1/admin/judge-nodes": {
+      "get": {
+        "operationId": "judge_nodes_api_v1_admin_judge_nodes_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JudgeClusterView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Judge Nodes",
+        "tags": [
+          "admin-judges"
+        ]
+      },
+      "post": {
+        "operationId": "create_judge_node_api_v1_admin_judge_nodes_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateJudgeNode"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JudgeNodeToken"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Judge Node",
+        "tags": [
+          "admin-judges"
+        ]
+      }
+    },
+    "/api/v1/admin/judge-nodes/{node_id}": {
+      "delete": {
+        "operationId": "delete_judge_node_api_v1_admin_judge_nodes__node_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Node Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Judge Node",
+        "tags": [
+          "admin-judges"
+        ]
+      }
+    },
+    "/api/v1/admin/judge-nodes/{node_id}/actions": {
+      "post": {
+        "operationId": "change_judge_node_api_v1_admin_judge_nodes__node_id__actions_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Node Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JudgeNodeAction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/JudgeNodeToken"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Change Judge Node Api V1 Admin Judge Nodes  Node Id  Actions Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change Judge Node",
+        "tags": [
+          "admin-judges"
         ]
       }
     },
@@ -25087,6 +25699,22 @@
               "title": "X-Fencing-Version",
               "type": "integer"
             }
+          },
+          {
+            "in": "header",
+            "name": "X-Node-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Node-Token"
+            }
           }
         ],
         "responses": {
@@ -25166,6 +25794,22 @@
               "title": "X-Fencing-Version",
               "type": "integer"
             }
+          },
+          {
+            "in": "header",
+            "name": "X-Node-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Node-Token"
+            }
           }
         ],
         "responses": {
@@ -25198,6 +25842,64 @@
         "summary": "Manifest",
         "tags": [
           "worker artifacts"
+        ]
+      }
+    },
+    "/api/v1/internal/judge-nodes/{node_id}/heartbeat": {
+      "post": {
+        "operationId": "judge_node_heartbeat_api_v1_internal_judge_nodes__node_id__heartbeat_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Node Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NodeHeartbeat"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NodeHeartbeatReply"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "JudgeNodeToken": []
+          }
+        ],
+        "summary": "Judge Node Heartbeat",
+        "tags": [
+          "judge node heartbeat"
         ]
       }
     },

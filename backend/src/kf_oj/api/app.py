@@ -13,6 +13,7 @@ from kf_oj.api.dependency_errors import install_handlers
 from kf_oj.api.v1.admin_accounts import router as admin_accounts_router
 from kf_oj.api.v1.admin_imports import router as import_router
 from kf_oj.api.v1.admin_judges import router as admin_judge_router
+from kf_oj.api.v1.admin_judges import worker_router as judge_heartbeat_router
 from kf_oj.api.v1.admin_learning import router as admin_learning_router
 from kf_oj.api.v1.admin_mail import router as admin_mail_router
 from kf_oj.api.v1.admin_problems import router as maintenance_router
@@ -353,6 +354,7 @@ def create_app(
     app.include_router(training_management_router, prefix="/api/v1")
     app.include_router(learning_router, prefix="/api/v1")
     app.include_router(admin_judge_router, prefix="/api/v1")
+    app.include_router(judge_heartbeat_router, prefix="/api/v1")
     app.include_router(admin_learning_router, prefix="/api/v1")
     app.include_router(team_router, prefix="/api/v1")
     app.include_router(agent_learning_router, prefix="/api/v1")

@@ -1,0 +1,191 @@
+{
+  "$defs": {
+    "NodeCapabilities": {
+      "additionalProperties": false,
+      "properties": {
+        "cache_hit_pct": {
+          "anyOf": [
+            {
+              "maximum": 100,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cache Hit Pct"
+        },
+        "disk_free_mb": {
+          "anyOf": [
+            {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Disk Free Mb"
+        },
+        "file_io": {
+          "default": false,
+          "title": "File Io",
+          "type": "boolean"
+        },
+        "manifest_versions": {
+          "items": {
+            "enum": [
+              1,
+              2
+            ],
+            "type": "integer"
+          },
+          "maxItems": 2,
+          "title": "Manifest Versions",
+          "type": "array"
+        },
+        "ready": {
+          "default": false,
+          "title": "Ready",
+          "type": "boolean"
+        },
+        "tags": {
+          "items": {
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$",
+            "type": "string"
+          },
+          "maxItems": 16,
+          "title": "Tags",
+          "type": "array"
+        },
+        "worker_slots": {
+          "anyOf": [
+            {
+              "maximum": 64,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Worker Slots"
+        }
+      },
+      "title": "NodeCapabilities",
+      "type": "object"
+    }
+  },
+  "$id": "urn:kf-oj:judge-node-heartbeat:v1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "active_jobs": {
+      "maximum": 64,
+      "minimum": 0,
+      "title": "Active Jobs",
+      "type": "integer"
+    },
+    "capabilities": {
+      "$ref": "#/$defs/NodeCapabilities"
+    },
+    "cpu_usage_pct": {
+      "anyOf": [
+        {
+          "maximum": 100,
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Cpu Usage Pct"
+    },
+    "draining": {
+      "default": false,
+      "title": "Draining",
+      "type": "boolean"
+    },
+    "max_concurrency": {
+      "maximum": 64,
+      "minimum": 1,
+      "title": "Max Concurrency",
+      "type": "integer"
+    },
+    "memory_total_mb": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Memory Total Mb"
+    },
+    "memory_used_mb": {
+      "anyOf": [
+        {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Memory Used Mb"
+    },
+    "supported_languages": {
+      "items": {
+        "enum": [
+          "c17",
+          "cpp20",
+          "python313",
+          "java21"
+        ],
+        "type": "string"
+      },
+      "maxItems": 4,
+      "minItems": 1,
+      "title": "Supported Languages",
+      "type": "array"
+    },
+    "supports_interactive": {
+      "title": "Supports Interactive",
+      "type": "boolean"
+    },
+    "supports_spj": {
+      "title": "Supports Spj",
+      "type": "boolean"
+    },
+    "version": {
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "max_concurrency",
+    "active_jobs",
+    "supported_languages",
+    "supports_spj",
+    "supports_interactive",
+    "capabilities",
+    "version"
+  ],
+  "title": "NodeHeartbeat",
+  "type": "object"
+}

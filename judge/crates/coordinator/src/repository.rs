@@ -235,7 +235,133 @@ impl Repository {
         // A fixed node-capacity lock is separate from platform publication/digest locks.
         t.execute("SELECT pg_advisory_xact_lock(1262907471,0)", &[])
             .await?;
-        let e=match t.query_opt("SELECT *,not_before<=clock_timestamp() due FROM evaluations WHERE id=$1 FOR UPDATE",&[&eid.as_uuid()]).await?{Some(e)=>e,None=>return Ok(None)};
+        let e = match t.query_opt(
+            "SELECT *,not_before<=clock_timestamp() due FROM evaluations WHERE id=$1 FOR UPDATE",
+            &[&eid.as_uuid()],
+        ).await? {
+            Some(evaluation) => evaluation,
+            None => return Ok(None),
+        };
+        let grant = self.claim_locked(&t, &e, worker, None).await?;
+        t.commit().await?;
+        if let Some(grant) = &grant {
+            log_attempt_transition(grant.binding(), "claim", "claimed", 0, None, None);
+        }
+        Ok(grant)
+    }
+
+    pub async fn authenticate_node(&self, node_id: Identifier, digest: &str) -> Result<bool> {
+        let session = self.database.session().await?;
+        let node = session.client.query_opt(
+            "SELECT COALESCE(status='online' AND last_heartbeat_at >
+                 clock_timestamp()-interval '15 seconds' AND capabilities->'ready' = 'true'::jsonb,false)
+             FROM judge_nodes WHERE node_id=$1 AND token_hash=$2 AND deleted_at IS NULL",
+            &[&node_id.as_uuid(), &digest],
+        ).await?;
+        Ok(node.ok_or(Error::Rejected)?.get(0))
+    }
+
+    pub async fn claim_next(
+        &self,
+        node_id: Identifier,
+        digest: &str,
+        policy: &NodeAdmission,
+    ) -> Result<Option<LeaseGrant>> {
+        policy.validate().map_err(invalid)?;
+        let mut session = self.database.session().await?;
+        let t = session.client.transaction().await?;
+        t.execute("SELECT pg_advisory_xact_lock(1262907471,0)", &[])
+            .await?;
+        let node = t
+            .query_opt(
+                "SELECT *, last_heartbeat_at > clock_timestamp() - interval '15 seconds' AS fresh
+             FROM judge_nodes WHERE node_id=$1 AND token_hash=$2 AND deleted_at IS NULL FOR UPDATE",
+                &[&node_id.as_uuid(), &digest],
+            )
+            .await?
+            .ok_or(Error::Rejected)?;
+        if !node_accepts_claim(
+            &node.get::<_, String>("status"),
+            node.get::<_, Option<bool>>("fresh"),
+        ) {
+            return Ok(None);
+        }
+        let capabilities: Value = node.get("capabilities");
+        if capabilities["ready"].as_bool() != Some(true) {
+            return Ok(None);
+        }
+        let slots = node.get::<_, i32>("max_concurrency") as u32;
+        let worker_slots = capabilities["worker_slots"]
+            .as_u64()
+            .unwrap_or(1)
+            .clamp(1, 64) as u32;
+        let capacity = WorkerCapacity {
+            slots: slots.min(worker_slots),
+            task_cpu_millicores: 1000,
+            resource_budget: None,
+        };
+        let languages: Value = node.get("supported_languages");
+        let spj: bool = node.get("supports_spj");
+        let interactive: bool = node.get("supports_interactive");
+        let file_io = capabilities["file_io"].as_bool().unwrap_or(false);
+        let protocols = capabilities["manifest_versions"].clone();
+        let max_attempts = (self.admission.max_retries() + 1).min(3) as i32;
+        let evaluations = t
+            .query(
+                "SELECT e.*, true AS due
+             FROM evaluations e
+             JOIN problem_versions v ON v.id=e.problem_version_id
+             LEFT JOIN submissions s ON s.id=e.submission_id
+             LEFT JOIN self_tests st ON st.id=e.self_test_id
+             WHERE e.state='queued' AND e.not_before<=clock_timestamp()
+               AND e.cancel_requested_at IS NULL AND e.attempts_count<LEAST(e.max_attempts,$1)
+               AND $2::jsonb ? COALESCE(s.language,st.language)
+               AND (e.self_test_id IS NOT NULL OR v.judge_mode='standard'
+                    OR (v.judge_mode='spj' AND $3) OR (v.judge_mode='interactive' AND $4))
+               AND (v.io_mode='stdio' OR $5)
+               AND $6::jsonb @> to_jsonb(v.judging_schema_version::integer)
+             ORDER BY e.not_before,e.id LIMIT 16 FOR UPDATE OF e SKIP LOCKED",
+                &[
+                    &max_attempts,
+                    &languages,
+                    &spj,
+                    &interactive,
+                    &file_io,
+                    &protocols,
+                ],
+            )
+            .await?;
+        for evaluation in &evaluations {
+            let candidate = match self.manifest(&t, evaluation).await {
+                Ok(manifest) => manifest,
+                Err(Error::Invalid) => continue,
+                Err(error) => return Err(error),
+            };
+            let number = evaluation.get::<_, i32>("attempts_count") as u32 + 1;
+            if policy.admit(&candidate, number).is_err() {
+                continue;
+            }
+            let grant = self
+                .claim_locked(&t, evaluation, node_id, Some((&capacity, candidate)))
+                .await?;
+            t.commit().await?;
+            if let Some(grant) = &grant {
+                log_attempt_transition(grant.binding(), "claim", "claimed", 0, None, None);
+            }
+            return Ok(grant);
+        }
+        Ok(None)
+    }
+
+    async fn claim_locked(
+        &self,
+        t: &Transaction<'_>,
+        e: &Row,
+        worker: Identifier,
+        managed: Option<(&WorkerCapacity, JobManifest)>,
+    ) -> Result<Option<LeaseGrant>> {
+        let eid = identifier(e.get("id"));
+        let node_id = managed.as_ref().map(|_| worker.as_uuid());
         let max = (e.get::<_, i32>("max_attempts") as u32).min(self.admission.max_retries() + 1);
         if e.get::<_, String>("state") != "queued"
             || !e.get::<_, bool>("due")
@@ -249,10 +375,15 @@ impl Repository {
         if active >= i64::from(self.admission.max_concurrent_jobs()) {
             return Err(Error::Busy);
         }
-        let m = self.manifest(&t, &e).await?;
+        let (capacity, m) = match managed {
+            Some((capacity, manifest)) => (capacity, manifest),
+            None => (
+                self.worker_capacities.get(&worker).ok_or(Error::Rejected)?,
+                self.manifest(t, e).await?,
+            ),
+        };
         let number = e.get::<_, i32>("attempts_count") + 1;
         self.admission.admit(&m, number as u32).map_err(invalid)?;
-        let capacity = self.worker_capacities.get(&worker).ok_or(Error::Rejected)?;
         // Expiry/revocation is not a cleanup proof. Keep the reservation until
         // an accepted report proves cleanup, including while cancelling.
         let rows = t.query(
@@ -291,7 +422,12 @@ impl Repository {
             .ok_or(Error::Invalid)?;
         let digest = hash(&m.canonical_bytes().map_err(invalid)?);
         let epoch = self.measurement_epochs.get(&worker).map(|e| e.as_str());
-        let row=t.query_one("INSERT INTO judge_attempts(id,evaluation_id,worker_id,number,fencing_version,lease_token_hash,expires_at,manifest,manifest_digest,measurement_epoch) VALUES($1,$2,$3,$4,$5,$6,clock_timestamp()+$7::bigint*interval '1 second',$8,$9,$10) RETURNING floor(extract(epoch from expires_at)*1000)::bigint",&[&attempt,&eid.as_uuid(),&worker.as_uuid(),&number,&fence,&hash(token.as_bytes()),&i64::from(self.lease_seconds),&as_value(&m)?,&digest,&epoch]).await?;
+        let lease_seconds = if node_id.is_some() {
+            self.lease_seconds.max(30)
+        } else {
+            self.lease_seconds
+        };
+        let row=t.query_one("INSERT INTO judge_attempts(id,evaluation_id,worker_id,number,fencing_version,lease_token_hash,expires_at,manifest,manifest_digest,measurement_epoch,node_id) VALUES($1,$2,$3,$4,$5,$6,clock_timestamp()+$7::bigint*interval '1 second',$8,$9,$10,$11) RETURNING floor(extract(epoch from expires_at)*1000)::bigint",&[&attempt,&eid.as_uuid(),&worker.as_uuid(),&number,&fence,&hash(token.as_bytes()),&i64::from(lease_seconds),&as_value(&m)?,&digest,&epoch,&node_id]).await?;
         t.execute("UPDATE evaluations SET state='claimed',current_attempt_id=$2,attempts_count=$3,fencing_version=$4,updated_at=clock_timestamp() WHERE id=$1",&[&eid.as_uuid(),&attempt,&number,&fence]).await?;
         let binding = LeaseBinding {
             evaluation_id: eid,
@@ -307,8 +443,6 @@ impl Repository {
             row.get::<_, i64>(0) as u64,
             digest.try_into().map_err(invalid)?,
         );
-        t.commit().await?;
-        log_attempt_transition(&binding, "claim", "claimed", 0, None, None);
         Ok(Some(grant))
     }
     async fn bound(
@@ -318,7 +452,7 @@ impl Repository {
         token: Option<&str>,
     ) -> Result<Row> {
         b.validate().map_err(invalid)?;
-        let row=t.query_opt("SELECT e.*,a.worker_id,a.fencing_version attempt_fence,a.expires_at>clock_timestamp() live,a.revoked_at,a.lease_token_hash,a.manifest,a.manifest_digest,a.sequence,a.stage,a.case_index,a.report_digest,a.cleanup_complete FROM evaluations e JOIN judge_attempts a ON a.id=e.current_attempt_id AND a.evaluation_id=e.id WHERE e.id=$1 AND a.id=$2 FOR UPDATE OF e,a",&[&b.evaluation_id.as_uuid(),&b.attempt_id.as_uuid()]).await?.ok_or(Error::Rejected)?;
+        let row=t.query_opt("SELECT e.*,a.node_id,a.worker_id,a.fencing_version attempt_fence,a.expires_at>clock_timestamp() live,a.revoked_at,a.lease_token_hash,a.manifest,a.manifest_digest,a.sequence,a.stage,a.case_index,a.report_digest,a.cleanup_complete FROM evaluations e JOIN judge_attempts a ON a.id=e.current_attempt_id AND a.evaluation_id=e.id WHERE e.id=$1 AND a.id=$2 FOR UPDATE OF e,a",&[&b.evaluation_id.as_uuid(),&b.attempt_id.as_uuid()]).await?.ok_or(Error::Rejected)?;
         if row.get::<_, Uuid>("worker_id") != b.worker_id.as_uuid()
             || row.get::<_, i64>("fencing_version") as u64 != b.fencing_version
             || row.get::<_, i64>("attempt_fence") as u64 != b.fencing_version
@@ -351,7 +485,12 @@ impl Repository {
         let t = s.client.transaction().await?;
         let e = self.bound(&t, b, Some(token)).await?;
         Self::live(&e)?;
-        let row=t.query_one("UPDATE judge_attempts SET expires_at=clock_timestamp()+$2::bigint*interval '1 second' WHERE id=$1 RETURNING floor(extract(epoch from expires_at)*1000)::bigint",&[&b.attempt_id.as_uuid(),&i64::from(self.lease_seconds)]).await?;
+        let lease_seconds = if e.get::<_, Option<Uuid>>("node_id").is_some() {
+            self.lease_seconds.max(30)
+        } else {
+            self.lease_seconds
+        };
+        let row=t.query_one("UPDATE judge_attempts SET expires_at=clock_timestamp()+$2::bigint*interval '1 second' WHERE id=$1 RETURNING floor(extract(epoch from expires_at)*1000)::bigint",&[&b.attempt_id.as_uuid(),&i64::from(lease_seconds)]).await?;
         let time = row.get::<_, i64>(0) as u64;
         t.commit().await?;
         Ok(time)
@@ -435,8 +574,13 @@ impl Repository {
         let cancelled = e
             .get::<_, Option<std::time::SystemTime>>("cancel_requested_at")
             .is_some();
-        let retries =
-            (e.get::<_, i32>("max_attempts") as u32).min(self.admission.max_retries() + 1);
+        let retries = (e.get::<_, i32>("max_attempts") as u32)
+            .min(self.admission.max_retries() + 1)
+            .min(if e.get::<_, Option<Uuid>>("node_id").is_some() {
+                3
+            } else {
+                u32::MAX
+            });
         let retry = !cancelled
             && clean
             && verdict == "system_error"
@@ -606,6 +750,30 @@ impl Repository {
         let b = r.binding();
         let mut s = self.database.session().await?;
         let t = s.client.transaction().await?;
+        if let Some(interrupted) = t
+            .query_opt(
+                "SELECT manifest,fencing_version,worker_id FROM judge_attempts
+             WHERE id=$1 AND evaluation_id=$2 AND interrupted_at IS NOT NULL FOR UPDATE",
+                &[&b.attempt_id.as_uuid(), &b.evaluation_id.as_uuid()],
+            )
+            .await?
+        {
+            if interrupted.get::<_, Uuid>("worker_id") != b.worker_id.as_uuid()
+                || interrupted.get::<_, i64>("fencing_version") as u64 != b.fencing_version
+                || !r.cleanup_complete()
+            {
+                return Err(Error::Rejected);
+            }
+            let manifest: JobManifest = as_wire(interrupted.get("manifest"))?;
+            r.validate_for_manifest(&manifest).map_err(invalid)?;
+            t.execute(
+                "UPDATE judge_attempts SET cleanup_complete=true WHERE id=$1",
+                &[&b.attempt_id.as_uuid()],
+            )
+            .await?;
+            t.commit().await?;
+            return Ok(());
+        }
         let e = self.bound(&t, b, None).await?;
         let m: JobManifest = as_wire(e.get("manifest"))?;
         r.validate_for_manifest(&m).map_err(invalid)?;
@@ -644,7 +812,10 @@ impl Repository {
     }
     pub async fn pending_stops(&self, worker: Identifier) -> Result<Value> {
         let s = self.database.session().await?;
-        let rows=s.client.query("SELECT e.id,a.id attempt_id,a.fencing_version,jsonb_array_length(a.manifest->'cases') case_count,(a.manifest->>'schema_version')::int schema_version FROM evaluations e JOIN judge_attempts a ON a.id=e.current_attempt_id WHERE e.state='cancelling' AND a.worker_id=$1 ORDER BY e.updated_at,e.id LIMIT 16",&[&worker.as_uuid()]).await?;
+        let rows=s.client.query("SELECT e.id,a.id attempt_id,a.fencing_version,jsonb_array_length(a.manifest->'cases') case_count,(a.manifest->>'schema_version')::int schema_version FROM judge_attempts a JOIN evaluations e ON e.id=a.evaluation_id
+            WHERE a.worker_id=$1 AND ((e.current_attempt_id=a.id AND e.state='cancelling')
+              OR (a.interrupted_at IS NOT NULL AND a.cleanup_complete IS DISTINCT FROM true))
+            ORDER BY e.updated_at,e.id LIMIT 16",&[&worker.as_uuid()]).await?;
         let entries = rows.iter().map(|r| {
             let mut entry=json!({"binding":LeaseBinding{evaluation_id:identifier(r.get("id")),attempt_id:identifier(r.get("attempt_id")),worker_id:worker,fencing_version:r.get::<_,i64>("fencing_version")as u64},"case_count":r.get::<_,i32>("case_count")});
             match r.get::<_,i32>("schema_version") {
@@ -660,6 +831,8 @@ impl Repository {
     pub async fn recover(&self) -> Result<u64> {
         let mut s = self.database.session().await?;
         let t = s.client.transaction().await?;
+        self.expire_nodes(&t).await?;
+        let interrupted = self.recover_nodes(&t).await?;
         let rows=t.query("SELECT e.id,e.current_attempt_id FROM evaluations e JOIN judge_attempts a ON a.id=e.current_attempt_id WHERE e.state IN ('claimed','compiling','running') AND (a.expires_at<=clock_timestamp() OR a.revoked_at IS NOT NULL) ORDER BY a.expires_at,e.id FOR UPDATE OF e SKIP LOCKED LIMIT 16",&[]).await?;
         for r in &rows {
             t.execute("UPDATE evaluations SET state='cancelling',failure_code='lease_lost',updated_at=clock_timestamp() WHERE id=$1",&[&r.get::<_,Uuid>("id")]).await?;
@@ -671,8 +844,76 @@ impl Repository {
         for r in &queued {
             t.execute("UPDATE outbox SET delivered_at=NULL,next_attempt_at=clock_timestamp() WHERE evaluation_id=$1",&[&r.get::<_,Uuid>("id")]).await?;
         }
-        let count = (rows.len() + queued.len()) as u64;
+        let count = interrupted + (rows.len() + queued.len()) as u64;
         t.commit().await?;
         Ok(count)
     }
+    async fn expire_nodes(&self, t: &Transaction<'_>) -> Result<()> {
+        t.execute(
+            "UPDATE judge_nodes SET status='offline',active_jobs=0,updated_at=clock_timestamp()
+             WHERE status IN ('online','draining')
+               AND last_heartbeat_at <= clock_timestamp()-interval '15 seconds'",
+            &[],
+        )
+        .await?;
+        Ok(())
+    }
+
+    async fn recover_nodes(&self, t: &Transaction<'_>) -> Result<u64> {
+        let rows = t.query(
+            "SELECT e.id,e.current_attempt_id,e.attempts_count,e.max_attempts,e.cancel_requested_at
+             FROM evaluations e JOIN judge_attempts a ON a.id=e.current_attempt_id
+             JOIN judge_nodes n ON n.node_id=a.node_id
+             WHERE e.state IN ('claimed','compiling','running','cancelling')
+               AND a.expires_at<=clock_timestamp() AND (n.last_heartbeat_at IS NULL OR
+                 n.last_heartbeat_at<=clock_timestamp()-interval '15 seconds')
+             ORDER BY a.expires_at,e.id LIMIT 16 FOR UPDATE OF e SKIP LOCKED",
+            &[],
+        ).await?;
+        let limit = (self.admission.max_retries() + 1).min(3) as i32;
+        for row in &rows {
+            let id: Uuid = row.get("id");
+            let attempt: Uuid = row.get("current_attempt_id");
+            let cancelled = row
+                .get::<_, Option<std::time::SystemTime>>("cancel_requested_at")
+                .is_some();
+            let retry = !cancelled
+                && row.get::<_, i32>("attempts_count") < limit.min(row.get("max_attempts"));
+            let (state, verdict, failure) = if cancelled {
+                ("cancelled", Some("cancelled"), None)
+            } else if retry {
+                ("queued", None, None)
+            } else {
+                ("failed", Some("system_error"), Some("lease_lost"))
+            };
+            t.execute(
+                "UPDATE judge_attempts SET revoked_at=COALESCE(revoked_at,clock_timestamp()),
+                 interrupted_at=clock_timestamp() WHERE id=$1",
+                &[&attempt],
+            )
+            .await?;
+            // Clearing the current attempt fences every old write and artifact read.
+            // The old node's local reservation remains until it proves cleanup.
+            t.execute(
+                "UPDATE evaluations SET state=$2,verdict=$3,failure_code=$4,
+                 current_attempt_id=NULL,final_report=NULL,final_report_digest=NULL,
+                 not_before=clock_timestamp(),updated_at=clock_timestamp() WHERE id=$1",
+                &[&id, &state, &verdict, &failure],
+            )
+            .await?;
+            if retry {
+                t.execute(
+                    "UPDATE outbox SET delivered_at=NULL,next_attempt_at=clock_timestamp()
+                     WHERE evaluation_id=$1",
+                    &[&id],
+                )
+                .await?;
+            }
+        }
+        Ok(rows.len() as u64)
+    }
+}
+
+fn node_accepts_claim(status: &str, fresh: Option<bool>) -> bool {
+    status == "online" && fresh == Some(true)
 }

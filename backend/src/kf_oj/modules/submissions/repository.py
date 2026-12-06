@@ -1,14 +1,23 @@
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 
 from kf_oj.contracts.judging import LeaseBinding
-from kf_oj.modules.submissions.models import Evaluation, JudgeAttempt, SelfTest, Submission
+from kf_oj.modules.submissions.models import (
+    Evaluation,
+    JudgeAttempt,
+    JudgeNode,
+    SelfTest,
+    Submission,
+)
 
 
-async def leased_submission(session, binding: LeaseBinding, token_hash: str):
+async def leased_submission(
+    session, binding: LeaseBinding, token_hash: str, node_hash: str | None = None
+):
     return (
         await session.execute(
             select(Evaluation, JudgeAttempt, Submission, SelfTest)
             .join(JudgeAttempt, JudgeAttempt.id == Evaluation.current_attempt_id)
+            .outerjoin(JudgeNode, JudgeNode.node_id == JudgeAttempt.node_id)
             .outerjoin(Submission, Submission.id == Evaluation.submission_id)
             .outerjoin(SelfTest, SelfTest.id == Evaluation.self_test_id)
             .where(
@@ -23,6 +32,13 @@ async def leased_submission(session, binding: LeaseBinding, token_hash: str):
                 JudgeAttempt.lease_token_hash == token_hash,
                 JudgeAttempt.expires_at > func.clock_timestamp(),
                 JudgeAttempt.revoked_at.is_(None),
+                or_(
+                    JudgeAttempt.node_id.is_(None),
+                    and_(
+                        JudgeNode.deleted_at.is_(None),
+                        JudgeNode.token_hash == node_hash,
+                    ),
+                ),
             )
         )
     ).one_or_none()

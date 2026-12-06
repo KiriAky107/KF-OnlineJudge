@@ -58,6 +58,6 @@ class JudgeStatus(WireModel):
     max_concurrent_jobs: Slots
     lease_seconds: Annotated[int, Field(strict=True, ge=5, le=300)]
     counters: JudgeCounters
-    workers: Annotated[tuple[JudgeWorkerStatus, ...], Field(min_length=1, max_length=64)]
+    workers: Annotated[tuple[JudgeWorkerStatus, ...], Field(max_length=64)]
     recent_retries: Annotated[tuple[JudgeRetry, ...], Field(max_length=20)]
     retries_truncated: StrictBool

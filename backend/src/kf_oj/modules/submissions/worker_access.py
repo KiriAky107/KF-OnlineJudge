@@ -19,6 +19,7 @@ from kf_oj.infra.artifacts.store import ArtifactError
 from kf_oj.modules.contests.public import contest_uses_oi_scoring
 from kf_oj.modules.problems.public import ProblemPort, ProblemUnavailable
 from kf_oj.modules.submissions import repository
+from kf_oj.modules.submissions.cluster import token_digest
 from kf_oj.modules.submissions.public import WorkerAccessDenied, WorkerReadBusy
 from kf_oj.modules.submissions.self_tests import self_test_manifest
 
@@ -43,8 +44,12 @@ class WorkerAccess:
             raise WorkerAccessDenied("worker grant rejected")
         return hashlib.sha256(token.encode("ascii")).hexdigest()
 
-    async def _manifest(self, session, binding: LeaseBinding, token: str) -> Manifest:
-        row = await repository.leased_submission(session, binding, self._token_hash(token))
+    async def _manifest(
+        self, session, binding: LeaseBinding, token: str, node_hash=None
+    ) -> Manifest:
+        row = await repository.leased_submission(
+            session, binding, self._token_hash(token), node_hash
+        )
         if row is None:
             raise WorkerAccessDenied("worker grant rejected")
         evaluation, attempt, submission, self_test = row
@@ -106,21 +111,29 @@ class WorkerAccess:
         except (ValueError, ProblemUnavailable):
             raise WorkerAccessDenied("worker snapshot rejected") from None
 
-    async def manifest(self, binding: LeaseBinding, token: str) -> bytes:
+    async def manifest(
+        self, binding: LeaseBinding, token: str, node_token: str | None = None
+    ) -> bytes:
         async with self._read_slot(), self.sessions() as session:
-            manifest = await self._manifest(session, binding, token)
+            node_hash = token_digest(node_token)
+            manifest = await self._manifest(session, binding, token, node_hash)
             payload = manifest_bytes(manifest)
             # READ COMMITTED: recheck after all preparation and just before releasing bytes.
             if (
-                await repository.leased_submission(session, binding, self._token_hash(token))
+                await repository.leased_submission(
+                    session, binding, self._token_hash(token), node_hash
+                )
                 is None
             ):
                 raise WorkerAccessDenied("worker grant rejected")
             return payload
 
-    async def artifact(self, binding: LeaseBinding, token: str, digest: str) -> bytes:
+    async def artifact(
+        self, binding: LeaseBinding, token: str, digest: str, node_token: str | None = None
+    ) -> bytes:
         async with self._read_slot(), self.sessions() as session:
-            manifest = await self._manifest(session, binding, token)
+            node_hash = token_digest(node_token)
+            manifest = await self._manifest(session, binding, token, node_hash)
             references = (manifest.source,) + tuple(
                 reference for case in manifest.cases for reference in (case.input, case.expected)
             )
@@ -134,7 +147,9 @@ class WorkerAccess:
             except ArtifactError:
                 raise WorkerAccessDenied("artifact unavailable") from None
             if (
-                await repository.leased_submission(session, binding, self._token_hash(token))
+                await repository.leased_submission(
+                    session, binding, self._token_hash(token), node_hash
+                )
                 is None
             ):
                 raise WorkerAccessDenied("worker grant rejected")

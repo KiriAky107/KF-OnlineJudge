@@ -254,7 +254,6 @@
         "$ref": "#/$defs/JudgeWorkerStatus"
       },
       "maxItems": 64,
-      "minItems": 1,
       "title": "Workers",
       "type": "array"
     }

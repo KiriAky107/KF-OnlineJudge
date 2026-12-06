@@ -10,7 +10,7 @@ from math import ceil
 from random import randint
 from time import monotonic
 from typing import Literal
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ValidationError
 from redis.asyncio import Redis
@@ -99,6 +99,10 @@ class RedisServices:
         finally:
             if probing:
                 self._probing = False
+
+    async def judge_heartbeat(self, node_id: UUID, telemetry: str, *, ttl: int) -> None:
+        key = f"{self._prefix}judge:heartbeat:{node_id}"
+        await self._run(lambda client: client.set(key, telemetry, ex=ttl))
 
     async def health(self) -> RedisStatus:
         await self._run(lambda client: client.ping())

@@ -228,14 +228,31 @@ async fn main() -> ExitCode {
             };
             let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
             let watch = stop.clone();
+            let drain = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let drain_watch = drain.clone();
             tokio::spawn(async move {
                 let mut term =
                     tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
                         .expect("signal registration");
-                tokio::select! {_ = term.recv()=>{},_ = tokio::signal::ctrl_c()=>{}}
-                watch.store(true, std::sync::atomic::Ordering::Release);
+                use std::sync::atomic::Ordering;
+                use tokio::signal::unix::{SignalKind, signal};
+                let mut pause = signal(SignalKind::user_defined1()).expect("signal registration");
+                let mut resume = signal(SignalKind::user_defined2()).expect("signal registration");
+                let interrupt = tokio::signal::ctrl_c();
+                tokio::pin!(interrupt);
+                loop {
+                    tokio::select! {
+                        _ = term.recv() => break,
+                        _ = &mut interrupt => break,
+                        _ = pause.recv() => drain_watch.store(true, Ordering::Release),
+                        _ = resume.recv() => drain_watch.store(false, Ordering::Release),
+                    }
+                }
+                watch.store(true, Ordering::Release);
             });
-            match tokio::task::spawn_blocking(move || kf_worker::consumer::run(c, stop)).await {
+            match tokio::task::spawn_blocking(move || kf_worker::consumer::run(c, stop, drain))
+                .await
+            {
                 Ok(Ok(())) => ExitCode::SUCCESS,
                 _ => {
                     eprintln!("worker unavailable");

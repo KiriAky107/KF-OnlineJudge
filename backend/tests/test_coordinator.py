@@ -201,6 +201,8 @@ def notice(eid):
 
 def worker_headers(worker, grant=None):
     headers = {"Authorization": "Bearer " + worker["token"]}
+    if "node_id" in worker:
+        headers["X-Judge-Node-ID"] = worker["node_id"]
     if grant:
         headers["X-Lease-Token"] = grant["lease_token"]
     return headers
@@ -966,6 +968,145 @@ def test_actual_user_cancel_all_stages_and_bounded_infrastructure_retry(
                     created.evaluation_id,
                 )
                 == 3
+            )
+
+    asyncio.run(run())
+
+
+def test_managed_node_timeout_reassigns_once_and_drain_preserves_current_lease(
+    postgres_url, tmp_path, monkeypatch
+):
+    from kf_oj.contracts.judge_nodes import CreateJudgeNode, NodeHeartbeat
+    from kf_oj.modules.submissions.cluster import change_node, create_node
+
+    async def run():
+        async with fixture(postgres_url, tmp_path, monkeypatch) as (
+            client,
+            connection,
+            _,
+            _,
+            create,
+        ):
+            app = client.fixture_app
+            heartbeat = NodeHeartbeat.model_validate_json(
+                (ROOT / "tests/fixtures/contracts/judge-node-heartbeat.valid.json").read_bytes()
+            )
+            async with app.state.sessions() as session:
+                first = await create_node(
+                    session, CreateJudgeNode(display_name="First node", max_concurrency=1)
+                )
+                second = await create_node(
+                    session, CreateJudgeNode(display_name="Second node", max_concurrency=1)
+                )
+
+            def worker(node):
+                return {"token": node.node_token, "node_id": str(node.node_id)}
+
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url="http://testserver"
+            ) as api:
+                endpoint = f"/api/v1/internal/judge-nodes/{first.node_id}/heartbeat"
+                assert (
+                    await api.post(endpoint, json=heartbeat.model_dump(mode="json"))
+                ).status_code == 401
+                for node in (first, second):
+                    response = await api.post(
+                        f"/api/v1/internal/judge-nodes/{node.node_id}/heartbeat",
+                        headers=worker_headers(worker(node)),
+                        json=heartbeat.model_dump(mode="json"),
+                    )
+                    assert response.json() == {"status": "online"}
+
+            created = await create()
+            first_worker = worker(first)
+            second_worker = worker(second)
+
+            node_policy = json.loads(client.coordinator_config.read_text())["admission"]
+
+            async def claim_next(owner):
+                return await client.post(
+                    "/internal/claim-next", headers=worker_headers(owner), json=node_policy
+                )
+
+            response = await claim_next(first_worker)
+            assert response.status_code == 200, response.text
+            old = response.json()
+            old_manifest = await manifest(connection, old)
+            await connection.execute(
+                "UPDATE judge_nodes SET last_heartbeat_at=now()-interval '16 seconds' "
+                "WHERE node_id=$1",
+                first.node_id,
+            )
+            await connection.execute(
+                "UPDATE judge_attempts SET expires_at=now()-interval '1 second' WHERE id=$1",
+                UUID(old["binding"]["attempt_id"]),
+            )
+
+            for _ in range(100):
+                response = await claim_next(second_worker)
+                if response.status_code == 200:
+                    break
+                assert response.status_code == 204, response.text
+                await asyncio.sleep(0.05)
+            assert response.status_code == 200, response.text
+            new = response.json()
+            assert new["attempt_number"] == 2
+            assert new["binding"]["evaluation_id"] == str(created.evaluation_id)
+            assert new["binding"]["fencing_version"] > old["binding"]["fencing_version"]
+            assert (
+                await connection.fetchval(
+                    "SELECT status FROM judge_nodes WHERE node_id=$1", first.node_id
+                )
+                == "offline"
+            )
+            assert await connection.fetchval(
+                "SELECT interrupted_at IS NOT NULL FROM judge_attempts WHERE id=$1",
+                UUID(old["binding"]["attempt_id"]),
+            )
+            stale = await client.post(
+                "/internal/report",
+                headers=worker_headers(first_worker, old),
+                json=synthetic_report(old, old_manifest),
+            )
+            assert stale.status_code == 409
+
+            another = await create()
+            async with app.state.sessions() as session:
+                await change_node(session, second.node_id, "drain")
+            assert (await claim_next(second_worker)).status_code == 204
+            assert (
+                await client.post(
+                    "/internal/renew",
+                    headers=worker_headers(second_worker, new),
+                    json=new["binding"],
+                )
+            ).status_code == 200
+
+            await stages(client, second_worker, new)
+            report = synthetic_report(new, await manifest(connection, new))
+            replies = await asyncio.gather(
+                *(
+                    client.post(
+                        "/internal/report", json=report, headers=worker_headers(second_worker, new)
+                    )
+                    for _ in range(2)
+                )
+            )
+            assert [reply.status_code for reply in replies] == [204, 204]
+            outcome = await connection.fetchrow(
+                "SELECT state,verdict,attempts_count FROM evaluations WHERE id=$1",
+                created.evaluation_id,
+            )
+            assert tuple(outcome) == ("finished", "accepted", 2)
+            assert await connection.fetchval(
+                "SELECT count(*) FROM case_results WHERE evaluation_id=$1", created.evaluation_id
+            ) == len(report["cases"])
+            assert (await claim_next(second_worker)).status_code == 204
+            assert (
+                await connection.fetchval(
+                    "SELECT state FROM evaluations WHERE id=$1", another.evaluation_id
+                )
+                == "queued"
             )
 
     asyncio.run(run())

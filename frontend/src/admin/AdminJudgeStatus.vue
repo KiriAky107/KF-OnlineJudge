@@ -1,245 +1,639 @@
 <script setup lang="ts">
-import { useFeedback } from '../i18n/feedback'
-import { locale, t } from '../i18n'
-import { computed, ref, watch } from 'vue'
+import {
+  ElDropdown,
+  ElDropdownItem,
+  ElDropdownMenu,
+  ElInputNumber,
+  ElRadioButton,
+  ElRadioGroup,
+} from 'element-plus'
+import 'element-plus/es/components/dropdown/style/css'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { api } from '../api/client'
 import type { components } from '../api/generated/schema'
-import { errorText, unwrap } from '../api/transport'
+import { assertResponse, csrfHeaders, errorText, unwrap } from '../api/transport'
 import PageHeading from '../components/PageHeading.vue'
 import UiIcon from '../components/UiIcon.vue'
 import { useSession } from '../composables/useSession'
+import { t } from '../i18n'
+import { useFeedback } from '../i18n/feedback'
 import { displayTime } from '../lib/presentation'
-import { judgingFailure } from '../lib/judgingFailures'
-import { hasMaintenance } from './intents'
+import { canOpenSection } from './roles'
 
-type Status = components['schemas']['JudgeStatus']
+type Cluster = components['schemas']['JudgeClusterView']
+type JudgeNode = components['schemas']['JudgeNodeView']
+type Token = components['schemas']['JudgeNodeToken']
+type Action = components['schemas']['JudgeNodeAction']['action'] | 'delete'
+
 const { user } = useSession()
-const status = ref<Status>()
-const reload = ref(0)
+const cluster = ref<Cluster>()
 const loading = ref(false)
 const error = useFeedback()
-watch(
-  [() => user.value?.id, () => hasMaintenance(user.value), reload],
-  async ([, authorized], _previous, cleanup) => {
-    const request = new AbortController()
-    cleanup(() => request.abort())
-    status.value = undefined
-    error.value = ''
-    loading.value = authorized
-    if (!authorized) return
-    try {
-      const data = unwrap(await api.GET('/api/v1/admin/judge-status', { signal: request.signal }))
-      if (!request.signal.aborted) status.value = data
-    } catch (cause) {
-      if (!request.signal.aborted) error.value = () => errorText(cause)
-    } finally {
-      if (!request.signal.aborted) loading.value = false
+const dialogError = useFeedback()
+const registration = ref(false)
+const issued = ref<Token>()
+const slots = ref(4)
+const name = ref('')
+const saving = ref(false)
+const copied = ref(false)
+const launchMode = ref<'systemd' | 'docker'>('systemd')
+const confirmation = ref<{ node: JudgeNode; action: Action }>()
+const busyNode = ref<string>()
+const endpoint = '/api/v1/admin/judge-nodes'
+let refreshTimer: ReturnType<typeof setInterval> | undefined
+let request: AbortController | undefined
+
+const queue = computed(() => cluster.value?.queue_depth)
+const queued = computed(() =>
+  queue.value ? Object.values(queue.value).reduce((a, b) => a + b, 0) : 0,
+)
+const statusLabel = computed(() => ({
+  online: t('在线'),
+  draining: t('排空中'),
+  offline: t('离线'),
+  disabled: t('已禁用'),
+}))
+const actionLabel = computed(() => ({
+  drain: t('排空'),
+  enable: t('恢复接单'),
+  disable: t('禁用'),
+  rotate: t('轮换 Token'),
+  delete: t('删除'),
+}))
+const launch = computed(() =>
+  launchMode.value === 'systemd'
+    ? '[Service]\nExecStart=/usr/local/bin/kf-worker serve --config /etc/kf-oj/worker.json'
+    : 'services:\n  judge-worker:\n    image: YOUR_KF_WORKER_IMAGE\n    command: ["kf-worker", "serve", "--config", "/etc/kf-oj/worker.json"]\n    volumes:\n      - ./worker.json:/etc/kf-oj/worker.json:ro',
+)
+
+async function refresh(force = false) {
+  if (!canOpenSection(user.value?.role, 'judges')) return
+  if (loading.value && !force) return
+  request?.abort()
+  const current = new AbortController()
+  request = current
+  loading.value = true
+  try {
+    const result = unwrap(await api.GET(endpoint, { signal: current.signal }))
+    if (!current.signal.aborted) {
+      cluster.value = result
+      error.value = ''
     }
+  } catch (cause) {
+    if (!current.signal.aborted) error.value = () => errorText(cause)
+  } finally {
+    if (!current.signal.aborted) loading.value = false
+  }
+}
+
+watch(
+  () => [user.value?.id, user.value?.role],
+  () => {
+    request?.abort()
+    cluster.value = undefined
+    issued.value = undefined
+    registration.value = false
+    confirmation.value = undefined
+    error.value = ''
+    void refresh(true)
   },
   { immediate: true },
 )
+onMounted(() => {
+  refreshTimer = setInterval(() => void refresh(), 5000)
+})
+onBeforeUnmount(() => {
+  clearInterval(refreshTimer)
+  request?.abort()
+})
 
-function count({ count_capped, truncated }: { count_capped: number; truncated: boolean }) {
-  return truncated ? count_capped + '+' : count_capped
+function openRegistration() {
+  name.value = ''
+  slots.value = 4
+  dialogError.value = ''
+  registration.value = true
 }
-const states = computed<Record<Status['recent_retries'][number]['evaluation_state'], string>>(
-  () => ({
-    queued: t('排队中'),
-    claimed: t('已领取'),
-    compiling: t('编译中'),
-    running: t('运行中'),
-    cancelling: t('正在取消'),
-    cancelled: t('已取消'),
-    finished: t('已完成'),
-    failed: t('失败'),
-  }),
-)
-function observedTime(milliseconds: number) {
-  const date = new Date(milliseconds)
-  return Number.isNaN(date.getTime()) ? t('时间记录无效') : displayTime(date.toISOString())
-}
-</script>
-<template>
-  <div class="admin-management">
-    <PageHeading :title="t('判题节点')">
-      <el-button :loading="loading" @click="reload++">{{ t('刷新观测') }}</el-button>
-    </PageHeading>
-    <section class="admin-real-panel cluster-plan" aria-labelledby="cluster-plan-title">
-      <header>
-        <h2 id="cluster-plan-title"><UiIcon name="connection" />{{ t('分布式判题调度') }}</h2>
-        <el-tag effect="plain" type="info">{{ t('规划中') }}</el-tag>
-      </header>
-      <dl>
-        <div>
-          <dt>{{ t('当前部署') }}</dt>
-          <dd>{{ t('单机或固定多节点，由协调器使用预先配置的判题节点。') }}</dd>
-        </div>
-        <div>
-          <dt>{{ t('后续扩展') }}</dt>
-          <dd>{{ t('预留跨主机节点发现、弹性调度与集群健康观测。') }}</dd>
-        </div>
-      </dl>
-    </section>
-    <p v-if="error" role="alert">{{ error }}</p>
-    <p v-else-if="loading" role="status">{{ t('正在读取协调器记录…') }}</p>
-    <template v-else-if="status">
-      <section class="admin-real-panel">
-        <h2>{{ t('任务积压') }}</h2>
-        <p class="admin-muted">
-          {{ t('观测于 {0}', observedTime(status.counters.database_clock_unix_ms)) }}
-        </p>
-        <dl class="judge-counts">
-          <div>
-            <dt>{{ t('排队中') }}</dt>
-            <dd>{{ count(status.counters.queued) }}</dd>
-          </div>
-          <div>
-            <dt>{{ t('执行中') }}</dt>
-            <dd>{{ count(status.counters.in_flight) }}</dd>
-          </div>
-          <div>
-            <dt>{{ t('清理待确认') }}</dt>
-            <dd>{{ count(status.counters.cleanup_unconfirmed) }}</dd>
-          </div>
-        </dl>
-        <p class="admin-muted">
-          {{ t('单项计数上限为 128，超过上限显示为 128+。清理待确认可与执行中重叠。') }}
-        </p>
-      </section>
-      <section class="admin-real-panel">
-        <h2>{{ t('已配置节点（{0}）', status.workers.length) }}</h2>
-        <p class="admin-muted">
-          {{ t('全局并发上限') }} {{ status.max_concurrent_jobs }} {{ t('，租约') }}
-          {{ status.lease_seconds }} {{ t('秒。') }}
-          {{ status.consumer_ready ? t('有判题节点就绪') : t('暂无就绪节点') }}
-          {{ t('。最近领取时间取自实际任务记录。') }}
-        </p>
-        <div v-if="status.workers.length" class="admin-table-scroll">
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">{{ t('节点') }}</th>
-                <th scope="col">{{ t('执行位') }}</th>
-                <th scope="col">{{ t('每任务 CPU') }}</th>
-                <th scope="col">{{ t('节点资源预算') }}</th>
-                <th scope="col">{{ t('清理待确认的尝试') }}</th>
-                <th scope="col">{{ t('最近领取') }}</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="worker in status.workers" :key="worker.worker_id">
-                <td>{{ worker.worker_id }}</td>
-                <td>{{ worker.slots }}</td>
-                <td>{{ worker.task_cpu_millicores }} mCPU</td>
-                <td>
-                  <template v-if="worker.resource_budget"
-                    >{{ worker.resource_budget.cpu_millicores }} mCPU
-                    <small>{{
-                      t('{0} 字节', worker.resource_budget.memory_bytes.toLocaleString(locale))
-                    }}</small></template
-                  ><template v-else>{{ t('未配置') }}</template>
-                </td>
-                <td>{{ count(worker.outstanding) }}</td>
-                <td>
-                  {{
-                    worker.last_claimed_at_unix_ms === null
-                      ? t('暂无领取记录')
-                      : observedTime(worker.last_claimed_at_unix_ms)
-                  }}
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        <p v-else class="admin-empty">{{ t('协调器未配置判题节点。') }}</p>
-      </section>
-      <section class="admin-real-panel">
-        <h2>{{ t('最近重试') }}</h2>
-        <p v-if="status.retries_truncated" class="admin-muted">
-          {{ t('仅显示最近 20 次已重新领取的尝试，更早还有记录。') }}
-        </p>
-        <div v-if="status.recent_retries.length" class="admin-table-scroll">
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">{{ t('领取时间') }}</th>
-                <th scope="col">{{ t('第几次尝试') }}</th>
-                <th scope="col">{{ t('上一节点') }}</th>
-                <th scope="col">{{ t('本次节点') }}</th>
-                <th scope="col">{{ t('前次失败原因') }}</th>
-                <th scope="col">{{ t('当前评测状态') }}</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="(attempt, index) in status.recent_retries" :key="index">
-                <td>{{ observedTime(attempt.claimed_at_unix_ms) }}</td>
-                <td>{{ attempt.attempt_number }}</td>
-                <td>{{ attempt.previous_worker_id }}</td>
-                <td>{{ attempt.worker_id }}</td>
-                <td>{{ attempt.reason ? judgingFailure(attempt.reason) : t('无可核实的记录') }}</td>
-                <td>{{ states[attempt.evaluation_state] }}</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        <p v-else class="admin-empty">{{ t('暂无重新领取的尝试。') }}</p>
-      </section>
-    </template>
-  </div>
-</template>
-<style scoped>
-.cluster-plan {
-  gap: 14px;
-  border-color: var(--accent-border);
-  background: linear-gradient(110deg, var(--accent-bg), var(--surface) 75%);
-}
-.cluster-plan header,
-.cluster-plan h2 {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px 12px;
-}
-.cluster-plan h2,
-.cluster-plan dl,
-.cluster-plan dd {
-  margin: 0;
-}
-.cluster-plan .el-icon {
-  color: var(--accent-ink);
-  font-size: 22px;
-}
-.cluster-plan dl {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px 28px;
-}
-.cluster-plan dt {
-  margin-bottom: 4px;
-  color: var(--strong-ink);
-  font-weight: 650;
-}
-.cluster-plan dd {
-  color: var(--secondary-ink);
-}
-@media (max-width: 600px) {
-  .cluster-plan dl {
-    grid-template-columns: 1fr;
+
+async function register() {
+  if (!name.value.trim() || saving.value) return
+  saving.value = true
+  dialogError.value = ''
+  const owner = user.value?.id
+  try {
+    const token = unwrap(
+      await api.POST(endpoint, {
+        headers: csrfHeaders(),
+        body: { display_name: name.value.trim(), max_concurrency: slots.value },
+      }),
+    )
+    if (owner !== user.value?.id) return
+    registration.value = false
+    showToken(token)
+    void refresh(true)
+  } catch (cause) {
+    dialogError.value = () => errorText(cause)
+  } finally {
+    saving.value = false
   }
 }
-.judge-counts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 24px 42px;
+
+function showToken(token: Token) {
+  copied.value = false
+  launchMode.value = 'systemd'
+  issued.value = token
+}
+
+async function copyToken() {
+  if (!issued.value) return
+  try {
+    await navigator.clipboard.writeText(issued.value.node_token)
+    copied.value = true
+  } catch {
+    copied.value = false
+    document.getElementById('judge-node-token')?.focus()
+    const field = document.getElementById('judge-node-token')
+    if (field instanceof HTMLInputElement) field.select()
+  }
+}
+
+async function change(node: JudgeNode, action: Action) {
+  if (busyNode.value) return
+  busyNode.value = node.node_id
+  dialogError.value = ''
+  const owner = user.value?.id
+  const params = { path: { node_id: node.node_id } }
+  try {
+    if (action === 'delete') {
+      assertResponse(
+        await api.DELETE('/api/v1/admin/judge-nodes/{node_id}', { params, headers: csrfHeaders() }),
+      )
+    } else {
+      const result = unwrap(
+        await api.POST('/api/v1/admin/judge-nodes/{node_id}/actions', {
+          params,
+          headers: csrfHeaders(),
+          body: { action },
+        }),
+      )
+      if (result && owner === user.value?.id) showToken(result)
+    }
+    confirmation.value = undefined
+    void refresh(true)
+  } catch (cause) {
+    if (confirmation.value) dialogError.value = () => errorText(cause)
+    else error.value = () => errorText(cause)
+  } finally {
+    busyNode.value = undefined
+  }
+}
+
+function percentage(used: number | null, total: number | null) {
+  return used === null || !total ? 0 : Math.min(100, (100 * used) / total)
+}
+
+function memory(node: JudgeNode) {
+  const { memory_used_mb: used, memory_total_mb: total } = node
+  if (used == null || total == null) return '—'
+  return `${(used / 1024).toFixed(1)} / ${(total / 1024).toFixed(1)} GiB`
+}
+</script>
+
+<template>
+  <div class="admin-management judge-cluster">
+    <PageHeading :title="t('判题节点')" :description="t('查看节点心跳、评测容量和队列积压。')">
+      <el-button :loading="loading" @click="refresh(true)">{{ t('刷新观测') }}</el-button>
+      <el-button type="primary" @click="openRegistration">{{ t('注册新节点') }}</el-button>
+    </PageHeading>
+
+    <p v-if="error" role="alert" class="admin-muted">{{ error }}</p>
+    <p v-if="loading && !cluster" role="status">{{ t('正在读取协调器记录…') }}</p>
+
+    <template v-if="cluster">
+      <dl class="cluster-metrics" :aria-label="t('集群概览')">
+        <div>
+          <dt>{{ t('在线节点') }}</dt>
+          <dd>{{ cluster.online_nodes }}</dd>
+        </div>
+        <div>
+          <dt>{{ t('总并发槽位') }}</dt>
+          <dd>{{ cluster.total_slots }}</dd>
+        </div>
+        <div>
+          <dt>{{ t('在途评测') }}</dt>
+          <dd>{{ cluster.active_jobs }}</dd>
+        </div>
+        <div>
+          <dt>{{ t('队列积压') }}</dt>
+          <dd>{{ queued }}</dd>
+        </div>
+      </dl>
+
+      <section v-if="queue" class="admin-real-panel queue-panel" :aria-label="t('队列积压')">
+        <dl class="queue-counts">
+          <div>
+            <dt>{{ t('在线自测') }}</dt>
+            <dd>{{ queue.realtime }}</dd>
+          </div>
+          <div>
+            <dt>{{ t('比赛提交') }}</dt>
+            <dd>{{ queue.contest }}</dd>
+          </div>
+          <div>
+            <dt>{{ t('普通提交') }}</dt>
+            <dd>{{ queue.normal }}</dd>
+          </div>
+          <div>
+            <dt>{{ t('重评') }}</dt>
+            <dd>{{ queue.rejudge }}</dd>
+          </div>
+        </dl>
+      </section>
+
+      <section class="admin-real-panel" aria-labelledby="node-list-title">
+        <header class="nodes-header">
+          <h2 id="node-list-title">{{ t('节点列表') }}</h2>
+          <span class="admin-muted">{{ t('每 5 秒刷新') }}</span>
+        </header>
+        <div v-if="cluster.nodes.length" class="admin-table-scroll">
+          <table class="node-table">
+            <thead>
+              <tr>
+                <th scope="col">{{ t('节点名称') }}</th>
+                <th scope="col">{{ t('状态') }}</th>
+                <th scope="col">{{ t('资源使用') }}</th>
+                <th scope="col">{{ t('能力') }}</th>
+                <th scope="col">{{ t('最近心跳') }}</th>
+                <th scope="col">{{ t('操作') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="node in cluster.nodes" :key="node.node_id">
+                <td>
+                  <strong>{{ node.display_name }}</strong>
+                  <small class="node-id" :title="node.node_id"
+                    >{{ node.node_id.slice(0, 8)
+                    }}<template v-if="node.version"> · v{{ node.version }}</template></small
+                  >
+                </td>
+                <td>
+                  <span class="node-status" :class="node.status">{{
+                    statusLabel[node.status]
+                  }}</span>
+                  <small v-if="node.status === 'online' && !node.capabilities.ready">
+                    {{ t('沙箱未就绪') }}
+                  </small>
+                  <small v-if="node.status === 'draining' && node.active_jobs === 0">{{
+                    t('已排空')
+                  }}</small>
+                </td>
+                <td>
+                  <div class="resource">
+                    <span>{{ t('槽位') }}</span
+                    ><b>{{ node.active_jobs }} / {{ node.max_concurrency }}</b>
+                    <progress
+                      :aria-label="t('槽位')"
+                      max="100"
+                      :value="percentage(node.active_jobs, node.max_concurrency)"
+                    />
+                  </div>
+                  <div class="resource">
+                    <span>CPU</span
+                    ><b>{{
+                      node.cpu_usage_pct == null ? '—' : `${node.cpu_usage_pct.toFixed(1)}%`
+                    }}</b>
+                    <progress aria-label="CPU" max="100" :value="node.cpu_usage_pct ?? 0" />
+                  </div>
+                  <div class="resource">
+                    <span>{{ t('内存') }}</span
+                    ><b>{{ memory(node) }}</b>
+                    <progress
+                      :aria-label="t('内存')"
+                      max="100"
+                      :value="percentage(node.memory_used_mb ?? null, node.memory_total_mb ?? null)"
+                    />
+                  </div>
+                </td>
+                <td>
+                  <div class="node-tags">
+                    <span v-for="language in node.supported_languages" :key="language">{{
+                      language
+                    }}</span>
+                    <span v-if="node.supports_spj">SPJ</span>
+                    <span v-if="node.supports_interactive">Interactive</span>
+                    <span v-if="node.capabilities.file_io">File I/O</span>
+                    <span v-for="tag in node.capabilities.tags" :key="`tag-${tag}`">{{ tag }}</span>
+                    <span v-if="!node.last_heartbeat_at">—</span>
+                  </div>
+                </td>
+                <td class="node-heartbeat">
+                  {{ node.last_heartbeat_at ? displayTime(node.last_heartbeat_at) : '—' }}
+                </td>
+                <td>
+                  <div class="node-actions">
+                    <el-button
+                      v-if="node.status === 'online'"
+                      size="small"
+                      :disabled="!!busyNode"
+                      @click="change(node, 'drain')"
+                      >{{ actionLabel.drain }}</el-button
+                    >
+                    <el-button
+                      v-if="node.status === 'draining' || node.status === 'disabled'"
+                      size="small"
+                      :disabled="!!busyNode"
+                      @click="change(node, 'enable')"
+                      >{{ node.status === 'disabled' ? t('启用') : actionLabel.enable }}</el-button
+                    >
+                    <el-dropdown
+                      trigger="click"
+                      @command="
+                        (action: Action) => {
+                          dialogError = ''
+                          confirmation = { node, action }
+                        }
+                      "
+                    >
+                      <el-button size="small" :aria-label="t('更多操作')" :disabled="!!busyNode"
+                        ><UiIcon name="down"
+                      /></el-button>
+                      <template #dropdown
+                        ><el-dropdown-menu>
+                          <el-dropdown-item command="rotate">{{
+                            actionLabel.rotate
+                          }}</el-dropdown-item>
+                          <el-dropdown-item v-if="node.status !== 'disabled'" command="disable">{{
+                            actionLabel.disable
+                          }}</el-dropdown-item>
+                          <el-dropdown-item
+                            v-if="node.status === 'offline'"
+                            divided
+                            command="delete"
+                            >{{ actionLabel.delete }}</el-dropdown-item
+                          >
+                        </el-dropdown-menu></template
+                      >
+                    </el-dropdown>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p v-else class="admin-empty">{{ t('还没有注册判题节点。') }}</p>
+      </section>
+    </template>
+
+    <el-dialog
+      v-model="registration"
+      :title="t('注册新节点')"
+      width="min(480px, calc(100vw - 32px))"
+      :close-on-click-modal="!saving"
+    >
+      <form class="registration-form" @submit.prevent="register">
+        <p class="admin-muted">{{ t('为 Worker 设置名称和并发上限。创建后会签发接入 Token。') }}</p>
+        <label for="judge-node-name">{{ t('节点名称') }}</label>
+        <el-input
+          id="judge-node-name"
+          v-model="name"
+          :maxlength="80"
+          :placeholder="t('例如：华东判题节点')"
+        />
+        <label for="judge-node-slots">{{ t('最大并发槽位') }}</label>
+        <el-input-number
+          id="judge-node-slots"
+          v-model="slots"
+          :min="1"
+          :max="64"
+          :step-strict="true"
+        />
+        <p v-if="dialogError" role="alert">{{ dialogError }}</p>
+        <div class="dialog-actions">
+          <el-button :disabled="saving" @click="registration = false">{{ t('取消') }}</el-button>
+          <el-button
+            native-type="submit"
+            type="primary"
+            :loading="saving"
+            :disabled="!name.trim() || !slots"
+            >{{ t('创建节点') }}</el-button
+          >
+        </div>
+      </form>
+    </el-dialog>
+
+    <el-dialog
+      :model-value="!!issued"
+      :title="t('节点接入凭据')"
+      width="min(600px, calc(100vw - 32px))"
+      @update:model-value="
+        (open) => {
+          if (!open) issued = undefined
+        }
+      "
+    >
+      <div v-if="issued" class="registration-form">
+        <p class="admin-muted">{{ t('Token 仅展示一次。请复制并保存到 Worker 的私有配置。') }}</p>
+        <label for="judge-node-id">Node ID</label>
+        <el-input id="judge-node-id" :model-value="issued.node_id" readonly />
+        <label for="judge-node-token">Token</label>
+        <el-input id="judge-node-token" :model-value="issued.node_token" readonly>
+          <template #append
+            ><el-button @click="copyToken">{{
+              copied ? t('已复制') : t('复制 Token')
+            }}</el-button></template
+          >
+        </el-input>
+        <p class="admin-muted">
+          {{ t('将 ID 与 Token 分别填入 node_id 和 node_token，并保留节点原有的沙箱和准入配置。') }}
+        </p>
+        <el-radio-group v-model="launchMode">
+          <el-radio-button value="systemd">systemd</el-radio-button>
+          <el-radio-button value="docker">Docker Compose</el-radio-button>
+        </el-radio-group>
+        <pre class="launch-config">{{ launch }}</pre>
+      </div>
+    </el-dialog>
+
+    <el-dialog
+      :model-value="!!confirmation"
+      :title="confirmation ? actionLabel[confirmation.action] : ''"
+      width="min(480px, calc(100vw - 32px))"
+      @update:model-value="
+        (open) => {
+          if (!open) confirmation = undefined
+        }
+      "
+    >
+      <template v-if="confirmation">
+        <p>{{ confirmation.node.display_name }}</p>
+        <p v-if="confirmation.action === 'rotate'" class="admin-muted">
+          {{ t('轮换后请更新 Worker 配置，原 Token 会立即失效。') }}
+        </p>
+        <p v-if="dialogError" role="alert">{{ dialogError }}</p>
+        <div class="dialog-actions">
+          <el-button :disabled="!!busyNode" @click="confirmation = undefined">{{
+            t('取消')
+          }}</el-button>
+          <el-button
+            type="primary"
+            :loading="!!busyNode"
+            @click="change(confirmation.node, confirmation.action)"
+            >{{ t('确认') }}</el-button
+          >
+        </div>
+      </template>
+    </el-dialog>
+  </div>
+</template>
+
+<style scoped>
+.cluster-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
   margin: 0;
 }
-.judge-counts dt {
+.cluster-metrics > div {
+  padding: 15px 17px;
+  border: 1px solid var(--accent-border);
+  border-radius: 8px;
+  background: var(--accent-bg);
+}
+.cluster-metrics dt,
+.queue-counts dt,
+.nodes-header span,
+.node-table small,
+.resource span {
   color: var(--secondary-ink);
 }
-.judge-counts dd {
-  margin: 4px 0 0;
+.cluster-metrics dd {
+  margin: 6px 0 0;
   color: var(--strong-ink);
-  font-size: 21px;
-  font-weight: 600;
+  font-size: 28px;
+  font-weight: 650;
+}
+.queue-counts,
+.nodes-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0;
+}
+.queue-counts > div {
+  display: flex;
+  gap: 12px;
+  min-width: 120px;
+  font-size: 13px;
+}
+.queue-counts dd {
+  margin: 0;
+  font-weight: 650;
+}
+.nodes-header {
+  align-items: baseline;
+}
+.nodes-header h2 {
+  margin: 0;
+}
+.node-table {
+  min-width: 840px;
+}
+.node-table td {
+  vertical-align: top;
+}
+.node-table small {
+  display: block;
+  margin-top: 5px;
+}
+.node-id,
+.node-heartbeat {
+  font-variant-numeric: tabular-nums;
+}
+.node-status {
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  color: var(--secondary-ink);
+  font-size: 12px;
+  font-weight: 650;
+}
+.node-status::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.node-status.online {
+  color: var(--el-color-success);
+}
+.node-status.draining {
+  color: var(--el-color-warning);
+}
+.node-status.disabled {
+  color: var(--el-color-danger);
+}
+.resource {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 3px 8px;
+  min-width: 120px;
+  margin-bottom: 5px;
+  font-size: 11px;
+}
+.resource b {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.resource progress {
+  grid-column: 1 / -1;
+  width: 100%;
+  height: 5px;
+  accent-color: var(--el-color-primary);
+}
+.node-tags,
+.node-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.node-tags span {
+  padding: 2px 5px;
+  border: 1px solid var(--accent-border);
+  border-radius: 4px;
+  color: var(--accent-ink);
+  font-size: 11px;
+}
+.registration-form {
+  display: grid;
+  gap: 10px;
+}
+.registration-form p {
+  margin: 0;
+}
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+}
+.dialog-actions .el-button + .el-button {
+  margin-left: 0;
+}
+.launch-config {
+  margin: 0;
+  padding: 8px;
+  overflow: auto;
+  border: 1px solid var(--accent-border);
+}
+@media (max-width: 680px) {
+  .cluster-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 </style>

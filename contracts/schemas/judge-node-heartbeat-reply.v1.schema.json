@@ -1,0 +1,21 @@
+{
+  "$id": "urn:kf-oj:judge-node-heartbeat-reply:v1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "status": {
+      "enum": [
+        "online",
+        "draining",
+        "offline",
+        "disabled"
+      ],
+      "title": "Status",
+      "type": "string"
+    }
+  },
+  "required": [
+    "status"
+  ],
+  "title": "NodeHeartbeatReply",
+  "type": "object"
+}

@@ -18,6 +18,7 @@ from kf_oj.contracts.diagnostic_batch import (
     DiagnosticBoundaryReport,
 )
 from kf_oj.contracts.judge import JudgeTaskNotification
+from kf_oj.contracts.judge_nodes import NodeHeartbeat, NodeHeartbeatReply
 from kf_oj.contracts.judge_status import JudgeStatus
 from kf_oj.contracts.judging import WIRE_MODELS
 from kf_oj.contracts.judging_v2 import WIRE_MODELS as WIRE_MODELS_V2
@@ -67,6 +68,8 @@ def main() -> None:
     for name, model in {
         "delivery-availability": AvailabilityRecord,
         "judge-status": JudgeStatus,
+        "judge-node-heartbeat": NodeHeartbeat,
+        "judge-node-heartbeat-reply": NodeHeartbeatReply,
         "diagnostic-run": DiagnosticRun,
         "diagnostic-result": DiagnosticResult,
         "diagnostic-batch-inputs": DiagnosticBatchManifest,

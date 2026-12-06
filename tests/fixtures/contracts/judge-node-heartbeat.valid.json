@@ -1,0 +1,20 @@
+{
+  "max_concurrency": 4,
+  "active_jobs": 1,
+  "cpu_usage_pct": 31.5,
+  "memory_used_mb": 1024,
+  "memory_total_mb": 4096,
+  "supported_languages": ["c17", "cpp20", "python313"],
+  "supports_spj": true,
+  "supports_interactive": false,
+  "capabilities": {
+    "tags": ["default"],
+    "file_io": true,
+    "ready": true,
+    "manifest_versions": [1, 2],
+    "disk_free_mb": 5200,
+    "cache_hit_pct": 75.0
+  },
+  "version": "0.0.1",
+  "draining": false
+}

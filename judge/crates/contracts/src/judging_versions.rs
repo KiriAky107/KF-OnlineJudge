@@ -165,6 +165,13 @@ impl JobManifest {
     }
 }
 impl LeaseGrant {
+    pub fn binding(&self) -> &v1::LeaseBinding {
+        match self {
+            Self::V1(grant) => &grant.binding,
+            Self::V2(grant) => &grant.binding,
+        }
+    }
+
     pub fn for_manifest(
         manifest: &JobManifest,
         binding: v1::LeaseBinding,

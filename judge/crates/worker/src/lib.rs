@@ -136,6 +136,9 @@ pub mod diagnostic_stdio;
 mod java_entry;
 
 #[cfg(target_os = "linux")]
+mod cluster;
+
+#[cfg(target_os = "linux")]
 pub mod consumer;
 
 #[cfg(target_os = "linux")]
