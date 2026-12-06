@@ -4807,6 +4807,10 @@ export interface components {
             registration_mode?: "open" | "password" | "contest_accounts_only";
             /** Semantic Completion Enabled */
             semantic_completion_enabled: boolean;
+            /** Slugs */
+            slugs?: {
+                [key: string]: string;
+            };
             /** Titles */
             titles: {
                 [key: string]: string;

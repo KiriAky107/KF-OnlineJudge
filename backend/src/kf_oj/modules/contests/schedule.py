@@ -60,7 +60,12 @@ from kf_oj.modules.identity.public import (
     Principal,
     contest_account_profiles,
 )
-from kf_oj.modules.problems.public import ProblemUnavailable, editor_problem_titles, problem_detail
+from kf_oj.modules.problems.public import (
+    ProblemUnavailable,
+    editor_problem_titles,
+    problem_detail,
+    submission_version_labels,
+)
 from kf_oj.modules.submissions.public import contest_submission_page
 from kf_oj.modules.teams.public import TeamPermissionDenied, TeamUnavailable, captained_roster
 
@@ -213,12 +218,21 @@ class ContestSchedules:
             )
             if policy is not None:
                 return values
+            labels = submission_version_labels(include_nonpublic=True)
+            problems = (
+                await db.execute(
+                    select(labels.c.id, labels.c.title, labels.c.slug).where(
+                        labels.c.id.in_(versions)
+                    )
+                )
+            ).all()
             return ContestPolicyDetail(
                 **values.model_dump(),
                 password=self.password_cipher.decrypt(contest.password_ciphertext.encode())
                 if contest.password_ciphertext is not None
                 else None,
-                titles=await editor_problem_titles(db, versions, contest=True),
+                titles={row.id: row.title for row in problems},
+                slugs={row.id: row.slug for row in problems},
             )
 
     def _password_ciphertext(self, mode, password, existing=None) -> str | None:

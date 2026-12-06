@@ -96,6 +96,8 @@ pub struct Config {
     pub platform_url: String,
     #[serde(default)]
     pub amqp_url: String,
+    #[serde(default)]
+    pub allow_insecure_http: bool,
     /// Optional PEM CA bundle for the control plane and broker.
     #[serde(default)]
     pub tls_ca_file: Option<PathBuf>,
@@ -131,13 +133,17 @@ impl Config {
             return Err(error());
         }
         let c: Self = serde_json::from_slice(&fs::read(path)?).map_err(|_| error())?;
-        endpoint(&c.coordinator_url, false)?;
-        endpoint(&c.platform_url, false)?;
+        endpoint(&c.coordinator_url, false, c.allow_insecure_http)?;
+        endpoint(&c.platform_url, false, c.allow_insecure_http)?;
         if c.node_token.is_some() == c.service_token.is_some() {
             return Err(error());
         }
         if c.node_token.is_some() {
-            endpoint(c.heartbeat_url.as_deref().unwrap_or(&c.platform_url), false)?;
+            endpoint(
+                c.heartbeat_url.as_deref().unwrap_or(&c.platform_url),
+                false,
+                c.allow_insecure_http,
+            )?;
             if !(1..=c.admission.max_concurrent_jobs()).contains(&c.slots())
                 || c.node_tags.len() > 16
                 || c.node_tags.iter().any(|tag| !valid_tag(tag))
@@ -145,7 +151,7 @@ impl Config {
                 return Err(error());
             }
         } else {
-            amqp_uri(&c.amqp_url)?;
+            amqp_uri(&c.amqp_url, c.allow_insecure_http)?;
         }
         c.ca_pem()?;
         if !c.socket.is_absolute()
@@ -166,8 +172,8 @@ fn valid_tag(tag: &str) -> bool {
         && tag.bytes().all(|b| alnum(b) || matches!(b, b'_' | b'-'))
 }
 
-/// Cleartext remains local-only; remote endpoints require normal TLS verification.
-fn endpoint(raw: &str, broker: bool) -> io::Result<reqwest::Url> {
+/// Cleartext is local-only by default. An explicit opt-in permits remote cleartext.
+fn endpoint(raw: &str, broker: bool, allow_insecure_http: bool) -> io::Result<reqwest::Url> {
     let url = reqwest::Url::parse(raw).map_err(|_| error())?;
     let host = url.host_str().ok_or_else(error)?.trim_matches(['[', ']']);
     let local = host
@@ -178,7 +184,7 @@ fn endpoint(raw: &str, broker: bool) -> io::Result<reqwest::Url> {
     } else {
         ("http", "https")
     };
-    if !(url.scheme() == secure || (url.scheme() == plain && local))
+    if !(url.scheme() == secure || (url.scheme() == plain && (local || allow_insecure_http)))
         || url.query().is_some()
         || url.fragment().is_some()
         || (!broker
@@ -207,8 +213,8 @@ impl Config {
             .transpose()
     }
 }
-fn amqp_uri(raw: &str) -> io::Result<lapin::uri::AMQPUri> {
-    let url = endpoint(raw, true)?;
+fn amqp_uri(raw: &str, allow_insecure_http: bool) -> io::Result<lapin::uri::AMQPUri> {
+    let url = endpoint(raw, true, allow_insecure_http)?;
     let host = url.host_str().ok_or_else(error)?.trim_matches(['[', ']']);
     let mut uri: lapin::uri::AMQPUri = raw.parse().map_err(|_| error())?;
     // Locked URI parser uses domain() and otherwise substitutes localhost for IPs.
@@ -880,7 +886,7 @@ async fn consume(
     let connection = bounded(
         "amqp_connect",
         Connection::connect_uri_with_config(
-            amqp_uri(&c.amqp_url)?,
+            amqp_uri(&c.amqp_url, c.allow_insecure_http)?,
             ConnectionProperties::default(),
             lapin::tcp::OwnedTLSConfig {
                 cert_chain: c.ca_pem()?,
@@ -1187,7 +1193,7 @@ mod tests {
             "https://192.0.2.1:8443/",
             "http://127.0.0.1:8100/",
         ] {
-            assert!(endpoint(url, false).is_ok());
+            assert!(endpoint(url, false, false).is_ok());
         }
         for url in [
             "http://judge.example/",
@@ -1195,7 +1201,7 @@ mod tests {
             "https://user:secret@judge.example/",
             "https://judge.example/prefix",
         ] {
-            assert!(endpoint(url, false).is_err());
+            assert!(endpoint(url, false, false).is_err());
         }
         for (raw, host) in [
             ("amqps://fixture:temporary@192.0.2.1/", "192.0.2.1"),
@@ -1204,7 +1210,31 @@ mod tests {
                 "broker.example",
             ),
         ] {
-            assert_eq!(amqp_uri(raw).unwrap().authority.host, host);
+            assert_eq!(amqp_uri(raw, false).unwrap().authority.host, host);
+        }
+    }
+    #[test]
+    fn remote_cleartext_requires_explicit_opt_in() {
+        let mut value = config_value();
+        let default: Config = serde_json::from_value(value.clone()).unwrap();
+        assert!(!default.allow_insecure_http);
+
+        for allow in [false, true] {
+            value["allow_insecure_http"] = allow.into();
+            let config: Config = serde_json::from_value(value.clone()).unwrap();
+            for host in ["192.0.2.1", "worker.example"] {
+                assert_eq!(
+                    endpoint(
+                        &format!("http://{host}/"),
+                        false,
+                        config.allow_insecure_http
+                    )
+                    .is_ok(),
+                    allow
+                );
+                let broker = format!("amqp://fixture:temporary@{host}/");
+                assert_eq!(amqp_uri(&broker, config.allow_insecure_http).is_ok(), allow);
+            }
         }
     }
     #[test]
@@ -1642,12 +1672,12 @@ mod tests {
             ),
             ("amqp://fixture:temporary@[::1]:5672/named", "::1", "named"),
         ] {
-            let uri = amqp_uri(raw).unwrap();
+            let uri = amqp_uri(raw, false).unwrap();
             assert_eq!(uri.authority.host, host);
             assert_eq!(uri.vhost, vhost);
         }
-        assert!(amqp_uri("amqp://fixture:temporary@example.invalid/").is_err());
-        assert!(amqp_uri("amqp://fixture:temporary@192.0.2.1/").is_err());
+        assert!(amqp_uri("amqp://fixture:temporary@example.invalid/", false).is_err());
+        assert!(amqp_uri("amqp://fixture:temporary@192.0.2.1/", false).is_err());
     }
     #[test]
     fn control_failure_codes_and_first_cancel_reason_are_distinct() {

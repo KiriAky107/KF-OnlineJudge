@@ -257,6 +257,7 @@ class UpdateContestEditorPolicy(ContestEditorPolicy):
 class ContestPolicyDetail(ContestEditorPolicy):
     password: str | None = Field(repr=False)
     titles: dict[UUID, str]
+    slugs: dict[UUID, str] = Field(default_factory=dict)
 
 
 class ContestEditorProblem(WireModel):

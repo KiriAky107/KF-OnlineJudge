@@ -2949,6 +2949,16 @@
             "title": "Semantic Completion Enabled",
             "type": "boolean"
           },
+          "slugs": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "title": "Slugs",
+            "type": "object"
+          },
           "titles": {
             "additionalProperties": {
               "type": "string"

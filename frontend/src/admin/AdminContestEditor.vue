@@ -11,7 +11,7 @@ import { adminProblems, type ManagedProblem } from '../api/adminProblems'
 import { csrfHeaders, errorText, unwrap } from '../api/transport'
 import { showActionError } from '../lib/actionError'
 import { displayTime } from '../lib/presentation'
-import { useContestClock } from '../lib/contest'
+import { contestProblemLabel, useContestClock } from '../lib/contest'
 import AdminProblemCreate from './AdminProblemCreate.vue'
 import ContestTempAccountsDialog from './ContestTempAccountsDialog.vue'
 
@@ -50,10 +50,15 @@ const disabling = ref(false)
 const now = useContestClock()
 const noSemantic = ref(true),
   noDiscussion = ref(true)
-const selected = ref<{ id: string; title: string }[]>([])
-const query = ref(''),
-  matches = ref<ManagedProblem[]>([]),
-  next = ref<string | null>(null)
+const problemLimit = 24
+const selected = ref<{ id: string; title: string; slug?: string }[]>([])
+const selectedIds = computed(() => new Set(selected.value.map(({ id }) => id)))
+const query = ref('')
+const appliedQuery = ref('')
+const matches = ref<ManagedProblem[]>([])
+const cursors = ref<(string | undefined)[]>([undefined])
+const next = ref<string | null>(null)
+const searchError = useFeedback()
 const creating = ref(false),
   busy = ref(false),
   loading = ref(Boolean(key)),
@@ -71,29 +76,37 @@ onBeforeUnmount(() => {
   searchRequest?.abort()
 })
 
-async function search(append = false) {
+async function search(pages: (string | undefined)[]) {
   searchRequest?.abort()
   const current = new AbortController()
   searchRequest = current
   searching.value = true
+  searchError.value = ''
   try {
-    const page = await adminProblems.page(
-      current.signal,
-      append ? (next.value ?? undefined) : undefined,
-      true,
-      { search: query.value.trim() || undefined },
-    )
-    const items = page.items.filter(
+    const page = await adminProblems.page(current.signal, pages.at(-1), true, {
+      limit: 8,
+      search: appliedQuery.value || undefined,
+    })
+    if (current.signal.aborted) return
+    matches.value = page.items.filter(
       (item) => item.active_version_id && item.visibility !== 'hidden',
     )
-    matches.value = append ? [...matches.value, ...items] : items
+    cursors.value = pages
     next.value = page.next_after
   } catch (cause) {
-    if (!current.signal.aborted) showActionError(cause)
+    if (!current.signal.aborted) searchError.value = () => errorText(cause)
   } finally {
     if (!current.signal.aborted) searching.value = false
   }
 }
+function runSearch() {
+  appliedQuery.value = query.value.trim()
+  cursors.value = [undefined]
+  next.value = null
+  matches.value = []
+  void search(cursors.value)
+}
+
 onMounted(async () => {
   if (key) {
     try {
@@ -121,20 +134,27 @@ onMounted(async () => {
       networks.value = (policy.allowed_ip_cidrs ?? []).join('\n')
       noSemantic.value = !policy.semantic_completion_enabled
       noDiscussion.value = policy.discussion_disabled ?? true
-      selected.value = policy.version_ids.map((id) => ({ id, title: policy.titles[id] ?? id }))
+      selected.value = policy.version_ids.map((id) => ({
+        id,
+        title: policy.titles[id] ?? id,
+        slug: policy.slugs?.[id],
+      }))
     } catch (cause) {
       if (!signal.aborted) error.value = () => errorText(cause)
     } finally {
       loading.value = false
     }
   }
-  if (!fixed.value && !signal.aborted) await search()
+  if (!fixed.value && !error.value && !signal.aborted) runSearch()
 })
-function toggle(item: ManagedProblem) {
-  const id = item.active_version_id!
-  const i = selected.value.findIndex((v) => v.id === id)
-  if (i !== -1) selected.value.splice(i, 1)
-  else selected.value.push({ id, title: item.title ?? item.slug })
+function add(item: ManagedProblem) {
+  const id = item.active_version_id
+  if (!id || selectedIds.value.has(id) || selected.value.length >= problemLimit) return
+  selected.value.push({ id, title: item.title ?? item.slug, slug: item.slug })
+  saved.value = ''
+}
+function remove(id: string) {
+  selected.value = selected.value.filter((item) => item.id !== id)
   saved.value = ''
 }
 function move(i: number, offset: number) {
@@ -143,7 +163,7 @@ function move(i: number, offset: number) {
   saved.value = ''
 }
 function created(item: ManagedProblem) {
-  toggle(item)
+  add(item)
   creating.value = false
   saved.value = () => t('已创建仅比赛可见的题目，并加入当前赛题列表。保存比赛后生效。')
 }
@@ -411,55 +431,99 @@ async function disableTempAccounts() {
           <label><input v-model="noDiscussion" type="checkbox" />{{ t('禁用讨论与题解') }}</label>
         </div>
       </section>
-      <section class="admin-real-panel">
+      <section class="admin-real-panel contest-problems">
         <div class="panel-title">
           <h2>{{ t('赛题管理') }}</h2>
-          <button
+          <el-button
             v-if="!fixed && !creating"
-            type="button"
-            :disabled="selected.length >= 24"
+            :disabled="selected.length >= problemLimit"
             @click="creating = true"
+            >{{ t('赛内新建题目') }}</el-button
           >
-            {{ t('赛内新建题目') }}
-          </button>
         </div>
         <p v-if="fixed">{{ t('比赛已开始，赛题及顺序已锁定。') }}</p>
-        <form v-else class="admin-actions" @submit.prevent="search()">
-          <label
-            >{{ t('遴选已有题目')
-            }}<input v-model="query" :placeholder="t('题号或标题')" maxlength="80"
-          /></label>
-          <button :disabled="searching">{{ t('搜索') }}</button>
-        </form>
-        <div v-if="!fixed" class="contest-candidates">
-          <label v-for="p in matches" :key="p.id"
-            ><input
-              type="checkbox"
-              :checked="selected.some((s) => s.id === p.active_version_id)"
-              :disabled="
-                selected.length >= 24 && !selected.some((s) => s.id === p.active_version_id)
-              "
-              @change="toggle(p)"
-            />{{ p.title }} <small>{{ p.slug }}</small></label
-          >
-          <button v-if="next" :disabled="searching" @click="search(true)">
-            {{ t('更多题目') }}
-          </button>
-          <p v-if="!searching && !matches.length">{{ t('本页没有可遴选的题目。') }}</p>
-        </div>
-        <h3>{{ t('已选赛题（{0} / 24）', selected.length) }}</h3>
-        <ol class="selected-problems">
-          <li v-for="(item, i) in selected" :key="item.id">
-            <b>{{ String.fromCharCode(65 + i) }}</b
-            ><strong>{{ item.title }}</strong>
-            <div v-if="!fixed" class="admin-actions">
-              <button :disabled="i === 0" @click="move(i, -1)">{{ t('上移') }}</button
-              ><button :disabled="i === selected.length - 1" @click="move(i, 1)">
-                {{ t('下移') }}</button
-              ><button @click="selected.splice(i, 1)">{{ t('移除') }}</button>
+        <div class="problem-picker" :class="{ 'with-catalog': !fixed }">
+          <section v-if="!fixed" aria-labelledby="contest-catalog-title">
+            <h3 id="contest-catalog-title">{{ t('遴选已有题目') }}</h3>
+            <form class="problem-search" @submit.prevent="runSearch">
+              <el-input
+                v-model="query"
+                :aria-label="t('按题号或标题搜索')"
+                :placeholder="t('题号或标题')"
+                maxlength="80"
+                clearable
+              />
+              <el-button native-type="submit" :loading="searching">{{ t('搜索') }}</el-button>
+            </form>
+            <p v-if="searchError" role="alert">{{ searchError }}</p>
+            <p v-else-if="!searching && !matches.length" class="admin-muted">
+              {{ t('本页没有可遴选的题目。') }}
+            </p>
+            <ul v-if="matches.length" class="problem-list" :aria-busy="searching">
+              <li v-for="item in matches" :key="item.id">
+                <div class="problem-name">
+                  <strong>{{ item.title ?? item.slug }}</strong>
+                  <small>{{ item.slug }}</small>
+                </div>
+                <el-button
+                  v-if="item.active_version_id && selectedIds.has(item.active_version_id)"
+                  size="small"
+                  @click="remove(item.active_version_id)"
+                  >{{ t('移除') }}</el-button
+                >
+                <el-button
+                  v-else
+                  size="small"
+                  :disabled="creating || selected.length >= problemLimit"
+                  @click="add(item)"
+                  >{{ t('添加') }}</el-button
+                >
+              </li>
+            </ul>
+            <div class="problem-pagination">
+              <el-button
+                size="small"
+                :disabled="searching || cursors.length === 1"
+                @click="search(cursors.slice(0, -1))"
+                >{{ t('上一页') }}</el-button
+              >
+              <span class="admin-muted" aria-live="polite">{{
+                t('第 {0} 页', cursors.length)
+              }}</span>
+              <el-button
+                size="small"
+                :disabled="searching || !next"
+                @click="next && search([...cursors, next])"
+                >{{ t('下一页') }}</el-button
+              >
             </div>
-          </li>
-        </ol>
+          </section>
+          <section aria-labelledby="contest-selected-title">
+            <h3 id="contest-selected-title">{{ t('已选赛题（{0} / 24）', selected.length) }}</h3>
+            <p v-if="!selected.length" class="admin-muted">{{ t('尚未选择赛题。') }}</p>
+            <ol v-else class="problem-list">
+              <li v-for="(item, i) in selected" :key="item.id">
+                <b class="contest-problem-label">{{ contestProblemLabel(i) }}</b>
+                <div class="problem-name">
+                  <strong>{{ item.title }}</strong>
+                  <small v-if="item.slug">{{ item.slug }}</small>
+                </div>
+                <div v-if="!fixed" class="problem-row-actions">
+                  <el-button size="small" :disabled="i === 0" @click="move(i, -1)">{{
+                    t('上移')
+                  }}</el-button>
+                  <el-button
+                    size="small"
+                    :disabled="i === selected.length - 1"
+                    @click="move(i, 1)"
+                    >{{ t('下移') }}</el-button
+                  >
+                  <el-button size="small" @click="remove(item.id)">{{ t('移除') }}</el-button>
+                </div>
+              </li>
+            </ol>
+          </section>
+        </div>
       </section>
       <AdminProblemCreate
         v-if="creating"
@@ -507,40 +571,86 @@ async function disableTempAccounts() {
 .contest-options {
   gap: 24px;
 }
-.contest-candidates {
-  display: flex;
-  gap: 12px;
-  flex-wrap: wrap;
+.contest-problems {
+  justify-items: stretch;
 }
-.contest-candidates label {
+.problem-picker {
+  display: grid;
+  gap: 20px;
+}
+.problem-picker.with-catalog {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 390px), 1fr));
+}
+.problem-picker section {
+  min-width: 0;
+  padding: 16px;
   border: 1px solid var(--line);
-  padding: 8px 12px;
-  border-radius: 7px;
+  border-radius: 8px;
 }
-.contest-candidates small {
-  color: var(--muted);
+.problem-picker h3 {
+  margin: 0 0 12px;
 }
-.selected-problems {
+.problem-search,
+.problem-pagination,
+.problem-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.problem-search,
+.problem-pagination {
+  margin-block: 12px;
+}
+.problem-search :deep(.el-input__inner) {
+  min-height: unset;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.problem-pagination {
+  justify-content: space-between;
+  margin-bottom: 0;
+}
+.problem-list {
   list-style: none;
   padding: 0;
   margin: 0;
-  width: 100%;
 }
-.selected-problems li {
+.problem-list li {
   display: flex;
-  gap: 12px;
+  gap: 10px;
   align-items: center;
   flex-wrap: wrap;
   padding: 8px 0;
   border-top: 1px solid var(--line);
 }
-.selected-problems b {
+.problem-name {
+  display: grid;
+  flex: 1 1 110px;
+  gap: 3px;
+  min-width: 0;
+}
+.problem-name small {
+  color: var(--muted);
+}
+.contest-problem-label {
+  min-width: 28px;
+  padding: 4px 6px;
+  border-radius: 5px;
   color: var(--accent-ink);
   background: var(--accent-bg);
-  padding: 5px 10px;
-  border-radius: 5px;
+  text-align: center;
 }
-.selected-problems .admin-actions {
-  margin-left: auto;
+.problem-row-actions {
+  flex-wrap: wrap;
+  margin-inline-start: auto;
+}
+.problem-row-actions :deep(.el-button + .el-button) {
+  margin-inline-start: 0;
+}
+.problem-picker :deep(.el-button--small) {
+  min-height: 28px;
+  padding: 4px 9px;
+  font-size: 12px;
 }
 </style>

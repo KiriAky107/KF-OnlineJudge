@@ -106,8 +106,10 @@ def test_editor_policy_controls_registered_accounts_and_assigned_versions(
                         "allowed_ip_cidrs": [],
                         "registration_mode": "open",
                     }
+                    problem = await app.state.problems.detail(version)
                     assert (await admin.get(POLICY)).json() == policy | defaults | {
-                        "titles": {str(version): (await app.state.problems.detail(version)).title},
+                        "titles": {str(version): problem.title},
+                        "slugs": {str(version): problem.slug},
                         "password": None,
                     }
                     challenge = await entrant.post(

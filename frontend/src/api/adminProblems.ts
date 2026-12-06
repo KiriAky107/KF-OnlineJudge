@@ -52,12 +52,17 @@ export const adminProblems = {
     signal: AbortSignal,
     after?: string,
     enabled?: boolean,
-    filters?: { visibility?: ManagedProblem['visibility']; difficulty?: string; search?: string },
+    filters?: {
+      visibility?: ManagedProblem['visibility']
+      difficulty?: string
+      search?: string
+      limit?: number
+    },
   ) =>
     unwrap(
       await api.GET('/api/v1/admin/problems', {
         signal,
-        params: { query: { after, enabled, ...filters, limit: 20 } },
+        params: { query: { after, enabled, limit: 20, ...filters } },
       }),
     ),
   bySlug: async (slug: string, signal: AbortSignal) =>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useFeedback } from '../i18n/feedback'
 import { t } from '../i18n'
+import DisclosureHeading from '../components/DisclosureHeading.vue'
 import { displayTime } from '../lib/presentation'
 import { showActionError } from '../lib/actionError'
 import { onBeforeUnmount, ref, watch } from 'vue'
@@ -51,6 +52,11 @@ watch(
 )
 const controller = new AbortController()
 onBeforeUnmount(() => controller.abort())
+
+function scheduleStatus(row: ContestSchedule) {
+  if (now.value >= Date.parse(row.ends_at)) return t('已结束')
+  return now.value >= Date.parse(row.starts_at) ? t('进行中') : t('未开始')
+}
 
 async function manage(row: ContestSchedule, action: 'unfreeze' | 'settle') {
   activeAction.value = row.key + action
@@ -132,18 +138,18 @@ async function settle() {
     </header>
     <section class="admin-real-panel">
       <div class="panel-title">
-        <h2>{{ t('比赛列表') }}</h2>
+        <h2>{{ t('站内比赛') }}</h2>
         <RouterLink class="admin-link-button" to="/contests/new">{{ t('新建比赛') }}</RouterLink>
       </div>
-      <label
-        >{{ t('比赛状态')
-        }}<select v-model="status">
+      <div class="admin-real-toolbar">
+        <label for="contest-status">{{ t('比赛状态') }}</label>
+        <select id="contest-status" v-model="status">
           <option value="">{{ t('全部状态') }}</option>
           <option value="upcoming">{{ t('未开始') }}</option>
           <option value="running">{{ t('进行中') }}</option>
           <option value="ended">{{ t('已结束') }}</option>
-        </select></label
-      >
+        </select>
+      </div>
       <p v-if="error" role="alert">{{ error }}</p>
       <p v-else-if="loading">{{ t('正在读取赛程…') }}</p>
       <div v-else-if="contests.length" class="admin-table-scroll">
@@ -152,6 +158,8 @@ async function settle() {
             <tr>
               <th>{{ t('比赛') }}</th>
               <th>{{ t('赛制') }}</th>
+              <th>{{ t('比赛状态') }}</th>
+              <th>{{ t('封榜状态') }}</th>
               <th>{{ t('开始时间') }}</th>
               <th>{{ t('结束时间') }}</th>
               <th>{{ t('操作') }}</th>
@@ -163,8 +171,26 @@ async function settle() {
                 {{ row.title }}<small>{{ row.key }}</small>
               </td>
               <td>
-                {{ row.contest_format }}
-                <el-tag v-if="row.is_rated" size="small" effect="plain">Rated</el-tag>
+                <div class="contest-format">
+                  <el-tag size="small" effect="plain">{{
+                    row.format?.toUpperCase() ?? row.contest_format
+                  }}</el-tag>
+                  <span>{{ row.participation_mode === 'team' ? t('团队赛') : t('个人赛') }}</span>
+                  <el-tag v-if="row.is_rated" size="small" type="success" effect="plain"
+                    >Rated</el-tag
+                  >
+                </div>
+              </td>
+              <td>{{ scheduleStatus(row) }}</td>
+              <td>
+                <el-tag v-if="contestFrozen(row, now)" size="small" type="warning" effect="plain">
+                  {{ t('封榜中') }}
+                </el-tag>
+                <template v-else-if="row.unfrozen_at">
+                  <el-tag size="small" type="success" effect="plain">{{ t('已解封') }}</el-tag>
+                  <small>{{ displayTime(row.unfrozen_at) }}</small>
+                </template>
+                <span v-else>{{ row.freeze_minutes ? t('待封榜') : t('未设置封榜') }}</span>
               </td>
               <td>{{ displayTime(row.starts_at) }}</td>
               <td>{{ displayTime(row.ends_at) }}</td>
@@ -196,7 +222,7 @@ async function settle() {
                     :disabled="Boolean(activeAction)"
                     :loading="activeAction === row.key + 'settle'"
                     @click="manage(row, 'settle')"
-                    >{{ t('触发 CF 结算') }}</el-button
+                    >{{ t('结算 CF 评分') }}</el-button
                   >
                 </div>
               </td>
@@ -206,39 +232,68 @@ async function settle() {
       </div>
       <p v-else>{{ t('该状态下暂无比赛。') }}</p>
     </section>
-    <form class="admin-real-panel native-form stack" @submit.prevent="settle">
-      <h2>{{ t('比赛评分结算') }}</h2>
-      <p>{{ t('录入本站已结束正式计分赛的最终名次。并列名次使用 1、2、2、4 的格式。') }}</p>
-      <label
-        >{{ t('赛事编号') }}
-        <input v-model="key" required maxlength="80" pattern="[a-z0-9][a-z0-9_-]{0,79}"
-      /></label>
-      <label>{{ t('比赛名称') }} <input v-model="title" required maxlength="120" /></label>
-      <label
-        >{{ t('结束时间（设备时区）') }}<input v-model="ended" type="datetime-local" required
-      /></label>
-      <label
-        >{{ t('最终名次（每行「用户名, 名次」）')
-        }}<textarea v-model="standings" required rows="7" maxlength="20000" />
-      </label>
-      <div>
-        <el-button type="primary" native-type="submit" :loading="busy">{{
-          t('结算比赛评分')
-        }}</el-button>
-      </div>
-      <p v-if="result" role="status">
-        {{ t('「{0}」已结算 {1} 位选手。', result.title, result.participants) }}
-      </p>
-    </form>
+    <details>
+      <DisclosureHeading>
+        {{ t('高级 · 站外比赛手工导入结算') }}
+      </DisclosureHeading>
+      <form class="native-form stack settlement-form" @submit.prevent="settle">
+        <p class="admin-muted">
+          {{ t('录入已结束站外比赛的本站用户名和最终名次。并列名次使用 1、2、2、4 的格式。') }}
+        </p>
+        <div class="settlement-fields">
+          <label>
+            {{ t('赛事编号') }}
+            <input v-model="key" required maxlength="80" pattern="[a-z0-9][a-z0-9_\-]{0,79}" />
+          </label>
+          <label>
+            {{ t('比赛名称') }}
+            <input v-model="title" required maxlength="120" />
+          </label>
+          <label>
+            {{ t('结束时间（设备时区）') }}
+            <input v-model="ended" type="datetime-local" required />
+          </label>
+        </div>
+        <label>
+          {{ t('最终名次（每行「用户名, 名次」）') }}
+          <textarea v-model="standings" required rows="7" maxlength="20000" />
+        </label>
+        <div>
+          <el-button type="primary" native-type="submit" :loading="busy">{{
+            t('结算比赛评分')
+          }}</el-button>
+        </div>
+        <p v-if="result" role="status">
+          {{ t('「{0}」已结算 {1} 位选手。', result.title, result.participants) }}
+        </p>
+      </form>
+    </details>
   </div>
 </template>
 
 <style scoped>
-form label {
-  display: grid;
-  gap: 0.4rem;
-  max-width: 40rem;
+.admin-table-scroll {
+  width: 100%;
 }
+.admin-table-scroll table {
+  min-width: 840px;
+}
+.settlement-form {
+  padding: 8px 4px 4px;
+}
+.settlement-form p {
+  margin: 0;
+}
+.settlement-fields {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+}
+.settlement-form label {
+  display: grid;
+  gap: 6px;
+}
+.contest-format,
 .contest-row-actions {
   display: flex;
   align-items: center;

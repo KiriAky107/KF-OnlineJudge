@@ -213,6 +213,9 @@ export const enUS = {
   评测策略与额外文件: 'Judging strategies and extra files',
   '支持全部评测与遇错止评（顺序评测），支持为选手程序或特判/交互程序只读注入额外文件，并提供分语言初始代码模板。':
     'Run every test case or stop at the first failure in sequential mode. Provide extra read-only files to contestant programs, checkers, or interactors, and set starter code for each language.',
+  评测策略与智能调度: 'Judging strategies and scheduling',
+  '支持全部评测与遇错止评（顺序评测）、只读额外文件注入与分语言代码模板；集群按 P0（自测）> P1（比赛）> P2（普通）> P3（重测）四级优先级与防饥饿配额公平调度。':
+    'Judging can run every case or stop at the first failure, with extra read-only files and per-language starter code. The cluster uses four priorities, P0 for self-tests, P1 for contests, P2 for regular submissions, and P3 for rejudges, with quotas that prevent starvation.',
   编译器与例题: 'Compilers and example problem',
   示例语言: 'Example language',
   '从 main 函数开始执行，支持标准 C17 库。':
@@ -261,6 +264,12 @@ export const enUS = {
   评测引擎与沙箱: 'Judging engine and sandbox',
   'Linux 隔离沙箱执行编译与运行，支持标准 IO / 文件 IO、内置官方 testlib.h 的 SPJ 编译缓存、双沙箱全双工管道交互判题、遇错止评与只读额外文件注入。':
     'Linux sandboxes isolate compilation and execution. The engine supports standard and file I/O, cached special-judge builds with the official testlib.h, full-duplex interactive judging across two sandboxes, early stopping, and extra read-only files.',
+  评测引擎与分布式集群: 'Judging engine and distributed cluster',
+  '支持多节点注册与心跳治理、优雅排空（Drain）与租约故障转移；Linux 隔离沙箱支持标准/文件 IO、内置 testlib.h 的 SPJ 编译缓存、双沙箱全双工交互判题、遇错止评与只读额外文件注入。':
+    'The cluster supports node registration, heartbeats, graceful draining, and lease failover. Linux sandboxes support standard and file I/O, cached special-judge builds with testlib.h, full-duplex interactive judging across two sandboxes, early stopping, and extra read-only files.',
+  '缓存、消息队列与智能调度': 'Caching, message queues, and scheduling',
+  'Redis 提供热点短 TTL 缓存与事务失效、Lua 滑动窗口分布式限流及分布式锁（支持无 Redis 优雅降级）；RabbitMQ 与 Coordinator 协同实现 P0–P3 四级优先级、防饥饿公平配额、能力路由与指数退避/死信隔离。':
+    'Redis provides short-lived caches with transactional invalidation, Lua sliding-window rate limits, and distributed locks. The platform can operate without Redis. RabbitMQ and the Coordinator implement P0–P3 priorities, quotas that prevent starvation, routing by capability, exponential backoff, and dead-letter isolation.',
   跨服务契约与治理: 'Service contracts and governance',
   'Python 与 Rust 共享版本化评测协议与校验样例，通过自动化架构脚本守卫模块边界与 Crate 依赖方向。':
     'Python and Rust share versioned judging contracts and validation fixtures. Automated architecture checks enforce module boundaries and the direction of crate dependencies.',
@@ -285,6 +294,9 @@ export const enUS = {
   沙箱安全与判题隔离: 'Sandbox security and judging isolation',
   '编译与运行分阶段隔离，无网络访问、独立只读数据挂载、严格 CPU/墙钟/内存/PID 限额与零僵尸进程回收。':
     'Compilation and execution are isolated in separate stages with no network access, separate read-only data mounts, strict CPU, wall-clock, memory, and PID limits, and cleanup that leaves no zombie processes.',
+  分布式调度与高可用治理: 'Distributed scheduling and high availability',
+  '支持多 Worker 横向扩展、按语言与 SPJ/Interactive 能力路由、单用户公平配额与批量重测自动让路，以及节点失联自动重派与死信审计。':
+    'Scale out across workers and route jobs by language and special-judge or interactive support. Per-user quotas and lower priority for batch rejudges preserve capacity. Work is reassigned when a node is lost, and dead letters are recorded for audit.',
   不可变题目版本与重测: 'Immutable problem versions and rejudging',
   '题目配置与测试数据按不可变版本与内容摘要固化，支持多条件筛选预览、分批 Outbox 重测与取消剩余任务。':
     'Problem configuration and test data are stored as immutable versions with content digests. Filter and preview rejudges, dispatch them in batches through an outbox, and cancel remaining tasks.',
@@ -444,6 +456,10 @@ export const enUS = {
   '触发 CF 结算': 'Calculate CF ratings',
   '已结束 · 补题中': 'Ended · Upsolving',
   封榜中: 'Frozen',
+  封榜状态: 'Standings freeze',
+  待封榜: 'Freeze scheduled',
+  已解封: 'Unfrozen',
+  未设置封榜: 'No freeze scheduled',
   '{0} 天 {1}': '{0}d {1}',
   外榜开放: 'Public standings',
   仅参赛者可看榜: 'Standings for entrants only',
@@ -850,6 +866,8 @@ export const enUS = {
   更多题目: 'More problems',
   '本页没有可遴选的题目。': 'No selectable problems on this page.',
   '已选赛题（{0} / 24）': 'Selected problems ({0} / 24)',
+  '尚未选择赛题。': 'No contest problems selected.',
+  添加: 'Add',
   上移: 'Move up',
   下移: 'Move down',
   移除: 'Remove',
@@ -860,6 +878,8 @@ export const enUS = {
     'Enter a site username and final rank per line, e.g. team_member, 1.',
   比赛管理: 'Contest management',
   比赛列表: 'Contests',
+  站内比赛: 'Site contests',
+  '结算 CF 评分': 'Calculate CF ratings',
   比赛状态: 'Contest status',
   全部状态: 'All statuses',
   未开始: 'Upcoming',
@@ -871,6 +891,9 @@ export const enUS = {
   结束时间: 'End time',
   '该状态下暂无比赛。': 'No contests with this status.',
   比赛评分结算: 'Contest rating settlement',
+  '高级 · 站外比赛手工导入结算': 'Advanced · Import external contest results',
+  '录入已结束站外比赛的本站用户名和最终名次。并列名次使用 1、2、2、4 的格式。':
+    'Enter site usernames and final ranks from a completed external contest. For ties, use ranks such as 1, 2, 2, 4.',
   '录入本站已结束正式计分赛的最终名次。并列名次使用 1、2、2、4 的格式。':
     'Enter final ranks for a completed rated contest. Use competition ranking for ties, e.g. 1, 2, 2, 4.',
   '最终名次（每行「用户名, 名次」）': 'Final ranks (username, rank per line)',
@@ -927,6 +950,19 @@ export const enUS = {
   最大并发槽位: 'Maximum concurrent slots',
   创建节点: 'Create node',
   节点接入凭据: 'Node credentials',
+  平台地址: 'Platform URL',
+  'Coordinator 地址': 'Coordinator URL',
+  'RabbitMQ 地址': 'RabbitMQ URL',
+  '允许非回环地址使用明文 HTTP / AMQP': 'Allow cleartext HTTP / AMQP on non-loopback addresses',
+  'Token 注册节点通过 Coordinator 领取任务。RabbitMQ 地址供静态 Worker 使用。':
+    'Token-registered nodes claim jobs from the Coordinator. Static workers use the RabbitMQ URL.',
+  '将 worker.json 保存为 0600，并按节点实际部署调整工厂套接字、暂存目录和准入配置。':
+    'Save worker.json with mode 0600 and adjust the factory socket, staging directory, and admission settings for this node.',
+  接入配置格式: 'Worker configuration format',
+  复制配置: 'Copy configuration',
+  '已选中文本，请手动复制。': 'The text is selected. Copy it manually.',
+  '将此示例保存为 compose.yaml，与 worker.json 放在同一目录。设置 KF_WORKER_IMAGE 后运行 docker compose up -d。':
+    'Save this example as compose.yaml beside worker.json. Set KF_WORKER_IMAGE and run docker compose up -d.',
   'Token 仅展示一次。请复制并保存到 Worker 的私有配置。':
     'This token is shown once. Copy it into the private worker configuration.',
   '复制 Token': 'Copy token',

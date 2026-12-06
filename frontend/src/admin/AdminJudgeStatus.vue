@@ -9,6 +9,7 @@ import {
 } from 'element-plus'
 import 'element-plus/es/components/dropdown/style/css'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import admissionExample from '../../../deploy/judge.admission.example.json'
 import { api } from '../api/client'
 import type { components } from '../api/generated/schema'
 import { assertResponse, csrfHeaders, errorText, unwrap } from '../api/transport'
@@ -35,8 +36,17 @@ const issued = ref<Token>()
 const slots = ref(4)
 const name = ref('')
 const saving = ref(false)
-const copied = ref(false)
-const launchMode = ref<'systemd' | 'docker'>('systemd')
+const connectivity = ref({
+  platform_url: '',
+  coordinator_url: '',
+  amqp_url: '',
+  allow_insecure_http: false,
+})
+const brokerExample = 'amqps://worker:REPLACE_PASSWORD@rabbitmq.example:5671/%2f'
+const launchMode = ref<'json' | 'docker' | 'systemd'>('json')
+const copied = ref<'token' | 'launch'>()
+const copyFeedback = useFeedback()
+const launchPreview = ref<HTMLPreElement>()
 const confirmation = ref<{ node: JudgeNode; action: Action }>()
 const busyNode = ref<string>()
 const endpoint = '/api/v1/admin/judge-nodes'
@@ -81,10 +91,54 @@ const actionLabel = computed(() => ({
   rotate: t('轮换 Token'),
   delete: t('删除'),
 }))
-const launch = computed(() =>
-  launchMode.value === 'systemd'
-    ? '[Service]\nExecStart=/usr/local/bin/kf-worker serve --config /etc/kf-oj/worker.json'
-    : 'services:\n  judge-worker:\n    image: YOUR_KF_WORKER_IMAGE\n    command: ["kf-worker", "serve", "--config", "/etc/kf-oj/worker.json"]\n    volumes:\n      - ./worker.json:/etc/kf-oj/worker.json:ro',
+const configPath = '/etc/kf-oj/worker.json'
+const factoryDirectory = '/run/kf-oj'
+const staging = '/var/lib/kf-oj/worker/staging'
+const compose = [
+  'services:',
+  '  judge-worker:',
+  '    image: "${KF_WORKER_IMAGE:?Set KF_WORKER_IMAGE}"',
+  '    command: ["kf-worker", "serve", "--config", "' + configPath + '"]',
+  '    volumes:',
+  '      - ./worker.json:' + configPath + ':ro',
+  '      - ' + factoryDirectory + ':' + factoryDirectory + ':ro',
+  '      - ./staging:' + staging,
+].join('\n')
+const launch = computed(() => {
+  if (!issued.value) return ''
+  if (launchMode.value === 'docker') return compose
+  if (launchMode.value === 'systemd') {
+    return '[Service]\nExecStart=/usr/local/bin/kf-worker serve --config ' + configPath
+  }
+  const urls = connectivity.value
+  return JSON.stringify(
+    {
+      node_id: issued.value.node_id,
+      node_token: issued.value.node_token,
+      platform_url: urls.platform_url.trim(),
+      coordinator_url: urls.coordinator_url.trim(),
+      amqp_url: urls.amqp_url.trim() || brokerExample,
+      allow_insecure_http: urls.allow_insecure_http,
+      max_concurrency: slots.value,
+      socket: factoryDirectory + '/factory.sock',
+      staging,
+      admission: {
+        ...admissionExample.legacy,
+        max_concurrent_jobs: slots.value,
+        prefetch: slots.value,
+      },
+    },
+    null,
+    2,
+  )
+})
+watch(
+  [launchMode, connectivity],
+  () => {
+    copied.value = undefined
+    copyFeedback.value = ''
+  },
+  { deep: true },
 )
 
 async function refresh(force = false) {
@@ -108,12 +162,11 @@ async function refresh(force = false) {
 }
 
 watch(
-  () => [user.value?.id, user.value?.role],
+  [() => user.value?.id, () => user.value?.role],
   () => {
     request?.abort()
     cluster.value = undefined
-    issued.value = undefined
-    registration.value = false
+    closeRegistration()
     confirmation.value = undefined
     error.value = ''
     void refresh(true)
@@ -131,12 +184,13 @@ onBeforeUnmount(() => {
 function openRegistration() {
   name.value = ''
   slots.value = 4
+  resetConnectivity()
   dialogError.value = ''
   registration.value = true
 }
 
 async function register() {
-  if (!name.value.trim() || saving.value) return
+  if (issued.value || !name.value.trim() || !slots.value || saving.value) return
   saving.value = true
   dialogError.value = ''
   const owner = user.value?.id
@@ -147,8 +201,7 @@ async function register() {
         body: { display_name: name.value.trim(), max_concurrency: slots.value },
       }),
     )
-    if (owner !== user.value?.id) return
-    registration.value = false
+    if (owner !== user.value?.id || !registration.value) return
     showToken(token)
     void refresh(true)
   } catch (cause) {
@@ -158,23 +211,57 @@ async function register() {
   }
 }
 
-function showToken(token: Token) {
-  copied.value = false
-  launchMode.value = 'systemd'
-  issued.value = token
+function resetConnectivity() {
+  const coordinator = new URL(window.location.origin)
+  coordinator.port = '8100'
+  connectivity.value = {
+    platform_url: window.location.origin,
+    coordinator_url: coordinator.origin,
+    amqp_url: '',
+    allow_insecure_http: false,
+  }
 }
 
-async function copyToken() {
-  if (!issued.value) return
+function showToken(token: Token) {
+  copied.value = undefined
+  copyFeedback.value = ''
+  launchMode.value = 'json'
+  issued.value = token
+  registration.value = true
+}
+
+function closeRegistration() {
+  registration.value = false
+  issued.value = undefined
+  connectivity.value.amqp_url = ''
+}
+
+async function copy(kind: 'token' | 'launch') {
+  const issuedToken = issued.value
+  if (!issuedToken) return
+  copied.value = undefined
+  copyFeedback.value = ''
   try {
-    await navigator.clipboard.writeText(issued.value.node_token)
-    copied.value = true
+    await navigator.clipboard.writeText(kind === 'token' ? issuedToken.node_token : launch.value)
   } catch {
-    copied.value = false
-    document.getElementById('judge-node-token')?.focus()
+    if (issued.value !== issuedToken) return
     const field = document.getElementById('judge-node-token')
-    if (field instanceof HTMLInputElement) field.select()
+    if (kind === 'token' && field instanceof HTMLInputElement) {
+      field.focus()
+      field.select()
+    } else if (launchPreview.value) {
+      const range = document.createRange()
+      range.selectNodeContents(launchPreview.value)
+      const selection = window.getSelection()
+      selection?.removeAllRanges()
+      selection?.addRange(range)
+    }
+    if (!document.execCommand('copy')) {
+      copyFeedback.value = () => t('已选中文本，请手动复制。')
+      return
+    }
   }
+  if (issued.value === issuedToken) copied.value = kind
 }
 
 async function change(node: JudgeNode, action: Action) {
@@ -196,7 +283,11 @@ async function change(node: JudgeNode, action: Action) {
           body: { action },
         }),
       )
-      if (result && owner === user.value?.id) showToken(result)
+      if (result && owner === user.value?.id) {
+        slots.value = node.max_concurrency
+        resetConnectivity()
+        showToken(result)
+      }
     }
     confirmation.value = undefined
     void refresh(true)
@@ -434,73 +525,144 @@ function memory(node: JudgeNode) {
     </template>
 
     <el-dialog
-      v-model="registration"
-      :title="t('注册新节点')"
-      width="min(480px, calc(100vw - 32px))"
-      :close-on-click-modal="!saving"
-    >
-      <form class="registration-form" @submit.prevent="register">
-        <p class="admin-muted">{{ t('为 Worker 设置名称和并发上限。创建后会签发接入 Token。') }}</p>
-        <label for="judge-node-name">{{ t('节点名称') }}</label>
-        <el-input
-          id="judge-node-name"
-          v-model="name"
-          :maxlength="80"
-          :placeholder="t('例如：华东判题节点')"
-        />
-        <label for="judge-node-slots">{{ t('最大并发槽位') }}</label>
-        <el-input-number
-          id="judge-node-slots"
-          v-model="slots"
-          :min="1"
-          :max="64"
-          :step-strict="true"
-        />
-        <p v-if="dialogError" role="alert">{{ dialogError }}</p>
-        <div class="dialog-actions">
-          <el-button :disabled="saving" @click="registration = false">{{ t('取消') }}</el-button>
-          <el-button
-            native-type="submit"
-            type="primary"
-            :loading="saving"
-            :disabled="!name.trim() || !slots"
-            >{{ t('创建节点') }}</el-button
-          >
-        </div>
-      </form>
-    </el-dialog>
-
-    <el-dialog
-      :model-value="!!issued"
-      :title="t('节点接入凭据')"
-      width="min(600px, calc(100vw - 32px))"
+      :model-value="registration"
+      :title="issued ? t('节点接入凭据') : t('注册新节点')"
+      width="min(680px, calc(100vw - 32px))"
+      :close-on-click-modal="!saving && !issued"
+      :close-on-press-escape="!saving"
+      :show-close="!saving"
       @update:model-value="
         (open) => {
-          if (!open) issued = undefined
+          if (!open) closeRegistration()
         }
       "
     >
-      <div v-if="issued" class="registration-form">
-        <p class="admin-muted">{{ t('Token 仅展示一次。请复制并保存到 Worker 的私有配置。') }}</p>
-        <label for="judge-node-id">Node ID</label>
-        <el-input id="judge-node-id" :model-value="issued.node_id" readonly />
-        <label for="judge-node-token">Token</label>
-        <el-input id="judge-node-token" :model-value="issued.node_token" readonly>
-          <template #append
-            ><el-button @click="copyToken">{{
-              copied ? t('已复制') : t('复制 Token')
-            }}</el-button></template
-          >
-        </el-input>
+      <form class="registration-form" @submit.prevent="register">
+        <template v-if="!issued">
+          <p class="admin-muted">
+            {{ t('为 Worker 设置名称和并发上限。创建后会签发接入 Token。') }}
+          </p>
+          <div class="registration-fields">
+            <div class="registration-field">
+              <label for="judge-node-name">{{ t('节点名称') }}</label>
+              <el-input
+                id="judge-node-name"
+                v-model="name"
+                :disabled="saving"
+                :maxlength="80"
+                :placeholder="t('例如：华东判题节点')"
+              />
+            </div>
+            <div class="registration-field">
+              <label for="judge-node-slots">{{ t('最大并发槽位') }}</label>
+              <el-input-number
+                id="judge-node-slots"
+                v-model="slots"
+                :disabled="saving"
+                :min="1"
+                :max="64"
+                :step-strict="true"
+              />
+            </div>
+          </div>
+        </template>
+        <template v-else>
+          <p class="admin-muted">{{ t('Token 仅展示一次。请复制并保存到 Worker 的私有配置。') }}</p>
+          <div class="registration-fields">
+            <div class="registration-field">
+              <label for="judge-node-id">Node ID</label>
+              <el-input id="judge-node-id" :model-value="issued.node_id" readonly />
+            </div>
+            <div class="registration-field">
+              <label for="judge-node-token">Token</label>
+              <el-input id="judge-node-token" :model-value="issued.node_token" readonly>
+                <template #append>
+                  <el-button @click="copy('token')">{{
+                    copied === 'token' ? t('已复制') : t('复制 Token')
+                  }}</el-button>
+                </template>
+              </el-input>
+            </div>
+          </div>
+        </template>
+        <div class="registration-fields">
+          <div class="registration-field">
+            <label for="judge-platform-url">{{ t('平台地址') }}</label>
+            <el-input
+              id="judge-platform-url"
+              v-model="connectivity.platform_url"
+              autocomplete="off"
+            />
+          </div>
+          <div class="registration-field">
+            <label for="judge-coordinator-url">{{ t('Coordinator 地址') }}</label>
+            <el-input
+              id="judge-coordinator-url"
+              v-model="connectivity.coordinator_url"
+              autocomplete="off"
+            />
+          </div>
+          <div class="registration-field broker-address">
+            <label for="judge-amqp-url">{{ t('RabbitMQ 地址') }}</label>
+            <el-input
+              id="judge-amqp-url"
+              v-model="connectivity.amqp_url"
+              :placeholder="brokerExample"
+              autocomplete="off"
+            />
+          </div>
+        </div>
+        <div class="registration-switch">
+          <el-switch
+            v-model="connectivity.allow_insecure_http"
+            :aria-label="t('允许非回环地址使用明文 HTTP / AMQP')"
+          />
+          <span aria-hidden="true">{{ t('允许非回环地址使用明文 HTTP / AMQP') }}</span>
+        </div>
         <p class="admin-muted">
-          {{ t('将 ID 与 Token 分别填入 node_id 和 node_token，并保留节点原有的沙箱和准入配置。') }}
+          {{ t('Token 注册节点通过 Coordinator 领取任务。RabbitMQ 地址供静态 Worker 使用。') }}
         </p>
-        <el-radio-group v-model="launchMode">
-          <el-radio-button value="systemd">systemd</el-radio-button>
-          <el-radio-button value="docker">Docker Compose</el-radio-button>
-        </el-radio-group>
-        <pre class="launch-config">{{ launch }}</pre>
-      </div>
+
+        <template v-if="issued">
+          <p class="admin-muted">
+            {{
+              t('将 worker.json 保存为 0600，并按节点实际部署调整工厂套接字、暂存目录和准入配置。')
+            }}
+          </p>
+          <div class="launch-toolbar">
+            <el-radio-group v-model="launchMode" :aria-label="t('接入配置格式')">
+              <el-radio-button value="json">worker.json</el-radio-button>
+              <el-radio-button value="docker">Docker Compose</el-radio-button>
+              <el-radio-button value="systemd">systemd</el-radio-button>
+            </el-radio-group>
+            <el-button size="small" @click="copy('launch')">{{
+              copied === 'launch' ? t('已复制') : t('复制配置')
+            }}</el-button>
+          </div>
+          <pre ref="launchPreview" class="launch-config" tabindex="0">{{ launch }}</pre>
+          <p v-if="launchMode === 'docker'" class="admin-muted">
+            {{
+              t(
+                '将此示例保存为 compose.yaml，与 worker.json 放在同一目录。设置 KF_WORKER_IMAGE 后运行 docker compose up -d。',
+              )
+            }}
+          </p>
+          <p v-if="copyFeedback" role="status">{{ copyFeedback }}</p>
+        </template>
+        <template v-else>
+          <p v-if="dialogError" role="alert">{{ dialogError }}</p>
+          <div class="dialog-actions">
+            <el-button :disabled="saving" @click="closeRegistration">{{ t('取消') }}</el-button>
+            <el-button
+              native-type="submit"
+              type="primary"
+              :loading="saving"
+              :disabled="!name.trim() || !slots"
+              >{{ t('创建节点') }}</el-button
+            >
+          </div>
+        </template>
+      </form>
     </el-dialog>
 
     <el-dialog
@@ -695,6 +857,29 @@ function memory(node: JudgeNode) {
 .registration-form p {
   margin: 0;
 }
+.registration-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 10px 12px;
+}
+.registration-field {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+.broker-address {
+  grid-column: 1 / -1;
+}
+.registration-switch,
+.launch-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.launch-toolbar {
+  justify-content: space-between;
+}
 .dialog-actions {
   display: flex;
   justify-content: flex-end;
@@ -706,9 +891,14 @@ function memory(node: JudgeNode) {
 }
 .launch-config {
   margin: 0;
-  padding: 8px;
+  max-height: 280px;
+  padding: 12px;
   overflow: auto;
   border: 1px solid var(--accent-border);
+  border-radius: 7px;
+  background: var(--surface-soft);
+  font-size: 12px;
+  line-height: 1.5;
 }
 @media (max-width: 680px) {
   .cluster-metrics {
