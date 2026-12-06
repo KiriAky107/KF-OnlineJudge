@@ -73,15 +73,26 @@ const documents = [
   />
 
   <div class="developer-grid">
-    <PanelCard :title="t('技术栈与架构分层')" icon="settings">
-      <div class="stack-list">
-        <article v-for="item in stack" :key="item.name">
-          <h3>{{ t(item.name) }}</h3>
-          <strong>{{ item.tools }}</strong>
-          <p>{{ t(item.text) }}</p>
-        </article>
-      </div>
-    </PanelCard>
+    <div class="developer-side">
+      <PanelCard :title="t('技术栈与架构分层')" icon="settings">
+        <div class="stack-list">
+          <article v-for="item in stack" :key="item.name">
+            <h3>{{ t(item.name) }}</h3>
+            <strong>{{ item.tools }}</strong>
+            <p>{{ t(item.text) }}</p>
+          </article>
+        </div>
+      </PanelCard>
+
+      <PanelCard :title="t('核心工程特性')" icon="submissions">
+        <div class="capability-list">
+          <article v-for="item in capabilities" :key="item.title">
+            <h3>{{ t(item.title) }}</h3>
+            <p>{{ t(item.text) }}</p>
+          </article>
+        </div>
+      </PanelCard>
+    </div>
 
     <div class="developer-side">
       <PanelCard :title="t('源码与文档')" icon="document">
@@ -117,37 +128,28 @@ const documents = [
           <el-button :loading="state === 'loading'" @click="refresh">{{ t('重新检查') }}</el-button>
         </div>
       </PanelCard>
+
+      <PanelCard :title="t('参与贡献')" icon="connection">
+        <p class="developer-copy">
+          {{
+            t(
+              '提交缺陷反馈时，请附上复现步骤、预期行为与实际结果。代码变更请通过 Pull Request 提交，并按受影响模块运行',
+            )
+          }}
+          <code>make check-backend</code>{{ t('、') }}<code>make check-judge</code>{{ t('、')
+          }}<code>make check-frontend</code> {{ t('与') }} <code>make architecture</code
+          >{{ t('（涉及协议变更时同步运行') }} <code>make contracts</code>{{ t('）。') }}
+        </p>
+        <div class="contribution-links">
+          <a :href="repository + '/issues'" target="_blank" rel="noopener noreferrer"
+            >{{ t('反馈问题') }} ↗</a
+          >
+          <a :href="repository + '/pulls'" target="_blank" rel="noopener noreferrer"
+            >{{ t('查看 Pull Requests') }} ↗</a
+          >
+        </div>
+      </PanelCard>
     </div>
-
-    <PanelCard :title="t('核心工程特性')" icon="submissions">
-      <div class="capability-list">
-        <article v-for="item in capabilities" :key="item.title">
-          <h3>{{ t(item.title) }}</h3>
-          <p>{{ t(item.text) }}</p>
-        </article>
-      </div>
-    </PanelCard>
-
-    <PanelCard :title="t('参与贡献')" icon="connection">
-      <p class="developer-copy">
-        {{
-          t(
-            '提交缺陷反馈时，请附上复现步骤、预期行为与实际结果。代码变更请通过 Pull Request 提交，并按受影响模块运行',
-          )
-        }}
-        <code>make check-backend</code>{{ t('、') }}<code>make check-judge</code>{{ t('、')
-        }}<code>make check-frontend</code> {{ t('与') }} <code>make architecture</code
-        >{{ t('（涉及协议变更时同步运行') }} <code>make contracts</code>{{ t('）。') }}
-      </p>
-      <div class="contribution-links">
-        <a :href="repository + '/issues'" target="_blank" rel="noopener noreferrer"
-          >{{ t('反馈问题') }} ↗</a
-        >
-        <a :href="repository + '/pulls'" target="_blank" rel="noopener noreferrer"
-          >{{ t('查看 Pull Requests') }} ↗</a
-        >
-      </div>
-    </PanelCard>
   </div>
 </template>
 
