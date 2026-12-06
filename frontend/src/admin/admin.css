@@ -660,13 +660,22 @@ html.dark .admin-page {
   gap: 8px;
   min-width: 0;
 }
+.admin-real-panel textarea,
 .admin-fields textarea {
-  padding: 8px;
+  padding: 8px 10px;
   color: var(--body-ink);
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 7px;
+  font: inherit;
+  line-height: 1.5;
   resize: vertical;
+}
+.admin-real-panel textarea:focus,
+.admin-fields textarea:focus {
+  outline: none;
+  border-color: var(--blue);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--blue) 16%, transparent);
 }
 .admin-real-panel .language-options {
   display: flex;
