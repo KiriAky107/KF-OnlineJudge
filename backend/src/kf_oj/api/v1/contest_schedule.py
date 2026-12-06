@@ -315,7 +315,7 @@ async def disable_temp_accounts(key: str, principal: Writer, schedules: Schedule
 async def standings(
     key: str,
     response: Response,
-    principal: Visitor,
+    request: Request,
     schedules: Schedules,
     client_ip: ClientIP,
     live: Annotated[
@@ -324,7 +324,9 @@ async def standings(
 ):
     response.headers["Cache-Control"] = "no-store"
     try:
-        return await schedules.standings(key, principal, client_ip, live=live)
+        return await schedules.standings(
+            key, lambda: optional_principal(request), client_ip, live=live
+        )
     except ContestAccessDenied as error:
         raise HTTPException(403, str(error)) from None
     except ScheduleUnavailable:

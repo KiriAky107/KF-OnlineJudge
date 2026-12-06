@@ -15,7 +15,6 @@ from kf_oj.contracts.contests import (
     Standing,
 )
 from kf_oj.contracts.teams import TeamRankingPage
-from kf_oj.infra.cache_revisions import cache_revision
 from kf_oj.infra.redis import RedisServices
 from kf_oj.modules.contests.models import (
     ContestRatingChange,
@@ -63,18 +62,17 @@ class ContestRatings:
         self.redis = redis
 
     async def team_rankings(self, search: str, offset: int, limit: int):
-        async with self.sessions() as db:
-            if self.redis is None:
+        if self.redis is None:
+            async with self.sessions() as db:
                 return await team_rankings(db, search, offset, limit)
-            scope = "site:teams"
-            return await self.redis.public_value(
-                scope,
-                await cache_revision(db, scope),
-                TeamRankingPage,
-                lambda: team_rankings(db, search, offset, limit),
-                ttl=30,
-                variant=json.dumps((search, offset, limit)),
-            )
+        return await self.redis.public_value(
+            self.sessions,
+            "site:teams",
+            TeamRankingPage,
+            lambda db: team_rankings(db, search, offset, limit),
+            ttl=30,
+            variant=json.dumps((search, offset, limit)),
+        )
 
     async def settle(self, principal: Principal, body: SettleContest) -> ContestSettlement:
         lease = (

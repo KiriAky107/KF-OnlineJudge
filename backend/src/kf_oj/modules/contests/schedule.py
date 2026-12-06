@@ -1,5 +1,6 @@
 """Publish contest windows and allow authenticated accounts to confirm participation."""
 
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from hmac import compare_digest
 from uuid import UUID, uuid4
@@ -32,7 +33,7 @@ from kf_oj.contracts.contests import (
 from kf_oj.contracts.contests import ContestEditorProblem as PublicEditorProblem
 from kf_oj.contracts.problems import ProblemDetail
 from kf_oj.core.secret_cipher import SecretCipher
-from kf_oj.infra.cache_revisions import cache_revision, standings_scope
+from kf_oj.infra.cache_revisions import PublicProjection, standings_scope
 from kf_oj.infra.redis import RedisServices
 from kf_oj.modules.contests import captcha
 from kf_oj.modules.contests.models import (
@@ -81,6 +82,10 @@ class ScheduleConflict(ValueError):
 
 
 class InvalidRegistrationCaptcha(ValueError):
+    pass
+
+
+class PrivateStandings(Exception):
     pass
 
 
@@ -629,44 +634,57 @@ class ContestSchedules:
             disabled = await self.identity.disable_contest_accounts(db, principal, key)
             return DisabledContestAccounts(disabled=disabled)
 
-    async def standings(self, key, principal, client_ip, *, live):
-        async with self.sessions() as db:
-            scope = standings_scope(key)
-            revision = (
-                await cache_revision(db, scope) if self.redis is not None and not live else None
-            )
-            contest = await self._contest(db, key)
-            now = datetime.now(UTC)
-            await require_standings_access(db, contest, principal, client_ip, now)
-            administrator = principal is not None and principal.is_administrator
-            if live and not administrator:
-                raise ContestAccessDenied("contest_live_view_admin_required")
-            cutoff = freeze_at(contest)
-            frozen = not live and cutoff is not None and cutoff <= now
-            oi_hidden = contest.format == "oi" and now < contest.ends_at and not live
-
-            async def load():
-                board = await Board.load(
+    async def standings(
+        self,
+        key: str,
+        visitor: Callable[[], Awaitable[Principal | None]],
+        client_ip: str | None,
+        *,
+        live: bool,
+    ) -> ContestStandings:
+        async def board(db, contest, now, cutoff):
+            return (
+                await Board.load(
                     db,
                     contest,
                     now,
-                    cutoff=cutoff if frozen else None,
-                    oi_hidden=oi_hidden,
+                    cutoff=cutoff if cutoff is not None and cutoff <= now else None,
+                    oi_hidden=not live and contest.format == "oi" and now < contest.ends_at,
                 )
-                return board.snapshot()
+            ).snapshot()
 
-            if self.redis is None or revision is None or not contest.public_standings:
-                return await load()
-            # Switch keys at time boundaries independently of writes or expiry.
-            phase = (now >= contest.starts_at, frozen, oi_hidden)
-            return await self.redis.public_value(
-                scope,
-                revision,
-                ContestStandings,
-                load,
-                ttl=30,
-                variant=str(phase),
+        async def load_public(db):
+            contest = await self._contest(db, key)
+            if not contest.public_standings:
+                raise PrivateStandings
+            now = datetime.now(UTC)
+            cutoff = freeze_at(contest)
+            boundary = min(
+                (
+                    time
+                    for time in (contest.starts_at, cutoff, contest.ends_at)
+                    if time is not None and time > now
+                ),
+                default=None,
             )
+            return PublicProjection(await board(db, contest, now, cutoff), boundary)
+
+        if self.redis is not None and not live:
+            try:
+                return await self.redis.public_value(
+                    self.sessions, standings_scope(key), ContestStandings, load_public, ttl=30
+                )
+            except PrivateStandings:
+                pass
+
+        principal = await visitor()
+        async with self.sessions() as db:
+            contest = await self._contest(db, key)
+            now = datetime.now(UTC)
+            await require_standings_access(db, contest, principal, client_ip, now)
+            if live and (principal is None or not principal.is_administrator):
+                raise ContestAccessDenied("contest_live_view_admin_required")
+            return await board(db, contest, now, None if live else freeze_at(contest))
 
     async def resolver(self, key, principal, client_ip):
         async with self.sessions() as db:

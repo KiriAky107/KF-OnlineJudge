@@ -42,6 +42,7 @@ from kf_oj.core.settings import Settings
 from kf_oj.infra.artifacts.repository import ArtifactRepository
 from kf_oj.infra.artifacts.staging import ImportStaging
 from kf_oj.infra.artifacts.store import ArtifactStore
+from kf_oj.infra.cache_revisions import CacheRevisionListener
 from kf_oj.infra.clangd_completion import ClangdCompletion
 from kf_oj.infra.clangd_socket import SocketClangdCompletion
 from kf_oj.infra.coordinator import CoordinatorControl
@@ -82,9 +83,11 @@ def create_app(
 ) -> FastAPI:
     settings = settings or Settings()
     redis = RedisServices(settings)
+    revision_listener = None
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
+        nonlocal revision_listener
         configure_logging(settings.log_level, production=settings.environment == "production")
         logger = logging.getLogger("kf_oj.api")
         logger.info("Platform API started")
@@ -95,6 +98,13 @@ def create_app(
         try:
             if settings.database_url is not None:
                 engine = build_engine(settings)
+                if redis.configured:
+                    revision_listener = CacheRevisionListener(
+                        engine.url,
+                        redis.invalidate_public_revisions,
+                        redis.set_revision_listener_ready,
+                    )
+                    await revision_listener.start()
                 app.state.sessions = build_session_factory(engine)
                 app.state.identity = IdentityService(
                     app.state.sessions,
@@ -277,6 +287,9 @@ def create_app(
             app.state.problem_maintenance = None
             app.state.problem_exchange = None
             app.state.maintenance_audit = None
+            if revision_listener is not None:
+                await revision_listener.close()
+                revision_listener = None
             if engine is not None:
                 await engine.dispose()
             if store is not None:
@@ -318,6 +331,12 @@ def create_app(
     @app.middleware("http")
     async def private_responses(request, call_next):
         response = await call_next(request)
+        if (
+            revision_listener is not None
+            and request.method in {"POST", "PUT", "PATCH", "DELETE"}
+            and 200 <= response.status_code < 400
+        ):
+            await revision_listener.synchronize()
         if request.url.path.startswith(
             (
                 "/api/v1/auth",

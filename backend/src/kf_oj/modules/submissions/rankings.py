@@ -6,7 +6,7 @@ from sqlalchemy import Date, and_, cast, func, null, select
 
 from kf_oj.contracts.judging import Verdict
 from kf_oj.contracts.site import AdminOverview, PracticeDay, RankingEntry, RankingOrder, RankingPage
-from kf_oj.infra.cache_revisions import cache_revision
+from kf_oj.infra.cache_revisions import PublicProjection
 from kf_oj.infra.redis import RedisServices
 from kf_oj.modules.contests.public import latest_public_ratings, next_oi_end
 from kf_oj.modules.identity.public import account_count, enabled_account_ids, public_accounts
@@ -59,21 +59,25 @@ class PracticeStatistics:
     async def rankings(
         self, order: RankingOrder, search: str, offset: int, limit: int
     ) -> RankingPage:
-        async with self.sessions() as db:
+        if self.redis is None:
+            async with self.sessions() as db:
+                return await self._rankings(db, order, search, offset, limit, datetime.now(UTC))
+
+        async def load(db):
             now = datetime.now(UTC)
-            if self.redis is None:
-                return await self._rankings(db, order, search, offset, limit, now)
-            scope = "site:rankings"
-            revision = await cache_revision(db, scope)
-            end = await next_oi_end(db, now)
-            return await self.redis.public_value(
-                scope,
-                revision,
-                RankingPage,
-                lambda: self._rankings(db, order, search, offset, limit, now),
-                ttl=30,
-                variant=json.dumps((order, search, offset, limit, str(end))),
+            return PublicProjection(
+                await self._rankings(db, order, search, offset, limit, now),
+                await next_oi_end(db, now),
             )
+
+        return await self.redis.public_value(
+            self.sessions,
+            "site:rankings",
+            RankingPage,
+            load,
+            ttl=30,
+            variant=json.dumps((order, search, offset, limit)),
+        )
 
     async def _rankings(self, db, order, search, offset, limit, now):
         accounts = public_accounts()

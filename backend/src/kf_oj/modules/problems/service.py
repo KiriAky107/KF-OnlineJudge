@@ -1,9 +1,11 @@
 import base64
+import json
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import UUID, uuid4, uuid5
 
-from sqlalchemy import func, literal_column, select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from kf_oj.contracts import judging_v2 as v2
@@ -27,11 +29,13 @@ from kf_oj.contracts.problems import (
 )
 from kf_oj.infra.artifacts.models import Artifact
 from kf_oj.infra.artifacts.repository import ArtifactRepository
+from kf_oj.infra.cache_revisions import PublicProjection
 from kf_oj.infra.redis import RedisServices
+from kf_oj.modules.contests.public import next_oi_end
 from kf_oj.modules.problems import repository
 from kf_oj.modules.problems.difficulty import difficulty_levels
 from kf_oj.modules.problems.import_format import ImportEnvelope, ProblemImport
-from kf_oj.modules.problems.learning_models import ProblemDifficultyLevel, ProblemLearningMetadata
+from kf_oj.modules.problems.learning_models import ProblemLearningMetadata
 from kf_oj.modules.problems.local_files import LocalImportFiles
 from kf_oj.modules.problems.models import Problem, ProblemVersion
 from kf_oj.modules.problems.public import (
@@ -140,7 +144,8 @@ class ProblemService:
     ) -> ProblemPage:
         if not 1 <= limit <= 100:
             raise ValueError("invalid page limit")
-        async with self.sessions() as session:
+
+        async def load(session):
             rows = await repository.list_public(
                 session,
                 after,
@@ -156,6 +161,24 @@ class ProblemService:
                 items=items,
                 next_after=visible[-1][0].slug if len(rows) > limit else None,
             )
+
+        if self.redis is None or not self.redis.configured:
+            async with self.sessions() as session:
+                return await load(session)
+
+        async def load_projection(session):
+            now = datetime.now(UTC)
+            page = await load(session)
+            return PublicProjection(page, await next_oi_end(session, now))
+
+        return await self.redis.public_value(
+            self.sessions,
+            "problems",
+            ProblemPage,
+            load_projection,
+            ttl=20,
+            variant=json.dumps((after, limit, search, difficulty, difficulty_key, tag)),
+        )
 
     async def random_version(self) -> UUID | None:
         async with self.sessions() as session:
@@ -227,44 +250,17 @@ class ProblemService:
             return tuple((await difficulty_levels(session)).values())
 
     async def detail(self, version_id: UUID) -> ProblemDetail:
-        async with self.sessions() as session:
-            if self.redis is None:
+        if self.redis is None:
+            async with self.sessions() as session:
                 return await problem_detail(session, version_id)
-
-            # Authorize and read the projection's revision from the same snapshot.
-            # Published versions, mutable annotations and difficulty levels each contribute.
-            metadata = ProblemLearningMetadata
-            level = ProblemDifficultyLevel
-            visible = (
-                select(
-                    literal_column("problems.xmin::text"),
-                    literal_column("problem_versions.xmin::text"),
-                    literal_column("problem_learning_metadata.xmin::text"),
-                    literal_column("problem_difficulty_levels.xmin::text"),
-                )
-                .select_from(ProblemVersion)
-                .join(Problem, Problem.id == ProblemVersion.problem_id)
-                .outerjoin(metadata, metadata.problem_version_id == ProblemVersion.id)
-                .outerjoin(
-                    level, level.key == func.coalesce(metadata.difficulty_key, metadata.difficulty)
-                )
-                .where(
-                    ProblemVersion.id == version_id,
-                    ProblemVersion.published_at.is_not(None),
-                    Problem.enabled.is_(True),
-                    Problem.visibility == "public",
-                )
-            )
-            revision = (await session.execute(visible)).one_or_none()
-            if revision is None:
-                raise ProblemUnavailable("problem version unavailable")
-            return await self.redis.public_value(
-                f"problem:{version_id}",
-                repr(tuple(revision)),
-                ProblemDetail,
-                lambda: problem_detail(session, version_id),
-                ttl=90,
-            )
+        return await self.redis.public_value(
+            self.sessions,
+            "problem-details",
+            ProblemDetail,
+            lambda session: problem_detail(session, version_id),
+            ttl=90,
+            variant=str(version_id),
+        )
 
     async def for_submission(
         self, session, version_id: UUID, *, account_id=None, contest=False

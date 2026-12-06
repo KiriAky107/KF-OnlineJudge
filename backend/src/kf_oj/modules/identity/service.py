@@ -27,7 +27,6 @@ from kf_oj.contracts.identity import (
     RegistrationPolicy,
 )
 from kf_oj.contracts.site import SiteBranding, SiteImageKind, SiteSettings
-from kf_oj.infra.cache_revisions import cache_revision
 from kf_oj.infra.redis import RedisServices
 from kf_oj.modules.identity import repository
 from kf_oj.modules.identity.authority import (
@@ -190,25 +189,24 @@ class IdentityService:
             raise RegistrationDisabled
 
     async def registration_policy(self) -> RegistrationPolicy:
-        async with self.sessions() as db:
-
-            async def load():
-                enabled = self._registration_enabled(await db.get(RegistrationSettings, 1))
-                return RegistrationPolicy(
-                    enabled=enabled,
-                    email_verification_required=enabled and await self.mail.required(db),
-                )
-
-            if self.redis is None:
-                return await load()
-            return await self.redis.public_value(
-                "site:registration",
-                await cache_revision(db, "site:registration"),
-                RegistrationPolicy,
-                load,
-                ttl=60,
-                variant=str(self.public_registration_enabled),
+        async def load(db):
+            enabled = self._registration_enabled(await db.get(RegistrationSettings, 1))
+            return RegistrationPolicy(
+                enabled=enabled,
+                email_verification_required=enabled and await self.mail.required(db),
             )
+
+        if self.redis is None:
+            async with self.sessions() as db:
+                return await load(db)
+        return await self.redis.public_value(
+            self.sessions,
+            "site:registration",
+            RegistrationPolicy,
+            load,
+            ttl=60,
+            variant=str(self.public_registration_enabled),
+        )
 
     async def admin_registration(
         self, principal: Principal, body: PublicRegistration | None = None
@@ -221,22 +219,21 @@ class IdentityService:
             return PublicRegistration(enabled=self._registration_enabled(row))
 
     async def site_branding(self) -> SiteBranding:
-        async with self.sessions() as db:
+        async def load(db):
+            row = await db.get(RegistrationSettings, 1)
+            return await self._site_branding(db, row)
 
-            async def load():
-                row = await db.get(RegistrationSettings, 1)
-                return await self._site_branding(db, row)
-
-            if self.redis is None:
-                return await load()
-            return await self.redis.public_value(
-                "site:branding",
-                await cache_revision(db, "site:branding"),
-                SiteBranding,
-                load,
-                ttl=60,
-                variant=str(self.public_registration_enabled),
-            )
+        if self.redis is None:
+            async with self.sessions() as db:
+                return await load(db)
+        return await self.redis.public_value(
+            self.sessions,
+            "site:branding",
+            SiteBranding,
+            load,
+            ttl=60,
+            variant=str(self.public_registration_enabled),
+        )
 
     async def site_settings(
         self, principal: Principal, body: SiteSettings | None = None
