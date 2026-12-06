@@ -13,6 +13,7 @@ from kf_oj.contracts.judging_versions import decode_report
 from kf_oj.contracts.self_tests import CreateSelfTest, SelfTestDetail
 from kf_oj.infra.artifacts.repository import ArtifactRepository
 from kf_oj.infra.messaging.models import Outbox
+from kf_oj.infra.redis import RedisServices
 from kf_oj.modules.contests.public import submission_contest
 from kf_oj.modules.identity.public import Principal
 from kf_oj.modules.learning.public import linked_public_sample_diagnostic
@@ -40,7 +41,10 @@ class SelfTestService:
         artifacts: ArtifactRepository,
         admission,
         judge_ready: JudgeReady,
+        *,
+        redis: RedisServices | None = None,
     ):
+        self.redis = redis
         self.sessions, self.problems = sessions, problems
         self.judge_ready = judge_ready
         self.artifacts, self.admission = artifacts, admission
@@ -210,6 +214,13 @@ class SelfTestService:
                 raise SubmissionBusy("account pending submission capacity exhausted")
             if total >= 64:
                 raise SubmissionBusy("pending submission capacity exhausted")
+            if self.redis is not None:
+                await self.redis.require_budget(
+                    "self-test",
+                    str(principal.account_id),
+                    limit=10,
+                    seconds=60,
+                )
             sample_metadata = (
                 await self._sample_metadata(
                     session, principal, request, input_bytes, contest=contest_key is not None

@@ -1,0 +1,24 @@
+name: kf-oj-redis
+services:
+  redis:
+    image: redis:7-alpine
+    profiles: [redis]
+    restart: unless-stopped
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?set a private Redis password}
+    command:
+      - sh
+      - -ec
+      - |
+        case "$$REDIS_PASSWORD" in (*[!a-zA-Z0-9_-]*|'') exit 1;; esac
+        printf 'requirepass %s\nmaxmemory 256mb\nmaxmemory-policy allkeys-lru\nsave ""\nappendonly no\n' "$$REDIS_PASSWORD" | exec redis-server -
+    user: redis
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=$$REDIS_PASSWORD redis-cli ping | grep -qx PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    mem_limit: 384m
+    cpus: 1

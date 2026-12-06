@@ -1,3 +1,5 @@
+import json
+from contextlib import nullcontext
 from datetime import UTC, datetime
 from hashlib import sha256
 
@@ -12,6 +14,9 @@ from kf_oj.contracts.contests import (
     SettleContest,
     Standing,
 )
+from kf_oj.contracts.teams import TeamRankingPage
+from kf_oj.infra.cache_revisions import cache_revision
+from kf_oj.infra.redis import RedisServices
 from kf_oj.modules.contests.models import (
     ContestRatingChange,
     RatedContest,
@@ -46,17 +51,41 @@ def settlement(row: RatedContest) -> ContestSettlement:
 
 
 class ContestRatings:
-    def __init__(self, sessions: async_sessionmaker, authority: ContestAdministrationPort):
+    def __init__(
+        self,
+        sessions: async_sessionmaker,
+        authority: ContestAdministrationPort,
+        *,
+        redis: RedisServices | None = None,
+    ):
         self.sessions = sessions
         self.authority = authority
+        self.redis = redis
 
     async def team_rankings(self, search: str, offset: int, limit: int):
         async with self.sessions() as db:
-            return await team_rankings(db, search, offset, limit)
+            if self.redis is None:
+                return await team_rankings(db, search, offset, limit)
+            scope = "site:teams"
+            return await self.redis.public_value(
+                scope,
+                await cache_revision(db, scope),
+                TeamRankingPage,
+                lambda: team_rankings(db, search, offset, limit),
+                ttl=30,
+                variant=json.dumps((search, offset, limit)),
+            )
 
     async def settle(self, principal: Principal, body: SettleContest) -> ContestSettlement:
-        async with self.sessions.begin() as db:
+        lease = (
+            self.redis.lease("rating:settle", milliseconds=60_000)
+            if self.redis
+            else nullcontext(True)
+        )
+        async with lease as acquired, self.sessions.begin() as db:
             await self.authority.require_administrator(db, principal)
+            if not acquired:
+                raise SettlementConflict("contest settlement in progress")
             # One settlement order across all API processes.
             await db.execute(select(func.pg_advisory_xact_lock(0x4B465243)))
             scheduled = await db.get(ScheduledContest, body.key, with_for_update=True)

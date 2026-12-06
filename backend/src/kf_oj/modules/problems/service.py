@@ -3,7 +3,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from uuid import UUID, uuid4, uuid5
 
-from sqlalchemy import func, select
+from sqlalchemy import func, literal_column, select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from kf_oj.contracts import judging_v2 as v2
@@ -27,10 +27,11 @@ from kf_oj.contracts.problems import (
 )
 from kf_oj.infra.artifacts.models import Artifact
 from kf_oj.infra.artifacts.repository import ArtifactRepository
+from kf_oj.infra.redis import RedisServices
 from kf_oj.modules.problems import repository
 from kf_oj.modules.problems.difficulty import difficulty_levels
 from kf_oj.modules.problems.import_format import ImportEnvelope, ProblemImport
-from kf_oj.modules.problems.learning_models import ProblemLearningMetadata
+from kf_oj.modules.problems.learning_models import ProblemDifficultyLevel, ProblemLearningMetadata
 from kf_oj.modules.problems.local_files import LocalImportFiles
 from kf_oj.modules.problems.models import Problem, ProblemVersion
 from kf_oj.modules.problems.public import (
@@ -49,7 +50,10 @@ class ProblemService:
         sessions: async_sessionmaker,
         artifacts: ArtifactRepository | None = None,
         policy: v2.NodeAdmission | None = None,
+        *,
+        redis: RedisServices | None = None,
     ):
+        self.redis = redis
         self.sessions, self.artifacts, self.policy = sessions, artifacts, policy
 
     async def import_directory(self, root: Path, manifest_file: str = "problem.json") -> UUID:
@@ -224,7 +228,43 @@ class ProblemService:
 
     async def detail(self, version_id: UUID) -> ProblemDetail:
         async with self.sessions() as session:
-            return await problem_detail(session, version_id)
+            if self.redis is None:
+                return await problem_detail(session, version_id)
+
+            # Authorize and read the projection's revision from the same snapshot.
+            # Published versions, mutable annotations and difficulty levels each contribute.
+            metadata = ProblemLearningMetadata
+            level = ProblemDifficultyLevel
+            visible = (
+                select(
+                    literal_column("problems.xmin::text"),
+                    literal_column("problem_versions.xmin::text"),
+                    literal_column("problem_learning_metadata.xmin::text"),
+                    literal_column("problem_difficulty_levels.xmin::text"),
+                )
+                .select_from(ProblemVersion)
+                .join(Problem, Problem.id == ProblemVersion.problem_id)
+                .outerjoin(metadata, metadata.problem_version_id == ProblemVersion.id)
+                .outerjoin(
+                    level, level.key == func.coalesce(metadata.difficulty_key, metadata.difficulty)
+                )
+                .where(
+                    ProblemVersion.id == version_id,
+                    ProblemVersion.published_at.is_not(None),
+                    Problem.enabled.is_(True),
+                    Problem.visibility == "public",
+                )
+            )
+            revision = (await session.execute(visible)).one_or_none()
+            if revision is None:
+                raise ProblemUnavailable("problem version unavailable")
+            return await self.redis.public_value(
+                f"problem:{version_id}",
+                repr(tuple(revision)),
+                ProblemDetail,
+                lambda: problem_detail(session, version_id),
+                ttl=90,
+            )
 
     async def for_submission(
         self, session, version_id: UUID, *, account_id=None, contest=False

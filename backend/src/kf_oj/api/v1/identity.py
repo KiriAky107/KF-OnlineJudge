@@ -106,8 +106,13 @@ async def registration_policy(request: Request) -> RegistrationPolicy:
     },
 )
 async def register(
-    body: RegisterRequest, identity: Annotated[IdentityService, Depends(identity_service)]
+    body: RegisterRequest,
+    request: Request,
+    identity: Annotated[IdentityService, Depends(identity_service)],
 ) -> CurrentUser:
+    await request.app.state.redis.require_budget(
+        "register", direct_peer(request), limit=10, seconds=900
+    )
     try:
         principal = await identity.register(body)
     except RegistrationDisabled:

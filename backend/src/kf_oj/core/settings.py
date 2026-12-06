@@ -21,6 +21,9 @@ class Settings(BaseSettings):
     environment: Literal["development", "test", "production"] = "development"
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
     database_url: SecretStr | None = None
+    redis_url: SecretStr = SecretStr("")
+    redis_key_prefix: str = Field(default="kfoj:", min_length=1, max_length=128)
+    redis_connect_timeout_ms: int = Field(default=1500, ge=1, le=10000)
     learning_database_url: SecretStr | None = None
     learning_diagnostics_enabled: bool = False
     learning_diagnostics_ubsan_enabled: bool = False

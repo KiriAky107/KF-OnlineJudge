@@ -13,6 +13,7 @@ from kf_oj.core.settings import Settings
 from kf_oj.infra.db.session import build_engine, build_session_factory
 from kf_oj.infra.messaging.outbox_queries import OutboxQueries
 from kf_oj.infra.messaging.publisher_diagnostics import emit_failure
+from kf_oj.infra.redis import RedisServices
 from kf_oj.infra.service_readiness import notify_ready
 
 QUEUE = "kf.judge.evaluations.v1"
@@ -136,6 +137,7 @@ async def run(settings: Settings, stop: asyncio.Event, *, dispatch=None):
     engine = build_engine(settings)
     repository = OutboxRepository(build_session_factory(engine))
     broker = ConfirmedBroker(settings.amqp_url.get_secret_value())
+    redis = None
     logger = logging.getLogger("kf_oj.outbox")
     # Client exceptions may include connection URIs; suppress transport-library logging.
     for name in ("aio_pika", "aiormq", "pamqp"):
@@ -157,22 +159,28 @@ async def run(settings: Settings, stop: asyncio.Event, *, dispatch=None):
         _startup_phase = "readiness_notify"
         notify_ready()
         _startup_phase = "running"
+        if stop.is_set():
+            return
+        redis = RedisServices(settings)
         while not stop.is_set():
             if dispatch is not None:
                 try:
-                    await dispatch(repository.sessions, settings)
+                    async with redis.lease("outbox:rejudge", milliseconds=30_000) as acquired:
+                        if acquired:
+                            await dispatch(repository.sessions, settings)
                 except Exception:
                     logger.warning("rejudge dispatch unavailable")
             try:
-                item = await repository.claim()
-                if item is not None:
-                    try:
-                        await broker.publish(item)
-                        await repository.confirmed(item)
-                    except Exception:
-                        await repository.failed(item)
-                        await broker.close()
-                        logger.warning("outbox broker unavailable")
+                async with redis.lease("outbox:publish", milliseconds=15_000) as acquired:
+                    item = await repository.claim() if acquired else None
+                    if item is not None:
+                        try:
+                            await broker.publish(item)
+                            await repository.confirmed(item)
+                        except Exception:
+                            await repository.failed(item)
+                            await broker.close()
+                            logger.warning("outbox broker unavailable")
             except Exception:
                 logger.warning("outbox database unavailable")
             try:
@@ -180,6 +188,8 @@ async def run(settings: Settings, stop: asyncio.Event, *, dispatch=None):
             except TimeoutError:
                 pass
     finally:
+        if redis is not None:
+            await redis.aclose()
         await broker.close()
         await engine.dispose()
 

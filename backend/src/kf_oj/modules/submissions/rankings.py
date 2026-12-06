@@ -1,3 +1,4 @@
+import json
 from datetime import UTC, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
@@ -5,7 +6,9 @@ from sqlalchemy import Date, and_, cast, func, null, select
 
 from kf_oj.contracts.judging import Verdict
 from kf_oj.contracts.site import AdminOverview, PracticeDay, RankingEntry, RankingOrder, RankingPage
-from kf_oj.modules.contests.public import latest_public_ratings
+from kf_oj.infra.cache_revisions import cache_revision
+from kf_oj.infra.redis import RedisServices
+from kf_oj.modules.contests.public import latest_public_ratings, next_oi_end
 from kf_oj.modules.identity.public import account_count, enabled_account_ids, public_accounts
 from kf_oj.modules.problems.public import public_problem_count, public_version_titles
 
@@ -49,12 +52,30 @@ def _public_oi_totals():
 
 
 class PracticeStatistics:
-    def __init__(self, sessions):
+    def __init__(self, sessions, *, redis: RedisServices | None = None):
         self.sessions = sessions
+        self.redis = redis
 
     async def rankings(
         self, order: RankingOrder, search: str, offset: int, limit: int
     ) -> RankingPage:
+        async with self.sessions() as db:
+            now = datetime.now(UTC)
+            if self.redis is None:
+                return await self._rankings(db, order, search, offset, limit, now)
+            scope = "site:rankings"
+            revision = await cache_revision(db, scope)
+            end = await next_oi_end(db, now)
+            return await self.redis.public_value(
+                scope,
+                revision,
+                RankingPage,
+                lambda: self._rankings(db, order, search, offset, limit, now),
+                ttl=30,
+                variant=json.dumps((order, search, offset, limit, str(end))),
+            )
+
+    async def _rankings(self, db, order, search, offset, limit, now):
         accounts = public_accounts()
         practice = (
             _public_practice(
@@ -66,7 +87,7 @@ class PracticeStatistics:
             )
             .where(
                 VERIFIED_RESULT,
-                ~hidden_result_at(datetime.now(UTC)),
+                ~hidden_result_at(now),
                 Evaluation.verdict.not_in((Verdict.CANCELLED, Verdict.SYSTEM_ERROR)),
             )
             .group_by(Submission.account_id)
@@ -106,12 +127,11 @@ class PracticeStatistics:
         query = select(ranked)
         if search:
             query = query.where(ranked.c.username.icontains(search, autoescape=True))
-        async with self.sessions() as db:
-            rows = (
-                (await db.execute(query.order_by(ranked.c.rank).offset(offset).limit(limit + 1)))
-                .mappings()
-                .all()
-            )
+        rows = (
+            (await db.execute(query.order_by(ranked.c.rank).offset(offset).limit(limit + 1)))
+            .mappings()
+            .all()
+        )
         return RankingPage(
             items=tuple(RankingEntry(**row) for row in rows[:limit]),
             next_offset=offset + limit if len(rows) > limit else None,

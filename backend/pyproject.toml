@@ -24,6 +24,7 @@ dependencies = [
     "mcp>=1.26,<2",
     "certifi>=2026.10.19",
     "pillow>=12,<14",
+    "redis>=7,<8",
 ]
 
 [project.scripts]

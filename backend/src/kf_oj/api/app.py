@@ -45,6 +45,7 @@ from kf_oj.infra.clangd_completion import ClangdCompletion
 from kf_oj.infra.clangd_socket import SocketClangdCompletion
 from kf_oj.infra.coordinator import CoordinatorControl
 from kf_oj.infra.db.session import build_engine, build_session_factory
+from kf_oj.infra.redis import RateLimitExceeded, RedisServices
 from kf_oj.modules.community.service import CommunityService
 from kf_oj.modules.contests.schedule import ContestSchedules
 from kf_oj.modules.contests.service import ContestRatings
@@ -79,6 +80,7 @@ def create_app(
     settings: Settings | None = None, *, judge_ready: JudgeReady | None = None
 ) -> FastAPI:
     settings = settings or Settings()
+    redis = RedisServices(settings)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
@@ -99,6 +101,7 @@ def create_app(
                     batch_password_key=settings.batch_password_key,
                     smtp_key=settings.smtp_encryption_key,
                     public_registration_enabled=settings.public_registration_enabled,
+                    redis=redis,
                 )
                 app.state.assistant_api = AssistantApi(app.state.sessions, settings)
                 app.state.coordinator = (
@@ -115,14 +118,16 @@ def create_app(
                     return await app.state.coordinator.consumer_ready()
 
                 app.state.judge_ready = judge_ready or consumer_ready
-                app.state.practice_statistics = PracticeStatistics(app.state.sessions)
+                app.state.practice_statistics = PracticeStatistics(app.state.sessions, redis=redis)
                 app.state.community = CommunityService(app.state.sessions, app.state.identity)
                 app.state.notification_inbox = NotificationInbox(app.state.sessions)
                 app.state.teams = TeamService(app.state.sessions, app.state.identity)
                 app.state.submission_performance = SubmissionPerformanceQueries(app.state.sessions)
-                app.state.contest_ratings = ContestRatings(app.state.sessions, app.state.identity)
+                app.state.contest_ratings = ContestRatings(
+                    app.state.sessions, app.state.identity, redis=redis
+                )
                 app.state.contest_schedules = ContestSchedules(
-                    app.state.sessions, app.state.identity, settings.batch_password_key
+                    app.state.sessions, app.state.identity, settings.batch_password_key, redis=redis
                 )
                 if settings.editor_completion_socket is not None:
                     editor = SocketClangdCompletion(settings.editor_completion_socket)
@@ -180,7 +185,7 @@ def create_app(
                     app.state.sessions, app.state.identity
                 )
                 app.state.problems = ProblemService(
-                    app.state.sessions, artifacts, settings.judge_admission
+                    app.state.sessions, artifacts, settings.judge_admission, redis=redis
                 )
                 app.state.rejudge = RejudgeService(
                     app.state.sessions,
@@ -195,6 +200,7 @@ def create_app(
                         artifacts,
                         settings.judge_admission,
                         app.state.judge_ready,
+                        redis=redis,
                     )
                     app.state.self_tests = SelfTestService(
                         app.state.sessions,
@@ -202,6 +208,7 @@ def create_app(
                         artifacts,
                         settings.judge_admission,
                         app.state.judge_ready,
+                        redis=redis,
                     )
                     app.state.worker_access = WorkerAccess(
                         app.state.sessions, app.state.problems, artifacts
@@ -215,6 +222,7 @@ def create_app(
                     app.state.identity,
                     source_reader=source_reader,
                     on_demand_tools=settings.learning_review_mcp_enabled,
+                    redis=redis,
                     hint_policy=HintPolicy(
                         settings.learning_chat_max_hint_level,
                         settings.learning_member_max_hint_level,
@@ -274,6 +282,7 @@ def create_app(
                 store.close()
             if staging is not None:
                 staging.close()
+            await redis.aclose()
             logger.info("Platform API stopped")
 
     app = FastAPI(
@@ -286,6 +295,22 @@ def create_app(
         lifespan=lifespan,
     )
     app.state.settings = settings
+    app.state.redis = redis
+
+    @app.get("/healthz", include_in_schema=False)
+    async def healthz():
+        return JSONResponse(
+            {"status": "ok", "redis": await redis.health()}, headers={"Cache-Control": "no-store"}
+        )
+
+    @app.exception_handler(RateLimitExceeded)
+    async def rate_limited(_, error):
+        return JSONResponse(
+            {"detail": "request rate limit reached"},
+            status_code=429,
+            headers={"Cache-Control": "no-store", "Retry-After": str(error.retry_after)},
+        )
+
     app.add_middleware(BodyLimitMiddleware)
     app.add_middleware(AvailabilityMiddleware, settings=settings)
 

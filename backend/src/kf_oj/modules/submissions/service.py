@@ -11,6 +11,7 @@ from kf_oj.contracts.judging_v2 import admit_manifest
 from kf_oj.contracts.submissions import CreateSubmission, SubmissionCreated
 from kf_oj.infra.artifacts.repository import ArtifactRepository
 from kf_oj.infra.messaging.models import Outbox
+from kf_oj.infra.redis import RedisServices
 from kf_oj.modules.contests.public import (
     contest_uses_oi_scoring,
     require_contest_retry_ip,
@@ -39,7 +40,10 @@ class SubmissionService:
         artifacts: ArtifactRepository,
         admission,
         judge_ready: JudgeReady,
+        *,
+        redis: RedisServices | None = None,
     ):
+        self.redis = redis
         self.sessions, self.problems = sessions, problems
         self.judge_ready = judge_ready
         self.artifacts, self.admission = artifacts, admission
@@ -106,6 +110,13 @@ class SubmissionService:
             if not ready:
                 raise AdmissionUnavailable("judge")
             await check_pending_capacity(session, principal.account_id)
+            if self.redis is not None:
+                await self.redis.require_budget(
+                    "submission",
+                    str(principal.account_id),
+                    limit=6,
+                    seconds=60,
+                )
             # Bytes fsync before metadata/ref transaction. Rollback may leave collectable bytes,
             # but cannot leave an evaluation that refers to non-durable bytes.
             reference = await self.artifacts.put(session, source)

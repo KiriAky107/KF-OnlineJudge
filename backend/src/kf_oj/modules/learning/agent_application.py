@@ -68,6 +68,7 @@ from kf_oj.contracts.learning_model import (
     SourceExcerptModelFacts,
 )
 from kf_oj.contracts.review_tools import ReviewResources
+from kf_oj.infra.redis import RedisServices
 from kf_oj.modules.contests.public import AgentUnavailableDuringContest, require_agent_access
 from kf_oj.modules.identity.public import (
     AcceptedSession,
@@ -184,7 +185,9 @@ class AgentLearning:
         claim: AgentRun | None = None,
         diagnostics: DiagnosticQueue | None = None,
         review_batch_offers: tuple[RegisteredBatchOffer, ...] = (),
+        redis: RedisServices | None = None,
     ) -> None:
+        self._redis = redis
         self._sessions = sessions
         self._identity = identity
         self._source_reader = source_reader
@@ -733,6 +736,11 @@ class AgentLearning:
             if not same_request(existing):
                 raise AgentRecordConflict("Agent request already has different inputs")
             return await self.execution(principal, existing.run_id)
+
+        if self._redis is not None:
+            await self._redis.require_budget(
+                "learning-run", str(principal.account_id), limit=12, seconds=60
+            )
 
         await self._training_source(storage, session_id, skill_version_id, body.training_set)
         required_tool = None

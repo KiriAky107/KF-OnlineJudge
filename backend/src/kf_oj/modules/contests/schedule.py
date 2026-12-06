@@ -21,6 +21,7 @@ from kf_oj.contracts.contests import (
     ContestRegistrations,
     ContestSchedule,
     ContestSettings,
+    ContestStandings,
     ContestUnfreeze,
     DisabledContestAccounts,
     GenerateContestAccounts,
@@ -31,6 +32,8 @@ from kf_oj.contracts.contests import (
 from kf_oj.contracts.contests import ContestEditorProblem as PublicEditorProblem
 from kf_oj.contracts.problems import ProblemDetail
 from kf_oj.core.secret_cipher import SecretCipher
+from kf_oj.infra.cache_revisions import cache_revision, standings_scope
+from kf_oj.infra.redis import RedisServices
 from kf_oj.modules.contests import captcha
 from kf_oj.modules.contests.models import (
     ContestEditorProblem,
@@ -82,7 +85,10 @@ class ContestSchedules:
         sessions: async_sessionmaker,
         identity: ContestAccountPort,
         password_key: SecretStr | None,
+        *,
+        redis: RedisServices | None = None,
     ) -> None:
+        self.redis = redis
         self.sessions = sessions
         self.identity = identity
         self.password_cipher = SecretCipher(password_key)
@@ -347,6 +353,13 @@ class ContestSchedules:
     async def issue_registration_captcha(
         self, principal: Principal, key: str, client_ip: str | None
     ) -> ContestRegistrationCaptcha:
+        if self.redis is not None:
+            await self.redis.require_budget(
+                "contest-captcha",
+                str(principal.account_id),
+                limit=10,
+                seconds=60,
+            )
         captcha_id = uuid4()
         code = captcha.generate_code()
         image = captcha.render_captcha(code)
@@ -596,6 +609,10 @@ class ContestSchedules:
 
     async def standings(self, key, principal, client_ip, *, live):
         async with self.sessions() as db:
+            scope = standings_scope(key)
+            revision = (
+                await cache_revision(db, scope) if self.redis is not None and not live else None
+            )
             contest = await self._contest(db, key)
             now = datetime.now(UTC)
             await require_standings_access(db, contest, principal, client_ip, now)
@@ -603,14 +620,31 @@ class ContestSchedules:
             if live and not administrator:
                 raise ContestAccessDenied("contest_live_view_admin_required")
             cutoff = freeze_at(contest)
-            board = await Board.load(
-                db,
-                contest,
-                now,
-                cutoff=cutoff if not live and cutoff is not None and cutoff <= now else None,
-                oi_hidden=contest.format == "oi" and now < contest.ends_at and not live,
+            frozen = not live and cutoff is not None and cutoff <= now
+            oi_hidden = contest.format == "oi" and now < contest.ends_at and not live
+
+            async def load():
+                board = await Board.load(
+                    db,
+                    contest,
+                    now,
+                    cutoff=cutoff if frozen else None,
+                    oi_hidden=oi_hidden,
+                )
+                return board.snapshot()
+
+            if self.redis is None or revision is None or not contest.public_standings:
+                return await load()
+            # Switch keys at time boundaries independently of writes or expiry.
+            phase = (now >= contest.starts_at, frozen, oi_hidden)
+            return await self.redis.public_value(
+                scope,
+                revision,
+                ContestStandings,
+                load,
+                ttl=30,
+                variant=str(phase),
             )
-            return board.snapshot()
 
     async def resolver(self, key, principal, client_ip):
         async with self.sessions() as db:

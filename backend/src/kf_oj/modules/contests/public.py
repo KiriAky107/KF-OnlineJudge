@@ -246,6 +246,15 @@ def hide_contest_result(key, created_at, upsolving, now: datetime):
     )
 
 
+async def next_oi_end(db: AsyncSession, now: datetime) -> datetime | None:
+    """The next time the public practice ranking may gain newly visible results."""
+    return await db.scalar(
+        select(func.min(ScheduledContest.ends_at)).where(
+            ScheduledContest.format == "oi", ScheduledContest.ends_at > now
+        )
+    )
+
+
 async def contest_uses_oi_scoring(session, key: str | None) -> bool | None:
     if key is None:
         return None

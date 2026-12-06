@@ -27,6 +27,8 @@ from kf_oj.contracts.identity import (
     RegistrationPolicy,
 )
 from kf_oj.contracts.site import SiteBranding, SiteImageKind, SiteSettings
+from kf_oj.infra.cache_revisions import cache_revision
+from kf_oj.infra.redis import RedisServices
 from kf_oj.modules.identity import repository
 from kf_oj.modules.identity.authority import (
     AccountMissing,
@@ -36,7 +38,7 @@ from kf_oj.modules.identity.authority import (
 )
 from kf_oj.modules.identity.avatars import normalize_avatar
 from kf_oj.modules.identity.batch import BatchAccounts
-from kf_oj.modules.identity.mail import InvalidCode, RegistrationMail
+from kf_oj.modules.identity.mail import EXPIRES_MINUTES, InvalidCode, MailLimited, RegistrationMail
 from kf_oj.modules.identity.models import Account, RegistrationSettings, Session, SiteBrandImage
 from kf_oj.modules.identity.passwords import (
     HASHER,
@@ -93,7 +95,9 @@ class IdentityService:
         batch_password_key: SecretStr | None = None,
         smtp_key: SecretStr | None = None,
         public_registration_enabled: bool = False,
+        redis: RedisServices | None = None,
     ):
+        self.redis = redis
         if not 300 <= lifetime_seconds <= 86400:
             raise ValueError("invalid session lifetime")
         self.sessions = sessions
@@ -187,10 +191,23 @@ class IdentityService:
 
     async def registration_policy(self) -> RegistrationPolicy:
         async with self.sessions() as db:
-            enabled = self._registration_enabled(await db.get(RegistrationSettings, 1))
-            return RegistrationPolicy(
-                enabled=enabled,
-                email_verification_required=enabled and await self.mail.required(db),
+
+            async def load():
+                enabled = self._registration_enabled(await db.get(RegistrationSettings, 1))
+                return RegistrationPolicy(
+                    enabled=enabled,
+                    email_verification_required=enabled and await self.mail.required(db),
+                )
+
+            if self.redis is None:
+                return await load()
+            return await self.redis.public_value(
+                "site:registration",
+                await cache_revision(db, "site:registration"),
+                RegistrationPolicy,
+                load,
+                ttl=60,
+                variant=str(self.public_registration_enabled),
             )
 
     async def admin_registration(
@@ -205,8 +222,21 @@ class IdentityService:
 
     async def site_branding(self) -> SiteBranding:
         async with self.sessions() as db:
-            row = await db.get(RegistrationSettings, 1)
-            return await self._site_branding(db, row)
+
+            async def load():
+                row = await db.get(RegistrationSettings, 1)
+                return await self._site_branding(db, row)
+
+            if self.redis is None:
+                return await load()
+            return await self.redis.public_value(
+                "site:branding",
+                await cache_revision(db, "site:branding"),
+                SiteBranding,
+                load,
+                ttl=60,
+                variant=str(self.public_registration_enabled),
+            )
 
     async def site_settings(
         self, principal: Principal, body: SiteSettings | None = None
@@ -272,6 +302,7 @@ class IdentityService:
             return result.tuples().one_or_none()
 
     async def send_registration_code(self, email: str, peer: str) -> None:
+        await self._limit_mail(peer)
         async with self.sessions.begin() as db:
             await self._require_registration(db)
             mail = await self.mail.reserve(db, email, peer)
@@ -384,6 +415,7 @@ class IdentityService:
     async def send_account_code(
         self, principal: Principal, peer: str, *, purpose: str, email: str | None = None
     ) -> None:
+        await self._limit_mail(peer)
         async with self.sessions.begin() as db:
             account = await self._active_account(db, principal)
             recipient = email if purpose == "email" else account.email
@@ -391,6 +423,14 @@ class IdentityService:
                 raise EmailRequired
             mail = await self.mail.reserve(db, recipient, peer, f"{purpose}:{account.id}")
         await self.mail.send(mail)
+
+    async def _limit_mail(self, peer: str) -> None:
+        if self.redis is not None:
+            delay = await self.redis.retry_after(
+                "verification-mail", peer, limit=10, seconds=EXPIRES_MINUTES * 60
+            )
+            if delay:
+                raise MailLimited(delay)
 
     @staticmethod
     async def _check_password(account: Account, password: SecretStr | None) -> None:
@@ -519,6 +559,10 @@ class IdentityService:
         validate_account(username, password)
         if not peer or len(peer) > 128:
             raise AuthenticationFailed("invalid login context")
+        if self.redis is not None and await self.redis.retry_after(
+            "login", peer, limit=10, seconds=900
+        ):
+            raise LoginThrottled("login request budget exhausted")
         async with self._available_hash_slot():
             async with self.sessions.begin() as session:
                 now = await session.scalar(select(func.now()))
