@@ -224,20 +224,30 @@ async fn claim(State(app): State<App>, h: HeaderMap, b: Bytes) -> ApiResult<Resp
         .to_string()
         .try_into()
         .map_err(|_| ApiError(Error::Invalid))?;
-    Ok(match app.repository.claim(eid, w).await? {
-        Some(g) => Json(g).into_response(),
-        None => StatusCode::NO_CONTENT.into_response(),
-    })
-}
-async fn claim_next(State(app): State<App>, h: HeaderMap, body: Bytes) -> ApiResult<Response> {
-    let (node_id, digest) = node_credentials(&h)?;
-    let policy = decode(&body)?;
     Ok(
-        match app.repository.claim_next(node_id, &digest, &policy).await? {
-            Some(grant) => Json(grant).into_response(),
+        match app
+            .repository
+            .claim_legacy(w, Some(eid), &app.repository.admission)
+            .await?
+        {
+            Some(g) => Json(g).into_response(),
             None => StatusCode::NO_CONTENT.into_response(),
         },
     )
+}
+async fn claim_next(State(app): State<App>, h: HeaderMap, body: Bytes) -> ApiResult<Response> {
+    let policy = decode(&body)?;
+    let grant = if h.contains_key("x-judge-node-id") {
+        let (node_id, digest) = node_credentials(&h)?;
+        app.repository.claim_next(node_id, &digest, &policy).await?
+    } else {
+        let worker = legacy_worker(&app, &h)?;
+        app.repository.claim_legacy(worker, None, &policy).await?
+    };
+    Ok(match grant {
+        Some(grant) => Json(grant).into_response(),
+        None => StatusCode::NO_CONTENT.into_response(),
+    })
 }
 async fn renew(State(app): State<App>, h: HeaderMap, b: Bytes) -> ApiResult<Json<Value>> {
     let binding: LeaseBinding = decode(&b)?;

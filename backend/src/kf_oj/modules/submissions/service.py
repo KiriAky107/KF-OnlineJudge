@@ -20,6 +20,7 @@ from kf_oj.modules.contests.public import (
 from kf_oj.modules.identity.public import Principal
 from kf_oj.modules.problems.public import ProblemPort, ProblemUnavailable
 from kf_oj.modules.submissions.admission import (
+    Priority,
     check_pending_capacity,
     lock_admission,
     submission_receipt,
@@ -109,7 +110,10 @@ class SubmissionService:
                 raise AdmissionUnavailable("language")
             if not ready:
                 raise AdmissionUnavailable("judge")
-            await check_pending_capacity(session, principal.account_id)
+            priority = (
+                Priority.CONTEST if contest_key is not None and not upsolving else Priority.NORMAL
+            )
+            await check_pending_capacity(session, principal.account_id, priority=priority)
             if self.redis is not None:
                 await self.redis.require_budget(
                     "submission",
@@ -151,6 +155,7 @@ class SubmissionService:
                 Evaluation.__table__.insert().values(
                     id=evaluation_id,
                     submission_id=submission_id,
+                    priority=priority,
                     problem_version_id=version.version_id,
                 )
             )

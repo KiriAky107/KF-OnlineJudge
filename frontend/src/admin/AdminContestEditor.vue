@@ -31,6 +31,7 @@ const settings = ref({
     components['schemas']['ContestSchedule']['registration_mode']
   >,
   allow_upsolving: true,
+  judge_node_group: '',
 })
 const teamContest = computed(() => settings.value.participation_mode === 'team')
 watch(teamContest, (team) => {
@@ -114,6 +115,7 @@ onMounted(async () => {
         public_standings: policy.public_standings ?? true,
         registration_mode: policy.registration_mode ?? 'open',
         allow_upsolving: policy.allow_upsolving ?? true,
+        judge_node_group: policy.judge_node_group ?? '',
       }
       savedPassword = password.value = policy.password ?? ''
       networks.value = (policy.allowed_ip_cidrs ?? []).join('\n')
@@ -152,6 +154,7 @@ async function save() {
   try {
     const policy = {
       ...settings.value,
+      judge_node_group: settings.value.judge_node_group.trim() || null,
       password:
         settings.value.registration_mode === 'password' && password.value !== savedPassword
           ? password.value
@@ -330,6 +333,13 @@ async function disableTempAccounts() {
           </el-form-item>
           <el-form-item :label="t('开启外榜')">
             <el-switch v-model="settings.public_standings" :aria-label="t('开启外榜')" />
+          </el-form-item>
+          <el-form-item :label="t('专用判题节点组')">
+            <el-input
+              v-model="settings.judge_node_group"
+              maxlength="32"
+              :placeholder="t('填写 Worker 标签，留空使用共享节点')"
+            />
           </el-form-item>
           <el-form-item :label="t('允许赛后补题')">
             <el-switch v-model="settings.allow_upsolving" :aria-label="t('允许赛后补题')" />

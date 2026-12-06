@@ -14,6 +14,7 @@ from sqlalchemy import (
     ForeignKeyConstraint,
     Index,
     Numeric,
+    SmallInteger,
     String,
     UniqueConstraint,
     false,
@@ -205,6 +206,8 @@ class Evaluation(CreatedAt, Base):
         ForeignKey("accounts.id", name="fk_evaluations_rejudge_actor")
     )
     problem_version_id: Mapped[UUID] = mapped_column(ForeignKey("problem_versions.id"))
+    priority: Mapped[int] = mapped_column(SmallInteger, server_default="4")
+    dead_lettered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     state: Mapped[str] = mapped_column(String(16), server_default="queued")
     fencing_version: Mapped[int] = mapped_column(BigInteger, server_default="0")
     attempts_count: Mapped[int] = mapped_column(server_default="0")
@@ -288,6 +291,7 @@ class JudgeAttempt(CreatedAt, Base):
     worker_id: Mapped[UUID]
     node_id: Mapped[UUID | None] = mapped_column(ForeignKey("judge_nodes.node_id"))
     interrupted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    retry_scheduled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     number: Mapped[int]
     fencing_version: Mapped[int] = mapped_column(BigInteger)
     lease_token_hash: Mapped[str] = mapped_column(String(64))

@@ -82,7 +82,11 @@ def test_editor_policy_controls_registered_accounts_and_assigned_versions(
                         },
                     )
                     assert scheduled.status_code == 201
-                    policy = {"semantic_completion_enabled": False, "version_ids": [str(version)]}
+                    policy = {
+                        "semantic_completion_enabled": False,
+                        "version_ids": [str(version)],
+                        "judge_node_group": "contest-east",
+                    }
                     assert (await entrant.put(POLICY, json=policy)).status_code == 403
                     unknown = policy | {"version_ids": [str(uuid4())]}
                     assert (await admin.put(POLICY, json=unknown)).status_code == 409

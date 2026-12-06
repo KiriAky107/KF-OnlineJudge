@@ -94,9 +94,21 @@ class JudgeQueueDepth(BaseModel):
     rejudge: int = 0
 
 
+class JudgeDispatchStatus(BaseModel):
+    rejudge_throttled: bool
+    waiting_for_retry: int
+    retries_last_hour: int
+    dead_letters_last_hour: int
+    wait_p50_ms: int | None
+    wait_p95_ms: int | None
+    mean_judge_ms: int | None
+    retry_rate: float | None
+
+
 class JudgeClusterView(BaseModel):
     nodes: list[JudgeNodeView]
     online_nodes: int
     total_slots: int
     active_jobs: int
     queue_depth: JudgeQueueDepth
+    dispatch: JudgeDispatchStatus

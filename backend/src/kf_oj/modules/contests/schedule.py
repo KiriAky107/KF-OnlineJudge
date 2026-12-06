@@ -138,7 +138,11 @@ class ContestSchedules:
                         raise ScheduleConflict("contest problems are fixed once the contest starts")
                     await self._set_problems(db, key, policy.version_ids)
                     versions = policy.version_ids
-                optional = {*ContestSettings.model_fields, "discussion_disabled"}
+                optional = {
+                    *ContestSettings.model_fields,
+                    "discussion_disabled",
+                    "judge_node_group",
+                }
                 updates = policy.model_dump(include=optional, exclude_unset=True)
                 timing_settings = {
                     "format",
@@ -292,12 +296,16 @@ class ContestSchedules:
                 raise ScheduleConflict("contest key is reserved")
             if body.ends_at <= datetime.now(UTC):
                 raise ScheduleConflict("contest has already ended")
-            values = body.model_dump(exclude={"version_ids", "contest_format", "password"})
+            values = body.model_dump(
+                exclude={"version_ids", "contest_format", "password", "judge_node_group"}
+            )
             ciphertext = self._password_ciphertext(body.registration_mode, body.password)
             values["title"] = body.title.strip()
             created = await db.scalar(
                 insert(ScheduledContest)
-                .values(**values, password_ciphertext=ciphertext)
+                .values(
+                    **values, password_ciphertext=ciphertext, judge_node_group=body.judge_node_group
+                )
                 .on_conflict_do_nothing()
                 .returning(ScheduledContest.key)
             )

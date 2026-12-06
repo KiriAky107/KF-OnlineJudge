@@ -16,8 +16,9 @@ from kf_oj.infra.messaging.publisher_diagnostics import emit_failure
 from kf_oj.infra.redis import RedisServices
 from kf_oj.infra.service_readiness import notify_ready
 
-QUEUE = "kf.judge.evaluations.v1"
+QUEUE = "kf.judge.evaluations.v2"
 QUEUE_ARGUMENTS = {
+    "x-max-priority": 10,
     "x-max-length": 64,
     "x-max-length-bytes": 32768,
     "x-overflow": "reject-publish",
@@ -38,17 +39,21 @@ class OutboxRepository:
             row = (
                 await s.execute(
                     text("""WITH candidate AS (
-                        SELECT id FROM outbox
-                        WHERE delivered_at IS NULL AND next_attempt_at<=clock_timestamp()
-                        AND (locked_until IS NULL OR locked_until<=clock_timestamp())
-                        ORDER BY next_attempt_at,id FOR UPDATE SKIP LOCKED LIMIT 1)
+                        SELECT o.id,e.priority FROM outbox o
+                        JOIN evaluations e ON e.id=o.evaluation_id
+                        WHERE e.state='queued' AND o.delivered_at IS NULL
+                        AND o.next_attempt_at<=statement_timestamp()
+                        AND (o.locked_until IS NULL OR o.locked_until<=statement_timestamp())
+                        ORDER BY e.priority DESC,o.next_attempt_at,o.id
+                        FOR UPDATE OF o SKIP LOCKED LIMIT 1)
                         UPDATE outbox o SET lock_owner=:owner,
                         locked_until=clock_timestamp()+interval '15 seconds'
-                        FROM candidate c WHERE o.id=c.id RETURNING o.id,o.evaluation_id"""),
+                        FROM candidate c WHERE o.id=c.id
+                        RETURNING o.id,o.evaluation_id,c.priority"""),
                     {"owner": owner},
                 )
             ).first()
-        return None if row is None else (row.id, row.evaluation_id, owner)
+        return None if row is None else (row.id, row.evaluation_id, owner, row.priority)
 
     async def confirmed(self, item):
         async with self.sessions.begin() as s:
@@ -111,6 +116,7 @@ class ConfirmedBroker:
                 content_type="application/json",
                 delivery_mode=aio_pika.DeliveryMode.PERSISTENT,
                 message_id=str(item[0]),
+                priority=item[3],
             ),
             routing_key=QUEUE,
             mandatory=True,

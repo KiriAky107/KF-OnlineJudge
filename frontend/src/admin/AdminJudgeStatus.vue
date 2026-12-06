@@ -15,7 +15,7 @@ import { assertResponse, csrfHeaders, errorText, unwrap } from '../api/transport
 import PageHeading from '../components/PageHeading.vue'
 import UiIcon from '../components/UiIcon.vue'
 import { useSession } from '../composables/useSession'
-import { t } from '../i18n'
+import { locale, t } from '../i18n'
 import { useFeedback } from '../i18n/feedback'
 import { displayTime } from '../lib/presentation'
 import { canOpenSection } from './roles'
@@ -47,6 +47,27 @@ const queue = computed(() => cluster.value?.queue_depth)
 const queued = computed(() =>
   queue.value ? Object.values(queue.value).reduce((a, b) => a + b, 0) : 0,
 )
+const lanes = [
+  { priority: 'P0', name: '在线自测', key: 'realtime' },
+  { priority: 'P1', name: '比赛提交', key: 'contest' },
+  { priority: 'P2', name: '普通提交', key: 'normal' },
+  { priority: 'P3', name: '重评', key: 'rejudge' },
+] as const
+
+function milliseconds(value: number | null): string {
+  return value === null
+    ? '—'
+    : new Intl.NumberFormat(locale.value, { style: 'unit', unit: 'millisecond' }).format(value)
+}
+
+function retryPercentage(value: number | null): string {
+  return value === null
+    ? '—'
+    : new Intl.NumberFormat(locale.value, { style: 'percent', maximumFractionDigits: 1 }).format(
+        value,
+      )
+}
+
 const statusLabel = computed(() => ({
   online: t('在线'),
   draining: t('排空中'),
@@ -228,23 +249,52 @@ function memory(node: JudgeNode) {
         </div>
       </dl>
 
-      <section v-if="queue" class="admin-real-panel queue-panel" :aria-label="t('队列积压')">
+      <section
+        v-if="queue && cluster.dispatch"
+        class="admin-real-panel queue-panel"
+        aria-labelledby="queue-title"
+      >
+        <header class="nodes-header">
+          <h2 id="queue-title">{{ t('队列与调度监控') }}</h2>
+          <span class="queue-state" :class="{ throttled: cluster.dispatch.rejudge_throttled }">
+            {{ cluster.dispatch.rejudge_throttled ? t('P3 重评限流中') : t('常规派发') }}
+          </span>
+        </header>
         <dl class="queue-counts">
+          <div v-for="lane in lanes" :key="lane.key" :data-priority="lane.priority">
+            <dt>
+              <b>{{ lane.priority }}</b> {{ t(lane.name) }}
+            </dt>
+            <dd>{{ queue[lane.key] }}</dd>
+          </div>
+        </dl>
+        <dl class="dispatch-metrics">
           <div>
-            <dt>{{ t('在线自测') }}</dt>
-            <dd>{{ queue.realtime }}</dd>
+            <dt>{{ t('退避等待') }}</dt>
+            <dd>{{ cluster.dispatch.waiting_for_retry }}</dd>
           </div>
           <div>
-            <dt>{{ t('比赛提交') }}</dt>
-            <dd>{{ queue.contest }}</dd>
+            <dt>{{ t('近 1 小时重试') }}</dt>
+            <dd>{{ cluster.dispatch.retries_last_hour }}</dd>
           </div>
           <div>
-            <dt>{{ t('普通提交') }}</dt>
-            <dd>{{ queue.normal }}</dd>
+            <dt>{{ t('近 1 小时死信') }}</dt>
+            <dd>{{ cluster.dispatch.dead_letters_last_hour }}</dd>
           </div>
           <div>
-            <dt>{{ t('重评') }}</dt>
-            <dd>{{ queue.rejudge }}</dd>
+            <dt>{{ t('近 1 小时等待 P50 / P95') }}</dt>
+            <dd>
+              {{ milliseconds(cluster.dispatch.wait_p50_ms) }} /
+              {{ milliseconds(cluster.dispatch.wait_p95_ms) }}
+            </dd>
+          </div>
+          <div>
+            <dt>{{ t('近 1 小时平均评测耗时') }}</dt>
+            <dd>{{ milliseconds(cluster.dispatch.mean_judge_ms) }}</dd>
+          </div>
+          <div>
+            <dt>{{ t('近 1 小时重试率') }}</dt>
+            <dd>{{ retryPercentage(cluster.dispatch.retry_rate) }}</dd>
           </div>
         </dl>
       </section>
@@ -511,26 +561,55 @@ function memory(node: JudgeNode) {
   font-size: 28px;
   font-weight: 650;
 }
+.queue-panel {
+  justify-items: stretch;
+  gap: 16px;
+}
+.queue-state {
+  padding: 3px 9px;
+  border-radius: 4px;
+  background: var(--accent-bg);
+  font-size: 13px;
+}
+.queue-state.throttled {
+  color: var(--strong-ink);
+  box-shadow: inset 0 0 0 1px var(--accent-border);
+}
 .queue-counts,
+.dispatch-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
+  gap: 10px;
+  margin: 0;
+}
+.queue-counts > div {
+  padding: 10px 12px;
+  border: 1px solid var(--accent-border);
+  border-radius: 6px;
+}
+.queue-counts b {
+  margin-inline-end: 6px;
+  color: var(--strong-ink);
+}
+.queue-counts dd {
+  margin: 2px 0 0;
+  font-size: 24px;
+  font-weight: 650;
+}
+.dispatch-metrics dt {
+  color: var(--secondary-ink);
+  font-size: 12px;
+}
+.dispatch-metrics dd {
+  margin: 3px 0 0;
+  font-weight: 600;
+}
 .nodes-header {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
-  gap: 12px;
-  margin: 0;
-}
-.queue-counts > div {
-  display: flex;
-  gap: 12px;
-  min-width: 120px;
-  font-size: 13px;
-}
-.queue-counts dd {
-  margin: 0;
-  font-weight: 650;
-}
-.nodes-header {
   align-items: baseline;
+  gap: 12px;
 }
 .nodes-header h2 {
   margin: 0;

@@ -101,6 +101,7 @@ class ScheduledContest(Base):
     agent_disabled: Mapped[bool] = mapped_column(server_default=true())
     discussion_disabled: Mapped[bool] = mapped_column(server_default=true())
     semantic_completion_enabled: Mapped[bool] = mapped_column(server_default=true())
+    judge_node_group: Mapped[str | None] = mapped_column(String(32))
 
     @property
     def contest_format(self) -> str:

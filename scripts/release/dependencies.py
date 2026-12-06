@@ -152,7 +152,7 @@ def broker_definitions(connections: dict) -> dict:
     connections = configuration.validate_connections(connections)
     users = []
     permissions = []
-    queue = r"^kf\.judge\.evaluations\.v1$"
+    queue = r"^kf\.judge\.evaluations\.v2$"
     for role in ("outbox", "worker"):
         endpoint = urlsplit(connections["amqp"][role])
         users.append(
@@ -169,7 +169,7 @@ def broker_definitions(connections: dict) -> dict:
                 "user": "kf_" + role,
                 "vhost": "kf",
                 "configure": queue,
-                "write": r"^(amq\.default|kf\.judge\.evaluations\.v1)$"
+                "write": r"^(amq\.default|kf\.judge\.evaluations\.v2)$"
                 if role == "outbox"
                 else "^$",
                 "read": queue if role == "worker" else "^$",

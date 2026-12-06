@@ -14,6 +14,7 @@ from pydantic import (
 )
 
 from kf_oj.contracts.identity import PublicProfile
+from kf_oj.contracts.judge_nodes import Label
 from kf_oj.contracts.judging import Verdict, WireModel
 from kf_oj.contracts.submissions import PublicCaseResult, SubmissionSummary
 
@@ -237,11 +238,13 @@ class ContestProblemSelection(WireModel):
 
 
 class PublishContest(ContestScheduleFields, ContestProblemSelection):
+    judge_node_group: Label | None = None
     version_ids: Annotated[tuple[UUID, ...], Field(max_length=24)] = ()
     password: ContestPassword | None = None
 
 
 class ContestEditorPolicy(ContestProblemSelection, ContestSettings):
+    judge_node_group: Label | None = None
     semantic_completion_enabled: bool
     agent_disabled: ContestAgentDisabled = True
     discussion_disabled: bool = True

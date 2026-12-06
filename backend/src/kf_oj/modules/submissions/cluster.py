@@ -7,18 +7,20 @@ import secrets
 from datetime import timedelta
 from uuid import UUID, uuid4
 
-from sqlalchemy import case, func, select
+from sqlalchemy import func, select, text
 
 from kf_oj.contracts.judge_nodes import (
     CreateJudgeNode,
     JudgeClusterView,
+    JudgeDispatchStatus,
     JudgeNodeToken,
     JudgeNodeView,
     JudgeQueueDepth,
     NodeHeartbeat,
     NodeHeartbeatReply,
 )
-from kf_oj.modules.submissions.models import Evaluation, JudgeAttempt, JudgeNode, Submission
+from kf_oj.modules.submissions.admission import Priority
+from kf_oj.modules.submissions.models import Evaluation, JudgeAttempt, JudgeNode
 
 ACTIVE = ("claimed", "compiling", "running", "cancelling")
 HEARTBEAT_TTL = 15
@@ -136,7 +138,7 @@ async def record_heartbeat(session, node_id: UUID, token: str, body: NodeHeartbe
     return result
 
 
-async def cluster_view(session):
+async def cluster_view(session, *, slot_limit: int | None = None):
     nodes = (
         await session.scalars(
             select(JudgeNode).where(JudgeNode.deleted_at.is_(None)).order_by(JudgeNode.created_at)
@@ -166,30 +168,65 @@ async def cluster_view(session):
         )
         views.append(JudgeNodeView.model_validate(data))
 
-    bucket = case(
-        (Evaluation.self_test_id.is_not(None), "realtime"),
-        (Evaluation.rejudge_operation_id.is_not(None), "rejudge"),
-        (Submission.contest_key.is_not(None), "contest"),
-        else_="normal",
-    )
-    queued = (
+    counts = (
         await session.execute(
-            select(bucket, func.count())
-            .select_from(Evaluation)
-            .outerjoin(Submission, Submission.id == Evaluation.submission_id)
-            .where(Evaluation.state == "queued")
-            .group_by(bucket)
+            text("""SELECT priority,count(*) AS waiting,
+                      count(*) FILTER (WHERE not_before<=statement_timestamp()) AS ready,
+                      count(*) FILTER (WHERE attempts_count>0 AND not_before>statement_timestamp())
+                       AS backing_off
+                    FROM evaluations WHERE state='queued' GROUP BY priority""")
         )
     ).all()
+    queued = {row.priority: row.waiting for row in counts}
+    urgent = any(row.priority >= Priority.CONTEST and row.ready for row in counts)
     active = await session.scalar(
         select(func.count()).select_from(Evaluation).where(Evaluation.state.in_(ACTIVE))
     )
+    total_slots = sum(
+        node.max_concurrency for node in views if node.status in ("online", "draining")
+    )
+    effective_slots = slot_limit or total_slots
+    metrics = (
+        await session.execute(
+            text("""SELECT
+                (SELECT count(*) FROM evaluations WHERE dead_lettered_at>=:hour) AS dead_letters,
+                (SELECT count(*) FROM judge_attempts WHERE retry_scheduled_at>=:hour) AS retries,
+                percentile_cont(0.5) WITHIN GROUP (ORDER BY wait_ms)
+                    FILTER (WHERE number=1)::bigint AS wait_p50_ms,
+                percentile_cont(0.95) WITHIN GROUP (ORDER BY wait_ms)
+                    FILTER (WHERE number=1)::bigint AS wait_p95_ms,
+                avg(judge_ms)::bigint AS mean_judge_ms,
+                avg((retry_scheduled_at IS NOT NULL)::integer)::double precision AS retry_rate
+                FROM (
+                    SELECT a.number,a.retry_scheduled_at,
+                        extract(epoch FROM (a.created_at-e.created_at))*1000 AS wait_ms,
+                        extract(epoch FROM (coalesce(a.interrupted_at,a.revoked_at)
+                            -a.created_at))*1000 AS judge_ms
+                    FROM judge_attempts a JOIN evaluations e ON e.id=a.evaluation_id
+                    WHERE a.created_at>=:hour
+                ) recent"""),
+            {"hour": now - timedelta(hours=1)},
+        )
+    ).one()
     return JudgeClusterView(
         nodes=views,
         online_nodes=sum(node.status == "online" for node in views),
-        total_slots=sum(
-            node.max_concurrency for node in views if node.status in ("online", "draining")
-        ),
+        total_slots=total_slots,
         active_jobs=active,
-        queue_depth=JudgeQueueDepth(**dict(queued)),
+        queue_depth=JudgeQueueDepth(
+            realtime=queued.get(Priority.SELF_TEST, 0),
+            contest=queued.get(Priority.CONTEST, 0),
+            normal=queued.get(Priority.NORMAL, 0),
+            rejudge=queued.get(Priority.REJUDGE, 0),
+        ),
+        dispatch=JudgeDispatchStatus(
+            rejudge_throttled=urgent or bool(effective_slots and active * 2 >= effective_slots),
+            waiting_for_retry=sum(row.backing_off for row in counts),
+            retries_last_hour=metrics.retries,
+            dead_letters_last_hour=metrics.dead_letters,
+            wait_p50_ms=metrics.wait_p50_ms,
+            wait_p95_ms=metrics.wait_p95_ms,
+            mean_judge_ms=metrics.mean_judge_ms,
+            retry_rate=metrics.retry_rate,
+        ),
     )

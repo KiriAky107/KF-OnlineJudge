@@ -2727,6 +2727,18 @@
             "title": "Is Rated",
             "type": "boolean"
           },
+          "judge_node_group": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Judge Node Group"
+          },
           "max_team_size": {
             "description": "New contests default to 3.",
             "maximum": 5.0,
@@ -2869,6 +2881,18 @@
             "description": "New contests default to false.",
             "title": "Is Rated",
             "type": "boolean"
+          },
+          "judge_node_group": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Judge Node Group"
           },
           "max_team_size": {
             "description": "New contests default to 3.",
@@ -7061,6 +7085,9 @@
             "title": "Active Jobs",
             "type": "integer"
           },
+          "dispatch": {
+            "$ref": "#/components/schemas/JudgeDispatchStatus"
+          },
           "nodes": {
             "items": {
               "$ref": "#/components/schemas/JudgeNodeView"
@@ -7085,7 +7112,8 @@
           "online_nodes",
           "total_slots",
           "active_jobs",
-          "queue_depth"
+          "queue_depth",
+          "dispatch"
         ],
         "title": "JudgeClusterView",
         "type": "object"
@@ -7116,6 +7144,82 @@
           "database_clock_unix_ms"
         ],
         "title": "JudgeCounters",
+        "type": "object"
+      },
+      "JudgeDispatchStatus": {
+        "properties": {
+          "dead_letters_last_hour": {
+            "title": "Dead Letters Last Hour",
+            "type": "integer"
+          },
+          "mean_judge_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Judge Ms"
+          },
+          "rejudge_throttled": {
+            "title": "Rejudge Throttled",
+            "type": "boolean"
+          },
+          "retries_last_hour": {
+            "title": "Retries Last Hour",
+            "type": "integer"
+          },
+          "retry_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry Rate"
+          },
+          "wait_p50_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wait P50 Ms"
+          },
+          "wait_p95_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wait P95 Ms"
+          },
+          "waiting_for_retry": {
+            "title": "Waiting For Retry",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "rejudge_throttled",
+          "waiting_for_retry",
+          "retries_last_hour",
+          "dead_letters_last_hour",
+          "wait_p50_ms",
+          "wait_p95_ms",
+          "mean_judge_ms",
+          "retry_rate"
+        ],
+        "title": "JudgeDispatchStatus",
         "type": "object"
       },
       "JudgeMode": {
@@ -12094,6 +12198,18 @@
             "description": "New contests default to false.",
             "title": "Is Rated",
             "type": "boolean"
+          },
+          "judge_node_group": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Judge Node Group"
           },
           "key": {
             "pattern": "^[a-z0-9][a-z0-9_-]{0,79}$",
@@ -18590,6 +18706,18 @@
             "description": "New contests default to false.",
             "title": "Is Rated",
             "type": "boolean"
+          },
+          "judge_node_group": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Judge Node Group"
           },
           "max_team_size": {
             "description": "New contests default to 3.",

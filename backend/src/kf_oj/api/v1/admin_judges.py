@@ -14,6 +14,7 @@ from kf_oj.contracts.judge_nodes import (
     NodeHeartbeatReply,
 )
 from kf_oj.contracts.judge_status import JudgeStatus
+from kf_oj.contracts.judging_v2 import AdmissionRegistry
 from kf_oj.infra.coordinator import JudgeStatusUnavailable
 from kf_oj.modules.identity.public import Principal
 from kf_oj.modules.submissions import cluster
@@ -63,11 +64,19 @@ def _sessions(request: Request):
 
 @router.get("/judge-nodes", response_model=JudgeClusterView)
 async def judge_nodes(
-    request: Request, principal: Annotated[Principal, Depends(current_principal)]
+    request: Request,
+    response: Response,
+    principal: Annotated[Principal, Depends(current_principal)],
 ):
     _administrator(principal)
+    response.headers["Cache-Control"] = "no-store"
     async with _sessions(request)() as session:
-        return await cluster.cluster_view(session)
+        admission = request.app.state.settings.judge_admission
+        if isinstance(admission, AdmissionRegistry):
+            admission = admission.legacy or admission.multi_runtime
+        return await cluster.cluster_view(
+            session, slot_limit=admission.max_concurrent_jobs if admission else None
+        )
 
 
 @router.post("/judge-nodes", response_model=JudgeNodeToken, status_code=201)

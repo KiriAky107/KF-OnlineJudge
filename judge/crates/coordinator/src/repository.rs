@@ -61,6 +61,12 @@ fn log_attempt_transition(
     );
 }
 
+fn log_claim(grant: &Option<LeaseGrant>) {
+    if let Some(grant) = grant {
+        log_attempt_transition(grant.binding(), "claim", "claimed", 0, None, None);
+    }
+}
+
 impl Repository {
     async fn manifest(&self, t: &Transaction<'_>, e: &Row) -> Result<JobManifest> {
         let submission: Option<Uuid> = e.get("submission_id");
@@ -229,24 +235,34 @@ impl Repository {
         m.canonical_bytes().map_err(invalid)?;
         Ok(m)
     }
-    pub async fn claim(&self, eid: Identifier, worker: Identifier) -> Result<Option<LeaseGrant>> {
-        let mut s = self.database.session().await?;
-        let t = s.client.transaction().await?;
-        // A fixed node-capacity lock is separate from platform publication/digest locks.
+    pub async fn claim_legacy(
+        &self,
+        worker: Identifier,
+        notice: Option<Identifier>,
+        policy: &NodeAdmission,
+    ) -> Result<Option<LeaseGrant>> {
+        policy.validate().map_err(invalid)?;
+        let capacity = self.worker_capacities.get(&worker).ok_or(Error::Rejected)?;
+        let mut session = self.database.session().await?;
+        let t = session.client.transaction().await?;
         t.execute("SELECT pg_advisory_xact_lock(1262907471,0)", &[])
             .await?;
-        let e = match t.query_opt(
-            "SELECT *,not_before<=clock_timestamp() due FROM evaluations WHERE id=$1 FOR UPDATE",
-            &[&eid.as_uuid()],
-        ).await? {
-            Some(evaluation) => evaluation,
-            None => return Ok(None),
-        };
-        let grant = self.claim_locked(&t, &e, worker, None).await?;
-        t.commit().await?;
-        if let Some(grant) = &grant {
-            log_attempt_transition(grant.binding(), "claim", "claimed", 0, None, None);
+        if let Some(eid) = notice {
+            let row = t.query_opt(
+                "SELECT *,not_before<=clock_timestamp() due FROM evaluations WHERE id=$1 FOR UPDATE",
+                &[&eid.as_uuid()],
+            ).await?;
+            if !row.is_some_and(|row| {
+                row.get::<_, String>("state") == "queued" && row.get::<_, bool>("due")
+            }) {
+                return Ok(None);
+            }
         }
+        let grant = self
+            .dispatch(&t, worker, policy, capacity, None, notice)
+            .await?;
+        t.commit().await?;
+        log_claim(&grant);
         Ok(grant)
     }
 
@@ -300,55 +316,74 @@ impl Repository {
             task_cpu_millicores: 1000,
             resource_budget: None,
         };
-        let languages: Value = node.get("supported_languages");
-        let spj: bool = node.get("supports_spj");
-        let interactive: bool = node.get("supports_interactive");
-        let file_io = capabilities["file_io"].as_bool().unwrap_or(false);
-        let protocols = capabilities["manifest_versions"].clone();
-        let max_attempts = (self.admission.max_retries() + 1).min(3) as i32;
-        let evaluations = t
-            .query(
-                "SELECT e.*, true AS due
-             FROM evaluations e
-             JOIN problem_versions v ON v.id=e.problem_version_id
-             LEFT JOIN submissions s ON s.id=e.submission_id
-             LEFT JOIN self_tests st ON st.id=e.self_test_id
-             WHERE e.state='queued' AND e.not_before<=clock_timestamp()
-               AND e.cancel_requested_at IS NULL AND e.attempts_count<LEAST(e.max_attempts,$1)
-               AND $2::jsonb ? COALESCE(s.language,st.language)
-               AND (e.self_test_id IS NOT NULL OR v.judge_mode='standard'
-                    OR (v.judge_mode='spj' AND $3) OR (v.judge_mode='interactive' AND $4))
-               AND (v.io_mode='stdio' OR $5)
-               AND $6::jsonb @> to_jsonb(v.judging_schema_version::integer)
-             ORDER BY e.not_before,e.id LIMIT 16 FOR UPDATE OF e SKIP LOCKED",
-                &[
-                    &max_attempts,
-                    &languages,
-                    &spj,
-                    &interactive,
-                    &file_io,
-                    &protocols,
-                ],
-            )
+        let mut route = json!({
+            "languages": node.get::<_, Value>("supported_languages"),
+            "spj": node.get::<_, bool>("supports_spj"),
+            "interactive": node.get::<_, bool>("supports_interactive"),
+            "file_io": capabilities["file_io"].as_bool().unwrap_or(false),
+            "tags": capabilities["tags"],
+        });
+        if let Some(versions) = capabilities.get("manifest_versions") {
+            route["manifest_versions"] = versions.clone();
+        }
+        let grant = self
+            .dispatch(&t, node_id, policy, &capacity, Some(route), None)
             .await?;
+        t.commit().await?;
+        log_claim(&grant);
+        Ok(grant)
+    }
+
+    async fn dispatch(
+        &self,
+        t: &Transaction<'_>,
+        worker: Identifier,
+        policy: &NodeAdmission,
+        capacity: &WorkerCapacity,
+        route: Option<Value>,
+        requested: Option<Identifier>,
+    ) -> Result<Option<LeaseGrant>> {
+        let managed = route.is_some();
+        let active: i64 = t.query_one(
+            "SELECT count(*) FROM evaluations WHERE state IN ('claimed','compiling','running','cancelling')",
+            &[],
+        ).await?.get(0);
+        if active >= i64::from(self.admission.max_concurrent_jobs()) {
+            return if managed { Ok(None) } else { Err(Error::Busy) };
+        }
+        let evaluations = crate::scheduling::candidates(
+            t,
+            &route.unwrap_or_else(|| json!({})),
+            self.admission.max_concurrent_jobs(),
+            capacity.slots,
+            worker.as_uuid(),
+            self.max_attempts().min(policy.max_retries() + 1) as i32,
+            requested.map(|id| id.as_uuid()),
+        )
+        .await?;
         for evaluation in &evaluations {
-            let candidate = match self.manifest(&t, evaluation).await {
+            let candidate = match self.manifest(t, evaluation).await {
                 Ok(manifest) => manifest,
                 Err(Error::Invalid) => continue,
                 Err(error) => return Err(error),
             };
-            let number = evaluation.get::<_, i32>("attempts_count") as u32 + 1;
-            if policy.admit(&candidate, number).is_err() {
+            let number = evaluation.get::<_, i32>("attempts_count") + 1;
+            if policy.admit(&candidate, number as u32).is_err()
+                || self.admission.admit(&candidate, number as u32).is_err()
+            {
                 continue;
             }
-            let grant = self
-                .claim_locked(&t, evaluation, node_id, Some((&capacity, candidate)))
-                .await?;
-            t.commit().await?;
-            if let Some(grant) = &grant {
-                log_attempt_transition(grant.binding(), "claim", "claimed", 0, None, None);
+            match self
+                .claim_locked(t, evaluation, worker, capacity, &candidate, managed)
+                .await
+            {
+                Ok(grant) => {
+                    crate::scheduling::record_dispatch(t, evaluation.get("priority")).await?;
+                    return Ok(Some(grant));
+                }
+                Err(Error::Invalid) => continue,
+                Err(error) => return Err(error),
             }
-            return Ok(grant);
         }
         Ok(None)
     }
@@ -358,32 +393,13 @@ impl Repository {
         t: &Transaction<'_>,
         e: &Row,
         worker: Identifier,
-        managed: Option<(&WorkerCapacity, JobManifest)>,
-    ) -> Result<Option<LeaseGrant>> {
+        capacity: &WorkerCapacity,
+        m: &JobManifest,
+        managed: bool,
+    ) -> Result<LeaseGrant> {
         let eid = identifier(e.get("id"));
-        let node_id = managed.as_ref().map(|_| worker.as_uuid());
-        let max = (e.get::<_, i32>("max_attempts") as u32).min(self.admission.max_retries() + 1);
-        if e.get::<_, String>("state") != "queued"
-            || !e.get::<_, bool>("due")
-            || e.get::<_, Option<std::time::SystemTime>>("cancel_requested_at")
-                .is_some()
-            || e.get::<_, i32>("attempts_count") as u32 >= max
-        {
-            return Ok(None);
-        }
-        let active:i64=t.query_one("SELECT count(*) FROM evaluations WHERE state IN ('claimed','compiling','running','cancelling')",&[]).await?.get(0);
-        if active >= i64::from(self.admission.max_concurrent_jobs()) {
-            return Err(Error::Busy);
-        }
-        let (capacity, m) = match managed {
-            Some((capacity, manifest)) => (capacity, manifest),
-            None => (
-                self.worker_capacities.get(&worker).ok_or(Error::Rejected)?,
-                self.manifest(t, e).await?,
-            ),
-        };
+        let node_id = managed.then(|| worker.as_uuid());
         let number = e.get::<_, i32>("attempts_count") + 1;
-        self.admission.admit(&m, number as u32).map_err(invalid)?;
         // Expiry/revocation is not a cleanup proof. Keep the reservation until
         // an accepted report proves cleanup, including while cancelling.
         let rows = t.query(
@@ -401,7 +417,7 @@ impl Repository {
             })
             .collect::<Result<Vec<_>>>()?;
         if let Err(reason) = capacity.admit(
-            ResourceBudget::for_manifest(&m, capacity.task_cpu_millicores),
+            ResourceBudget::for_manifest(m, capacity.task_cpu_millicores),
             &reservations,
         ) {
             eprintln!(
@@ -427,7 +443,7 @@ impl Repository {
         } else {
             self.lease_seconds
         };
-        let row=t.query_one("INSERT INTO judge_attempts(id,evaluation_id,worker_id,number,fencing_version,lease_token_hash,expires_at,manifest,manifest_digest,measurement_epoch,node_id) VALUES($1,$2,$3,$4,$5,$6,clock_timestamp()+$7::bigint*interval '1 second',$8,$9,$10,$11) RETURNING floor(extract(epoch from expires_at)*1000)::bigint",&[&attempt,&eid.as_uuid(),&worker.as_uuid(),&number,&fence,&hash(token.as_bytes()),&i64::from(lease_seconds),&as_value(&m)?,&digest,&epoch,&node_id]).await?;
+        let row=t.query_one("INSERT INTO judge_attempts(id,evaluation_id,worker_id,number,fencing_version,lease_token_hash,expires_at,manifest,manifest_digest,measurement_epoch,node_id) VALUES($1,$2,$3,$4,$5,$6,clock_timestamp()+$7::bigint*interval '1 second',$8,$9,$10,$11) RETURNING floor(extract(epoch from expires_at)*1000)::bigint",&[&attempt,&eid.as_uuid(),&worker.as_uuid(),&number,&fence,&hash(token.as_bytes()),&i64::from(lease_seconds),&as_value(m)?,&digest,&epoch,&node_id]).await?;
         t.execute("UPDATE evaluations SET state='claimed',current_attempt_id=$2,attempts_count=$3,fencing_version=$4,updated_at=clock_timestamp() WHERE id=$1",&[&eid.as_uuid(),&attempt,&number,&fence]).await?;
         let binding = LeaseBinding {
             evaluation_id: eid,
@@ -436,14 +452,14 @@ impl Repository {
             fencing_version: fence as u64,
         };
         let grant = LeaseGrant::for_manifest(
-            &m,
+            m,
             binding.clone(),
             serde_json::from_value(json!(token)).map_err(invalid)?,
             number as u32,
             row.get::<_, i64>(0) as u64,
             digest.try_into().map_err(invalid)?,
         );
-        Ok(Some(grant))
+        Ok(grant)
     }
     async fn bound(
         &self,
@@ -452,7 +468,7 @@ impl Repository {
         token: Option<&str>,
     ) -> Result<Row> {
         b.validate().map_err(invalid)?;
-        let row=t.query_opt("SELECT e.*,a.node_id,a.worker_id,a.fencing_version attempt_fence,a.expires_at>clock_timestamp() live,a.revoked_at,a.lease_token_hash,a.manifest,a.manifest_digest,a.sequence,a.stage,a.case_index,a.report_digest,a.cleanup_complete FROM evaluations e JOIN judge_attempts a ON a.id=e.current_attempt_id AND a.evaluation_id=e.id WHERE e.id=$1 AND a.id=$2 FOR UPDATE OF e,a",&[&b.evaluation_id.as_uuid(),&b.attempt_id.as_uuid()]).await?.ok_or(Error::Rejected)?;
+        let row=t.query_opt("SELECT e.*,a.worker_id,a.node_id,a.fencing_version attempt_fence,a.expires_at>clock_timestamp() live,a.revoked_at,a.lease_token_hash,a.manifest,a.manifest_digest,a.sequence,a.stage,a.case_index,a.report_digest,a.cleanup_complete FROM evaluations e JOIN judge_attempts a ON a.id=e.current_attempt_id AND a.evaluation_id=e.id WHERE e.id=$1 AND a.id=$2 FOR UPDATE OF e,a",&[&b.evaluation_id.as_uuid(),&b.attempt_id.as_uuid()]).await?.ok_or(Error::Rejected)?;
         if row.get::<_, Uuid>("worker_id") != b.worker_id.as_uuid()
             || row.get::<_, i64>("fencing_version") as u64 != b.fencing_version
             || row.get::<_, i64>("attempt_fence") as u64 != b.fencing_version
@@ -562,6 +578,46 @@ impl Repository {
         log_attempt_transition(b, "stage", stage, fields.sequence, index, None);
         Ok(())
     }
+    fn max_attempts(&self) -> u32 {
+        (self.admission.max_retries() + 1).min(4)
+    }
+
+    fn retry_delay(&self, e: &Row, failure: Option<&str>) -> Option<i64> {
+        let attempts = e.get::<_, i32>("attempts_count");
+        let maximum = e
+            .get::<_, i32>("max_attempts")
+            .min(self.max_attempts() as i32);
+        (attempts < maximum
+            && matches!(
+                failure,
+                Some(
+                    "artifact_unavailable"
+                        | "sandbox_unavailable"
+                        | "lease_lost"
+                        | "control_plane_unavailable"
+                        | "worker_shutdown"
+                        | "cleanup_failed"
+                )
+            ))
+        .then(|| 2_i64.pow(attempts as u32))
+    }
+
+    async fn schedule_retry(t: &Transaction<'_>, evaluation: Uuid, attempt: Uuid) -> Result<()> {
+        t.execute(
+            "UPDATE judge_attempts SET retry_scheduled_at=clock_timestamp() WHERE id=$1",
+            &[&attempt],
+        )
+        .await?;
+        t.execute(
+            "UPDATE outbox o SET delivered_at=NULL,next_attempt_at=e.not_before,
+             lock_owner=NULL,locked_until=NULL
+             FROM evaluations e WHERE e.id=$1 AND o.evaluation_id=e.id",
+            &[&evaluation],
+        )
+        .await?;
+        Ok(())
+    }
+
     async fn finish(
         &self,
         t: &Transaction<'_>,
@@ -574,22 +630,16 @@ impl Repository {
         let cancelled = e
             .get::<_, Option<std::time::SystemTime>>("cancel_requested_at")
             .is_some();
-        let retries = (e.get::<_, i32>("max_attempts") as u32)
-            .min(self.admission.max_retries() + 1)
-            .min(if e.get::<_, Option<Uuid>>("node_id").is_some() {
-                3
-            } else {
-                u32::MAX
-            });
-        let retry = !cancelled
-            && clean
-            && verdict == "system_error"
-            && e.get::<_, i32>("attempts_count") < retries as i32;
+        let delay = if cancelled || !clean || verdict != "system_error" {
+            None
+        } else {
+            self.retry_delay(e, failure)
+        };
         let (state, v, code) = if !clean {
             ("cancelling", "system_error", Some("cleanup_failed"))
         } else if cancelled {
             ("cancelled", "cancelled", None)
-        } else if retry {
+        } else if delay.is_some() {
             ("queued", verdict, failure)
         } else if verdict == "cancelled" {
             ("cancelled", verdict, None)
@@ -598,12 +648,20 @@ impl Repository {
         } else {
             ("finished", verdict, None)
         };
-        let delay = 2_i64.pow((e.get::<_, i32>("attempts_count") as u32).min(5));
-        t.execute("UPDATE judge_attempts SET cleanup_complete=$2,revoked_at=coalesce(revoked_at,clock_timestamp()) WHERE id=$1",&[&b.attempt_id.as_uuid(),&clean]).await?;
-        t.execute("UPDATE evaluations SET state=$2,verdict=$3,failure_code=$4,not_before=clock_timestamp()+$5::bigint*interval '1 second',updated_at=clock_timestamp() WHERE id=$1",&[&b.evaluation_id.as_uuid(),&state,&v,&code,&delay]).await?;
-        if retry {
-            t.execute("UPDATE evaluations SET verdict=NULL,failure_code=NULL,final_report=NULL,final_report_digest=NULL WHERE id=$1",&[&b.evaluation_id.as_uuid()]).await?;
-            t.execute("UPDATE outbox SET delivered_at=NULL,next_attempt_at=clock_timestamp()+$2::bigint*interval '1 second' WHERE evaluation_id=$1",&[&b.evaluation_id.as_uuid(),&delay]).await?;
+        let evaluation = b.evaluation_id.as_uuid();
+        let attempt = b.attempt_id.as_uuid();
+        t.execute("UPDATE judge_attempts SET cleanup_complete=$2,revoked_at=coalesce(revoked_at,clock_timestamp()) WHERE id=$1",&[&attempt,&clean]).await?;
+        t.execute(
+            "UPDATE evaluations SET state=$2,verdict=$3,failure_code=$4,
+             not_before=clock_timestamp()+COALESCE($5::bigint,0)*interval '1 second',
+             dead_lettered_at=CASE WHEN $2::varchar='failed' THEN clock_timestamp() ELSE NULL END,
+             updated_at=clock_timestamp() WHERE id=$1",
+            &[&evaluation, &state, &v, &code, &delay],
+        )
+        .await?;
+        if delay.is_some() {
+            t.execute("UPDATE evaluations SET verdict=NULL,failure_code=NULL,final_report=NULL,final_report_digest=NULL WHERE id=$1",&[&evaluation]).await?;
+            Self::schedule_retry(t, evaluation, attempt).await?;
         }
         Ok(state)
     }
@@ -870,18 +928,20 @@ impl Repository {
              ORDER BY a.expires_at,e.id LIMIT 16 FOR UPDATE OF e SKIP LOCKED",
             &[],
         ).await?;
-        let limit = (self.admission.max_retries() + 1).min(3) as i32;
         for row in &rows {
             let id: Uuid = row.get("id");
             let attempt: Uuid = row.get("current_attempt_id");
             let cancelled = row
                 .get::<_, Option<std::time::SystemTime>>("cancel_requested_at")
                 .is_some();
-            let retry = !cancelled
-                && row.get::<_, i32>("attempts_count") < limit.min(row.get("max_attempts"));
+            let delay = if cancelled {
+                None
+            } else {
+                self.retry_delay(row, Some("lease_lost"))
+            };
             let (state, verdict, failure) = if cancelled {
                 ("cancelled", Some("cancelled"), None)
-            } else if retry {
+            } else if delay.is_some() {
                 ("queued", None, None)
             } else {
                 ("failed", Some("system_error"), Some("lease_lost"))
@@ -897,17 +957,14 @@ impl Repository {
             t.execute(
                 "UPDATE evaluations SET state=$2,verdict=$3,failure_code=$4,
                  current_attempt_id=NULL,final_report=NULL,final_report_digest=NULL,
-                 not_before=clock_timestamp(),updated_at=clock_timestamp() WHERE id=$1",
-                &[&id, &state, &verdict, &failure],
+                 not_before=clock_timestamp()+COALESCE($5::bigint,0)*interval '1 second',
+                 dead_lettered_at=CASE WHEN $2::varchar='failed' THEN clock_timestamp() ELSE NULL END,
+                 updated_at=clock_timestamp() WHERE id=$1",
+                &[&id, &state, &verdict, &failure, &delay],
             )
             .await?;
-            if retry {
-                t.execute(
-                    "UPDATE outbox SET delivered_at=NULL,next_attempt_at=clock_timestamp()
-                     WHERE evaluation_id=$1",
-                    &[&id],
-                )
-                .await?;
+            if delay.is_some() {
+                Self::schedule_retry(t, id, attempt).await?;
             }
         }
         Ok(rows.len() as u64)

@@ -4682,6 +4682,8 @@ export interface components {
              * @description New contests default to false.
              */
             is_rated?: boolean;
+            /** Judge Node Group */
+            judge_node_group?: string | null;
             /**
              * Max Team Size
              * @description New contests default to 3.
@@ -4771,6 +4773,8 @@ export interface components {
              * @description New contests default to false.
              */
             is_rated?: boolean;
+            /** Judge Node Group */
+            judge_node_group?: string | null;
             /**
              * Max Team Size
              * @description New contests default to 3.
@@ -6270,6 +6274,7 @@ export interface components {
         JudgeClusterView: {
             /** Active Jobs */
             active_jobs: number;
+            dispatch: components["schemas"]["JudgeDispatchStatus"];
             /** Nodes */
             nodes: components["schemas"]["JudgeNodeView"][];
             /** Online Nodes */
@@ -6285,6 +6290,25 @@ export interface components {
             database_clock_unix_ms: number;
             in_flight: components["schemas"]["JudgeBoundedCount"];
             queued: components["schemas"]["JudgeBoundedCount"];
+        };
+        /** JudgeDispatchStatus */
+        JudgeDispatchStatus: {
+            /** Dead Letters Last Hour */
+            dead_letters_last_hour: number;
+            /** Mean Judge Ms */
+            mean_judge_ms: number | null;
+            /** Rejudge Throttled */
+            rejudge_throttled: boolean;
+            /** Retries Last Hour */
+            retries_last_hour: number;
+            /** Retry Rate */
+            retry_rate: number | null;
+            /** Wait P50 Ms */
+            wait_p50_ms: number | null;
+            /** Wait P95 Ms */
+            wait_p95_ms: number | null;
+            /** Waiting For Retry */
+            waiting_for_retry: number;
         };
         /**
          * JudgeMode
@@ -8104,6 +8128,8 @@ export interface components {
              * @description New contests default to false.
              */
             is_rated?: boolean;
+            /** Judge Node Group */
+            judge_node_group?: string | null;
             /** Key */
             key: string;
             /**
@@ -10470,6 +10496,8 @@ export interface components {
              * @description New contests default to false.
              */
             is_rated?: boolean;
+            /** Judge Node Group */
+            judge_node_group?: string | null;
             /**
              * Max Team Size
              * @description New contests default to 3.

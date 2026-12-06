@@ -18,6 +18,7 @@ from kf_oj.modules.contests.public import submission_contest
 from kf_oj.modules.identity.public import Principal
 from kf_oj.modules.learning.public import linked_public_sample_diagnostic
 from kf_oj.modules.problems.public import ProblemPort, ProblemUnavailable, public_diagnostic_sample
+from kf_oj.modules.submissions.admission import Priority
 from kf_oj.modules.submissions.models import (
     Evaluation,
     SelfTest,
@@ -266,6 +267,7 @@ class SelfTestService:
                 Evaluation.__table__.insert().values(
                     id=evaluation_id,
                     self_test_id=submission_id,
+                    priority=Priority.SELF_TEST,
                     problem_version_id=version.version_id,
                 )
             )

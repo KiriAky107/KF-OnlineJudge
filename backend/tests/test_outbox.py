@@ -78,7 +78,8 @@ from uuid import UUID
 from pathlib import Path
 from kf_oj.infra.messaging.publisher import ConfirmedBroker
 async def main():
- item=tuple(UUID(x) for x in json.loads(sys.stdin.readline()))
+ ids=json.loads(sys.stdin.readline())
+ item=(*map(UUID, ids[:3]), int(ids[3]))
  broker=ConfirmedBroker(json.loads(Path(sys.argv[1]).read_text())["amqp_url"])
  await broker.publish(item)
  print("CONFIRMED",flush=True)
@@ -114,7 +115,7 @@ asyncio.run(main())
                 "kind": "judge.evaluation",
                 "evaluation_id": str(created.evaluation_id),
             }
-            assert len(first.body) <= 512 and first.delivery_mode == 2
+            assert len(first.body) <= 512 and first.delivery_mode == 2 and first.priority == 4
             # A publisher lost after confirm cannot mark DB; actual DB clock lock expires.
             assert await repo.claim() is None
             await asyncio.sleep(15.1)
@@ -237,7 +238,7 @@ def test_actual_transport_failure_does_not_log_connection_credentials(caplog):
         broker = ConfirmedBroker(f"amqp://fixture:private-sentinel@127.0.0.1:{port}/")
         try:
             with pytest.raises(aio_pika.exceptions.AMQPConnectionError):
-                await broker.publish((uuid4(), uuid4(), uuid4()))
+                await broker.publish((uuid4(), uuid4(), uuid4(), 4))
             assert touched.is_set(), "must reach actual local transport refusal"
         finally:
             await broker.close()

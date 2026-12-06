@@ -10,6 +10,7 @@ import secrets
 import socket
 import subprocess
 from contextlib import asynccontextmanager
+from itertools import cycle
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -343,6 +344,8 @@ def test_oi_score_uses_best_confirmed_result_per_problem(postgres_url, tmp_path,
             create,
         ):
             app = client.fixture_app
+            # This scoring fixture submits seven jobs as one owner, independently of rate limits.
+            monkeypatch.setattr(app.state.submissions, "redis", None)
             owner = client.fixture_account
             queries = app.state.submission_queries
             assert (await queries.activity(owner)).oi_score is None
@@ -948,11 +951,30 @@ def test_actual_user_cancel_all_stages_and_bounded_infrastructure_retry(
                 assert (
                     await client.post("/internal/report", json=report, headers=worker_headers(w, g))
                 ).status_code == 204
-                state = await c.fetchval(
-                    "SELECT state FROM evaluations WHERE id=$1", created.evaluation_id
+                audit = await c.fetchrow(
+                    """SELECT e.state,e.verdict,e.failure_code,
+                              e.dead_lettered_at IS NOT NULL AS dead,
+                              o.next_attempt_at=e.not_before AS synchronized,
+                              extract(epoch FROM e.not_before-e.updated_at)::integer AS delay
+                       FROM evaluations e JOIN outbox o ON o.evaluation_id=e.id WHERE e.id=$1""",
+                    created.evaluation_id,
                 )
-                assert state == ("failed" if number == 3 else "queued")
-                if state == "queued":
+                if number == 3:
+                    assert tuple(audit)[:4] == (
+                        "failed",
+                        "system_error",
+                        "sandbox_unavailable",
+                        True,
+                    )
+                else:
+                    assert tuple(audit) == ("queued", None, None, False, True, 2**number)
+                    assert (
+                        await client.post(
+                            "/internal/claim",
+                            json=notice(created.evaluation_id),
+                            headers=worker_headers(w),
+                        )
+                    ).status_code == 204
                     await c.execute(
                         "UPDATE evaluations SET not_before=clock_timestamp() WHERE id=$1",
                         created.evaluation_id,
@@ -1108,5 +1130,106 @@ def test_managed_node_timeout_reassigns_once_and_drain_preserves_current_lease(
                 )
                 == "queued"
             )
+
+    asyncio.run(run())
+
+
+def test_priority_dispatch_quota_and_managed_language_route(postgres_url, tmp_path, monkeypatch):
+    from kf_oj.contracts.judge_nodes import CreateJudgeNode, NodeHeartbeat
+    from kf_oj.modules.submissions.cluster import create_node, record_heartbeat
+
+    async def run():
+        async with fixture(postgres_url, tmp_path, monkeypatch, recovery_seconds=60) as (
+            client,
+            connection,
+            workers,
+            platform,
+            _,
+        ):
+            heartbeat = NodeHeartbeat.model_validate_json(
+                (ROOT / "tests/fixtures/contracts/judge-node-heartbeat.valid.json").read_bytes()
+            )
+            async with client.fixture_app.state.sessions() as session:
+                node = await create_node(
+                    session, CreateJudgeNode(display_name="C++ only", max_concurrency=1)
+                )
+                await record_heartbeat(
+                    session,
+                    node.node_id,
+                    node.node_token,
+                    heartbeat.model_copy(update={"supported_languages": ["cpp20"]}),
+                )
+            worker = workers[0]  # The static node has no heartbeat labels.
+            policy = json.loads(client.coordinator_config.read_text())["admission"]
+
+            app = client.fixture_app
+            owners = cycle(
+                [
+                    await app.state.identity.create_account(
+                        f"scheduler_owner_{i}", secrets.token_urlsafe(24)
+                    )
+                    for i in range(3)
+                ]
+            )
+
+            async def enqueue(priority):
+                created = await app.state.submissions.create(
+                    next(owners),
+                    CreateSubmission(
+                        language="c17",
+                        problem_version_id=client.fixture_version,
+                        idempotency_key=uuid4(),
+                        source="Synthetic priority fixture",
+                    ),
+                )
+                evaluation = created.evaluation_id
+                await connection.execute(
+                    "UPDATE evaluations SET priority=$2 WHERE id=$1", evaluation, priority
+                )
+                return str(evaluation)
+
+            async def dispatch(owner=worker):
+                return await client.post(
+                    "/internal/claim-next", headers=worker_headers(owner), json=policy
+                )
+
+            async def take(expected):
+                response = await dispatch()
+                assert response.status_code == 200, response.text
+                binding = response.json()["binding"]
+                assert binding["evaluation_id"] == expected
+                assert (
+                    await client.post(
+                        "/internal/cancel",
+                        json=notice(expected),
+                        headers={"Authorization": "Bearer " + platform},
+                    )
+                ).status_code == 204
+                assert (
+                    await client.post(
+                        "/internal/stopped",
+                        headers=worker_headers(worker),
+                        json={
+                            "schema_version": 1,
+                            "kind": "judge.stopped",
+                            "binding": binding,
+                            "cleanup_complete": True,
+                        },
+                    )
+                ).status_code == 204
+
+            pending = [await enqueue(priority) for priority in (1, 4, 7, 10)]
+            incompatible = {"node_id": str(node.node_id), "token": node.node_token}
+            assert (await dispatch(incompatible)).status_code == 204
+            for evaluation in reversed(pending):
+                await take(evaluation)
+
+            rejudge, normal = await enqueue(1), await enqueue(4)
+            for _ in range(8):
+                await take(await enqueue(10))
+            high = await enqueue(10)
+            await take(normal)
+            await take(rejudge)
+            await take(high)
 
     asyncio.run(run())

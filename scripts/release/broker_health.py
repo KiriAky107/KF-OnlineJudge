@@ -14,9 +14,10 @@ CTL = broker_snapshot.CTL
 
 
 def queue_arguments(value) -> dict:
+    required = len(dependencies.QUEUE_ARGUMENTS)
     if isinstance(value, dict):
         result = dict(value)
-    elif isinstance(value, list) and len(value) in (4, 5):
+    elif isinstance(value, list) and len(value) in (required, required + 1):
         result = {}
         for row in value:
             if not isinstance(row, list) or len(row) != 3 or row[0] in result:

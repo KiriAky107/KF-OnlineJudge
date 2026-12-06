@@ -24,7 +24,9 @@ from kf_oj.modules.contests.public import contest_uses_oi_scoring
 from kf_oj.modules.identity.public import submission_account_names
 from kf_oj.modules.problems.public import ProblemUnavailable, rejudge_version_revision
 from kf_oj.modules.submissions.admission import (
+    PENDING,
     TERMINAL,
+    Priority,
     check_pending_capacity,
     lock_admission,
     submission_receipt,
@@ -396,6 +398,7 @@ class RejudgeService:
                 problem_version_id=version_id,
                 rejudge_actor_id=job.created_by,
                 rejudge_operation_id=operation_id,
+                priority=Priority.REJUDGE,
                 max_attempts=1 if job.trigger == "auto_system_error" else 3,
             )
         )
@@ -436,6 +439,7 @@ class RejudgeService:
                     Evaluation.is_current,
                     Evaluation.state.in_(TERMINAL),
                     Evaluation.verdict == Verdict.SYSTEM_ERROR,
+                    Evaluation.dead_lettered_at.is_(None),
                     Evaluation.updated_at >= setting.updated_at,
                     Evaluation.updated_at <= now - SYSTEM_ERROR_DELAY,
                     ~exists().where(compensated.system_submission_id == Evaluation.submission_id),
@@ -468,6 +472,19 @@ class RejudgeService:
                 return
             now = await session.scalar(select(func.clock_timestamp()))
             await self._schedule_system_errors(session, now)
+            counts = dict(
+                (
+                    await session.execute(
+                        select(Evaluation.priority, func.count())
+                        .where(Evaluation.state.in_(PENDING))
+                        .group_by(Evaluation.priority)
+                    )
+                ).all()
+            )
+            urgent = counts.get(Priority.SELF_TEST, 0) + counts.get(Priority.CONTEST, 0)
+            limit = min(BATCH_SIZE, (4 if urgent else 16) - counts.get(Priority.REJUDGE, 0))
+            if limit <= 0:
+                return
             targets = (
                 select(RejudgeTarget, Submission, Evaluation)
                 .join(Submission, Submission.id == RejudgeTarget.submission_id)
@@ -504,7 +521,7 @@ class RejudgeService:
                         ),
                     )
                     .order_by(RejudgeTarget.submission_id)
-                    .limit(BATCH_SIZE)
+                    .limit(limit)
                     .with_for_update(of=Evaluation)
                 )
             ).all()

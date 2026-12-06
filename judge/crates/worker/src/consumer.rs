@@ -29,7 +29,7 @@ use std::{
     },
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
-const QUEUE: &str = "kf.judge.evaluations.v1";
+const QUEUE: &str = "kf.judge.evaluations.v2";
 /// Transport projection after strict versioned wire decoding. It never changes
 /// the authorized manifest or its canonical bytes.
 #[derive(Clone)]
@@ -892,6 +892,7 @@ async fn consume(
     let channel = bounded("amqp_channel", connection.create_channel()).await?;
     bounded("amqp_qos", channel.basic_qos(1, BasicQosOptions::default())).await?;
     let mut arguments = FieldTable::default();
+    arguments.insert("x-max-priority".into(), 10u8.into());
     arguments.insert("x-max-length".into(), 64i32.into());
     arguments.insert("x-max-length-bytes".into(), 32768i32.into());
     arguments.insert(
@@ -923,33 +924,34 @@ async fn consume(
     .await?;
     while !stop.load(Ordering::Acquire) && !drain.load(Ordering::Acquire) {
         // A bounded read wait also reconciles revoked/expired attempts with no message.
-        let delivery = tokio::time::timeout(Duration::from_secs(1), consumer.next()).await;
-        let delivery = match delivery {
+        let delivery = match tokio::time::timeout(Duration::from_secs(1), consumer.next()).await {
             Err(_) => {
                 if !reconcile_idle(c, r, gate, r.factory_available(&c.socket))? {
                     return Err(error());
                 }
-                continue;
+                None
             }
             Ok(None) => break,
-            Ok(Some(v)) => v.map_err(|_| transport_error("amqp_read", "refused"))?,
+            Ok(Some(v)) => Some(v.map_err(|_| transport_error("amqp_read", "refused"))?),
         };
-        let notice: JudgeTaskNotification = match decode_wire(&delivery.data) {
-            Ok(v) => v,
-            Err(_) => {
-                bounded(
-                    "amqp_reject",
-                    delivery.reject(BasicRejectOptions { requeue: false }),
-                )
-                .await?;
-                continue;
-            }
-        };
+        if let Some(delivery) = &delivery
+            && decode_wire::<JudgeTaskNotification>(&delivery.data).is_err()
+        {
+            bounded(
+                "amqp_reject",
+                delivery.reject(BasicRejectOptions { requeue: false }),
+            )
+            .await?;
+            continue;
+        }
         let active = gate.read().map_err(|_| error())?;
         if stop.load(Ordering::Acquire) || drain.load(Ordering::Acquire) {
             break;
         }
-        let grant = r.post("/internal/claim", &notice, None)?;
+        if !r.factory_available(&c.socket) {
+            break;
+        }
+        let grant = r.post("/internal/claim-next", &c.admission, None)?;
         match grant.status().as_u16() {
             200 => {
                 let g: versions::LeaseGrant =
@@ -959,14 +961,13 @@ async fn consume(
                 if result.is_err() && !reconcile_idle(c, r, gate, false)? {
                     return Err(error());
                 }
-                // If report was unconfirmed, DB expiry/recovery owns the next notification.
-                bounded("amqp_ack", delivery.ack(BasicAckOptions::default())).await?;
             }
-            204 | 429 => {
-                drop(active);
-                bounded("amqp_ack", delivery.ack(BasicAckOptions::default())).await?;
-            }
+            204 | 429 => drop(active),
             _ => return Err(error()),
+        }
+        // The queue transports wake-ups. The database owns recovery, including lost ACKs.
+        if let Some(delivery) = delivery {
+            bounded("amqp_ack", delivery.ack(BasicAckOptions::default())).await?;
         }
     }
     bounded("amqp_close", connection.close(200, "worker stopped")).await?;
