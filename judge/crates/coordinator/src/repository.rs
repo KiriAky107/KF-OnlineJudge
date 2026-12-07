@@ -277,6 +277,21 @@ impl Repository {
         Ok(node.ok_or(Error::Rejected)?.get(0))
     }
 
+    pub async fn has_ready_node(&self) -> Result<bool> {
+        let session = self.database.session().await?;
+        let ready: bool = session.client.query_one(
+            "SELECT EXISTS(
+                SELECT 1 FROM judge_nodes
+                WHERE status='online'
+                  AND last_heartbeat_at > clock_timestamp() - interval '20 seconds'
+                  AND capabilities->'ready' = 'true'::jsonb
+                  AND deleted_at IS NULL
+            )",
+            &[],
+        ).await?.get(0);
+        Ok(ready)
+    }
+
     pub async fn claim_next(
         &self,
         node_id: Identifier,

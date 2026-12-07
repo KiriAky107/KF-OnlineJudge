@@ -30,6 +30,9 @@ impl App {
             .expect("readiness lock")
             .is_some_and(|at| at.elapsed() < Duration::from_secs(20))
     }
+    fn touch_ready(&self) {
+        *self.last_ready.lock().expect("readiness lock") = Some(Instant::now());
+    }
     pub fn new(repository: Repository, config: Config) -> Self {
         Self {
             repository,
@@ -186,11 +189,14 @@ async fn operations(State(app): State<App>, headers: HeaderMap) -> ApiResult<Jso
 }
 async fn judge_readiness(State(app): State<App>, headers: HeaderMap) -> ApiResult<StatusCode> {
     platform(&app, &headers)?;
-    Ok(if app.consumer_ready() {
-        StatusCode::NO_CONTENT
-    } else {
-        StatusCode::SERVICE_UNAVAILABLE
-    })
+    if app.consumer_ready() {
+        return Ok(StatusCode::NO_CONTENT);
+    }
+    if app.repository.has_ready_node().await? {
+        app.touch_ready();
+        return Ok(StatusCode::NO_CONTENT);
+    }
+    Ok(StatusCode::SERVICE_UNAVAILABLE)
 }
 async fn judge_status(
     State(app): State<App>,
