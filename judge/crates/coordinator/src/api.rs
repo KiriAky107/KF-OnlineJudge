@@ -239,7 +239,9 @@ async fn claim_next(State(app): State<App>, h: HeaderMap, body: Bytes) -> ApiRes
     let policy = decode(&body)?;
     let grant = if h.contains_key("x-judge-node-id") {
         let (node_id, digest) = node_credentials(&h)?;
-        app.repository.claim_next(node_id, &digest, &policy).await?
+        let grant = app.repository.claim_next(node_id, &digest, &policy).await?;
+        *app.last_ready.lock().expect("readiness lock") = Some(Instant::now());
+        grant
     } else {
         let worker = legacy_worker(&app, &h)?;
         app.repository.claim_legacy(worker, None, &policy).await?
