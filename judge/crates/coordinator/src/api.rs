@@ -28,7 +28,7 @@ impl App {
         self.last_ready
             .lock()
             .expect("readiness lock")
-            .is_some_and(|at| at.elapsed() < Duration::from_secs(5))
+            .is_some_and(|at| at.elapsed() < Duration::from_secs(20))
     }
     pub fn new(repository: Repository, config: Config) -> Self {
         Self {
