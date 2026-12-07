@@ -4,7 +4,10 @@ import { t } from '../i18n'
 import type { MarkdownFormat } from '../lib/markdownFormat'
 import UiIcon from './UiIcon.vue'
 
-const props = defineProps<{ disabled?: boolean; label: string; extended?: boolean }>()
+const props = withDefaults(
+  defineProps<{ disabled?: boolean; label: string; extended?: boolean; imageLink?: boolean }>(),
+  { imageLink: true },
+)
 const emit = defineEmits<{ format: [tool: MarkdownFormat] }>()
 const tools = computed(() => [
   { label: t('标题'), glyph: 'H', before: '## ', after: '', placeholder: t('标题') },
@@ -44,13 +47,17 @@ const tools = computed(() => [
     after: '](https://)',
     placeholder: t('链接文字'),
   },
-  {
-    label: t('图片链接'),
-    icon: 'picture',
-    before: '![',
-    after: '](https://)',
-    placeholder: t('图片说明'),
-  },
+  ...(props.imageLink
+    ? [
+        {
+          label: t('图片链接'),
+          icon: 'picture',
+          before: '![',
+          after: '](https://)',
+          placeholder: t('图片说明'),
+        },
+      ]
+    : []),
   ...(props.extended
     ? [
         {

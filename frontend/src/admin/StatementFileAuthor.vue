@@ -1,14 +1,12 @@
 <script setup lang="ts">
-import FilePicker from '../components/FilePicker.vue'
 import { useFeedback } from '../i18n/feedback'
 import { t } from '../i18n'
-import { showActionError } from '../lib/actionError'
 import DisclosureHeading from '../components/DisclosureHeading.vue'
 import { computed, ref } from 'vue'
 import MarkdownSplitEditor from '../components/MarkdownSplitEditor.vue'
+import { markdownImage } from '../lib/markdownFormat'
 
 const limit = 256 * 1024
-const rasterTypes = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
 const encoder = new TextEncoder()
 const props = defineProps<{ publishing?: boolean; disabled?: boolean }>()
 const source = defineModel<string>({ default: '' })
@@ -16,24 +14,10 @@ const imageUrl = ref('')
 const imageAlt = ref('')
 const editor = ref<InstanceType<typeof MarkdownSplitEditor>>()
 const error = useFeedback()
-const reading = ref(false)
 const size = computed(() => encoder.encode(source.value).byteLength)
 
-function insertImage(url: string, description: string) {
-  if (props.disabled || !editor.value) return
-  const alt = description
-    .trim()
-    .replace(/\s+/g, ' ')
-    .replace(/[\\[\]]/g, '\\$&')
-  const syntax = '\n![' + alt + '](<' + url + '>)\n'
-  if (!editor.value.insertText(syntax, limit)) {
-    throw new Error(t('含图片的题面最多 256 KiB。请压缩图片或使用图片网址。'))
-  }
-  imageAlt.value = ''
-  imageUrl.value = ''
-}
-
 function insertUrl() {
+  if (props.disabled || !editor.value || editor.value.uploading) return
   error.value = ''
   let url: URL
   try {
@@ -45,52 +29,13 @@ function insertUrl() {
     error.value = () => t('请输入有效的 HTTP 或 HTTPS 图片网址。')
     return
   }
-  try {
-    insertImage(url.href.replaceAll('<', '%3C').replaceAll('>', '%3E'), imageAlt.value)
-  } catch (cause) {
-    showActionError((cause as Error).message)
-  }
-}
-
-function asDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.addEventListener('load', () => resolve(String(reader.result)), { once: true })
-    reader.addEventListener('error', () => reject(new Error(t('无法读取图片。'))), { once: true })
-    reader.readAsDataURL(file)
-  })
-}
-
-async function insertFile(event: Event) {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  input.value = ''
-  if (!file || reading.value) return
-  error.value = ''
-  if (!rasterTypes.includes(file.type)) {
-    error.value = () => t('请选择 PNG、JPEG、GIF 或 WebP 图片。')
+  const destination = `<${url.href.replaceAll('<', '%3C').replaceAll('>', '%3E')}>`
+  if (!editor.value.insertText(`\n${markdownImage(destination, imageAlt.value)}\n`, limit)) {
+    error.value = () => t('题面最多 256 KiB。请缩短正文后重试。')
     return
   }
-  if (Math.ceil(file.size / 3) * 4 >= limit) {
-    error.value = () => t('图片超出题面容量。请压缩图片或使用图片网址。')
-    return
-  }
-  reading.value = true
-  try {
-    const url = await asDataUrl(file)
-    const image = new Image()
-    image.src = url
-    try {
-      await image.decode()
-    } catch {
-      throw new Error(t('图片格式无效或文件已损坏。'))
-    }
-    insertImage(url, imageAlt.value || file.name)
-  } catch (cause) {
-    showActionError((cause as Error).message)
-  } finally {
-    reading.value = false
-  }
+  imageAlt.value = ''
+  imageUrl.value = ''
 }
 
 function download() {
@@ -137,17 +82,11 @@ function download() {
         </label>
         <button
           type="button"
-          :disabled="disabled || !imageUrl.trim() || reading"
+          :disabled="disabled || !imageUrl.trim() || editor?.uploading"
           @click="insertUrl"
         >
           {{ t('插入网址图片') }}
         </button>
-        <FilePicker
-          :label="t('插入本地图片')"
-          :accept="rasterTypes.join(',')"
-          :disabled="disabled || reading"
-          @change="insertFile"
-        />
       </div>
       <p v-if="error" class="field-error" role="alert">{{ error }}</p>
       <div class="author-actions">

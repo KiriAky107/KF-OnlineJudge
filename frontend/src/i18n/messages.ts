@@ -1442,14 +1442,13 @@ export const enUS = {
     'Standard byte-for-byte text comparison is active. Special judges (SPJ) are unavailable.',
   自定义检查器: 'Custom checker',
   预留配置位: 'Reserved setting',
-  '含图片的题面最多 256 KiB。请压缩图片或使用图片网址。':
-    'Statements with images can be up to 256 KiB. Compress the image or use an image URL.',
+  '题面最多 256 KiB。请缩短正文后重试。':
+    'Statements can be up to 256 KiB. Shorten the text and try again.',
   '请输入有效的 HTTP 或 HTTPS 图片网址。': 'Enter a valid HTTP or HTTPS image URL.',
   '无法读取图片。': 'Could not read the image.',
   '请选择 PNG、JPEG、GIF 或 WebP 图片。': 'Choose a PNG, JPEG, GIF or WebP image.',
-  '图片超出题面容量。请压缩图片或使用图片网址。':
-    'The image exceeds the statement size limit. Compress it or use an image URL.',
   '图片格式无效或文件已损坏。': 'Invalid or damaged image.',
+  '图片“{0}”上传失败。{1}': 'Could not upload “{0}”. {1}',
   编辑题面和插入图片: 'Edit statement and insert images',
   '编写并预览题面，下载后放入题目导入包。':
     'Write and preview the statement, then download it for the import package.',
@@ -1458,7 +1457,6 @@ export const enUS = {
   '例如：样例流程图': 'e.g. Sample flowchart',
   图片网址: 'Image URL',
   插入网址图片: 'Insert linked image',
-  插入本地图片: 'Insert local image',
   '下载 statement.md': 'Download statement.md',
   题面预览: 'Statement preview',
   '请选择 1 字节至 64 MiB 的 ZIP 题包。': 'Choose a ZIP problem package between 1 byte and 64 MiB.',
@@ -2885,8 +2883,7 @@ export const enUS = {
   提交说明: 'Submission guidelines',
   '使用标准输入 / 标准输出。支持语言：{0}。隐藏测试数据不会公开。':
     'Use standard input and output. Supported languages: {0}. Hidden test data is private.',
-  '从 {0} 读取输入并将答案写入 {1}。支持语言：{2}。隐藏测试数据不会公开。':
-    'Read input from {0} and write the answer to {1}. Supported languages: {2}. Hidden test data is private.',
+  '从 {0} 读取输入并将答案写入 {1}。': 'Read input from {0} and write the answer to {1}.',
   查看个人提交记录: 'View my submissions',
   题目讨论与题解: 'Problem discussions and editorials',
   编程语言: 'Programming language',

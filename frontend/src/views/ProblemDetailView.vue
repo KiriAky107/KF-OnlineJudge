@@ -34,7 +34,7 @@ import {
   VideoPlay,
 } from '@element-plus/icons-vue'
 import { api } from '../api/client'
-import { problemDiscussions } from '../api/community'
+import { discussionImageSrc, problemDiscussions } from '../api/community'
 import { ApiError, csrfHeaders, errorText, unwrap } from '../api/transport'
 import { submissionIntent, type SubmissionInput } from '../api/submissionIntent'
 import { activeJudgementPolling, boundedPoll } from '../api/polling'
@@ -532,7 +532,7 @@ onBeforeUnmount(() => {
         <div class="detail-prose">
           <p v-if="problem.source" class="small muted">{{ t('来源：{0}', problem.source) }}</p>
           <h2 v-if="!problem.statement.startsWith('## 题目描述\n')">{{ t('题目描述') }}</h2>
-          <StatementMarkdown :source="problem.statement" />
+          <StatementMarkdown :source="problem.statement" :image-source="discussionImageSrc" />
           <div v-for="(item, index) in problem.samples" :key="index" class="sample-grid">
             <div>
               <h2>
