@@ -22,7 +22,6 @@ const sortedTags = computed(() =>
   Object.entries(props.tags).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])),
 )
 const sphereTags = computed(() => sortedTags.value.slice(0, 42))
-const stageHeight = 370
 
 const colors = computed(() =>
   theme.value === 'dark'
@@ -32,10 +31,10 @@ const colors = computed(() =>
 
 const fontSize = computed(() => {
   const textArea = sphereTags.value.reduce((sum, [tag]) => sum + tag.length + 2, 0)
-  const radius = Math.max(45, (Math.min(width.value, stageHeight) - 36) / 2)
+  const radius = Math.max(45, (Math.min(width.value, 380) - 48) / 2)
   return Math.max(
     13,
-    Math.min(20, Math.sqrt((4 * Math.PI * radius ** 2 * 0.24) / Math.max(1, textArea * 1.25))),
+    Math.min(21, Math.sqrt((4 * Math.PI * radius ** 2 * 0.25) / Math.max(1, textArea * 1.25))),
   )
 })
 
@@ -65,7 +64,7 @@ function rebuild() {
   }
   const ratio = Math.min(2, window.devicePixelRatio || 1)
   canvas.value.width = Math.round(width.value * ratio)
-  canvas.value.height = Math.round(stageHeight * ratio)
+  canvas.value.height = 380 * ratio
   const styles = getComputedStyle(stage.value)
   try {
     cloud = new TagCanvas(canvas.value, {
@@ -239,11 +238,11 @@ onBeforeUnmount(() => {
 .tag-sphere-stage {
   position: relative;
   width: 100%;
-  height: 370px;
+  height: 380px;
 }
 .sphere-canvas {
   width: 100%;
-  height: 370px;
+  height: 380px;
   display: block;
   touch-action: none;
   user-select: none;
