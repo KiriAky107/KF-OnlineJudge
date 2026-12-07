@@ -21,7 +21,7 @@ from kf_oj.contracts.community import (
     SetCommentLike,
     UploadedDiscussionImage,
 )
-from kf_oj.infra.raster import MEDIA_TYPES
+from kf_oj.infra.raster import ANIMATED_MEDIA_TYPES
 from kf_oj.modules.community.service import (
     CommunityConflict,
     CommunityPermissionDenied,
@@ -141,7 +141,8 @@ async def discussion_tags(
         "requestBody": {
             "required": True,
             "content": {
-                media: {"schema": {"type": "string", "format": "binary"}} for media in MEDIA_TYPES
+                media: {"schema": {"type": "string", "format": "binary"}}
+                for media in ANIMATED_MEDIA_TYPES
             },
         }
     },
@@ -151,7 +152,7 @@ async def upload_discussion_image(
 ) -> UploadedDiscussionImage:
     """Store a normalized WebP up to 5 MiB of input and return its read-only path."""
     media_type = request.headers.get("content-type", "").partition(";")[0]
-    if media_type not in MEDIA_TYPES:
+    if media_type not in ANIMATED_MEDIA_TYPES:
         raise HTTPException(415, "invalid_discussion_image_type")
     digest = await _action(
         community.upload_discussion_image(principal, await request.body(), media_type)

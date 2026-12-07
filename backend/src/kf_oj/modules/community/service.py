@@ -265,7 +265,9 @@ class CommunityService:
                 db, DiscussionImage, principal.account_id, 5, "discussion_image_rate_limited"
             )
             try:
-                data = await asyncio.to_thread(normalize_raster, content, media_type, (1920, 1920))
+                data = await asyncio.to_thread(
+                    normalize_raster, content, media_type, (1920, 1920), allow_animated=True
+                )
             except ValueError as exc:
                 raise InvalidDiscussionImage("invalid_discussion_image") from exc
             digest = sha256(data).hexdigest()

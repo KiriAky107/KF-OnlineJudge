@@ -77,27 +77,6 @@ function insertText(
   return true
 }
 
-async function gifAsPng(file: File) {
-  const image = await createImageBitmap(file).catch(() => {
-    throw new Error(t('图片格式无效或文件已损坏。'))
-  })
-  const canvas = document.createElement('canvas')
-  try {
-    // The discussions endpoint accepts static rasters and normalizes them to WebP.
-    const scale = Math.min(1, 1920 / Math.max(image.width, image.height))
-    canvas.width = Math.max(1, Math.round(image.width * scale))
-    canvas.height = Math.max(1, Math.round(image.height * scale))
-    const context = canvas.getContext('2d')
-    if (!context) throw new Error(t('无法读取图片。'))
-    context.drawImage(image, 0, 0, canvas.width, canvas.height)
-  } finally {
-    image.close()
-  }
-  const png = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))
-  if (!png) throw new Error(t('无法读取图片。'))
-  return new File([png], file.name, { type: png.type })
-}
-
 async function uploadImages(files: File[]) {
   const input = textarea.value
   if (!input || !files.length || props.disabled || uploading.value || mode.value === 'preview')
@@ -116,10 +95,8 @@ async function uploadImages(files: File[]) {
           throw new Error(t('请选择 PNG、JPEG、GIF 或 WebP 图片。'))
         }
         if (file.size > imageLimit) throw new Error(t('图片不能超过 5 MiB。'))
-        const image = file.type === 'image/gif' ? await gifAsPng(file) : file
-        if (image.size > imageLimit) throw new Error(t('图片不能超过 5 MiB。'))
         if (signal.aborted) return
-        const { image_url } = await uploadDiscussionImage(image, signal)
+        const { image_url } = await uploadDiscussionImage(file, signal)
         images.push(markdownImage(image_url, file.name))
       } catch (cause) {
         if (signal.aborted) return

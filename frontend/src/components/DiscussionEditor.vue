@@ -162,7 +162,7 @@ async function submit() {
           ref="fileInput"
           type="file"
           hidden
-          accept="image/png,image/jpeg,image/webp"
+          accept="image/png,image/jpeg,image/webp,image/gif"
           @change="pickImage"
         />
         <textarea
