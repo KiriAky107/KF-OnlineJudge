@@ -12,7 +12,7 @@ defineProps<{ items: Problem[] }>()
     <el-table-column prop="slug" :label="t('题号')" min-width="100" />
     <el-table-column :label="t('题目')" min-width="155">
       <template #default="{ row }">
-        <RouterLink class="table-link" :to="'/problems/' + row.version_id">{{
+        <RouterLink class="table-link" :to="'/problems/' + encodeURIComponent(row.slug)">{{
           row.title
         }}</RouterLink>
       </template>

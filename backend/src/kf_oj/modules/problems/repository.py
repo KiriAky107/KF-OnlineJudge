@@ -68,6 +68,22 @@ async def public_version(
     return (await session.execute(query)).one_or_none()
 
 
+async def public_version_id_by_slug(session: AsyncSession, slug: str) -> UUID | None:
+    normalized = slug.strip().lower()
+    if not normalized:
+        return None
+    return await session.scalar(
+        select(Problem.active_version_id)
+        .join(ProblemVersion, ProblemVersion.id == Problem.active_version_id)
+        .where(
+            Problem.slug == normalized,
+            Problem.enabled.is_(True),
+            Problem.visibility == "public",
+            ProblemVersion.published_at.is_not(None),
+        )
+    )
+
+
 async def ordered_cases(session: AsyncSession, version_id: UUID):
     return list(
         await session.scalars(

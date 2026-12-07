@@ -78,6 +78,7 @@ const DiscussionView = defineAsyncComponent(() => import('./DiscussionView.vue')
 const route = useRoute()
 const router = useRouter()
 const id = props.versionId ?? String(route.params.id)
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const problem = ref<components['schemas']['ProblemDetail'] | null>(null)
 const interactive = computed(() => problem.value?.judge_mode === 'interactive')
 const { language, code, state, save, restoreTemplate } = useCodeDraft(id, (editorLanguage) => {
@@ -205,7 +206,7 @@ watch(
     onCleanup(() => controller.abort())
     try {
       const result = await api.GET('/api/v1/problems/versions/{version_id}/editor-completion', {
-        params: { path: { version_id: id } },
+        params: { path: { version_id: problem.value?.version_id ?? id } },
         signal: controller.signal,
       })
       if (controller.signal.aborted) return
@@ -283,12 +284,26 @@ async function load() {
             params: { path: { key: contestKey, version_id: id } },
             signal,
           })
-        : await api.GET('/api/v1/problems/versions/{version_id}', {
-            params: { path: { version_id: id } },
-            signal,
-          }),
+        : uuidPattern.test(id)
+          ? await api.GET('/api/v1/problems/versions/{version_id}', {
+              params: { path: { version_id: id } },
+              signal,
+            })
+          : await api.GET('/api/v1/problems/slug/{slug}', {
+              params: { path: { slug: id } },
+              signal,
+            }),
     )
-    if (alive) problem.value = data
+    if (alive) {
+      problem.value = data
+      if (!contestKey && !props.versionId && uuidPattern.test(id) && data.slug) {
+        void router.replace({
+          path: '/problems/' + encodeURIComponent(data.slug),
+          query: route.query,
+          hash: route.hash,
+        })
+      }
+    }
   } catch (cause) {
     if (alive) {
       error.value = () => errorText(cause)
@@ -601,7 +616,7 @@ onBeforeUnmount(() => {
     </template>
     <template #submissions>
       <div class="workbench-detail">
-        <ProblemSubmissionList :problem-version-id="id" @select="selectSubmission" />
+        <ProblemSubmissionList :problem-version-id="problem.version_id" @select="selectSubmission" />
       </div>
     </template>
     <template #editor>
@@ -680,7 +695,7 @@ onBeforeUnmount(() => {
             :language="language"
             :theme="theme"
             :font-size="fontSize"
-            :semantic-version-id="semanticAvailable && semanticEnabled ? id : undefined"
+            :semantic-version-id="semanticAvailable && semanticEnabled ? problem.version_id : undefined"
             @completion-issue="completionIssue = $event"
           />
         </div>

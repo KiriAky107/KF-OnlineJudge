@@ -74,6 +74,23 @@ async def problem_version(
         raise HTTPException(404, "problem version unavailable") from None
 
 
+@router.get(
+    "/slug/{slug}",
+    response_model=ProblemDetail,
+    responses={404: {"description": "Public problem unavailable."}},
+)
+async def problem_by_slug(
+    slug: str,
+    request: Request,
+    response: Response,
+) -> ProblemDetail:
+    response.headers["Cache-Control"] = "private, no-store"
+    try:
+        return with_execution_availability(request, await service(request).detail_by_slug(slug))
+    except ProblemUnavailable:
+        raise HTTPException(404, "problem unavailable") from None
+
+
 @router.get("/overview")
 async def catalog_overview(request: Request) -> CatalogOverview:
     """Enabled problems with published active versions, tag frequencies and six latest versions."""

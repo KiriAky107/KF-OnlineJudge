@@ -227,7 +227,7 @@ onBeforeUnmount(() => {
         <el-table-column :label="t('题目')" min-width="160">
           <template #default="{ row }">
             <RouterLink
-              :to="'/problems/' + row.version_id"
+              :to="'/problems/' + encodeURIComponent(row.slug)"
               class="text-link"
               @focus="focusedVersion = row.version_id"
               @blur="focusedVersion = undefined"

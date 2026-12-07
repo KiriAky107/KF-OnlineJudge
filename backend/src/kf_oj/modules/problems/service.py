@@ -262,6 +262,29 @@ class ProblemService:
             variant=str(version_id),
         )
 
+    async def detail_by_slug(self, slug: str) -> ProblemDetail:
+        normalized = slug.strip().lower()
+        if not normalized:
+            raise ProblemUnavailable("problem unavailable")
+
+        async def _load(session):
+            version_id = await repository.public_version_id_by_slug(session, normalized)
+            if version_id is None:
+                raise ProblemUnavailable("problem unavailable")
+            return await problem_detail(session, version_id)
+
+        if self.redis is None:
+            async with self.sessions() as session:
+                return await _load(session)
+        return await self.redis.public_value(
+            self.sessions,
+            "problem-details",
+            ProblemDetail,
+            _load,
+            ttl=90,
+            variant=f"slug:{normalized}",
+        )
+
     async def for_submission(
         self, session, version_id: UUID, *, account_id=None, contest=False
     ) -> JudgingVersion:
