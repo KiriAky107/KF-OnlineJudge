@@ -11,41 +11,57 @@ const canvas = ref<HTMLCanvasElement>()
 const source = ref<HTMLDivElement>()
 const width = ref(300)
 const ready = ref(false)
+const viewMode = ref<'sphere' | 'list'>('sphere')
 const rotationEnabled = ref(true)
-const interaction = ref<'follow' | 'drag'>('follow')
+const interaction = ref<'follow' | 'drag'>('drag')
 const visible = ref(false)
 const hidden = ref(false)
 const { theme } = useSiteTheme()
+
+const sortedTags = computed(() =>
+  Object.entries(props.tags).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])),
+)
+const sphereTags = computed(() => sortedTags.value.slice(0, 28))
+
 const colors = computed(() =>
   theme.value === 'dark'
     ? ['#94caff', '#a0b9ec', '#84c7dc', '#b8c6e1']
     : ['#2878ca', '#5077b3', '#42729a', '#587799'],
 )
+
 const fontSize = computed(() => {
-  const textArea = Object.entries(props.tags).reduce(
-    (sum, [tag, count]) => sum + tag.length + String(count).length + 3,
-    0,
-  )
-  const radius = Math.max(35, (Math.min(width.value, 300) - 68) / 2)
+  const textArea = sphereTags.value.reduce((sum, [tag]) => sum + tag.length + 2, 0)
+  const radius = Math.max(35, (Math.min(width.value, 300) - 60) / 2)
   return Math.max(
-    12,
-    Math.min(19, Math.sqrt((4 * Math.PI * radius ** 2 * 0.23) / Math.max(1, textArea * 1.35))),
+    13,
+    Math.min(20, Math.sqrt((4 * Math.PI * radius ** 2 * 0.24) / Math.max(1, textArea * 1.3))),
   )
 })
+
 let cloud: TagCanvas | undefined
 let resizeObserver: ResizeObserver | undefined
 let intersectionObserver: IntersectionObserver | undefined
 let motionQuery: MediaQueryList | undefined
+let resizeTimer: number | undefined
 
 function syncAnimation() {
-  if (!visible.value || hidden.value) cloud?.pause()
+  if (viewMode.value !== 'sphere' || !visible.value || hidden.value) cloud?.pause()
   else cloud?.resume()
 }
+
 function rebuild() {
   cloud?.destroy()
   cloud = undefined
   ready.value = false
-  if (!canvas.value || !stage.value || !source.value || !Object.keys(props.tags).length) return
+  if (
+    viewMode.value !== 'sphere' ||
+    !canvas.value ||
+    !stage.value ||
+    !source.value ||
+    !sphereTags.value.length
+  ) {
+    return
+  }
   const ratio = Math.min(2, window.devicePixelRatio || 1)
   canvas.value.width = Math.round(width.value * ratio)
   canvas.value.height = 300 * ratio
@@ -58,28 +74,26 @@ function rebuild() {
       textColor: null,
       textFont: styles.fontFamily,
       textHeight: fontSize.value * ratio,
-      weight: Object.keys(props.tags).length > 1,
+      weight: sphereTags.value.length > 1,
       weightFrom: 'data-weight',
       weightMode: 'size',
-      weightSizeMin: (fontSize.value - 1) * ratio,
-      weightSizeMax: (fontSize.value + 2) * ratio,
-      bgColor: styles.getPropertyValue('--accent-bg').trim(),
-      bgOutline: styles.getPropertyValue('--accent-border').trim(),
-      bgOutlineThickness: ratio,
-      bgRadius: 14 * ratio,
-      padding: 5 * ratio,
-      outlineColor: styles.getPropertyValue('--blue').trim(),
-      outlineThickness: ratio,
-      outlineRadius: 14 * ratio,
-      outlineOffset: 1 * ratio,
+      weightSizeMin: (fontSize.value - 2) * ratio,
+      weightSizeMax: (fontSize.value + 3) * ratio,
+      bgColor: null,
+      bgOutline: null,
+      padding: 6 * ratio,
+      outlineColor: styles.getPropertyValue('--blue').trim() || '#409eff',
+      outlineThickness: 1.5 * ratio,
+      outlineRadius: 12 * ratio,
+      outlineOffset: 3 * ratio,
       outlineMethod: 'outline',
-      minBrightness: 0.45,
+      minBrightness: 0.35,
       maxBrightness: 1,
-      depth: 0.55,
-      zoom: 0.98,
-      maxSpeed: rotationEnabled.value ? 0.02 : 0,
-      initial: rotationEnabled.value ? [0.16, -0.08] : [0, 0],
-      decel: 0.94,
+      depth: 0.65,
+      zoom: 0.96,
+      maxSpeed: rotationEnabled.value ? 0.018 : 0,
+      initial: rotationEnabled.value ? [0.12, -0.06] : [0, 0],
+      decel: 0.95,
       dragControl: interaction.value === 'drag',
       dragThreshold: 4,
       freezeActive: true,
@@ -92,32 +106,39 @@ function rebuild() {
     ready.value = true
     syncAnimation()
   } catch {
-    // Keep the ordinary links available when canvas rendering is unavailable.
     ready.value = false
   }
 }
+
 function updateVisibility() {
   hidden.value = document.hidden
 }
+
 function updateMotionPreference() {
   if (motionQuery?.matches) rotationEnabled.value = false
 }
-watch([() => props.tags, width, rotationEnabled, interaction, theme], rebuild, {
-  deep: true,
+
+watch([sphereTags, width, viewMode, rotationEnabled, interaction, theme], rebuild, {
   flush: 'post',
 })
-watch([visible, hidden], syncAnimation)
+watch([viewMode, visible, hidden], syncAnimation)
+
 onMounted(() => {
   if (!stage.value) return
   width.value = stage.value.getBoundingClientRect().width
   motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)')
   rotationEnabled.value = !motionQuery.matches
-  if (window.matchMedia('(pointer: coarse)').matches) interaction.value = 'drag'
   motionQuery.addEventListener('change', updateMotionPreference)
   updateVisibility()
   document.addEventListener('visibilitychange', updateVisibility)
   resizeObserver = new ResizeObserver(([entry]) => {
-    if (entry) width.value = entry.contentRect.width
+    if (!entry) return
+    const next = Math.round(entry.contentRect.width)
+    if (next === Math.round(width.value)) return
+    window.clearTimeout(resizeTimer)
+    resizeTimer = window.setTimeout(() => {
+      width.value = next
+    }, 120)
   })
   resizeObserver.observe(stage.value)
   intersectionObserver = new IntersectionObserver(([entry]) => {
@@ -126,7 +147,9 @@ onMounted(() => {
   intersectionObserver.observe(stage.value)
   rebuild()
 })
+
 onBeforeUnmount(() => {
+  window.clearTimeout(resizeTimer)
   cloud?.destroy()
   resizeObserver?.disconnect()
   intersectionObserver?.disconnect()
@@ -137,50 +160,75 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="tag-sphere">
-    <div ref="stage" class="tag-sphere-stage" role="group" :aria-label="t('球形题目标签')">
-      <canvas
-        v-show="ready"
-        ref="canvas"
-        class="sphere-canvas"
-        :class="{ draggable: interaction === 'drag' }"
-        role="img"
-        :aria-label="
-          t(
-            '球形标签云，{0}，点击标签筛选题目。键盘可选择下方标签链接。',
-            interaction === 'drag' ? t('拖动旋转') : t('跟随鼠标旋转'),
-          )
-        "
-      />
-      <div
-        ref="source"
-        class="sphere-source"
-        :class="{ 'source-hidden': ready }"
-        :aria-label="t('题目标签')"
-      >
+    <div
+      ref="stage"
+      class="tag-sphere-stage"
+      role="group"
+      :aria-label="viewMode === 'sphere' ? t('球形题目标签') : t('题目标签')"
+    >
+      <template v-if="viewMode === 'sphere'">
+        <canvas
+          v-show="ready"
+          ref="canvas"
+          class="sphere-canvas"
+          :class="{ draggable: interaction === 'drag' }"
+          role="img"
+          :aria-label="
+            t(
+              '球形标签云，{0}，点击标签筛选题目。键盘可选择下方标签链接。',
+              interaction === 'drag' ? t('拖动旋转') : t('跟随鼠标旋转'),
+            )
+          "
+        />
+        <div
+          ref="source"
+          class="sphere-source"
+          :class="{ 'source-hidden': ready }"
+          :aria-label="t('题目标签')"
+        >
+          <a
+            v-for="([tag, count], index) in sphereTags"
+            :key="tag"
+            :href="'/problems?tag=' + encodeURIComponent(tag)"
+            :style="{ color: colors[index % colors.length] }"
+            :data-weight="count"
+            @click.prevent="emit('select', tag)"
+            >{{ tag }}</a
+          >
+        </div>
+      </template>
+      <div v-else class="sphere-list" :aria-label="t('题目标签')">
         <a
-          v-for="(count, tag, index) in tags"
+          v-for="([tag], index) in sortedTags"
           :key="tag"
           :href="'/problems?tag=' + encodeURIComponent(tag)"
           :style="{ color: colors[index % colors.length] }"
-          :data-weight="count"
           @click.prevent="emit('select', tag)"
-          >{{ tag }} · {{ count }}</a
+          >{{ tag }}</a
         >
       </div>
-      <p v-if="!Object.keys(tags).length" class="sphere-empty">{{ t('暂无题目标签') }}</p>
+      <p v-if="!sortedTags.length" class="sphere-empty">{{ t('暂无题目标签') }}</p>
     </div>
-    <div v-if="ready" class="sphere-controls">
+    <div v-if="sortedTags.length" class="sphere-controls">
       <div class="sphere-control-buttons">
         <button
-          :aria-pressed="interaction === 'drag'"
-          :aria-label="t('切换标签球交互方式')"
-          @click="interaction = interaction === 'follow' ? 'drag' : 'follow'"
+          :aria-pressed="viewMode === 'list'"
+          @click="viewMode = viewMode === 'sphere' ? 'list' : 'sphere'"
         >
-          {{ interaction === 'follow' ? t('鼠标跟随') : t('拖动旋转') }}
+          {{ viewMode === 'sphere' ? t('列表视图') : t('3D 球视图') }}
         </button>
-        <button :aria-pressed="rotationEnabled" @click="rotationEnabled = !rotationEnabled">
-          {{ rotationEnabled ? t('暂停旋转') : t('开始旋转') }}
-        </button>
+        <template v-if="viewMode === 'sphere' && ready">
+          <button
+            :aria-pressed="interaction === 'drag'"
+            :aria-label="t('切换标签球交互方式')"
+            @click="interaction = interaction === 'follow' ? 'drag' : 'follow'"
+          >
+            {{ interaction === 'follow' ? t('鼠标跟随') : t('拖动旋转') }}
+          </button>
+          <button :aria-pressed="rotationEnabled" @click="rotationEnabled = !rotationEnabled">
+            {{ rotationEnabled ? t('暂停旋转') : t('开始旋转') }}
+          </button>
+        </template>
       </div>
     </div>
   </div>
@@ -205,21 +253,32 @@ onBeforeUnmount(() => {
 .sphere-canvas.draggable:active {
   cursor: grabbing;
 }
-.sphere-source {
+.sphere-source,
+.sphere-list {
   display: flex;
-  align-content: center;
+  align-content: flex-start;
   justify-content: center;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 8px;
   height: 100%;
-  padding: 20px;
+  padding: 12px 6px;
+  overflow-y: auto;
 }
-.sphere-source a {
-  padding: 5px 10px;
+.sphere-source a,
+.sphere-list a {
+  padding: 5px 12px;
   background: var(--accent-bg);
-  border: 1px solid #dceaf9;
+  border: 1px solid var(--accent-border, #dceaf9);
   border-radius: 999px;
-  font-size: 14px;
+  font-size: 13px;
+  line-height: 1.4;
+  text-decoration: none;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease;
+}
+.sphere-list a:hover {
+  border-color: var(--blue);
 }
 .sphere-source.source-hidden {
   position: absolute;
@@ -233,12 +292,13 @@ onBeforeUnmount(() => {
   inset: 0;
   width: 100%;
   height: 100%;
-  padding: 20px;
+  padding: 12px 6px;
   clip-path: none;
   overflow: auto;
   background: var(--surface);
 }
-.sphere-source a:focus-visible {
+.sphere-source a:focus-visible,
+.sphere-list a:focus-visible {
   outline: 2px solid #409eff;
   outline-offset: 2px;
 }
@@ -262,14 +322,15 @@ onBeforeUnmount(() => {
 }
 .sphere-control-buttons {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
 }
 .sphere-controls button {
   color: #629edb;
   background: var(--accent-bg);
-  border: 1px solid #e6f0fb;
+  border: 1px solid var(--accent-border, #e6f0fb);
   border-radius: 6px;
-  padding: 6px 10px;
+  padding: 5px 10px;
   font-size: 11px;
   cursor: pointer;
 }
