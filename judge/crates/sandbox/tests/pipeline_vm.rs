@@ -509,7 +509,7 @@ fn compilation_and_three_points() {
             b"".as_slice(),
             "compilation_error",
         ),
-        (SOURCE, b"binary\n", b"binary", "wrong_answer"),
+        (SOURCE, b"binary\n", b"binary", "presentation_error"),
         (SOURCE, b"#", b"", "runtime_error"),
     ] {
         let j = f.job(

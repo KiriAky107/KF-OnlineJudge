@@ -444,6 +444,7 @@ onBeforeUnmount(() => {
 }
 .submission-hero:is(
   [data-verdict='wrong_answer'],
+  [data-verdict='presentation_error'],
   [data-verdict='runtime_error'],
   [data-verdict='system_error']
 ) {

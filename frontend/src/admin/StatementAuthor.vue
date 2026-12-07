@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import MarkdownIt from 'markdown-it'
 import { t } from '../i18n'
+import PreservedText from '../components/PreservedText.vue'
 import MarkdownSplitEditor from '../components/MarkdownSplitEditor.vue'
 import StatementFileAuthor from './StatementFileAuthor.vue'
 import { decodeAuthoringSample } from '../lib/problemAuthoringReview'
@@ -158,6 +159,21 @@ function removeSample(index: number) {
           />
         </label>
       </div>
+      <details class="sample-preview">
+        <summary>{{ t('样例预览') }}</summary>
+        <div class="sample-pair">
+          <div v-for="side in sampleSides" :key="side">
+            <div>{{ t(sampleLabels[side]) }}</div>
+            <PreservedText
+              v-if="sample[side] !== null"
+              class="sample-block"
+              :text="sample[side]"
+              tabindex="0"
+            />
+            <p v-else class="admin-muted">{{ t('二进制数据') }}</p>
+          </div>
+        </div>
+      </details>
     </section>
     <p v-if="sampleError" class="admin-feedback" role="alert">{{ sampleError }}</p>
   </section>
@@ -200,6 +216,14 @@ function removeSample(index: number) {
   display: grid;
   gap: 0.35rem;
   min-width: 0;
+}
+.sample-preview summary {
+  cursor: pointer;
+}
+.sample-preview .sample-block {
+  max-height: 12rem;
+  overflow: auto;
+  margin: 0.35rem 0 0;
 }
 .sample-pair textarea {
   width: 100%;

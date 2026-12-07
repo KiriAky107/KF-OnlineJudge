@@ -12,11 +12,11 @@ import { ApiError, assertResponse, csrfHeaders, errorText, unwrap } from '../api
 import { diagnosticCategories } from '../lib/diagnostic'
 import { newRequestId } from '../lib/requestCrypto'
 import DisclosureHeading from './DisclosureHeading.vue'
+import { verdictLabels } from '../lib/judgementStatus'
 import JudgementStatus from './JudgementStatus.vue'
 import LearningMistakeProposal from './LearningMistakeProposal.vue'
 
 type Diagnostic = components['schemas']['PublicDiagnosticView']
-type Verdict = components['schemas']['DiagnosticObservation']['o2']
 const props = defineProps<{
   accountId: string
   submissionId: string
@@ -55,17 +55,6 @@ const states = computed<Record<Diagnostic['state'], string>>(() => ({
   unavailable: t('诊断不可用'),
   observed: t('诊断完成'),
   failed: t('诊断运行失败'),
-}))
-const verdicts = computed<Record<Verdict, string>>(() => ({
-  accepted: t('通过'),
-  wrong_answer: t('答案错误'),
-  compilation_error: t('编译错误'),
-  runtime_error: t('运行错误'),
-  time_limit_exceeded: t('运行超时'),
-  memory_limit_exceeded: t('内存超限'),
-  output_limit_exceeded: t('输出超限'),
-  cancelled: t('已取消'),
-  system_error: t('系统错误'),
 }))
 
 const reviewedEvaluation = computed(() =>
@@ -363,15 +352,15 @@ onBeforeUnmount(() => {
           <dl v-if="diagnostic.observation" class="diagnostic-observation">
             <div>
               <dt><code>-O2</code></dt>
-              <dd>{{ verdicts[diagnostic.observation.o2] }}</dd>
+              <dd>{{ verdictLabels[diagnostic.observation.o2] }}</dd>
             </div>
             <div v-if="diagnostic.observation.o0">
               <dt><code>-O0</code></dt>
-              <dd>{{ verdicts[diagnostic.observation.o0] }}</dd>
+              <dd>{{ verdictLabels[diagnostic.observation.o0] }}</dd>
             </div>
           </dl>
           <p v-if="diagnostic.ubsan" class="small">
-            {{ t('UBSan 运行结果 · {0}', verdicts[diagnostic.ubsan.verdict]) }}
+            {{ t('UBSan 运行结果 · {0}', verdictLabels[diagnostic.ubsan.verdict]) }}
           </p>
         </div>
         <div>

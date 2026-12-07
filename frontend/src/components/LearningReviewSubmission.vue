@@ -7,6 +7,7 @@ import type { components } from '../api/generated/schema'
 import { errorText, unwrap } from '../api/transport'
 import { editorLanguages } from '../composables/judgingLanguage'
 import { languageLabels } from '../composables/useCodeDraft'
+import { judgementLabel } from '../lib/judgementStatus'
 import { displayTime } from '../lib/presentation'
 
 const props = withDefaults(defineProps<{ problemVersion?: string; disabled: boolean }>(), {
@@ -19,15 +20,6 @@ const loading = ref(false)
 const fromPrevious = computed(
   () => target.value && !items.value.some(({ submission_id }) => submission_id === target.value),
 )
-const verdicts: Partial<Record<NonNullable<(typeof items.value)[number]['verdict']>, string>> = {
-  accepted: 'Accepted',
-  wrong_answer: 'Wrong Answer',
-  compilation_error: 'Compile Error',
-  runtime_error: 'Runtime Error',
-  time_limit_exceeded: 'Time Limit Exceeded',
-  memory_limit_exceeded: 'Memory Limit Exceeded',
-  output_limit_exceeded: 'Output Limit Exceeded',
-}
 
 watch(
   () => props.problemVersion,
@@ -66,7 +58,7 @@ watch(
         <option v-for="item in items" :key="item.submission_id" :value="item.submission_id">
           {{ displayTime(item.created_at) }} ·
           {{ languageLabels[editorLanguages[item.language]] }} ·
-          {{ item.verdict ? (verdicts[item.verdict] ?? item.verdict) : t('已完成') }}
+          {{ judgementLabel(item.state, item.verdict) }}
         </option>
       </select>
     </label>

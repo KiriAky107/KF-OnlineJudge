@@ -1,5 +1,25 @@
 // Chinese source messages form the zh-CN catalog. Each key has an en-US translation.
 export const enUS = {
+  格式错误: 'Presentation error',
+  '输出内容一致，但空格、制表符或换行格式不同，或校验器报告格式错误。':
+    'The output matches apart from spaces, tabs, or line endings, or the checker reported a formatting error.',
+  样例预览: 'Sample preview',
+  '可见部分有 {0} 处行差异。': 'Changed rows in the preview: {0}.',
+  '有 {0} 处行差异。': 'Changed rows: {0}.',
+  '输出完全一致。': 'The outputs match exactly.',
+  输出对比: 'Output comparison',
+  换行格式不同: 'Different line ending',
+  此处缺少一行: 'Missing line',
+  '内容一致，但缺少末尾换行。': 'The content matches, but the final newline is missing.',
+  '第 {0} 行末尾多出空白。': 'Extra trailing whitespace on line {0}.',
+  '输出内容一致，但空白或换行格式不匹配。':
+    'The content matches, but whitespace or line endings differ.',
+  '参考输出 · 题面公开样例 {0}': 'Reference output · Public sample {0}',
+  '本题为 Special Judge（特判题），因此实际输出可能与题给示例不同。':
+    'This problem uses a Special Judge, so the actual output may differ from the sample.',
+  '输出过长，预览最多显示每侧 8 KiB。': 'Output is too long. Each preview shows up to 8 KiB.',
+  样例参考输出: 'Sample Reference Output',
+  'Checker 反馈': 'Checker feedback',
   '交互判题（Interactive）': 'Interactive judging',
   '交互器通过标准 IO 与选手程序通信。':
     'The interactor communicates with the contestant through standard I/O.',

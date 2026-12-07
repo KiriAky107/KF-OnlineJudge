@@ -5,6 +5,7 @@ import DisclosureHeading from './DisclosureHeading.vue'
 import type { components } from '../api/generated/schema'
 import { trainingRankingLabels } from '../api/trainingRanking'
 import { learningFailure } from '../lib/learningFailures'
+import { judgementLabel } from '../lib/judgementStatus'
 import { displayTime } from '../lib/presentation'
 import { comparisonCaseLabels } from '../lib/submissionReview'
 import JudgementStatus from './JudgementStatus.vue'
@@ -337,7 +338,8 @@ const focusLabels = computed(() => ({
               <ul>
                 <li v-for="row in run.result.evidence" :key="row.submission_id">
                   <RouterLink :to="'/submissions/' + row.submission_id">
-                    {{ displayTime(row.submitted_at) }} · {{ row.verdict ?? row.state }}
+                    {{ displayTime(row.submitted_at) }} ·
+                    {{ judgementLabel(row.state, row.verdict) }}
                   </RouterLink>
                 </li>
               </ul>

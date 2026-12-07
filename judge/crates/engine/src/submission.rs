@@ -66,13 +66,11 @@ fn empty_compile(status: CompilationStatus) -> CompilationReport {
 }
 pub(crate) fn classify(o: &Observation, expected: &[u8]) -> Verdict {
     match o.kind {
-        ExecutionKind::Exited { code: 0 } => {
-            if o.stdout == expected {
-                Verdict::Accepted
-            } else {
-                Verdict::WrongAnswer
-            }
-        }
+        ExecutionKind::Exited { code: 0 } => match crate::compare_output(&o.stdout, expected) {
+            crate::Verdict::Accepted => Verdict::Accepted,
+            crate::Verdict::PresentationError => Verdict::PresentationError,
+            _ => Verdict::WrongAnswer,
+        },
         ExecutionKind::MissingOutput => Verdict::WrongAnswer,
         ExecutionKind::Exited { .. } | ExecutionKind::Signaled | ExecutionKind::OtherLimit => {
             Verdict::RuntimeError
@@ -544,8 +542,15 @@ mod tests {
         for (out, expected, v) in [
             (vec![], vec![], Verdict::Accepted),
             (vec![0, 255, 10], vec![0, 255, 10], Verdict::Accepted),
-            (vec![0, 255, 10], vec![0, 255], Verdict::WrongAnswer),
-            (vec![10], vec![], Verdict::WrongAnswer),
+            (vec![0, 255, 10], vec![0, 255], Verdict::PresentationError),
+            (
+                b" 1\t2\r\n".to_vec(),
+                b"12".to_vec(),
+                Verdict::PresentationError,
+            ),
+            (vec![10], vec![], Verdict::PresentationError),
+            (b"1\n".to_vec(), b"2\n".to_vec(), Verdict::WrongAnswer),
+            (b"1\x0c".to_vec(), b"1".to_vec(), Verdict::WrongAnswer),
         ] {
             let o = Observation {
                 stderr: Vec::new(),

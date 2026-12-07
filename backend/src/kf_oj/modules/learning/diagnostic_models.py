@@ -78,7 +78,9 @@ class DiagnosticRequestRow(Base):
         CheckConstraint(
             "((mode = 'optimization' AND ubsan IS NULL AND batch_outcome IS NULL "
             "AND (state = 'observed') = (o2 IS NOT NULL) "
-            "AND (o2 IS NOT NULL AND o2 IN ('wrong_answer', 'runtime_error')) = (o0 IS NOT NULL)) "
+            "AND (o2 IS NOT NULL AND o2 IN "
+            "('wrong_answer', 'presentation_error', 'runtime_error')) "
+            "= (o0 IS NOT NULL)) "
             "OR (mode = 'ubsan' AND o2 IS NULL AND o0 IS NULL AND batch_outcome IS NULL "
             "AND (state = 'observed') = (ubsan IS NOT NULL) "
             "AND (ubsan IS NULL OR jsonb_typeof(ubsan) = 'object')) "

@@ -108,7 +108,7 @@ fn checker_result(
         Exited { code: 0 } => (Verdict::Accepted, "Checker accepted", None),
         Exited { code: 1 } => (Verdict::WrongAnswer, "Checker rejected the output", None),
         Exited { code: 2 } => (
-            Verdict::WrongAnswer,
+            Verdict::PresentationError,
             "Checker reported a presentation error",
             None,
         ),
@@ -162,6 +162,8 @@ fn interaction_result(interaction: &Interaction, oi: bool) -> (Verdict, Option<S
             classify(&interaction.contestant, &[])
         }
         Contestant if user == Cancelled => Verdict::SystemError,
+        // An interactor may reject the protocol without a reference output to compare.
+        _ if judge == (Exited { code: 2 }) => Verdict::WrongAnswer,
         _ => {
             let (verdict, _, ratio) = checker_result(judge, &interaction.interactor.stderr, oi);
             return (verdict, ratio);
@@ -547,7 +549,10 @@ mod tests {
         for (kind, expected) in [
             (ExecutionKind::Exited { code: 0 }, Verdict::Accepted),
             (ExecutionKind::Exited { code: 1 }, Verdict::WrongAnswer),
-            (ExecutionKind::Exited { code: 2 }, Verdict::WrongAnswer),
+            (
+                ExecutionKind::Exited { code: 2 },
+                Verdict::PresentationError,
+            ),
             (ExecutionKind::Exited { code: 3 }, Verdict::SystemError),
             (ExecutionKind::TimeLimit, Verdict::SystemError),
         ] {

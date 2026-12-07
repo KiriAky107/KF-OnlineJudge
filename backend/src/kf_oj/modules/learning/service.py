@@ -106,6 +106,7 @@ ORDINARY = frozenset(
     (
         "accepted",
         "wrong_answer",
+        "presentation_error",
         "compilation_error",
         "runtime_error",
         "time_limit_exceeded",

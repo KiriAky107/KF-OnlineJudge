@@ -56,6 +56,7 @@ import {
 import EmptyState from '../components/EmptyState.vue'
 import DifficultyTag from '../components/DifficultyTag.vue'
 import StatementMarkdown from '../components/StatementMarkdown.vue'
+import PreservedText from '../components/PreservedText.vue'
 import JudgementStatus from '../components/JudgementStatus.vue'
 import ProblemDock from '../components/ProblemDock.vue'
 import FloatingAssistant from '../components/FloatingAssistant.vue'
@@ -550,7 +551,7 @@ onBeforeUnmount(() => {
                   @click="copySample(item.input)"
                 />
               </h2>
-              <pre class="sample-block">{{ sample(item.input) }}</pre>
+              <PreservedText class="sample-block" :text="sample(item.input)" />
             </div>
             <div>
               <h2>
@@ -564,7 +565,7 @@ onBeforeUnmount(() => {
                   @click="copySample(item.output)"
                 />
               </h2>
-              <pre class="sample-block">{{ sample(item.output) }}</pre>
+              <PreservedText class="sample-block" :text="sample(item.output)" />
             </div>
           </div>
           <h2>{{ t('提交说明') }}</h2>

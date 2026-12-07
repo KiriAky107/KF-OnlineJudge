@@ -206,6 +206,10 @@ async def _replay_source[Report: v1.WireModel](
     return report
 
 
+# Differential batch outcomes record byte mismatches as a group.
+_OUTPUT_MISMATCHES = {v1.Verdict.WRONG_ANSWER, v1.Verdict.PRESENTATION_ERROR}
+
+
 def _candidate_category(report: v2.JudgementReport) -> str:
     outcomes = {case.verdict for case in report.cases}
     if report.verdict == v1.Verdict.COMPILATION_ERROR:
@@ -214,7 +218,7 @@ def _candidate_category(report: v2.JudgementReport) -> str:
         return "resource_limit"
     if v1.Verdict.RUNTIME_ERROR in outcomes:
         return "runtime_error"
-    if v1.Verdict.WRONG_ANSWER in outcomes:
+    if outcomes & _OUTPUT_MISMATCHES:
         return "wrong_answer"
     if report.verdict == v1.Verdict.ACCEPTED:
         return "accepted"
@@ -224,7 +228,7 @@ def _candidate_category(report: v2.JudgementReport) -> str:
 def _smaller_failure(
     cases: tuple[v1.TestCase, ...], report: v2.JudgementReport
 ) -> v1.TestCase | None:
-    wrong = {item.case_id for item in report.cases if item.verdict == v1.Verdict.WRONG_ANSWER}
+    wrong = {item.case_id for item in report.cases if item.verdict in _OUTPUT_MISMATCHES}
     if cases[0].case_id not in wrong:
         return None
     return min(
@@ -414,7 +418,7 @@ async def replay_admitted_batch(
         )
     if reduction:
         reproduced = len(result.cases) == len(candidate_cases) and all(
-            case.verdict == v1.Verdict.WRONG_ANSWER for case in result.cases
+            case.verdict in _OUTPUT_MISMATCHES for case in result.cases
         )
         outcome = receipt | {
             "state": "reduction_verified" if reproduced else "reduction_unverified",

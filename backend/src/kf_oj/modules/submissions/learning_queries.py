@@ -35,6 +35,7 @@ from kf_oj.modules.submissions.public import (
 ORDINARY = (
     "accepted",
     "wrong_answer",
+    "presentation_error",
     "compilation_error",
     "runtime_error",
     "time_limit_exceeded",

@@ -212,6 +212,7 @@ pub enum Language {
 pub enum Verdict {
     Accepted,
     WrongAnswer,
+    PresentationError,
     CompilationError,
     RuntimeError,
     TimeLimitExceeded,

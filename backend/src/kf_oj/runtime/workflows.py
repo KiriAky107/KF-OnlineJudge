@@ -59,6 +59,7 @@ _LEVELS: tuple[Difficulty, ...] = ("easy", "medium", "hard")
 _ORDINARY_FAILURES = frozenset(
     (
         "wrong_answer",
+        "presentation_error",
         "compilation_error",
         "runtime_error",
         "time_limit_exceeded",
@@ -73,6 +74,7 @@ _TOPIC_HINTS: dict[ModelTopic, str] = {
 }
 _CONCEPT_HINTS = {
     "wrong_answer": "手算一个最小样例，再检查边界条件与题目要求的输出格式。",
+    "presentation_error": "对照题面检查空格、制表符与行末换行。",
     "compilation_error": "从第一条编译诊断开始，检查标识符、类型和所选语言版本。",
     "runtime_error": "用可公开的最小输入检查下标、空输入和异常退出。",
     "time_limit_exceeded": "比较输入上界和最内层循环次数，检查是否可以减少重复工作。",

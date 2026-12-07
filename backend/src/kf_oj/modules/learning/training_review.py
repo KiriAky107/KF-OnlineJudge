@@ -14,7 +14,7 @@ from .models import LearningPlan, TrainingPublicationItemRow
 
 _MIN_GROUP = 5
 _TOPICS: tuple[tuple[TeachingTopic, tuple[str, ...]], ...] = (
-    ("correctness", ("wrong_answer",)),
+    ("correctness", ("wrong_answer", "presentation_error")),
     ("resource_use", ("time_limit_exceeded", "memory_limit_exceeded", "output_limit_exceeded")),
     ("runtime", ("runtime_error",)),
     ("compilation", ("compilation_error",)),

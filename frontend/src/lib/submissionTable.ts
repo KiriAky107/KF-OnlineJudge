@@ -1,14 +1,12 @@
-import { t } from '../i18n/index.ts'
-import { computed } from 'vue'
-export type Verdict = 'AC' | 'WA' | 'TLE' | 'RE' | 'CE' | 'Pending'
-export const verdictLabels = computed<Record<Verdict, string>>(() => ({
-  AC: 'Accepted',
-  WA: 'Wrong Answer',
-  TLE: 'Time Limit Exceeded',
-  RE: 'Runtime Error',
-  CE: 'Compile Error',
-  Pending: t('等待评测'),
-}))
+export const submissionVerdicts = {
+  AC: 'accepted',
+  WA: 'wrong_answer',
+  TLE: 'time_limit_exceeded',
+  RE: 'runtime_error',
+  CE: 'compilation_error',
+  Pending: null,
+} as const
+export type Verdict = keyof typeof submissionVerdicts
 export interface SubmissionRow {
   id: string
   problemId: string

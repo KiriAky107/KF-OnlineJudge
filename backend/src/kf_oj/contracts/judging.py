@@ -60,6 +60,7 @@ class Language(StrEnum):
 class Verdict(StrEnum):
     ACCEPTED = "accepted"
     WRONG_ANSWER = "wrong_answer"
+    PRESENTATION_ERROR = "presentation_error"
     COMPILATION_ERROR = "compilation_error"
     RUNTIME_ERROR = "runtime_error"
     TIME_LIMIT = "time_limit_exceeded"

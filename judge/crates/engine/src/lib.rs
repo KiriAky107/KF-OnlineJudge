@@ -44,6 +44,7 @@ pub struct PortError;
 pub enum Verdict {
     Accepted,
     WrongAnswer,
+    PresentationError,
     RuntimeError,
     TimeLimitExceeded,
     MemoryLimitExceeded,
@@ -63,6 +64,21 @@ pub struct Judgement {
     pub verdict: Verdict,
     pub cases: Vec<CaseResult>,
 }
+fn compare_output(actual: &[u8], expected: &[u8]) -> Verdict {
+    let is_content = |byte: &&u8| !matches!(byte, b' ' | b'\t' | b'\r' | b'\n');
+    if actual == expected {
+        Verdict::Accepted
+    } else if actual
+        .iter()
+        .filter(is_content)
+        .eq(expected.iter().filter(is_content))
+    {
+        Verdict::PresentationError
+    } else {
+        Verdict::WrongAnswer
+    }
+}
+
 pub fn judge(port: &mut impl ExecutionPort, cases: &[Case]) -> Result<Judgement, PortError> {
     if cases.is_empty() || cases.len() > 256 {
         return Err(PortError);
@@ -82,13 +98,7 @@ pub fn judge(port: &mut impl ExecutionPort, cases: &[Case]) -> Result<Judgement,
             },
             Ok(o) => {
                 let verdict = match o.kind {
-                    ExecutionKind::Exited { code: 0 } => {
-                        if o.stdout == c.expected {
-                            Verdict::Accepted
-                        } else {
-                            Verdict::WrongAnswer
-                        }
-                    }
+                    ExecutionKind::Exited { code: 0 } => compare_output(&o.stdout, &c.expected),
                     ExecutionKind::MissingOutput => Verdict::WrongAnswer,
                     ExecutionKind::Exited { .. }
                     | ExecutionKind::Signaled
@@ -174,12 +184,12 @@ mod tests {
             ],
         )
         .unwrap();
-        assert_eq!(j.verdict, Verdict::WrongAnswer);
+        assert_eq!(j.verdict, Verdict::PresentationError);
         assert_eq!(
             j.cases.iter().map(|c| c.verdict).collect::<Vec<_>>(),
             vec![
                 Verdict::Accepted,
-                Verdict::WrongAnswer,
+                Verdict::PresentationError,
                 Verdict::RuntimeError
             ]
         );

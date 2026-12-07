@@ -5,7 +5,7 @@ from typing import Annotated
 
 from pydantic import Field, model_validator
 
-from kf_oj.contracts.judging import Identifier, WireModel
+from kf_oj.contracts.judging import Identifier, Verdict, WireModel
 from kf_oj.contracts.judging_v2 import Language
 from kf_oj.contracts.submissions import CreateSubmission, EvaluationState
 
@@ -30,10 +30,11 @@ class SelfTestDetail(WireModel):
     language: Language
     created_at: datetime
     state: EvaluationState
-    verdict: str | None
+    verdict: Verdict | None
     failure_code: str | None
     stdout: str | None = None
     stderr: str | None = None
+    checker_message: str | None = None
     stdout_truncated: bool = False
     stderr_truncated: bool = False
     compile_diagnostics: str | None = None

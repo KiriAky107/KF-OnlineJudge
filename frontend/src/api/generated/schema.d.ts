@@ -8826,6 +8826,8 @@ export interface components {
         };
         /** SelfTestDetail */
         SelfTestDetail: {
+            /** Checker Message */
+            checker_message?: string | null;
             /** Compile Diagnostics */
             compile_diagnostics?: string | null;
             /**
@@ -8874,8 +8876,7 @@ export interface components {
              * @default false
              */
             stdout_truncated: boolean;
-            /** Verdict */
-            verdict: string | null;
+            verdict: components["schemas"]["Verdict"] | null;
         };
         /** SetBatchPassword */
         SetBatchPassword: {
@@ -10615,7 +10616,7 @@ export interface components {
          * Verdict
          * @enum {string}
          */
-        Verdict: "accepted" | "wrong_answer" | "compilation_error" | "runtime_error" | "time_limit_exceeded" | "memory_limit_exceeded" | "output_limit_exceeded" | "cancelled" | "system_error";
+        Verdict: "accepted" | "wrong_answer" | "presentation_error" | "compilation_error" | "runtime_error" | "time_limit_exceeded" | "memory_limit_exceeded" | "output_limit_exceeded" | "cancelled" | "system_error";
         /**
          * Language
          * @enum {string}

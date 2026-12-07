@@ -3,23 +3,14 @@ import { t } from '../i18n'
 import type { Message } from '../i18n/messages'
 import { computed } from 'vue'
 import { preparingStatus, type WireLanguage } from '../composables/judgingLanguage'
+import { judgementLabel } from '../lib/judgementStatus'
+
 const props = defineProps<{
   state: string
   verdict: string | null
   language?: WireLanguage
   plain?: boolean
 }>()
-const grades: Record<string, string> = {
-  accepted: 'Accepted',
-  wrong_answer: 'Wrong Answer',
-  compilation_error: 'Compile Error',
-  runtime_error: 'Runtime Error',
-  time_limit_exceeded: 'Time Limit Exceeded',
-  memory_limit_exceeded: 'Memory Limit Exceeded',
-  output_limit_exceeded: 'Output Limit Exceeded',
-  cancelled: 'Cancelled',
-  system_error: 'System Error',
-}
 const states: Record<string, Message> = {
   queued: '排队中',
   claimed: '准备中',
@@ -33,6 +24,7 @@ const states: Record<string, Message> = {
 const verdictTones: Record<string, string> = {
   accepted: 'verdict-ac',
   wrong_answer: 'verdict-wa',
+  presentation_error: 'verdict-wa',
   compilation_error: 'verdict-ce',
   runtime_error: 'verdict-re',
   time_limit_exceeded: 'verdict-tle',
@@ -56,17 +48,20 @@ const tone = computed(() => {
     ? 'verdict-active'
     : 'verdict-pending'
 })
-const label = computed(() =>
-  props.verdict
-    ? (grades[props.verdict] ?? props.verdict)
-    : props.state === 'compiling'
-      ? preparingStatus(props.language)
-      : t(states[props.state] ?? '状态不可用'),
-)
+const label = computed(() => judgementLabel(props.state, props.verdict))
+const title = computed(() => {
+  if (props.verdict === 'presentation_error') return t('格式错误')
+  if (props.verdict) return undefined
+  if (props.state === 'compiling') return preparingStatus(props.language)
+  const description = states[props.state]
+  return description ? t(description) : undefined
+})
 </script>
 <template>
   <span
     class="verdict judgement-tag"
+    lang="en"
+    :title="title"
     :class="tone"
     :data-phase="phase"
     data-testid="judgement-status"

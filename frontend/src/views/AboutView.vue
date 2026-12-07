@@ -94,6 +94,7 @@ const judgeModes = [
 const verdicts = [
   ['accepted', '通过了本次评测的全部用例。'],
   ['wrong_answer', '输出与预期答案不一致，或未通过特判/交互校验。'],
+  ['presentation_error', '输出内容一致，但空格、制表符或换行格式不同，或校验器报告格式错误。'],
   ['compilation_error', '编译或语法检查失败，详情页会显示编译器诊断信息。'],
   ['runtime_error', '程序异常退出（如越界、除零、未捕获异常等）。'],
   ['time_limit_exceeded', '程序运行超过题目时间限制或交互静默超时。'],

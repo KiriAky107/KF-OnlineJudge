@@ -13,6 +13,7 @@ import { trainingIntent } from '../api/trainingIntent'
 import { trainingRankingLabels, type TrainingRankingProfile } from '../api/trainingRanking'
 import type { components } from '../api/generated/schema'
 import { useSession } from '../composables/useSession'
+import { judgementLabel } from '../lib/judgementStatus'
 import { displayTime } from '../lib/presentation'
 import PageHeading from '../components/PageHeading.vue'
 import UiIcon from '../components/UiIcon.vue'
@@ -444,7 +445,7 @@ onBeforeUnmount(() => {
             <p class="small muted">{{ t('AC 仅对应通过的版本。知识点统计仅记录评测表现。') }}</p>
             <div class="tag-list">
               <span v-for="(value, verdict) in overview.verdict_counts" :key="verdict" class="tag"
-                >{{ verdict }}：{{ value }}</span
+                >{{ judgementLabel('finished', verdict) }} {{ value }}</span
               >
             </div>
             <p v-for="tag in overview.tags" :key="tag.tag">
@@ -471,7 +472,7 @@ onBeforeUnmount(() => {
                 <li v-for="record in overview.recent" :key="record.submission_id">
                   <RouterLink :to="'/submissions/' + record.submission_id"
                     >{{ displayTime(record.submitted_at) }} ·
-                    {{ record.verdict || record.state }}</RouterLink
+                    {{ judgementLabel(record.state, record.verdict) }}</RouterLink
                   >
                   ·
                   <RouterLink :to="'/problems/' + record.problem_version_id">{{

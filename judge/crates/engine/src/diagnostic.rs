@@ -62,7 +62,10 @@ pub fn observe_optimization<P: OptimizationPreparationPort + RunPort + ControlPo
 ) -> Result<OptimizationObservation, OptimizationError> {
     validate_request(request).map_err(OptimizationError::InvalidRequest)?;
     let o2 = probe(port, request, OptimizationLevel::O2)?;
-    let o0 = if matches!(o2, Verdict::WrongAnswer | Verdict::RuntimeError) {
+    let o0 = if matches!(
+        o2,
+        Verdict::WrongAnswer | Verdict::PresentationError | Verdict::RuntimeError
+    ) {
         Some(probe(port, request, OptimizationLevel::O0)?)
     } else {
         None

@@ -10,11 +10,14 @@ import { csrfHeaders, errorText, unwrap } from '../api/transport'
 import { activeJudgementPolling, boundedPoll } from '../api/polling'
 import { useSession } from '../composables/useSession'
 import type { components } from '../api/generated/schema'
-import { sample } from '../lib/publicSample'
+import { decodeSample, sample, sampleBytes } from '../lib/publicSample'
+import { compareSelfTestOutput, outputPreview, presentationDifference } from '../lib/selfTestOutput'
 import { newRequestId } from '../lib/requestCrypto'
 import DisclosureHeading from './DisclosureHeading.vue'
 import JudgementStatus from './JudgementStatus.vue'
 import UiIcon from './UiIcon.vue'
+import PreservedText from './PreservedText.vue'
+import SelfTestOutputDiff from './SelfTestOutputDiff.vue'
 const props = defineProps<{
   problem: components['schemas']['ProblemDetail']
   language: components['schemas']['SubmissionSummary']['language'] | null
@@ -70,26 +73,69 @@ const terminal = (value: components['schemas']['SelfTestDetail']) =>
 const completed = computed(
   () => result.value?.state === 'finished' && result.value.verdict === 'accepted',
 )
+const specialJudge = computed(() => props.problem.judge_mode === 'spj')
+const standard = computed(() => !specialJudge.value && props.problem.judge_mode !== 'interactive')
+const expectedBytes = computed(() => {
+  const encoded = snapshot.value?.expected
+  return encoded == null ? null : sampleBytes(encoded)
+})
+const expectedText = computed(() => {
+  if (!expectedBytes.value) return null
+  try {
+    return decodeSample(expectedBytes.value)
+  } catch {
+    return null
+  }
+})
+const inputExpected = computed(() =>
+  expected.value == null ? null : outputPreview(sample(expected.value)),
+)
+const actualOutput = computed(() =>
+  result.value?.stdout == null ? null : outputPreview(result.value.stdout),
+)
+// An invalid byte or NUL in captured stdout is represented by a replacement character.
+const stdoutTextAvailable = computed(
+  () => result.value?.stdout != null && !result.value.stdout.includes('\uFFFD'),
+)
+const expectedOutput = computed(() => {
+  const encoded = snapshot.value?.expected
+  return encoded == null ? null : outputPreview(expectedText.value ?? sample(encoded))
+})
+const previewTruncated = computed(
+  () => expectedOutput.value?.truncated || actualOutput.value?.truncated || false,
+)
+const diffAvailable = computed(
+  () => standard.value && expectedText.value !== null && stdoutTextAvailable.value,
+)
 const comparison = computed(() => {
   const run = result.value
-  const expectedOutput = snapshot.value?.expected
-  if (!completed.value || !run || expectedOutput == null) return null
-  const stdout = run.stdout
-  // The public result is UTF-8 text. Truncation or replacement loses byte-level evidence.
-  if (stdout == null || run.stdout_truncated || stdout.includes('\uFFFD')) return 'unavailable'
-  const bytes = encoder.encode(stdout)
-  const expectedBytes = atob(expectedOutput)
-  return bytes.length === expectedBytes.length &&
-    bytes.every((byte, i) => byte === expectedBytes.charCodeAt(i))
-    ? 'match'
-    : 'different'
+  if (!standard.value || !completed.value || !run || !expectedBytes.value) return null
+  if (run.stdout == null || run.stdout_truncated || !stdoutTextAvailable.value) return 'unavailable'
+  return compareSelfTestOutput(expectedBytes.value, run.stdout)
+})
+const comparisonMessage = computed(() => {
+  if (comparison.value === 'unavailable') return t('输出无法逐字节核对')
+  if (comparison.value !== 'presentation_error') return ''
+  const diagnosis = presentationDifference(expectedText.value ?? '', result.value?.stdout ?? '')
+  if (diagnosis.kind === 'missing-newline') return t('内容一致，但缺少末尾换行。')
+  if (diagnosis.kind === 'extra-trailing-space') return t('第 {0} 行末尾多出空白。', diagnosis.line)
+  return t('输出内容一致，但空白或换行格式不匹配。')
+})
+const displayVerdict = computed(() => {
+  if (!completed.value || (specialJudge.value && result.value?.checker_message)) {
+    return result.value?.verdict ?? null
+  }
+  return comparison.value === 'unavailable' ? null : comparison.value
+})
+const statusTone = computed(() => {
+  if (displayVerdict.value === 'accepted') return 'success'
+  if (displayVerdict.value || result.value?.state === 'failed') return 'error'
+  return 'info'
 })
 function selectSample(index: number) {
   sampleDiagnostic.value = undefined
   try {
-    input.value = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(
-      Uint8Array.from(atob(props.problem.samples[index]!.input), (c) => c.charCodeAt(0)),
-    )
+    input.value = decodeSample(sampleBytes(props.problem.samples[index]!.input))
     sampleIndex.value = index
     error.value = ''
     tab.value = 'input'
@@ -150,7 +196,13 @@ function follow(id: string, current: number) {
   poll.start()
 }
 async function run() {
-  if (running.value || !props.language || inputBytes.value > byteLimit) return
+  if (
+    running.value ||
+    props.problem.judge_mode === 'interactive' ||
+    !props.language ||
+    inputBytes.value > byteLimit
+  )
+    return
   if (!session.user.value) {
     await router.push({ path: '/login', query: { next: route.fullPath } })
     return
@@ -264,14 +316,17 @@ onBeforeUnmount(() => {
         type="success"
         plain
         :loading="running"
-        :disabled="!language || inputBytes > byteLimit"
+        :disabled="problem.judge_mode === 'interactive' || !language || inputBytes > byteLimit"
         @click="run"
       >
         {{ t('运行自测') }}
       </el-button>
     </header>
 
-    <div v-show="tab === 'input'" class="test-body test-input">
+    <p v-if="problem.judge_mode === 'interactive'" role="status">
+      {{ t('交互题暂不支持静态样例自测。') }}
+    </p>
+    <div v-else v-show="tab === 'input'" class="test-body test-input">
       <div v-if="problem.samples.length" class="sample-actions">
         <el-button
           v-for="(_, index) in problem.samples"
@@ -297,55 +352,41 @@ onBeforeUnmount(() => {
           t('{0} / {1} 字节', inputBytes.toLocaleString(locale), byteLimit.toLocaleString(locale))
         }}
       </p>
-      <details v-if="expected != null && sampleIndex != null" class="public-expectation">
+      <details v-if="inputExpected && sampleIndex != null" class="public-expectation">
         <DisclosureHeading icon="document" tone="muted">
-          {{ t('预期输出 · 题面公开样例 {0}', sampleIndex + 1) }}
+          {{
+            specialJudge
+              ? t('参考输出 · 题面公开样例 {0}', sampleIndex + 1)
+              : t('预期输出 · 题面公开样例 {0}', sampleIndex + 1)
+          }}
         </DisclosureHeading>
-        <p class="small muted">
+        <p v-if="!specialJudge" class="small muted">
           {{ t('题面给定，运行后与实际输出核对。自测使用工作台当前代码。') }}
         </p>
-        <pre tabindex="0">{{ sample(expected) || t('（空）') }}</pre>
+        <PreservedText tabindex="0" :text="inputExpected.text" />
+        <p v-if="inputExpected.truncated" class="small muted">
+          {{ t('输出过长，预览最多显示每侧 8 KiB。') }}
+        </p>
       </details>
       <p v-if="error" role="alert">{{ error }}</p>
     </div>
 
     <div v-show="tab === 'result'" class="test-body test-result">
-      <div
-        v-if="running || result"
-        class="test-status"
-        :data-tone="
-          comparison === 'match'
-            ? 'success'
-            : comparison === 'different' || (result && terminal(result) && !completed)
-              ? 'error'
-              : 'info'
-        "
-        role="status"
-      >
+      <div v-if="running || result" class="test-status" :data-tone="statusTone" role="status">
         <div class="test-status-title">
           <span v-if="running && !result" class="test-spinner" aria-hidden="true"></span>
           <span v-if="!result">Creating Self-test</span>
-          <template v-else-if="completed">
-            <span lang="en">{{
-              comparison === 'match'
-                ? 'Accepted'
-                : comparison === 'different'
-                  ? 'Wrong Answer'
-                  : 'Completed'
-            }}</span>
-            <span v-if="comparison === 'match' && snapshot?.sampleIndex != null">{{
-              t('样例 {0} 通过', snapshot.sampleIndex + 1)
-            }}</span>
-            <span v-if="comparison === 'different'">{{ t('实际输出与预期不同') }}</span>
-            <span v-if="comparison === 'unavailable'">{{ t('输出无法逐字节核对') }}</span>
-          </template>
           <JudgementStatus
             v-else
             plain
             :state="result.state"
-            :verdict="result.verdict"
+            :verdict="displayVerdict"
             :language="result.language"
           />
+          <span v-if="comparison === 'accepted' && snapshot?.sampleIndex != null">{{
+            t('样例 {0} 通过', snapshot.sampleIndex + 1)
+          }}</span>
+          <span v-if="comparisonMessage">{{ comparisonMessage }}</span>
         </div>
         <div
           v-if="result && (result.cpu_time_us != null || result.memory_peak_bytes != null)"
@@ -366,37 +407,52 @@ onBeforeUnmount(() => {
       <p v-if="changed" class="muted">{{ t('代码或用例已修改，以下为上次自测的结果。') }}</p>
       <template v-if="result && terminal(result)">
         <p v-if="result.failure_code" role="alert">{{ judgingFailure(result.failure_code) }}</p>
+        <p v-if="specialJudge" class="special-judge-note" role="note">
+          {{ t('本题为 Special Judge（特判题），因此实际输出可能与题给示例不同。') }}
+        </p>
+        <p v-if="previewTruncated" class="small muted" role="note">
+          {{ t('输出过长，预览最多显示每侧 8 KiB。') }}
+        </p>
+        <p v-if="result.stdout_truncated" class="small muted" role="note">
+          {{ t('输出已截断') }}
+        </p>
+        <SelfTestOutputDiff
+          v-if="diffAvailable && expectedOutput && actualOutput"
+          :expected="expectedOutput.text"
+          :actual="actualOutput.text"
+          :truncated="previewTruncated || result.stdout_truncated"
+        />
+        <div v-else-if="expectedOutput || actualOutput" class="output-pair">
+          <section v-if="expectedOutput">
+            <h4 v-if="specialJudge">{{ t('样例参考输出') }}</h4>
+            <h4 v-else lang="en">Expected Output</h4>
+            <PreservedText tabindex="0" :text="expectedOutput.text" />
+          </section>
+          <section v-if="actualOutput">
+            <h4 lang="en">Actual Output</h4>
+            <PreservedText tabindex="0" :text="actualOutput.text" />
+          </section>
+        </div>
         <dl v-if="snapshot" class="test-output">
+          <div v-if="result.checker_message">
+            <dt>{{ t('Checker 反馈') }}</dt>
+            <dd><PreservedText tabindex="0" :text="result.checker_message" /></dd>
+          </div>
           <div>
             <dt>{{ t('自测输入') }}</dt>
-            <dd>
-              <pre tabindex="0">{{ snapshot.stdin || t('（无输入）') }}</pre>
-            </dd>
-          </div>
-          <div v-if="snapshot.expected !== null">
-            <dt>{{ t('预期输出 · 题面公开样例 {0}', (snapshot.sampleIndex ?? 0) + 1) }}</dt>
-            <dd>
-              <pre tabindex="0">{{ sample(snapshot.expected) || t('（空）') }}</pre>
-            </dd>
-          </div>
-          <div v-if="result.stdout != null">
-            <dt>{{ t('实际输出') }}</dt>
-            <dd>
-              <pre tabindex="0">{{ result.stdout || t('（空）') }}</pre>
-              <small v-if="result.stdout_truncated">{{ t('输出已截断') }}</small>
-            </dd>
+            <dd><PreservedText tabindex="0" :text="snapshot.stdin" /></dd>
           </div>
           <div v-if="result.compile_diagnostics">
             <dt>{{ t('编译器返回') }}</dt>
             <dd>
-              <pre tabindex="0">{{ result.compile_diagnostics }}</pre>
+              <PreservedText tabindex="0" :text="result.compile_diagnostics" />
               <small v-if="result.compile_diagnostics_truncated">{{ t('诊断已截断') }}</small>
             </dd>
           </div>
           <div v-if="result.stderr">
             <dt>{{ t('错误输出') }}</dt>
             <dd>
-              <pre tabindex="0">{{ result.stderr }}</pre>
+              <PreservedText tabindex="0" :text="result.stderr" />
               <small v-if="result.stderr_truncated">{{ t('输出已截断') }}</small>
             </dd>
           </div>
@@ -446,6 +502,7 @@ onBeforeUnmount(() => {
 }
 .test-input :deep(textarea),
 .public-expectation pre,
+.output-pair pre,
 .test-output pre {
   font: 0.9375rem / 1.65 var(--judge-sample-font, ui-monospace, monospace);
 }
@@ -501,6 +558,25 @@ onBeforeUnmount(() => {
     animation: none;
   }
 }
+.special-judge-note {
+  margin: 0 0 0.65rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--el-color-primary) 12%, var(--surface));
+  color: var(--accent-ink);
+}
+.output-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: 0.65rem;
+}
+.output-pair h4 {
+  margin: 0 0 0.3rem;
+  font-size: 0.8125rem;
+}
+.output-pair pre {
+  margin: 0;
+}
 .test-output {
   display: grid;
   gap: 8px;
@@ -523,6 +599,7 @@ onBeforeUnmount(() => {
   margin: 0;
 }
 .public-expectation pre,
+.output-pair pre,
 .test-output pre {
   padding: 6px 9px;
   max-height: 16rem;
@@ -530,8 +607,6 @@ onBeforeUnmount(() => {
   background: var(--el-fill-color-lighter);
   border: 1px solid var(--el-border-color);
   border-radius: 5px;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
 }
 @media (max-width: 470px) {
   .test-output > div {

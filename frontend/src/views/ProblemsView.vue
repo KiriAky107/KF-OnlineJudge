@@ -118,6 +118,7 @@ const verdictLabels = computed(
     [
       ['accepted', 'AC', t('通过'), 'success'],
       ['wrong_answer', 'WA', t('答案错误'), 'danger'],
+      ['presentation_error', 'PE', t('格式错误'), 'danger'],
       ['compilation_error', 'CE', t('编译错误'), 'warning'],
       ['runtime_error', 'RE', t('运行错误'), 'danger'],
       ['time_limit_exceeded', 'TLE', t('运行超时'), 'warning'],

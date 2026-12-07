@@ -12,21 +12,12 @@ import { displayTime } from '../lib/presentation'
 import { sha256Fingerprint } from '../lib/requestCrypto'
 import { loadIntent, mutationIntent, saveIntent, type MutationIntent } from './intents'
 
+import { verdictLabels } from '../lib/judgementStatus'
+
 type Schemas = components['schemas']
 type Job = Schemas['RejudgeJobView']
 type Filters = Schemas['RejudgeFilters']
 type Verdict = Schemas['Verdict']
-const verdictLabels: Record<Verdict, string> = {
-  accepted: 'Accepted (AC)',
-  wrong_answer: 'Wrong Answer (WA)',
-  compilation_error: 'Compile Error (CE)',
-  runtime_error: 'Runtime Error (RE)',
-  time_limit_exceeded: 'Time Limit Exceeded (TLE)',
-  memory_limit_exceeded: 'Memory Limit Exceeded (MLE)',
-  output_limit_exceeded: 'Output Limit Exceeded (OLE)',
-  cancelled: 'Cancelled',
-  system_error: 'System Error (SE)',
-}
 const root = '/api/v1/admin/submissions/rejudge-jobs'
 const settingsPath = '/api/v1/admin/submissions/rejudge-settings'
 const { user } = useSession()

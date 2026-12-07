@@ -101,7 +101,10 @@ impl DiagnosticObservation {
         let unavailable = |value| matches!(value, Verdict::Cancelled | Verdict::SystemError);
         if unavailable(self.o2)
             || self.o0.is_some_and(unavailable)
-            || matches!(self.o2, Verdict::WrongAnswer | Verdict::RuntimeError) != self.o0.is_some()
+            || matches!(
+                self.o2,
+                Verdict::WrongAnswer | Verdict::PresentationError | Verdict::RuntimeError
+            ) != self.o0.is_some()
         {
             return Err("invalid diagnostic observation");
         }

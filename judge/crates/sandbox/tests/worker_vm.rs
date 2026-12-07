@@ -142,7 +142,7 @@ impl Drop for Fixture {
 fn native_binary_comparison_and_execution_failures() {
     let f = Fixture::new();
     f.execute("worker-ac", &[0, 255, 10], &[0, 255, 10], "accepted");
-    f.execute("worker-wa", &[0, 255, 10], &[0, 255], "wrong_answer");
+    f.execute("worker-wa", &[0, 255, 10], &[0, 255], "presentation_error");
     f.execute("worker-re", b"#", b"", "runtime_error");
     f.execute("worker-tle", b"!", b"live", "time_limit_exceeded");
 }

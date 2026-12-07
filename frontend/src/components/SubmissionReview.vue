@@ -8,6 +8,7 @@ import { unwrap } from '../api/transport'
 import { useSession } from '../composables/useSession'
 import type { components } from '../api/generated/schema'
 import { defaultReviewCandidate, reviewCandidates, reviewNotice } from '../lib/submissionReview'
+import { judgementLabel } from '../lib/judgementStatus'
 import { displayTime } from '../lib/presentation'
 const CodeDiff = defineAsyncComponent(() => import('./SubmissionCodeDiff.vue'))
 const props = defineProps<{ submission: components['schemas']['SubmissionDetail'] }>()
@@ -105,7 +106,7 @@ onBeforeUnmount(() => {
             v-for="item in candidates"
             :key="item.submission_id"
             :value="item.submission_id"
-            :label="`${displayTime(item.created_at)} · ${item.verdict ?? item.state} · ${item.language}`"
+            :label="`${displayTime(item.created_at)} · ${judgementLabel(item.state, item.verdict)} · ${item.language}`"
           />
         </el-select>
         <el-input
@@ -130,7 +131,7 @@ onBeforeUnmount(() => {
             }}</RouterLink>
             <p>
               {{ displayTime(item.created_at) }} · {{ item.language }} ·
-              {{ item.verdict ?? item.state }}
+              {{ judgementLabel(item.state, item.verdict) }}
             </p>
             <p>{{ t('题目版本：{0}', item.problem_version_id) }}</p>
             <p v-if="item.failure_code">{{ judgingFailure(item.failure_code) }}</p>

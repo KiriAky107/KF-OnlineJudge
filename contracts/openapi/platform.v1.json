@@ -12986,7 +12986,7 @@
             "items": {
               "$ref": "#/components/schemas/Verdict"
             },
-            "maxItems": 9,
+            "maxItems": 10,
             "title": "Verdicts",
             "type": "array"
           }
@@ -14160,6 +14160,17 @@
       "SelfTestDetail": {
         "additionalProperties": false,
         "properties": {
+          "checker_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checker Message"
+          },
           "compile_diagnostics": {
             "anyOf": [
               {
@@ -14276,13 +14287,12 @@
           "verdict": {
             "anyOf": [
               {
-                "type": "string"
+                "$ref": "#/components/schemas/Verdict"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Verdict"
+            ]
           }
         },
         "required": [
@@ -19077,6 +19087,7 @@
         "enum": [
           "accepted",
           "wrong_answer",
+          "presentation_error",
           "compilation_error",
           "runtime_error",
           "time_limit_exceeded",

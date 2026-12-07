@@ -65,7 +65,11 @@ class DiagnosticObservation(v1.WireModel):
     @model_validator(mode="after")
     def consistent(self) -> Self:
         unavailable = (v1.Verdict.CANCELLED, v1.Verdict.SYSTEM_ERROR)
-        contrast = (v1.Verdict.WRONG_ANSWER, v1.Verdict.RUNTIME_ERROR)
+        contrast = (
+            v1.Verdict.WRONG_ANSWER,
+            v1.Verdict.PRESENTATION_ERROR,
+            v1.Verdict.RUNTIME_ERROR,
+        )
         if (
             self.o2 in unavailable
             or self.o0 in unavailable

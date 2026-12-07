@@ -1,4 +1,5 @@
 import MarkdownIt from 'markdown-it'
+import { decodeSample, sampleBytes } from './publicSample.ts'
 
 const reader = new MarkdownIt('commonmark')
 const sectionLabels = {
@@ -55,9 +56,7 @@ function compare(blocks: string[], actual: string | null): SampleState {
 
 export function decodeAuthoringSample(value: string): string | null {
   try {
-    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(
-      Uint8Array.from(atob(value), (character) => character.charCodeAt(0)),
-    )
+    return decodeSample(sampleBytes(value))
   } catch {
     return null
   }

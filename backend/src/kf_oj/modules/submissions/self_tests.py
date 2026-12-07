@@ -70,6 +70,8 @@ class SelfTestService:
                 cpu_time_us=report.run_cpu_time_us,
                 memory_peak_bytes=report.run_memory_peak_bytes,
             )
+            if report.cases:
+                values["checker_message"] = getattr(report.cases[0], "checker_message", None)
             if output:
                 values.update(output.model_dump())
         return SelfTestDetail(
