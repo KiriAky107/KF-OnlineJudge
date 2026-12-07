@@ -563,26 +563,21 @@ onBeforeUnmount(() => {
               <PreservedText class="sample-block" :text="sample(item.output)" />
             </div>
           </div>
-          <h2>{{ t('提交说明') }}</h2>
-          <p v-if="interactive">{{ t('交互题每次输出后需刷新缓冲区，暂不支持静态样例自测。') }}</p>
-          <p v-else-if="problem.io_mode === 'file'">
-            {{
-              t(
-                '从 {0} 读取输入并将答案写入 {1}。支持语言：{2}。隐藏测试数据不会公开。',
-                problem.input_file ?? '',
-                problem.output_file ?? '',
-                problem.languages.join(' / '),
-              )
-            }}
-          </p>
-          <p v-else>
-            {{
-              t(
-                '使用标准输入 / 标准输出。支持语言：{0}。隐藏测试数据不会公开。',
-                problem.languages.join(' / '),
-              )
-            }}
-          </p>
+          <template v-if="interactive || problem.io_mode === 'file'">
+            <h2>{{ t('提交说明') }}</h2>
+            <p v-if="interactive">
+              {{ t('交互题每次输出后需刷新缓冲区，暂不支持静态样例自测。') }}
+            </p>
+            <p v-else>
+              {{
+                t(
+                  '从 {0} 读取输入并将答案写入 {1}。',
+                  problem.input_file ?? '',
+                  problem.output_file ?? '',
+                )
+              }}
+            </p>
+          </template>
           <div class="problem-related-links">
             <RouterLink to="/submissions" class="text-link">{{ t('查看个人提交记录') }}</RouterLink>
             <RouterLink
