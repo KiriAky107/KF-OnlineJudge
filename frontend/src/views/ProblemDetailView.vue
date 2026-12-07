@@ -3,7 +3,6 @@ import { assistantPageContext } from '../lib/assistantNavigation'
 import { useFeedback } from '../i18n/feedback'
 import { t } from '../i18n'
 import { sample } from '../lib/publicSample'
-import { displayRuntimeVersion } from '../lib/presentation'
 import { showActionError } from '../lib/actionError'
 import {
   editorFontSize,
@@ -43,11 +42,7 @@ import type { components } from '../api/generated/schema'
 import { useSession } from '../composables/useSession'
 import { useContestAgentAccess } from '../composables/useContestAgentAccess'
 import { useCodeDraft, languageLabels } from '../composables/useCodeDraft'
-import {
-  editorLanguages,
-  languageCapability,
-  preparationName,
-} from '../composables/judgingLanguage'
+import { editorLanguages, languageCapability } from '../composables/judgingLanguage'
 import {
   completionHttpError,
   completionReason,
@@ -694,35 +689,12 @@ onBeforeUnmount(() => {
             @completion-issue="completionIssue = $event"
           />
         </div>
-        <div
-          v-if="executionUnavailable || !supported || capability?.configuration"
-          class="workbench-notes"
-        >
+        <div v-if="executionUnavailable || !supported" class="workbench-notes">
           <p v-if="executionUnavailable" class="notice-strip" role="status">
             {{ t('当前未配置可用判题机，暂无法提交评测。草稿仍可编辑和保存。') }}
           </p>
           <p v-if="!supported" class="notice-strip">
             {{ t('当前题目版本不支持此语言，草稿仍会保存。请选择题目公布的可用语言。') }}
-          </p>
-          <p
-            v-else-if="!executionUnavailable && capability?.configuration"
-            class="notice-strip"
-            data-testid="language-capability"
-          >
-            {{
-              t(
-                '{0} · {1} · {2}后逐点运行。',
-                languageLabels[language],
-                displayRuntimeVersion(capability.configuration.runtime_version),
-                preparationName(capability.wire),
-              )
-            }}
-            <template v-if="capability.wire === 'java21'">
-              {{ t('默认包 Main.java，入口为 public static void main(String[])。') }}
-            </template>
-            <template v-else-if="capability.wire === 'python313'">
-              {{ t('单文件 main.py，仅标准库。') }}
-            </template>
           </p>
         </div>
         <footer class="editor-buttons" :aria-label="t('评测状态与操作')">

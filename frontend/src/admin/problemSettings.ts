@@ -21,11 +21,13 @@ export function checkerFields(settings: CheckerSettings) {
   }
 }
 export function validChecker(settings: CheckerSettings) {
-  return (
-    settings.mode === 'standard' ||
-    (settings.source.trim().length > 0 &&
-      new TextEncoder().encode(settings.source).length <= 262144)
-  )
+  return settings.mode === 'standard' || !checkerSourceIssue(settings.source)
+}
+
+export function checkerSourceIssue(source: string) {
+  if (!source.trim()) return '请输入源码。'
+  if (source.includes('\0')) return '源码包含 NUL 字符。'
+  if (new TextEncoder().encode(source).length > 262144) return '源码不能超过 256 KiB。'
 }
 export const languageNames: Record<ProblemLanguage, string> = {
   c17: 'C17',

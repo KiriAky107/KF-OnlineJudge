@@ -410,6 +410,10 @@ onBeforeUnmount(() => {
         <p v-if="specialJudge" class="special-judge-note" role="note">
           {{ t('本题为 Special Judge（特判题），因此实际输出可能与题给示例不同。') }}
         </p>
+        <section v-if="snapshot" class="result-input">
+          <h4>{{ t('自测输入') }}</h4>
+          <PreservedText tabindex="0" :text="snapshot.stdin" />
+        </section>
         <p v-if="previewTruncated" class="small muted" role="note">
           {{ t('输出过长，预览最多显示每侧 8 KiB。') }}
         </p>
@@ -425,22 +429,21 @@ onBeforeUnmount(() => {
         <div v-else-if="expectedOutput || actualOutput" class="output-pair">
           <section v-if="expectedOutput">
             <h4 v-if="specialJudge">{{ t('样例参考输出') }}</h4>
-            <h4 v-else lang="en">Expected Output</h4>
+            <h4 v-else>{{ t('预期输出') }}</h4>
             <PreservedText tabindex="0" :text="expectedOutput.text" />
           </section>
           <section v-if="actualOutput">
-            <h4 lang="en">Actual Output</h4>
+            <h4>{{ t('实际输出') }}</h4>
             <PreservedText tabindex="0" :text="actualOutput.text" />
           </section>
         </div>
-        <dl v-if="snapshot" class="test-output">
+        <dl
+          v-if="result.checker_message || result.compile_diagnostics || result.stderr"
+          class="test-output"
+        >
           <div v-if="result.checker_message">
             <dt>{{ t('Checker 反馈') }}</dt>
             <dd><PreservedText tabindex="0" :text="result.checker_message" /></dd>
-          </div>
-          <div>
-            <dt>{{ t('自测输入') }}</dt>
-            <dd><PreservedText tabindex="0" :text="snapshot.stdin" /></dd>
           </div>
           <div v-if="result.compile_diagnostics">
             <dt>{{ t('编译器返回') }}</dt>
@@ -502,6 +505,7 @@ onBeforeUnmount(() => {
 }
 .test-input :deep(textarea),
 .public-expectation pre,
+.result-input pre,
 .output-pair pre,
 .test-output pre {
   font: 0.9375rem / 1.65 var(--judge-sample-font, ui-monospace, monospace);
@@ -570,10 +574,15 @@ onBeforeUnmount(() => {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
   gap: 0.65rem;
 }
+.result-input {
+  margin-bottom: 0.65rem;
+}
+.result-input h4,
 .output-pair h4 {
   margin: 0 0 0.3rem;
   font-size: 0.8125rem;
 }
+.result-input pre,
 .output-pair pre {
   margin: 0;
 }
@@ -599,6 +608,7 @@ onBeforeUnmount(() => {
   margin: 0;
 }
 .public-expectation pre,
+.result-input pre,
 .output-pair pre,
 .test-output pre {
   padding: 6px 9px;

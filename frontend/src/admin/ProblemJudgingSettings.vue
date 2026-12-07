@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { t } from '../i18n'
-import { computed, defineAsyncComponent, watch } from 'vue'
+import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import {
+  checkerSourceIssue,
   extraFile,
   languageNames,
   type CheckerSettings,
@@ -34,6 +35,17 @@ const extras = defineModel<ProblemExtras>('extras', { required: true })
 const judgeProgram = computed(() =>
   checker.value.mode === 'interactive' ? 'Interactor' : 'Checker',
 )
+const sourceChecked = ref(false)
+const sourceIssue = computed(
+  () =>
+    checkerSourceIssue(checker.value.source) ??
+    (/\bmain\s*\([^;{}]*\)\s*(?:->\s*int\s*)?\{/.test(checker.value.source)
+      ? undefined
+      : '未找到常见的 main(...) 定义，请确认程序入口。'),
+)
+watch([() => checker.value.mode, () => checker.value.source], () => {
+  sourceChecked.value = false
+})
 const fileGroups = [
   { enabled: 'userEnabled', files: 'userFiles', title: () => t('选手程序') },
   { enabled: 'judgeEnabled', files: 'judgeFiles', title: () => t('特殊或交互程序') },
@@ -193,6 +205,26 @@ int main(int argc, char* argv[]) {
           :read-only="disabled"
         />
       </div>
+      <div class="checker-check">
+        <div class="checker-check-action">
+          <button type="button" :disabled="disabled" @click="sourceChecked = true">
+            {{ t('检查源码结构') }}
+          </button>
+          <span class="admin-muted">{{
+            t('仅在浏览器检查源码，实际编译和判定由判题机执行。')
+          }}</span>
+        </div>
+        <p v-if="sourceChecked" class="checker-check-result" role="status">
+          {{ t(sourceIssue ?? '源码通过基本结构检查。') }}
+        </p>
+        <p class="admin-muted">
+          {{
+            checker.mode === 'spj'
+              ? t('发布后可在前台自测选手程序的输出。请通过正式提交验证 Checker。')
+              : t('发布后请通过正式提交验证 Interactor。交互题暂不支持静态样例自测。')
+          }}
+        </p>
+      </div>
       <div class="admin-fields">
         <label>
           {{ t('{0} 时间限制（ms）', judgeProgram) }}
@@ -327,6 +359,23 @@ int main(int argc, char* argv[]) {
   overflow: hidden;
   border: 1px solid var(--el-border-color);
   border-radius: 8px;
+}
+.checker-check {
+  display: grid;
+  gap: 6px;
+  font-size: 0.875rem;
+}
+.checker-check-action {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.checker-check p {
+  margin: 0;
+}
+.checker-check-result {
+  font-weight: 600;
 }
 .extra-group:empty {
   display: none;

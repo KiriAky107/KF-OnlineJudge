@@ -49,6 +49,19 @@ export const enUS = {
     'Interactive problems require standard IO. Interactive judging is not available yet.',
   'Checker 源码（C++20）': 'Checker source (C++20)',
   '插入 testlib.h 模板': 'Insert testlib.h template',
+  检查源码结构: 'Check source structure',
+  '仅在浏览器检查源码，实际编译和判定由判题机执行。':
+    'This check runs in your browser. The judge worker compiles the code and produces verdicts.',
+  '请输入源码。': 'Enter source code.',
+  '源码包含 NUL 字符。': 'The source contains a NUL character.',
+  '源码不能超过 256 KiB。': 'Source code must be at most 256 KiB.',
+  '未找到常见的 main(...) 定义，请确认程序入口。':
+    'No common main(...) definition found. Check the program entry point.',
+  '源码通过基本结构检查。': 'Source passed the basic structure check.',
+  '发布后可在前台自测选手程序的输出。请通过正式提交验证 Checker。':
+    'After publishing, use the problem self-test to inspect the solution output. Submit a solution to verify the Checker.',
+  '发布后请通过正式提交验证 Interactor。交互题暂不支持静态样例自测。':
+    'After publishing, submit a solution to verify the Interactor. Interactive problems do not support sample self-tests.',
   'Checker 时间限制（ms）': 'Checker time limit (ms)',
   'Checker 内存限制（MiB）': 'Checker memory limit (MiB)',
   '交互题 (Interactive)': 'Interactive',
@@ -2211,7 +2224,8 @@ export const enUS = {
   '代码或用例已修改，以下为上次自测的结果。':
     'The code or input has changed. Showing the previous self-test result.',
   '（无输入）': '(no input)',
-  实际输出: 'Actual output',
+  预期输出: 'Expected Output',
+  实际输出: 'Actual Output',
   输出已截断: 'Output truncated',
   编译器返回: 'Compiler output',
   诊断已截断: 'Diagnostic truncated',
@@ -2892,10 +2906,6 @@ export const enUS = {
     'No judge workers are ready. You can still edit and save your draft.',
   '当前题目版本不支持此语言，草稿仍会保存。请选择题目公布的可用语言。':
     'This version does not support the selected language. Your draft will be saved. Choose an available language.',
-  '{0} · {1} · {2}后逐点运行。': '{0} · {1} · {2}, then run each test case.',
-  '默认包 Main.java，入口为 public static void main(String[])。':
-    'Use Main.java in the default package with public static void main(String[]).',
-  '单文件 main.py，仅标准库。': 'Use one main.py file and the standard library only.',
   评测状态与操作: 'Evaluation status and actions',
   查看提交详情和编译器输出: 'View submission details and compiler output',
   你已通过本题: 'You have solved this problem',

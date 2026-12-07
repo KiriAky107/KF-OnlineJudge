@@ -20,7 +20,7 @@ function alignScroll(event: Event) {
     if (target !== source) target.scrollTop = source.scrollTop
   }
 }
-const sides = { expected: 'Expected Output', actual: 'Actual Output' } as const
+const sides = computed(() => ({ expected: t('预期输出'), actual: t('实际输出') }))
 </script>
 
 <template>
@@ -28,7 +28,7 @@ const sides = { expected: 'Expected Output', actual: 'Actual Output' } as const
     <p class="diff-summary">{{ summary }}</p>
     <div class="diff-columns">
       <section v-for="(label, side) in sides" :key="side" class="diff-column" :aria-label="label">
-        <h4 lang="en">{{ label }}</h4>
+        <h4>{{ label }}</h4>
         <div class="diff-scroll" tabindex="0" :aria-label="label" @scroll="alignScroll">
           <div class="diff-lines">
             <div
