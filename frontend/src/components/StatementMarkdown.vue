@@ -183,6 +183,10 @@ async function copyCode(event: MouseEvent) {
   max-width: 100%;
   height: auto;
   vertical-align: middle;
+  transform: translateZ(0);
+  will-change: transform;
+  backface-visibility: hidden;
+  contain: paint;
 }
 .statement-markdown :deep(.katex-display) {
   max-width: 100%;

@@ -61,10 +61,13 @@ export function prepareStatement(
   const parser = links ? markdown : conversationMarkdown
   const env = { codeToolbar }
   const tokens = parser.parse(source, env)
-  if (imageSource) {
-    for (const token of tokens) {
-      for (const child of token.children ?? []) {
-        const src = child.type === 'image' && child.attrGet('src')
+  for (const token of tokens) {
+    for (const child of token.children ?? []) {
+      if (child.type !== 'image') continue
+      child.attrSet('decoding', 'async')
+      child.attrSet('loading', 'lazy')
+      if (imageSource) {
+        const src = child.attrGet('src')
         if (src) child.attrSet('src', imageSource(String(src)))
       }
     }
