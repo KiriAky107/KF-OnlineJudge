@@ -160,11 +160,11 @@ impl Repository {
                 .into_iter()
                 .find(|c| c.language == language)
                 .ok_or(Error::Invalid)?;
-            let judge_mode = if is_self_test {
-                v2::JudgeMode::Standard
-            } else {
-                as_wire(json!(h.get::<_, String>("judge_mode")))?
-            };
+            let mut judge_mode = as_wire(json!(h.get::<_, String>("judge_mode")))?;
+            let standalone = is_self_test && judge_mode != v2::JudgeMode::Interactive;
+            if standalone {
+                judge_mode = v2::JudgeMode::Standard;
+            }
             let checker = if judge_mode == v2::JudgeMode::Standard {
                 None
             } else {
@@ -205,7 +205,7 @@ impl Repository {
                     as_wire(json!(h.get::<_, String>("judge_case_mode")))?
                 },
                 user_extra_files: as_wire(h.get("user_extra_files"))?,
-                judge_extra_files: if is_self_test {
+                judge_extra_files: if standalone {
                     Default::default()
                 } else {
                     as_wire(h.get("judge_extra_files"))?
@@ -279,16 +279,20 @@ impl Repository {
 
     pub async fn has_ready_node(&self) -> Result<bool> {
         let session = self.database.session().await?;
-        let ready: bool = session.client.query_one(
-            "SELECT EXISTS(
+        let ready: bool = session
+            .client
+            .query_one(
+                "SELECT EXISTS(
                 SELECT 1 FROM judge_nodes
                 WHERE status='online'
                   AND last_heartbeat_at > clock_timestamp() - interval '20 seconds'
                   AND capabilities->'ready' = 'true'::jsonb
                   AND deleted_at IS NULL
             )",
-            &[],
-        ).await?.get(0);
+                &[],
+            )
+            .await?
+            .get(0);
         Ok(ready)
     }
 
@@ -748,6 +752,24 @@ impl Repository {
                 fields.cleanup_complete,
             )
             .await?;
+        if matches!(state, "finished" | "failed" | "cancelled")
+            && let JobManifest::V2(manifest) = &m
+            && manifest.self_test
+            && manifest.judge_mode == v2::JudgeMode::Interactive
+            && let JudgementReport::V2(report) = r
+            && let Some(output) = &report.self_test_output
+        {
+            let transcript = output
+                .interaction_transcript
+                .as_ref()
+                .map(as_value)
+                .transpose()?;
+            t.execute(
+                "UPDATE self_tests SET interaction_transcript=$2,transcript_truncated=$3 WHERE id=$1",
+                &[&manifest.submission_id.as_uuid(), &transcript, &output.transcript_truncated],
+            )
+            .await?;
+        }
         crate::performance::record(&t, &m, r, &digest).await?;
         t.commit().await?;
         log_attempt_transition(

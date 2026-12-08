@@ -62,8 +62,9 @@ pub async fn candidates(
              OR (affinity.key IS NULL AND NOT EXISTS (
                  SELECT 1 FROM reserved WHERE ($1::jsonb->'tags') ? judge_node_group)))
            AND (NOT ($1::jsonb ? 'languages') OR ($1->'languages') ? COALESCE(s.language,st.language))
-           AND (e.self_test_id IS NOT NULL OR v.judge_mode='standard'
-                OR (v.judge_mode='spj' AND COALESCE(($1->>'spj')::boolean,true))
+           AND (v.judge_mode='standard'
+                OR (v.judge_mode='spj' AND
+                    (e.self_test_id IS NOT NULL OR COALESCE(($1->>'spj')::boolean,true)))
                 OR (v.judge_mode='interactive' AND COALESCE(($1->>'interactive')::boolean,true)))
            AND (v.io_mode='stdio' OR COALESCE(($1->>'file_io')::boolean,true))
            AND (NOT ($1::jsonb ? 'manifest_versions')

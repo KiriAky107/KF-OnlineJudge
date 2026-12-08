@@ -332,18 +332,56 @@ impl TestCase {
 pub fn is_false(value: &bool) -> bool {
     !*value
 }
+pub const MAX_TRANSCRIPT_BYTES: usize = 16 * 1024;
+pub const MAX_TRANSCRIPT_TURNS: usize = 200;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InteractionDirection {
+    InteractorToUser,
+    UserToInteractor,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InteractionTurn {
+    pub direction: InteractionDirection,
+    pub content: String,
+    pub truncated: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SelfTestOutput {
     pub stdout: String,
     pub stderr: String,
     pub stdout_truncated: bool,
     pub stderr_truncated: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub interaction_transcript: Option<Vec<InteractionTurn>>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub transcript_truncated: bool,
 }
 impl SelfTestOutput {
+    pub fn has_transcript(&self) -> bool {
+        self.transcript_truncated
+            || self
+                .interaction_transcript
+                .as_ref()
+                .is_some_and(|turns| !turns.is_empty())
+    }
+
     pub fn validate(&self) -> Validation {
         if self.stdout.len() > 65536 || self.stderr.len() > 65536 {
             return Err("self-test output exceeds bound");
+        }
+        if let Some(turns) = &self.interaction_transcript
+            && (turns.len() > MAX_TRANSCRIPT_TURNS
+                || turns.iter().any(|turn| turn.content.contains('\0'))
+                || turns.iter().map(|turn| turn.content.len()).sum::<usize>()
+                    > MAX_TRANSCRIPT_BYTES)
+        {
+            return Err("invalid or oversized interaction transcript");
         }
         Ok(())
     }
@@ -598,6 +636,13 @@ impl JudgementReport {
     pub fn validate_for_manifest(&self, manifest: &JobManifest, digest: &Digest) -> Validation {
         if !manifest.self_test && self.self_test_output.is_some() {
             return Err("ordinary judgement cannot expose output");
+        }
+        if self
+            .self_test_output
+            .as_ref()
+            .is_some_and(SelfTestOutput::has_transcript)
+        {
+            return Err("transcript requires an interactive self-test");
         }
 
         self.validate()?;

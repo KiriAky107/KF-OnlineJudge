@@ -114,6 +114,8 @@ class SelfTest(CreatedAt, Base):
     source_digest: Mapped[str] = mapped_column(String(64))
     stdin_digest: Mapped[str] = mapped_column(String(64))
     stdin_bytes: Mapped[int] = mapped_column(BigInteger)
+    interaction_transcript: Mapped[list[dict] | None] = mapped_column(JSONB(none_as_null=True))
+    transcript_truncated: Mapped[bool] = mapped_column(server_default=false())
     empty_digest: Mapped[str] = mapped_column(
         String(64),
         Computed(

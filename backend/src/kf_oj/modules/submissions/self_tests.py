@@ -73,7 +73,14 @@ class SelfTestService:
             if report.cases:
                 values["checker_message"] = getattr(report.cases[0], "checker_message", None)
             if output:
-                values.update(output.model_dump())
+                values.update(
+                    stdout=output.stdout,
+                    stderr=output.stderr,
+                    stdout_truncated=output.stdout_truncated,
+                    stderr_truncated=output.stderr_truncated,
+                    interaction_transcript=submission.interaction_transcript,
+                    transcript_truncated=submission.transcript_truncated,
+                )
         return SelfTestDetail(
             self_test_id=submission.id,
             problem_version_id=submission.problem_version_id,
@@ -191,8 +198,6 @@ class SelfTestService:
                 )
             except ProblemUnavailable:
                 raise AdmissionUnavailable("problem") from None
-            if version.judge_mode == JudgeMode.INTERACTIVE:
-                raise AdmissionUnavailable("interactive_self_test_unavailable")
             if request.language not in version.languages:
                 raise AdmissionUnavailable("language")
             if not ready:

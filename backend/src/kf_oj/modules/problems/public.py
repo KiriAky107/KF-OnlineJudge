@@ -180,8 +180,9 @@ class JudgingVersion:
         if tuple(c.language for c in self.language_configurations) != self.languages:
             raise ProblemUnavailable("inconsistent language configurations")
         configuration = next(c for c in self.language_configurations if c.language == language)
-        mode = v2.JudgeMode.STANDARD if self_test else self.judge_mode
-        checker = None if self_test else self.checker
+        standalone = self_test and self.judge_mode != v2.JudgeMode.INTERACTIVE
+        mode = v2.JudgeMode.STANDARD if standalone else self.judge_mode
+        checker = None if standalone else self.checker
         limits = configuration.model_dump(exclude={"language"})
         selected_cases = fields["cases"]
         if checker is not None:
@@ -201,7 +202,7 @@ class JudgingVersion:
             checker=checker,
             judge_case_mode=v2.JudgeCaseMode.ALL if self_test else self.judge_case_mode,
             user_extra_files=self.user_extra_files,
-            judge_extra_files={} if self_test else self.judge_extra_files,
+            judge_extra_files={} if standalone else self.judge_extra_files,
             oi_scoring=checker is not None
             and (self.weighted_cases if contest_oi is None else contest_oi),
             **limits,

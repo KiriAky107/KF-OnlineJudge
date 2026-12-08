@@ -299,7 +299,7 @@ class JobManifest(v1.JobManifest, ProblemIO):
         if (self.judge_mode == JudgeMode.STANDARD) != (self.checker is None):
             raise ValueError("checker configuration must match judging mode")
         if (self.judge_mode == JudgeMode.INTERACTIVE and self.io_mode != "stdio") or (
-            self.checker is not None and self.self_test
+            self.judge_mode == JudgeMode.SPJ and self.self_test
         ):
             raise ValueError("invalid judging mode for this execution")
         io_files = {file.lower() for file in (self.input_file, self.output_file) if file}
@@ -421,6 +421,12 @@ class JudgementReport(v1.JudgementReport):
 
     def validate_for_manifest(self, manifest: JobManifest, digest: str) -> None:
         self.validate_manifest_binding(manifest, digest)
+        if (
+            manifest.judge_mode != JudgeMode.INTERACTIVE
+            and self.self_test_output is not None
+            and self.self_test_output.has_transcript()
+        ):
+            raise ValueError("transcript requires an interactive self-test")
         if manifest.judge_case_mode == JudgeCaseMode.FAIL_FAST:
             if any(case.verdict != v1.Verdict.ACCEPTED for case in self.cases[:-1]):
                 raise ValueError("fail-fast judgement continued after a failed testcase")

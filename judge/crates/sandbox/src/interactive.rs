@@ -7,6 +7,10 @@ use crate::{
     rpc::{ClientStream, Executed},
     spec::{ExecutionProfile, ExecutionSpec},
 };
+use kf_contracts::judging::{
+    InteractionDirection::{self, InteractorToUser, UserToInteractor},
+    InteractionTurn, MAX_TRANSCRIPT_BYTES, MAX_TRANSCRIPT_TURNS,
+};
 use rustix::{
     fd::OwnedFd,
     fs::OFlags,
@@ -42,6 +46,49 @@ pub struct Pair {
     pub contestant: (Executed, u32),
     pub interactor: (Executed, u32),
     pub end: PairEnd,
+    pub transcript: Option<(Vec<InteractionTurn>, bool)>,
+}
+
+#[derive(Default)]
+struct Transcript {
+    turns: Vec<InteractionTurn>,
+    bytes: usize,
+    truncated: bool,
+}
+
+impl Transcript {
+    fn record(&mut self, direction: InteractionDirection, bytes: &[u8]) {
+        if bytes.is_empty() || self.truncated {
+            return;
+        }
+        if self.turns.len() == MAX_TRANSCRIPT_TURNS || self.bytes == MAX_TRANSCRIPT_BYTES {
+            self.truncated = true;
+            return;
+        }
+
+        let mut content = String::new();
+        // PostgreSQL JSONB cannot store NUL. Treat it like other undecodable bytes.
+        let chars = bytes.utf8_chunks().flat_map(|chunk| {
+            chunk
+                .valid()
+                .chars()
+                .map(|c| if c == '\0' { '�' } else { c })
+                .chain((!chunk.invalid().is_empty()).then_some('�'))
+        });
+        for c in chars {
+            if self.bytes + c.len_utf8() > MAX_TRANSCRIPT_BYTES {
+                self.truncated = true;
+                break;
+            }
+            content.push(c);
+            self.bytes += c.len_utf8();
+        }
+        self.turns.push(InteractionTurn {
+            direction,
+            content,
+            truncated: self.truncated,
+        });
+    }
 }
 
 struct Direction {
@@ -67,7 +114,7 @@ impl Direction {
         })
     }
 
-    fn pump(&mut self) -> io::Result<bool> {
+    fn pump(&mut self, tap: Option<(&mut Transcript, InteractionDirection)>) -> io::Result<bool> {
         let mut progress = false;
         if self.start == self.end
             && let Some(source) = &self.source
@@ -95,6 +142,9 @@ impl Direction {
             if let Some(destination) = &self.destination {
                 match write_without_sigpipe(destination, &self.buffer[self.start..self.end]) {
                     Ok(n) => {
+                        if let Some((transcript, direction)) = tap {
+                            transcript.record(direction, &self.buffer[self.start..self.start + n]);
+                        }
                         self.start += n;
                         progress |= n > 0;
                     }
@@ -125,13 +175,14 @@ fn relay(
     deadline: Instant,
     idle_budget: Duration,
     cancellation: &AtomicBool,
+    mut transcript: Option<&mut Transcript>,
 ) -> io::Result<PairEnd> {
     let mut last_activity = None;
     let mut started = [false; 2];
     let mut contestant_clean = false;
     loop {
-        let a = directions[0].pump()?;
-        let b = directions[1].pump()?;
+        let a = directions[0].pump(transcript.as_deref_mut().map(|tap| (tap, UserToInteractor)))?;
+        let b = directions[1].pump(transcript.as_deref_mut().map(|tap| (tap, InteractorToUser)))?;
         if directions
             .iter()
             .any(|direction| direction.bytes > DIRECTION_LIMIT)
@@ -182,6 +233,7 @@ impl FactoryClient {
         interactor: (ExecutionSpec, &'a ArtifactRoot),
         deadline: Instant,
         cancellation: &AtomicBool,
+        capture_transcript: bool,
     ) -> io::Result<Pair> {
         let invalid = || io::Error::other("invalid interactive sandbox pair");
         if interactor.0.profile != ExecutionProfile::RunInteractor
@@ -293,6 +345,7 @@ impl FactoryClient {
                     output: judge_output,
                 },
             );
+            let mut transcript = capture_transcript.then(Transcript::default);
             let end = relay(
                 directions,
                 states,
@@ -300,6 +353,7 @@ impl FactoryClient {
                 deadline,
                 idle_budget,
                 cancellation,
+                transcript.as_mut(),
             );
             match end {
                 Ok(PairEnd::Contestant) => stop[1].store(true, Ordering::Release),
@@ -316,7 +370,65 @@ impl FactoryClient {
                 contestant: user?,
                 interactor: judge?,
                 end: end?,
+                transcript: transcript.map(|tap| (tap.turns, tap.truncated)),
             })
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn transcript_preserves_forward_order_and_caps_bytes_and_turns() -> io::Result<()> {
+        let direction = || -> io::Result<_> {
+            let (source, writer) = pipe_with(PipeFlags::CLOEXEC)?;
+            let (reader, destination) = pipe_with(PipeFlags::CLOEXEC)?;
+            Ok((Direction::new(source, destination)?, writer, reader))
+        };
+        let (mut to_user, interactor, user_input) = direction()?;
+        let (mut to_judge, user, judge_input) = direction()?;
+        let mut transcript = Transcript::default();
+        rustix::io::write(&interactor, b" 10\n")?;
+        to_user.pump(Some((&mut transcript, InteractorToUser)))?;
+        rustix::io::write(&user, b"! 7\n")?;
+        to_judge.pump(Some((&mut transcript, UserToInteractor)))?;
+        assert_eq!(transcript.turns[0].direction, InteractorToUser);
+        assert_eq!(transcript.turns[0].content, " 10\n");
+        assert_eq!(transcript.turns[1].direction, UserToInteractor);
+        assert_eq!(transcript.turns[1].content, "! 7\n");
+        let mut received = [0; 4];
+        assert_eq!(rustix::io::read(&user_input, &mut received)?, 4);
+        assert_eq!(&received, b" 10\n");
+        assert_eq!(rustix::io::read(&judge_input, &mut received)?, 4);
+        assert_eq!(&received, b"! 7\n");
+
+        // Invalid UTF-8 expands to replacement characters and consumes the decoded byte budget.
+        let bytes = [0xff; MAX_TRANSCRIPT_BYTES];
+        transcript.record(InteractorToUser, &bytes);
+        assert!(transcript.truncated);
+        assert!(transcript.turns[2].truncated);
+        assert!(transcript.turns[2].content.starts_with('�'));
+        assert!((MAX_TRANSCRIPT_BYTES - 2..=MAX_TRANSCRIPT_BYTES).contains(&transcript.bytes));
+        let bytes = transcript
+            .turns
+            .iter()
+            .map(|turn| turn.content.len())
+            .sum::<usize>();
+        assert_eq!(bytes, transcript.bytes);
+        transcript.record(UserToInteractor, b"more");
+        assert_eq!(transcript.turns.len(), 3);
+
+        let mut transcript = Transcript::default();
+        for _ in 0..MAX_TRANSCRIPT_TURNS {
+            transcript.record(InteractorToUser, b"\n");
+        }
+        assert!(!transcript.truncated);
+        transcript.record(UserToInteractor, b"more");
+        assert!(transcript.truncated);
+        assert_eq!(transcript.turns.len(), MAX_TRANSCRIPT_TURNS);
+        assert!(!transcript.turns.last().unwrap().truncated);
+        Ok(())
     }
 }

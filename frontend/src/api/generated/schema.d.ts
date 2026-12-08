@@ -2958,33 +2958,7 @@ export interface paths {
             cookie?: never;
         };
         /** Problem By Slug */
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    slug: string;
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ProblemDetail"];
-                    };
-                };
-                404: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-            };
-        };
+        get: operations["problem_by_slug_api_v1_problems_slug__slug__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -6257,6 +6231,18 @@ export interface components {
          * @enum {string}
          */
         ImportState: "uploading" | "uploaded" | "validating" | "ready" | "failed" | "published" | "discarded" | "expired";
+        /** InteractionTurn */
+        InteractionTurn: {
+            /** Content */
+            content: string;
+            /**
+             * Direction
+             * @enum {string}
+             */
+            direction: "interactor_to_user" | "user_to_interactor";
+            /** Truncated */
+            truncated: boolean;
+        };
         /** JobManifest */
         JobManifest: {
             /** Cases */
@@ -8887,6 +8873,8 @@ export interface components {
             created_at: string;
             /** Failure Code */
             failure_code: string | null;
+            /** Interaction Transcript */
+            interaction_transcript?: components["schemas"]["InteractionTurn"][] | null;
             language: components["schemas"]["kf_oj__contracts__judging_v2__Language"];
             /** Memory Peak Bytes */
             memory_peak_bytes?: number | null;
@@ -8919,6 +8907,11 @@ export interface components {
              * @default false
              */
             stdout_truncated: boolean;
+            /**
+             * Transcript Truncated
+             * @default false
+             */
+            transcript_truncated: boolean;
             verdict: components["schemas"]["Verdict"] | null;
         };
         /** SetBatchPassword */
@@ -15378,6 +15371,7 @@ export interface operations {
         };
         requestBody: {
             content: {
+                "image/gif": string;
                 "image/jpeg": string;
                 "image/png": string;
                 "image/webp": string;
@@ -17934,6 +17928,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": string | null;
+                };
+            };
+        };
+    };
+    problem_by_slug_api_v1_problems_slug__slug__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Public problem unavailable. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

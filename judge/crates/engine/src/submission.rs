@@ -354,6 +354,7 @@ pub(crate) fn capture_output(o: &Observation) -> SelfTestOutput {
         stderr,
         stdout_truncated,
         stderr_truncated,
+        ..SelfTestOutput::default()
     }
 }
 

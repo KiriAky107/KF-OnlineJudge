@@ -321,8 +321,13 @@ class ProblemService:
         cases = await repository.ordered_cases(session, version.id) if include_cases else ()
         refs = []
         digests = {d for case in cases for d in (case.input_digest, case.expected_digest)}
-        if include_cases and version.checker_artifact_digest is not None:
-            digests.add(version.checker_artifact_digest)
+        checker_digest = (
+            version.checker_artifact_digest
+            if include_cases or version.judge_mode == v2.JudgeMode.INTERACTIVE
+            else None
+        )
+        if checker_digest is not None:
+            digests.add(checker_digest)
         records = {
             a.digest: a
             for a in await session.scalars(select(Artifact).where(Artifact.digest.in_(digests)))
@@ -347,8 +352,8 @@ class ProblemService:
                 )
             )
         checker = None
-        if include_cases and version.checker_artifact_digest is not None:
-            artifact = records.get(version.checker_artifact_digest)
+        if checker_digest is not None:
+            artifact = records.get(checker_digest)
             if artifact is None or artifact.state != "ready":
                 raise ProblemUnavailable("checker artifact unavailable")
             checker = v2.checker_configuration(

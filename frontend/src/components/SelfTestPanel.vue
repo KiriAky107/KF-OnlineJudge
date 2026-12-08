@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useFeedback } from '../i18n/feedback'
 import { locale, t } from '../i18n'
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, useId, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api/client'
 import { showActionError } from '../lib/actionError'
@@ -42,8 +42,14 @@ const encoder = new TextEncoder()
 const inputBytes = computed(() => encoder.encode(input.value).length)
 const sampleIndex = ref<number | null>(null)
 const sampleDiagnostic = ref<string>()
+const interactive = computed(() => props.problem.judge_mode === 'interactive')
+const inputLabel = computed(() => t(interactive.value ? '交互器输入数据（case.in）' : '自测输入'))
+const inputId = useId()
+const transcriptHeading = useId()
 const expected = computed(() =>
-  sampleIndex.value === null ? null : props.problem.samples[sampleIndex.value]?.output,
+  interactive.value || sampleIndex.value === null
+    ? null
+    : props.problem.samples[sampleIndex.value]?.output,
 )
 const result = ref<components['schemas']['SelfTestDetail'] | null>(null)
 const running = ref(false)
@@ -74,7 +80,7 @@ const completed = computed(
   () => result.value?.state === 'finished' && result.value.verdict === 'accepted',
 )
 const specialJudge = computed(() => props.problem.judge_mode === 'spj')
-const standard = computed(() => !specialJudge.value && props.problem.judge_mode !== 'interactive')
+const standard = computed(() => !specialJudge.value && !interactive.value)
 const expectedBytes = computed(() => {
   const encoded = snapshot.value?.expected
   return encoded == null ? null : sampleBytes(encoded)
@@ -122,7 +128,11 @@ const comparisonMessage = computed(() => {
   return t('输出内容一致，但空白或换行格式不匹配。')
 })
 const displayVerdict = computed(() => {
-  if (!completed.value || (specialJudge.value && result.value?.checker_message)) {
+  if (
+    !completed.value ||
+    interactive.value ||
+    (specialJudge.value && result.value?.checker_message)
+  ) {
     return result.value?.verdict ?? null
   }
   return comparison.value === 'unavailable' ? null : comparison.value
@@ -196,13 +206,7 @@ function follow(id: string, current: number) {
   poll.start()
 }
 async function run() {
-  if (
-    running.value ||
-    props.problem.judge_mode === 'interactive' ||
-    !props.language ||
-    inputBytes.value > byteLimit
-  )
-    return
+  if (running.value || !props.language || inputBytes.value > byteLimit) return
   if (!session.user.value) {
     await router.push({ path: '/login', query: { next: route.fullPath } })
     return
@@ -316,17 +320,14 @@ onBeforeUnmount(() => {
         type="success"
         plain
         :loading="running"
-        :disabled="problem.judge_mode === 'interactive' || !language || inputBytes > byteLimit"
+        :disabled="!language || inputBytes > byteLimit"
         @click="run"
       >
         {{ t('运行自测') }}
       </el-button>
     </header>
 
-    <p v-if="problem.judge_mode === 'interactive'" role="status">
-      {{ t('交互题暂不支持静态样例自测。') }}
-    </p>
-    <div v-else v-show="tab === 'input'" class="test-body test-input">
+    <div v-show="tab === 'input'" class="test-body test-input">
       <div v-if="problem.samples.length" class="sample-actions">
         <el-button
           v-for="(_, index) in problem.samples"
@@ -338,13 +339,17 @@ onBeforeUnmount(() => {
           >{{ t('样例 {0}', index + 1) }}</el-button
         >
       </div>
+      <label v-if="interactive" class="input-label" :for="inputId">
+        {{ inputLabel }}
+      </label>
       <el-input
+        :id="inputId"
         v-model="input"
         type="textarea"
         :rows="5"
         resize="vertical"
-        :aria-label="t('自测输入')"
-        :placeholder="t('输入自测数据（可留空）')"
+        :aria-label="inputLabel"
+        :placeholder="interactive ? inputLabel : t('输入自测数据（可留空）')"
         @input="clearSample"
       />
       <p class="input-budget" :class="{ 'field-error': inputBytes > byteLimit }">
@@ -411,38 +416,40 @@ onBeforeUnmount(() => {
           {{ t('本题为 Special Judge（特判题），因此实际输出可能与题给示例不同。') }}
         </p>
         <section v-if="snapshot" class="result-input">
-          <h4>{{ t('自测输入') }}</h4>
+          <h4>{{ inputLabel }}</h4>
           <PreservedText tabindex="0" :text="snapshot.stdin" />
         </section>
-        <p v-if="previewTruncated" class="small muted" role="note">
-          {{ t('输出过长，预览最多显示每侧 8 KiB。') }}
-        </p>
-        <p v-if="result.stdout_truncated" class="small muted" role="note">
-          {{ t('输出已截断') }}
-        </p>
-        <SelfTestOutputDiff
-          v-if="diffAvailable && expectedOutput && actualOutput"
-          :expected="expectedOutput.text"
-          :actual="actualOutput.text"
-          :truncated="previewTruncated || result.stdout_truncated"
-        />
-        <div v-else-if="expectedOutput || actualOutput" class="output-pair">
-          <section v-if="expectedOutput">
-            <h4 v-if="specialJudge">{{ t('样例参考输出') }}</h4>
-            <h4 v-else>{{ t('预期输出') }}</h4>
-            <PreservedText tabindex="0" :text="expectedOutput.text" />
-          </section>
-          <section v-if="actualOutput">
-            <h4>{{ t('实际输出') }}</h4>
-            <PreservedText tabindex="0" :text="actualOutput.text" />
-          </section>
-        </div>
+        <template v-if="!interactive">
+          <p v-if="previewTruncated" class="small muted" role="note">
+            {{ t('输出过长，预览最多显示每侧 8 KiB。') }}
+          </p>
+          <p v-if="result.stdout_truncated" class="small muted" role="note">
+            {{ t('输出已截断') }}
+          </p>
+          <SelfTestOutputDiff
+            v-if="diffAvailable && expectedOutput && actualOutput"
+            :expected="expectedOutput.text"
+            :actual="actualOutput.text"
+            :truncated="previewTruncated || result.stdout_truncated"
+          />
+          <div v-else-if="expectedOutput || actualOutput" class="output-pair">
+            <section v-if="expectedOutput">
+              <h4 v-if="specialJudge">{{ t('样例参考输出') }}</h4>
+              <h4 v-else>{{ t('预期输出') }}</h4>
+              <PreservedText tabindex="0" :text="expectedOutput.text" />
+            </section>
+            <section v-if="actualOutput">
+              <h4>{{ t('实际输出') }}</h4>
+              <PreservedText tabindex="0" :text="actualOutput.text" />
+            </section>
+          </div>
+        </template>
         <dl
           v-if="result.checker_message || result.compile_diagnostics || result.stderr"
           class="test-output"
         >
           <div v-if="result.checker_message">
-            <dt>{{ t('Checker 反馈') }}</dt>
+            <dt>{{ t(interactive ? '交互器反馈' : 'Checker 反馈') }}</dt>
             <dd><PreservedText tabindex="0" :text="result.checker_message" /></dd>
           </div>
           <div v-if="result.compile_diagnostics">
@@ -460,6 +467,32 @@ onBeforeUnmount(() => {
             </dd>
           </div>
         </dl>
+        <section
+          v-if="
+            interactive && (result.interaction_transcript != null || result.transcript_truncated)
+          "
+          class="interaction-transcript"
+          :aria-labelledby="transcriptHeading"
+        >
+          <h4 :id="transcriptHeading">{{ t('交互通信记录') }}</h4>
+          <ol v-if="result.interaction_transcript?.length" class="transcript-turns" tabindex="0">
+            <li
+              v-for="(turn, index) in result.interaction_transcript"
+              :key="index"
+              :data-direction="turn.direction"
+            >
+              <div class="transcript-direction">
+                {{ t(turn.direction === 'interactor_to_user' ? '交互器 → 程序' : '程序 → 交互器') }}
+                <small v-if="turn.truncated">{{ t('本条已截断') }}</small>
+              </div>
+              <PreservedText :text="turn.content" />
+            </li>
+          </ol>
+          <p v-else class="small muted">{{ t('未转发任何交互数据。') }}</p>
+          <p v-if="result.transcript_truncated" class="small muted" role="note">
+            {{ t('通信记录已截断，最多保留 16 KiB 或 200 条。') }}
+          </p>
+        </section>
       </template>
       <el-button v-if="result && !running && !terminal(result)" size="small" @click="refresh">{{
         t('刷新结果')
@@ -509,6 +542,9 @@ onBeforeUnmount(() => {
 .output-pair pre,
 .test-output pre {
   font: 0.9375rem / 1.65 var(--judge-sample-font, ui-monospace, monospace);
+}
+.input-label {
+  font-weight: 600;
 }
 .input-budget {
   align-self: flex-end;
@@ -578,9 +614,42 @@ onBeforeUnmount(() => {
   margin-bottom: 0.65rem;
 }
 .result-input h4,
-.output-pair h4 {
+.output-pair h4,
+.interaction-transcript h4 {
   margin: 0 0 0.3rem;
   font-size: 0.8125rem;
+}
+.interaction-transcript {
+  margin-top: 0.75rem;
+}
+.transcript-turns {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0.25rem;
+  max-block-size: 24rem;
+  overflow: auto;
+  list-style: none;
+}
+.transcript-turns li {
+  padding: 0.4rem 0.65rem;
+  border-inline-start: 3px solid var(--el-color-primary);
+  border-radius: 5px;
+  background: var(--el-fill-color-lighter);
+}
+.transcript-turns li[data-direction='user_to_interactor'] {
+  border-inline-start-color: var(--el-color-success);
+}
+.transcript-direction {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+.transcript-turns pre {
+  margin: 0.2rem 0 0;
+  font: 0.875rem / 1.5 var(--judge-sample-font, ui-monospace, monospace);
 }
 .result-input pre,
 .output-pair pre {

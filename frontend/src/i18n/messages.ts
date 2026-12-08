@@ -40,7 +40,6 @@ export const enUS = {
   代码模板: 'Code templates',
   '{0} 代码模板': '{0} code template',
   恢复题目模板: 'Restore problem template',
-  '交互题暂不支持在线自测。': 'Online self-tests are unavailable for interactive problems.',
   评测模式: 'Judging mode',
   标准评测: 'Standard',
   '特判（SPJ）': 'Special Judge (SPJ)',
@@ -60,14 +59,12 @@ export const enUS = {
   '源码通过基本结构检查。': 'Source passed the basic structure check.',
   '发布后可在前台自测选手程序的输出。请通过正式提交验证 Checker。':
     'After publishing, use the problem self-test to inspect the solution output. Submit a solution to verify the Checker.',
-  '发布后请通过正式提交验证 Interactor。交互题暂不支持静态样例自测。':
-    'After publishing, submit a solution to verify the Interactor. Interactive problems do not support sample self-tests.',
+  '发布后可用在线自测验证交互器并查看通信记录。':
+    'After publishing, use the online self-test to verify the interactor and inspect the transcript.',
   'Checker 时间限制（ms）': 'Checker time limit (ms)',
   'Checker 内存限制（MiB）': 'Checker memory limit (MiB)',
   '交互题 (Interactive)': 'Interactive',
-  '交互题每次输出后需刷新缓冲区，暂不支持静态样例自测。':
-    'Flush your output after each reply. Interactive problems do not support sample self-tests.',
-  '交互题暂不支持静态样例自测。': 'Interactive problems do not support sample self-tests.',
+  '交互题每次输出后需刷新缓冲区。': 'Flush your output after each reply.',
   '部分分：{0}': 'Partial score: {0}',
   人工单条: 'Manual single',
   人工批量: 'Manual batch',
@@ -213,8 +210,8 @@ export const enUS = {
   '从题库打开结构化题面（支持 Markdown 与 KaTeX 公式），按语言自动载入题目模板并在 Monaco 工作区编写代码。':
     'Open a problem statement with Markdown and KaTeX support. The Monaco workspace loads the starter code for your language.',
   自测与提交: 'Run self-tests and submit',
-  '普通题与特判题支持公开样例或自定义输入在线自测；提交后在评测详情页查看各测试点状态、耗时、内存与脱敏校验反馈。':
-    'For standard and special-judge problems, run self-tests with public samples or custom input. After submitting, open the judging details to see each test case’s status, runtime, memory usage, and sanitized checker feedback.',
+  '普通题与特判题可用公开样例或自定义输入自测，交互题可提供交互器输入并查看通信记录。提交后可查看各测试点的判定、耗时、内存和校验反馈。':
+    'Test standard or special-judge problems with samples or custom input. For interactive problems, provide interactor input and inspect the transcript. After submitting, see each test case’s verdict, runtime, memory usage, and checker feedback.',
   题单与笔记: 'Problem sets and notes',
   '按官方训练集、团队训练集或个人计划推进刷题进度，随时在题目侧栏记录思路与边界笔记。':
     'Track your progress with official or team training sets or personal plans. Use the problem sidebar to note ideas and edge cases.',
@@ -241,8 +238,8 @@ export const enUS = {
   '内置官方 testlib.h，适用于多解、浮点误差容忍与 OI 部分分评分，在独立只读沙箱内运行校验器。':
     'Includes the official testlib.h for multiple valid answers, floating-point tolerances, and OI partial scoring. The checker runs in a separate read-only sandbox.',
   交互判题: 'Interactive judging',
-  '双沙箱全双工实时管道交互，选手程序与交互器同步通信。交互题每次输出后请及时刷新缓冲区，暂不支持静态样例自测。':
-    'The contestant’s program and the interactor communicate in real time over full-duplex pipes between two sandboxes. Flush after each output. Self-testing with static samples is currently unavailable.',
+  '选手程序与交互器在两个沙箱间实时通信。每次输出后请刷新缓冲区。在线自测可查看交互通信记录。':
+    'The contestant’s program and the interactor communicate in real time across two sandboxes. Flush after each output. Online self-tests show the interaction transcript.',
   评测策略与额外文件: 'Judging strategies and extra files',
   '支持全部评测与遇错止评（顺序评测），支持为选手程序或特判/交互程序只读注入额外文件，并提供分语言初始代码模板。':
     'Run every test case or stop at the first failure in sequential mode. Provide extra read-only files to contestant programs, checkers, or interactors, and set starter code for each language.',
@@ -2208,6 +2205,15 @@ export const enUS = {
   测试用例: 'Test case',
   运行自测: 'Run self-test',
   自测输入: 'Self-test input',
+  '交互器输入数据（case.in）': 'Interactor input (case.in)',
+  交互器反馈: 'Interactor feedback',
+  交互通信记录: 'Interaction transcript',
+  '交互器 → 程序': 'Interactor → Program',
+  '程序 → 交互器': 'Program → Interactor',
+  本条已截断: 'Turn truncated',
+  '未转发任何交互数据。': 'No interaction data was forwarded.',
+  '通信记录已截断，最多保留 16 KiB 或 200 条。':
+    'Transcript truncated at the 16 KiB or 200-turn limit.',
   '输入自测数据（可留空）': 'Enter test input (optional)',
   '{0} / {1} 字节': '{0} / {1} bytes',
   '预期输出 · 题面公开样例 {0}': 'Expected output · Public sample {0}',
@@ -2377,6 +2383,8 @@ export const enUS = {
   结果: 'Result',
   用时: 'Time',
   球形题目标签: 'Problem tag sphere',
+  列表视图: 'List view',
+  '3D 球视图': '3D sphere view',
   '球形标签云，{0}，点击标签筛选题目。键盘可选择下方标签链接。':
     'Interactive tag cloud, {0}. Select a tag to filter problems or use the keyboard links below.',
   题目标签: 'Problem tags',

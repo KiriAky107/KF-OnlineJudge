@@ -221,7 +221,7 @@ int main(int argc, char* argv[]) {
           {{
             checker.mode === 'spj'
               ? t('发布后可在前台自测选手程序的输出。请通过正式提交验证 Checker。')
-              : t('发布后请通过正式提交验证 Interactor。交互题暂不支持静态样例自测。')
+              : t('发布后可用在线自测验证交互器并查看通信记录。')
           }}
         </p>
       </div>

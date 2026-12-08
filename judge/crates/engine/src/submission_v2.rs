@@ -4,6 +4,7 @@ use super::submission::{
     ControlPort, ExpectedPort, SkipReason, SkippedCase, StageFailure, classify, compare_expected,
 };
 use crate::{ExecutionKind, Observation};
+use kf_contracts::judging::{InteractionTurn, SelfTestOutput};
 use kf_contracts::judging_v2::*;
 use serde::Serialize;
 pub struct Compiled {
@@ -37,6 +38,7 @@ pub struct Interaction {
     pub interactor: Observation,
     pub end: InteractionEnd,
     pub contestant_sigpipe: bool,
+    pub transcript: Option<(Vec<InteractionTurn>, bool)>,
 }
 
 pub trait RunPort {
@@ -170,6 +172,20 @@ fn interaction_result(interaction: &Interaction, oi: bool) -> (Verdict, Option<S
         }
     };
     (verdict, None)
+}
+
+fn interactor_feedback(stderr: &[u8]) -> Option<String> {
+    let stderr = String::from_utf8_lossy(stderr);
+    let mut message = String::new();
+    for c in stderr.trim().chars() {
+        let c = if c.is_control() { ' ' } else { c };
+        if message.len() + c.len_utf8() > 256 {
+            break;
+        }
+        message.push(c);
+    }
+    let message = message.trim();
+    (!message.is_empty()).then(|| message.to_owned())
 }
 
 enum RunObservation {
@@ -334,12 +350,29 @@ pub fn judge_submission<P: PreparationPort + RunPort + ExpectedPort + ControlPor
                     if verdict == Verdict::SystemError && failure_code.is_none() {
                         failure_code = Some(FailureCode::SandboxUnavailable);
                     }
+                    if m.self_test
+                        && let Some((turns, truncated)) = interaction.transcript
+                    {
+                        self_test_output = Some(SelfTestOutput {
+                            interaction_transcript: Some(turns),
+                            transcript_truncated: truncated,
+                            ..SelfTestOutput::default()
+                        });
+                    }
+                    let feedback = if m.self_test
+                        && matches!(interaction.end, InteractionEnd::Interactor)
+                        && matches!(verdict, Verdict::Accepted | Verdict::WrongAnswer)
+                    {
+                        interactor_feedback(&interaction.interactor.stderr)
+                    } else {
+                        None
+                    };
                     CaseReport {
                         case_id: c.case_id,
                         verdict,
                         cpu_time_us: interaction.contestant.cpu_time_us,
                         memory_peak_bytes: interaction.contestant.memory_peak_bytes,
-                        checker_message: match (interaction.end, verdict) {
+                        checker_message: feedback.or_else(|| match (interaction.end, verdict) {
                             (InteractionEnd::Interactor, Verdict::Accepted) => {
                                 Some("Interactor accepted".into())
                             }
@@ -356,7 +389,7 @@ pub fn judge_submission<P: PreparationPort + RunPort + ExpectedPort + ControlPor
                                 Some("Interactor failed".into())
                             }
                             _ => None,
-                        },
+                        }),
                         score_ratio,
                     }
                 }
@@ -666,6 +699,7 @@ mod tests {
                 interactor: observe(judge, b"private testcase data"),
                 end,
                 contestant_sigpipe: sigpipe,
+                transcript: None,
             };
             assert_eq!(interaction_result(&interaction, false), (verdict, None));
         }
@@ -674,6 +708,7 @@ mod tests {
             interactor: observe(Exited { code: 7 }, b"points 0.375 private testcase data"),
             end: Interactor,
             contestant_sigpipe: false,
+            transcript: None,
         };
         assert_eq!(
             interaction_result(&points, false),

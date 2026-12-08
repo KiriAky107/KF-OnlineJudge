@@ -581,7 +581,7 @@ onBeforeUnmount(() => {
           <template v-if="interactive || problem.io_mode === 'file'">
             <h2>{{ t('提交说明') }}</h2>
             <p v-if="interactive">
-              {{ t('交互题每次输出后需刷新缓冲区，暂不支持静态样例自测。') }}
+              {{ t('交互题每次输出后需刷新缓冲区。') }}
             </p>
             <p v-else>
               {{
@@ -616,7 +616,10 @@ onBeforeUnmount(() => {
     </template>
     <template #submissions>
       <div class="workbench-detail">
-        <ProblemSubmissionList :problem-version-id="problem.version_id" @select="selectSubmission" />
+        <ProblemSubmissionList
+          :problem-version-id="problem.version_id"
+          @select="selectSubmission"
+        />
       </div>
     </template>
     <template #editor>
@@ -695,7 +698,9 @@ onBeforeUnmount(() => {
             :language="language"
             :theme="theme"
             :font-size="fontSize"
-            :semantic-version-id="semanticAvailable && semanticEnabled ? problem.version_id : undefined"
+            :semantic-version-id="
+              semanticAvailable && semanticEnabled ? problem.version_id : undefined
+            "
             @completion-issue="completionIssue = $event"
           />
         </div>
@@ -755,14 +760,9 @@ onBeforeUnmount(() => {
             }}</span>
           </div>
           <el-button size="small" :icon="Checked" @click="save">{{ t('保存草稿') }}</el-button>
-          <el-button
-            size="small"
-            :icon="VideoPlay"
-            :disabled="interactive"
-            :title="interactive ? t('交互题暂不支持静态样例自测。') : undefined"
-            @click="dock?.open('selftest', true)"
-            >{{ t('在线自测') }}</el-button
-          >
+          <el-button size="small" :icon="VideoPlay" @click="dock?.open('selftest', true)">{{
+            t('在线自测')
+          }}</el-button>
           <el-button
             size="small"
             type="primary"
@@ -796,11 +796,7 @@ onBeforeUnmount(() => {
       </div>
     </template>
     <template #selftest>
-      <p v-if="interactive" class="workbench-notes" role="status">
-        {{ t('交互题暂不支持在线自测。') }}
-      </p>
       <SelfTestPanel
-        v-else
         :problem="problem"
         :language="wireLanguage"
         :source="code"

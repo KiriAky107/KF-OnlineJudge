@@ -246,6 +246,7 @@ impl<A: ArtifactPort> RuntimeAttempt<'_, A> {
         if manifest.judge_mode != v2::JudgeMode::Interactive || limits != &manifest.run_limits {
             return Err(unavailable());
         }
+        let capture_transcript = manifest.self_test;
         let case_index = manifest
             .cases
             .iter()
@@ -279,9 +280,11 @@ impl<A: ArtifactPort> RuntimeAttempt<'_, A> {
                 .map_err(|_| failure(v1::FailureCode::ArtifactUnavailable, false))?;
             with_publication(judge_publication, |judge_pub| {
                 self.publish_checker(judge_pub, case)?;
-                let pair = self
-                    .io
-                    .execute_interactive((user, user_pub), (judge, judge_pub))?;
+                let pair = self.io.execute_interactive(
+                    (user, user_pub),
+                    (judge, judge_pub),
+                    capture_transcript,
+                )?;
                 let (contestant, contestant_sigpipe) =
                     observation(&pair.contestant.0, &user_spec, false)?;
                 let (interactor, _) = observation(&pair.interactor.0, &judge_spec, true)?;
@@ -297,6 +300,7 @@ impl<A: ArtifactPort> RuntimeAttempt<'_, A> {
                     interactor,
                     end,
                     contestant_sigpipe,
+                    transcript: pair.transcript,
                 })
             })
         })

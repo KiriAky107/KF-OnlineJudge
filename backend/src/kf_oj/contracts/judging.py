@@ -6,6 +6,7 @@ from typing import Annotated, Literal, Self
 from uuid import UUID
 
 from pydantic import (
+    AfterValidator,
     BaseModel,
     BeforeValidator,
     ConfigDict,
@@ -265,11 +266,41 @@ class CaseReport(WireModel):
         return self
 
 
+MAX_TRANSCRIPT_BYTES = 16 * 1024
+MAX_TRANSCRIPT_TURNS = 200
+
+
+class InteractionTurn(WireModel):
+    direction: Literal["interactor_to_user", "user_to_interactor"]
+    content: Annotated[str, Field(max_length=MAX_TRANSCRIPT_BYTES, pattern=r"^[^\x00]*$")]
+    truncated: StrictBool
+
+
+def validate_transcript_bytes(turns: list[InteractionTurn]) -> list[InteractionTurn]:
+    if sum(len(turn.content.encode("utf-8")) for turn in turns) > MAX_TRANSCRIPT_BYTES:
+        raise ValueError("interaction transcript exceeds byte limit")
+    return turns
+
+
+InteractionTranscript = Annotated[
+    list[InteractionTurn],
+    Field(max_length=MAX_TRANSCRIPT_TURNS),
+    AfterValidator(validate_transcript_bytes),
+]
+
+
 class SelfTestOutput(WireModel):
     stdout: Annotated[str, Field(max_length=65536)]
     stderr: Annotated[str, Field(max_length=65536)]
     stdout_truncated: StrictBool
     stderr_truncated: StrictBool
+    interaction_transcript: InteractionTranscript | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    transcript_truncated: StrictBool = Field(default=False, exclude_if=lambda value: not value)
+
+    def has_transcript(self) -> bool:
+        return bool(self.interaction_transcript) or self.transcript_truncated
 
     @model_validator(mode="after")
     def bounded_bytes(self):
@@ -361,6 +392,8 @@ class JudgementReport(WireModel):
 
     def validate_for_manifest(self, manifest: JobManifest, digest: str) -> None:
         self.validate_manifest_binding(manifest, digest)
+        if self.self_test_output is not None and self.self_test_output.has_transcript():
+            raise ValueError("transcript requires an interactive self-test")
         self.validate_case_count(manifest)
 
     def validate_manifest_binding(self, manifest: JobManifest, digest: str) -> None:

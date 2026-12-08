@@ -14,6 +14,8 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from test_submission_create import setup_app
 
 from kf_oj.contracts.judging import (
+    MAX_TRANSCRIPT_BYTES,
+    MAX_TRANSCRIPT_TURNS,
     ArtifactReference,
     JobManifest,
     LeaseBinding,
@@ -183,18 +185,65 @@ def test_private_output_projection_checks_execution_binding():
         SelfTestService._response(st, ev)
 
 
-def test_shared_self_test_canonical_and_report_binding():
+@pytest.mark.parametrize("kind", ["self-test", "interactive-self-test"])
+def test_shared_self_test_canonical_and_report_binding(kind):
     from kf_oj.contracts.judging_v2 import JobManifest as V2Manifest
-    from kf_oj.contracts.judging_v2 import JudgementReport
+    from kf_oj.contracts.judging_v2 import JudgementReport, LanguageConfiguration
+    from kf_oj.modules.problems.public import JudgingVersion
 
     root = Path(__file__).resolve().parents[2] / "tests/fixtures/contracts-v2"
     manifest = V2Manifest.model_validate_json(
-        (root / "judge-manifest.valid-self-test.json").read_bytes()
+        (root / f"judge-manifest.valid-{kind}.json").read_bytes()
     )
-    canonical = (root / "canonical-manifest.self-test.txt").read_bytes()
-    assert manifest_bytes(manifest) == canonical
+    canonical = (root / f"canonical-manifest.{kind}.txt").read_bytes()
+    version = JudgingVersion(
+        version_id=manifest.problem_version_id,
+        problem_id=uuid4(),
+        languages=(manifest.language,),
+        toolchain=None,
+        compile_limits=None,
+        run_limits=None,
+        job_wall_time_us=None,
+        cases=(),
+        judging_schema_version=2,
+        language_configurations=(
+            LanguageConfiguration(
+                language=manifest.language,
+                toolchain=manifest.toolchain,
+                compile_limits=manifest.compile_limits,
+                run_limits=manifest.run_limits,
+                job_wall_time_us=manifest.job_wall_time_us,
+            ),
+        ),
+        judge_mode=manifest.judge_mode,
+        checker=manifest.checker,
+        user_extra_files=manifest.user_extra_files,
+        judge_extra_files=manifest.judge_extra_files,
+    )
+    rebuilt = self_test_manifest(
+        version,
+        manifest.evaluation_id,
+        manifest.submission_id,
+        manifest.language,
+        manifest.source,
+        manifest.cases[0].input,
+    )
+    assert manifest_bytes(rebuilt) == manifest_bytes(manifest) == canonical
     report = JudgementReport.model_validate_json(
-        (root / "judge-result.valid-self-test.json").read_bytes()
+        (root / f"judge-result.valid-{kind}.json").read_bytes()
     )
     report.validate_for_manifest(manifest, hashlib.sha256(canonical).hexdigest())
-    assert report.self_test_output.stdout == "42\n"
+    output = report.self_test_output
+    assert output is not None and not output.transcript_truncated
+    if kind == "self-test":
+        assert output.stdout == "42\n"
+        assert output.interaction_transcript is None
+        return
+    assert [turn.content for turn in output.interaction_transcript] == ["10\n", "! 7\n"]
+    turn = output.interaction_transcript[0].model_dump()
+    for turns in (
+        [turn] * (MAX_TRANSCRIPT_TURNS + 1),
+        [dict(turn, content="é" * (MAX_TRANSCRIPT_BYTES // 2)), turn],
+    ):
+        with pytest.raises(ValueError):
+            SelfTestOutput.model_validate(output.model_dump() | {"interaction_transcript": turns})

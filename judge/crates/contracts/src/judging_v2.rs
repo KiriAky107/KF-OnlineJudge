@@ -810,7 +810,7 @@ impl JobManifest {
             return Err("invalid self-test case");
         }
         if self.judge_mode.is_standard() != self.checker.is_none()
-            || (self.self_test && self.checker.is_some())
+            || (self.self_test && self.judge_mode == JudgeMode::Spj)
             || (self.judge_mode == JudgeMode::Interactive && self.io_mode != IoMode::Stdio)
             || (self.oi_scoring && self.checker.is_none())
         {
@@ -971,6 +971,14 @@ impl JudgementReport {
     pub fn validate_for_manifest(&self, manifest: &JobManifest, digest: &Digest) -> Validation {
         if !manifest.self_test && self.self_test_output.is_some() {
             return Err("ordinary judgement cannot expose output");
+        }
+        if manifest.judge_mode != JudgeMode::Interactive
+            && self
+                .self_test_output
+                .as_ref()
+                .is_some_and(v1::SelfTestOutput::has_transcript)
+        {
+            return Err("transcript requires an interactive self-test");
         }
 
         self.validate()?;

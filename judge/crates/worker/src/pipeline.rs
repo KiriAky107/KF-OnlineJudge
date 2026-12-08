@@ -241,6 +241,7 @@ impl<'a, A: ArtifactPort> Attempt<'a, A> {
         &mut self,
         user: (ExecutionSpec, &StagePublication),
         judge: (ExecutionSpec, &StagePublication),
+        capture_transcript: bool,
     ) -> Result<kf_sandbox::interactive::Pair, StageFailure> {
         let ids = [user.0.run_id.clone(), judge.0.run_id.clone()];
         let pair = self.factory.execute_interactive(
@@ -248,6 +249,7 @@ impl<'a, A: ArtifactPort> Attempt<'a, A> {
             (judge.0, judge.1.root()),
             self.deadline,
             self.cancellation,
+            capture_transcript,
         ).map_err(|error| {
             eprintln!("{}", serde_json::json!({
                 "operation": "interactive_sandbox_rpc", "kind": format!("{:?}", error.kind()),

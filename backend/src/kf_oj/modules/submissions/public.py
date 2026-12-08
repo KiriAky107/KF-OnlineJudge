@@ -35,9 +35,7 @@ class RejudgeConflict(ValueError):
 
 
 class AdmissionUnavailable(SubmissionUnavailable):
-    def __init__(
-        self, reason: Literal["judge", "problem", "language", "interactive_self_test_unavailable"]
-    ):
+    def __init__(self, reason: Literal["judge", "problem", "language"]):
         super().__init__(reason)
         self.reason = reason
 

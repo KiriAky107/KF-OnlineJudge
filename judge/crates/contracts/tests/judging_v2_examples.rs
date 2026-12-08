@@ -271,13 +271,31 @@ fn typed_compiler_output_checks_individual_files_and_collection_storage() {
 
 #[test]
 fn self_test_canonical_and_report_match_python() {
-    let manifest: v2::JobManifest = fixture("judge-manifest.valid-self-test");
-    assert_eq!(
-        v2::manifest_bytes(&manifest).unwrap(),
-        fs::read(fixtures().join("canonical-manifest.self-test.txt")).unwrap()
-    );
-    let report: v2::JudgementReport = fixture("judge-result.valid-self-test");
-    report
-        .validate_for_manifest(&manifest, &report.manifest_digest)
-        .unwrap();
+    for kind in ["self-test", "interactive-self-test"] {
+        let manifest: v2::JobManifest = fixture(&format!("judge-manifest.valid-{kind}"));
+        assert_eq!(
+            v2::manifest_bytes(&manifest).unwrap(),
+            fs::read(fixtures().join(format!("canonical-manifest.{kind}.txt"))).unwrap()
+        );
+        let report: v2::JudgementReport = fixture(&format!("judge-result.valid-{kind}"));
+        report
+            .validate_for_manifest(&manifest, &report.manifest_digest)
+            .unwrap();
+        let mut output = report.self_test_output.unwrap();
+        assert!(!output.transcript_truncated);
+        if kind == "self-test" {
+            assert!(output.interaction_transcript.is_none());
+        } else {
+            use v1::{MAX_TRANSCRIPT_BYTES, MAX_TRANSCRIPT_TURNS};
+            let turns = output.interaction_transcript.as_mut().unwrap();
+            assert_eq!(turns[0].content, "10\n");
+            assert_eq!(turns[1].content, "! 7\n");
+            turns[0].content = "é".repeat(MAX_TRANSCRIPT_BYTES / 2);
+            assert!(output.validate().is_err());
+            let turns = output.interaction_transcript.as_mut().unwrap();
+            turns[0].content.clear();
+            turns.resize(MAX_TRANSCRIPT_TURNS + 1, turns[1].clone());
+            assert!(output.validate().is_err());
+        }
+    }
 }

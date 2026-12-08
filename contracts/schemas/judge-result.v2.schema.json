@@ -222,6 +222,36 @@
       "title": "FailureCode",
       "type": "string"
     },
+    "InteractionTurn": {
+      "additionalProperties": false,
+      "properties": {
+        "content": {
+          "maxLength": 16384,
+          "pattern": "^[^\\x00]*$",
+          "title": "Content",
+          "type": "string"
+        },
+        "direction": {
+          "enum": [
+            "interactor_to_user",
+            "user_to_interactor"
+          ],
+          "title": "Direction",
+          "type": "string"
+        },
+        "truncated": {
+          "title": "Truncated",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "direction",
+        "content",
+        "truncated"
+      ],
+      "title": "InteractionTurn",
+      "type": "object"
+    },
     "LeaseBinding": {
       "additionalProperties": false,
       "properties": {
@@ -335,6 +365,22 @@
     "SelfTestOutput": {
       "additionalProperties": false,
       "properties": {
+        "interaction_transcript": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/InteractionTurn"
+              },
+              "maxItems": 200,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Interaction Transcript"
+        },
         "stderr": {
           "maxLength": 65536,
           "title": "Stderr",
@@ -351,6 +397,11 @@
         },
         "stdout_truncated": {
           "title": "Stdout Truncated",
+          "type": "boolean"
+        },
+        "transcript_truncated": {
+          "default": false,
+          "title": "Transcript Truncated",
           "type": "boolean"
         }
       },
