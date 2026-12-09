@@ -196,6 +196,7 @@ onMounted(async () => {
     }
   }
 })
+const createDialogOpen = ref(false)
 onBeforeUnmount(() => {
   officialRequest.abort()
   clear()
@@ -210,6 +211,9 @@ onBeforeUnmount(() => {
     >
       <UiIcon name="assistant" /> {{ t('让助手建训练集') }}
     </RouterLink>
+    <el-button v-if="user" @click="createDialogOpen = true">
+      <UiIcon name="settings" /> {{ t('按条件创建') }}
+    </el-button>
     <RouterLink class="el-button" to="/trainings/assistant"
       ><UiIcon name="assistant" /> {{ t('学习助手') }}</RouterLink
     >
@@ -222,8 +226,9 @@ onBeforeUnmount(() => {
   >
     <header>
       <h2>{{ t('官方训练') }}</h2>
+      <span v-if="official" aria-live="polite">{{ t('{0} 个', official.items.length) }}</span>
     </header>
-    <p v-if="officialError" role="alert">{{ officialError }}</p>
+    <p v-if="officialError" class="catalog-empty" role="alert">{{ officialError }}</p>
     <div v-else-if="official?.items.length" class="training-table">
       <table>
         <thead>
@@ -250,43 +255,43 @@ onBeforeUnmount(() => {
         </tbody>
       </table>
     </div>
-    <p v-else class="muted">{{ t('暂无官方训练。') }}</p>
+    <p v-else class="muted catalog-empty">{{ t('暂无官方训练。') }}</p>
     <p v-if="official?.truncated" class="small muted catalog-limit" role="status">
       {{ t('显示最近 50 个官方训练。') }}
     </p>
   </section>
   <LoginPrompt v-if="!user">{{ t('登录后查看本人的学习记录与训练计划') }}</LoginPrompt>
   <div v-else v-loading="loading" class="stack">
-    <section class="panel training-filters" :aria-label="t('筛选我的训练集')">
-      <label class="filter-row">
-        <span><UiIcon name="search" /> {{ t('搜索') }}</span>
-        <el-input
-          v-model="search"
-          clearable
-          :aria-label="t('搜索训练集')"
-          :placeholder="t('按名称搜索')"
-        />
-      </label>
-      <div class="filter-row">
-        <span>{{ t('进度') }}</span>
-        <div class="filter-options">
-          <button
-            v-for="(label, key) in progressFilters"
-            :key="key"
-            type="button"
-            :aria-pressed="progressFilter === key"
-            @click="progressFilter = key"
-          >
-            {{ label }}
-          </button>
-        </div>
-      </div>
-    </section>
     <section class="panel training-catalog" :aria-label="t('我的训练集')">
       <header>
         <h2>{{ t('我的训练集') }}</h2>
         <span aria-live="polite">{{ t('{0} 个', visiblePlans.length) }}</span>
       </header>
+      <div class="training-filters" :aria-label="t('筛选我的训练集')">
+        <label class="filter-row">
+          <span><UiIcon name="search" /> {{ t('搜索') }}</span>
+          <el-input
+            v-model="search"
+            clearable
+            :aria-label="t('搜索训练集')"
+            :placeholder="t('按名称搜索')"
+          />
+        </label>
+        <div class="filter-row">
+          <span>{{ t('进度') }}</span>
+          <div class="filter-options">
+            <button
+              v-for="(label, key) in progressFilters"
+              :key="key"
+              type="button"
+              :aria-pressed="progressFilter === key"
+              @click="progressFilter = key"
+            >
+              {{ label }}
+            </button>
+          </div>
+        </div>
+      </div>
       <div v-if="visiblePlans.length" class="training-table">
         <table>
           <thead>
@@ -332,8 +337,12 @@ onBeforeUnmount(() => {
         {{ t('显示最近 {0} 个训练集。', page.limit) }}
       </p>
     </section>
-    <details class="training-extra">
-      <DisclosureHeading icon="settings" tone="accent">{{ t('按条件创建') }}</DisclosureHeading>
+    <el-dialog
+      v-model="createDialogOpen"
+      :title="t('按条件创建')"
+      width="min(680px, 92vw)"
+      destroy-on-close
+    >
       <PanelCard :title="t('按目标生成计划')" icon="trainings" :subtitle="t('规则推荐')">
         <el-form label-position="top" :disabled="busy">
           <el-form-item :label="t('计划名称')"
@@ -414,9 +423,10 @@ onBeforeUnmount(() => {
           >
         </template>
       </PanelCard>
-    </details>
-    <details class="training-extra">
-      <DisclosureHeading icon="rankings">{{ t('本人学习概况') }}</DisclosureHeading>
+    </el-dialog>
+    <section class="panel training-overview-card">
+      <details class="training-extra">
+        <DisclosureHeading icon="rankings">{{ t('本人学习概况') }}</DisclosureHeading>
       <PanelCard :title="t('本人学习概况')" icon="submissions">
         <template #actions
           ><el-button :disabled="loading || busy" @click="load">{{
@@ -484,7 +494,8 @@ onBeforeUnmount(() => {
           </template>
         </template>
       </PanelCard>
-    </details>
+      </details>
+    </section>
   </div>
 </template>
 
@@ -492,10 +503,20 @@ onBeforeUnmount(() => {
 .official-catalog {
   margin-block-end: 1.15rem;
 }
+.catalog-empty {
+  margin: 0;
+  padding: 0 1.25rem 1.15rem;
+}
+.training-overview-card {
+  padding: 0.85rem 1.25rem;
+}
 .training-filters {
-  display: grid;
-  gap: 0.75rem;
-  padding: 1rem 1.25rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1.5rem;
+  padding: 0.75rem 1.25rem 1rem;
+  border-bottom: 1px solid var(--line);
 }
 .filter-row {
   display: flex;
