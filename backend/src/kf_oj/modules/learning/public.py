@@ -10,6 +10,8 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from kf_oj.contracts.learning import PublicTrainingListing
+from kf_oj.contracts.profiles import ProfileNote
 from kf_oj.contracts.submission_evidence import SubmissionCodeEvidence
 from kf_oj.modules.identity.public import AcceptedSession, ActiveSessionPort, Principal
 from kf_oj.modules.learning.agent_store import LearningQueueBusy as LearningQueueBusy
@@ -104,3 +106,20 @@ def scoped_agent_tools(
     return _scoped_agent_tools(
         sessions, principal, identity, grants, limits or AgentToolLimits(), source_evidence, as_of
     )
+
+
+async def profile_notes(session, owner_id: UUID, *, is_owner: bool) -> tuple[ProfileNote, ...]:
+    from .notes import personal_notes
+
+    page = await personal_notes(
+        session, owner_id, search="", after=None, limit=10, public_only=not is_owner
+    )
+    return tuple(
+        ProfileNote(problem_title=item.problem_title, note=item.note) for item in page.items
+    )
+
+
+async def profile_trainings(session, owner_id: UUID) -> tuple[PublicTrainingListing, ...]:
+    from .community_trainings import public_trainings_by_owner
+
+    return await public_trainings_by_owner(session, owner_id)

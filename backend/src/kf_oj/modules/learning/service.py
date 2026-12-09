@@ -49,18 +49,25 @@ from kf_oj.contracts.learning import (
     TrainingResume,
     TrainingSummary,
     TrainingTiming,
+    TrainingVisibility,
     feedback_priority,
     focused_exercise_count,
     practice_priority,
     practice_reason,
 )
 from kf_oj.contracts.learning_model import LearningHintCeiling
-from kf_oj.modules.identity.public import ActiveSessionPort, AdministrationPort, Principal
+from kf_oj.modules.identity.public import (
+    ActiveSessionPort,
+    AdministrationPort,
+    Principal,
+    enabled_account_ids,
+)
 from kf_oj.modules.problems import public as problems
 from kf_oj.modules.submissions import public as records
 from kf_oj.modules.teams.public import require_team_role
 
 from .agent_models import AgentPlanLinkRow
+from .community_trainings import plan_versions, public_training_detail, public_training_page
 from .coverage import choose_for_coverage, goal_coverage, matches_goals
 from .feedback import matching_feedback, recent_feedback
 from .feedback import reason as feedback_reason
@@ -885,6 +892,7 @@ class LearningService:
             rule_version=plan.rule_version,
             item_count=len(items),
             completed_count=sum(i.progress == "completed" for i in items),
+            is_public=plan.is_public,
             parameters=parameters,
             items=items,
             goal_coverage=goal_coverage(parameters.tags, (item.tags for item in items))
@@ -919,6 +927,77 @@ class LearningService:
         async with self.sessions() as session:
             return await self._detail(session, principal, plan_id)
 
+    async def set_visibility(
+        self, principal: Principal, plan_id: UUID, body: TrainingVisibility
+    ) -> TrainingVisibility:
+        async with self.sessions.begin() as session:
+            plan = await session.scalar(
+                select(LearningPlan)
+                .where(LearningPlan.id == plan_id, LearningPlan.owner_id == principal.account_id)
+                .with_for_update()
+            )
+            if plan is None:
+                raise TrainingSourceUnavailable("training unavailable")
+            if body.is_public and not plan.is_public:
+                await self._publication_problems(session, await plan_versions(session, plan.id))
+            if plan.is_public != body.is_public:
+                plan.is_public = body.is_public
+                plan.updated_at = func.now()
+        return body
+
+    async def public_page(self, *, search: str, offset: int, limit: int):
+        async with self.sessions() as session:
+            return await public_training_page(session, search=search, offset=offset, limit=limit)
+
+    async def public_detail(self, plan_id: UUID):
+        async with self.sessions() as session:
+            return await public_training_detail(session, plan_id)
+
+    async def save_public(self, principal: Principal, plan_id: UUID) -> TrainingSummary:
+        async with self.sessions.begin() as session:
+            source = await session.scalar(
+                select(LearningPlan)
+                .where(
+                    LearningPlan.id == plan_id,
+                    LearningPlan.is_public,
+                    LearningPlan.owner_id.in_(enabled_account_ids()),
+                )
+                .with_for_update(read=True)
+            )
+            if source is None:
+                raise TrainingSourceUnavailable("public training unavailable")
+
+            request_id = uuid5(source.id, "community-training-save")
+            digest = hashlib.sha256(f"community-training-save:{source.id}".encode()).hexdigest()
+            await _lock_training_request(session, principal.account_id, request_id)
+            plan = await session.scalar(
+                select(LearningPlan).where(
+                    LearningPlan.owner_id == principal.account_id,
+                    LearningPlan.idempotency_key == request_id,
+                )
+            )
+            if plan is None:
+                versions = await plan_versions(session, source.id)
+                current = await self._publication_problems(session, versions)
+                plan = LearningPlan(
+                    id=uuid4(),
+                    owner_id=principal.account_id,
+                    idempotency_key=request_id,
+                    request_digest=digest,
+                    title=source.title,
+                    rule_version="community-training-v1",
+                    parameters=StoredTrainingParameters(count=len(versions)).model_dump(
+                        mode="json"
+                    ),
+                )
+                await self._persist_training(
+                    session, plan, self._public_snapshots(versions, current)
+                )
+            elif plan.request_digest != digest:
+                raise IdempotencyConflict("practice request conflicts")
+            detail = await self._detail(session, principal, plan.id)
+            return TrainingSummary(**detail.model_dump(include=set(TrainingSummary.model_fields)))
+
     async def publish_official(
         self, principal: Principal, plan_id: UUID, identity: AdministrationPort
     ) -> TrainingPublicationDetail:
@@ -949,13 +1028,7 @@ class LearningService:
             .with_for_update(read=True)
         )
         if publication is None:
-            versions = tuple(
-                await session.scalars(
-                    select(LearningPlanItem.version_id)
-                    .where(LearningPlanItem.plan_id == plan.id)
-                    .order_by(LearningPlanItem.position)
-                )
-            )
+            versions = await plan_versions(session, plan.id)
             await self._publication_problems(session, versions)
             published_at = datetime.now(UTC)
             publication = TrainingPublication(
@@ -1303,26 +1376,26 @@ class LearningService:
             max_hint_level=publication.max_hint_level,
             parameters=parameters.model_dump(mode="json"),
         )
-        await self._persist_training(
-            session,
-            plan,
-            tuple(
-                RecommendedProblem(
-                    problem_id=problem.problem_id,
-                    problem_version_id=problem.version_id,
-                    slug=problem.slug,
-                    title=problem.title,
-                    tags=problem.tags,
-                    difficulty=problem.difficulty,
-                    metadata_revision=problem.metadata_revision or None,
-                    previously_accepted=False,
-                    reasons=(),
-                    evidence=(),
-                )
-                for problem in (current[version] for version in versions)
-            ),
-        )
+        await self._persist_training(session, plan, self._public_snapshots(versions, current))
         return await self._detail(session, principal, plan.id)
+
+    @staticmethod
+    def _public_snapshots(versions, current) -> tuple[RecommendedProblem, ...]:
+        return tuple(
+            RecommendedProblem(
+                problem_id=problem.problem_id,
+                problem_version_id=problem.version_id,
+                slug=problem.slug,
+                title=problem.title,
+                tags=problem.tags,
+                difficulty=problem.difficulty,
+                metadata_revision=problem.metadata_revision or None,
+                previously_accepted=False,
+                reasons=(),
+                evidence=(),
+            )
+            for problem in (current[version] for version in versions)
+        )
 
     async def page(self, principal):
         async with self.sessions() as session:
@@ -1378,6 +1451,7 @@ class LearningService:
                         rule_version=plan.rule_version,
                         item_count=len(items),
                         completed_count=sum(activity.get(item.id, False) for item in items),
+                        is_public=plan.is_public,
                     )
                 )
                 if resume is None:

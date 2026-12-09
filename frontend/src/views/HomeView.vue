@@ -178,13 +178,17 @@ function focusNoticeControl(panel: Element) {
         <p v-else-if="!rankings.data.items.length" class="muted">{{ t('暂无排名') }}</p>
         <ol v-else class="practice-ranks">
           <li v-for="user in rankings.data.items" :key="user.username">
-            <RouterLink :to="'/users/' + user.username">
+            <RouterLink :to="'/users/' + encodeURIComponent(user.username)">
               <span class="number-medal" :class="'top-' + user.rank">{{ user.rank }}</span>
               <AccountAvatar
                 :username="user.username"
                 :nickname="user.nickname"
                 :avatar-id="user.avatar_id"
-              /><strong><AccountName :username="user.username" :nickname="user.nickname" /></strong
+              /><strong
+                ><AccountName
+                  disabled
+                  :username="user.username"
+                  :nickname="user.nickname" /></strong
               ><span class="rank-solved">{{ t('{0} 题', user.solved) }}</span>
             </RouterLink>
           </li>

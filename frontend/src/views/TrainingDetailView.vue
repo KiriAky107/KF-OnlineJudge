@@ -228,6 +228,34 @@ watch(
 )
 onBeforeUnmount(() => teamSearch.abort())
 
+async function toggleVisibility() {
+  if (!training.value || saving.value) return
+  const plan_id = training.value.id
+  const is_public = !training.value.is_public
+  mutation = new AbortController()
+  const { signal } = mutation
+  saving.value = 'visibility'
+  notice.value = ''
+  try {
+    const result = unwrap(
+      await api.PATCH('/api/v1/learning/plans/{plan_id}/visibility', {
+        params: { path: { plan_id } },
+        headers: csrfHeaders(),
+        body: { is_public },
+        signal,
+      }),
+    )
+    if (!signal.aborted && training.value?.id === plan_id) {
+      training.value.is_public = result.is_public
+      notice.value = () => (result.is_public ? t('训练集已公开。') : t('训练集已设为私有。'))
+    }
+  } catch (cause) {
+    if (!signal.aborted) showActionError(cause)
+  } finally {
+    if (!signal.aborted) saving.value = null
+  }
+}
+
 async function publishOfficial() {
   if (!training.value || !canPublishOfficial.value || saving.value) return
   const original = training.value.id
@@ -430,10 +458,24 @@ onBeforeUnmount(clear)
       <header class="panel training-hero">
         <div class="training-title">
           <div>
-            <span class="tag">{{ t('私有训练') }}</span>
+            <span class="tag">{{ training.is_public ? t('公开') : t('私有') }}</span>
             <h1>{{ training.title }}</h1>
           </div>
           <div class="training-hero-actions">
+            <el-button
+              :loading="saving === 'visibility'"
+              :disabled="loading || !!saving"
+              @click="toggleVisibility"
+            >
+              {{ training.is_public ? t('设为私有') : t('公开训练集') }}
+            </el-button>
+            <RouterLink
+              v-if="training.is_public"
+              class="el-button"
+              :to="{ name: 'public-training-detail', params: { id: training.id } }"
+            >
+              {{ t('查看公开训练集') }}
+            </RouterLink>
             <RouterLink
               v-if="training.official_publication_id"
               class="el-button"

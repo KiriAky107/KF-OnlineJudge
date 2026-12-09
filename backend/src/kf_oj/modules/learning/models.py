@@ -26,6 +26,12 @@ class LearningPlan(CreatedAt, Base):
     __tablename__ = "learning_plans"
     __table_args__ = (
         UniqueConstraint("owner_id", "idempotency_key"),
+        Index(
+            "ix_learning_plans_public_created",
+            text("created_at DESC"),
+            "id",
+            postgresql_where=text("is_public"),
+        ),
         CheckConstraint("max_hint_level IN ('L0','L1','L2','L3')", name="hint_ceiling"),
         Index(
             "ix_learning_plans_publication_owner",
@@ -38,6 +44,8 @@ class LearningPlan(CreatedAt, Base):
     owner_id: Mapped[UUID] = mapped_column(ForeignKey("accounts.id"), index=True)
     idempotency_key: Mapped[UUID]
     request_digest: Mapped[str] = mapped_column(String(64))
+    is_public: Mapped[bool] = mapped_column(server_default=text("false"))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     title: Mapped[str] = mapped_column(String(120))
     rule_version: Mapped[str] = mapped_column(String(32))
     parameters: Mapped[dict] = mapped_column(JSONB)

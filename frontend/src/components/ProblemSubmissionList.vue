@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AccountName from './AccountName.vue'
 import { useFeedback } from '../i18n/feedback'
 import { t } from '../i18n'
 import LoginPrompt from '../components/LoginPrompt.vue'
@@ -109,6 +110,10 @@ onBeforeUnmount(() => {
           ><time :datetime="item.created_at">{{ displayTime(item.created_at) }}</time
           ><span class="submission-row-action">{{ t('查看详情 →') }}</span>
         </button>
+        <AccountName
+          class="my-submission-author"
+          :username="item.submitter ?? session.user.value?.username"
+        />
       </li>
     </ol>
     <div class="submission-list-controls">
@@ -154,6 +159,14 @@ onBeforeUnmount(() => {
 .my-submission-list {
   padding: 0;
   list-style: none;
+}
+.my-submission-list li {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+.my-submission-author {
+  flex-shrink: 0;
 }
 .my-submission-row {
   display: flex;

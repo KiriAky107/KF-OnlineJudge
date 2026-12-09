@@ -114,6 +114,7 @@ onUnmounted(() => {
           <button v-if="session.user.value" class="admin-signout" @click="logout">
             {{ t('退出') }}
             <AccountName
+              disabled
               :username="session.user.value.username"
               :nickname="session.user.value.nickname"
             />

@@ -20,6 +20,7 @@ import UiIcon from '../components/UiIcon.vue'
 import PanelCard from '../components/PanelCard.vue'
 import TrainingFeedbackSource from '../components/TrainingFeedbackSource.vue'
 import TrainingGoalCoverage from '../components/TrainingGoalCoverage.vue'
+import TrainingNavigation from '../components/TrainingNavigation.vue'
 import TrainingPrerequisites from '../components/TrainingPrerequisites.vue'
 import TrainingTimingSource from '../components/TrainingTimingSource.vue'
 const { user, refresh } = useSession()
@@ -28,9 +29,13 @@ const router = useRouter()
 const overview = ref<components['schemas']['LearningOverview'] | null>(null)
 const page = ref<components['schemas']['TrainingPage'] | null>(null)
 const official = ref<components['schemas']['TrainingPublicationPage'] | null>(null)
-const officialError = ref('')
+const officialError = useFeedback()
 const officialRequest = new AbortController()
 const search = ref('')
+const sourceFilter = ref<'all' | 'official' | 'mine'>('all')
+const sourceFilters = computed(
+  () => ({ all: t('全部'), official: t('官方'), mine: t('私有/我的') }) as const,
+)
 const progressFilter = ref<'all' | 'active' | 'completed'>('all')
 const progressFilters = computed(
   () => ({ all: t('全部'), active: t('待完成'), completed: t('已完成') }) as const,
@@ -44,16 +49,27 @@ watch(
 )
 const visiblePlans = computed(() => {
   const name = search.value.trim().toLocaleLowerCase()
-  return (
-    page.value?.items.filter((plan) => {
-      const complete = plan.item_count > 0 && plan.completed_count === plan.item_count
-      return (
-        plan.title.toLocaleLowerCase().includes(name) &&
-        (progressFilter.value === 'all' ||
-          (progressFilter.value === 'completed' ? complete : !complete))
-      )
-    }) ?? []
-  )
+  const matches = (plan: { title: string }) => plan.title.toLocaleLowerCase().includes(name)
+  const officialRows =
+    sourceFilter.value === 'mine'
+      ? []
+      : (official.value?.items ?? [])
+          .filter(matches)
+          .map((plan) => ({ source: 'official' as const, plan }))
+  const personalRows =
+    sourceFilter.value === 'official'
+      ? []
+      : (page.value?.items ?? [])
+          .filter((plan) => {
+            const complete = plan.item_count > 0 && plan.completed_count === plan.item_count
+            return (
+              matches(plan) &&
+              (progressFilter.value === 'all' ||
+                (progressFilter.value === 'completed' ? complete : !complete))
+            )
+          })
+          .map((plan) => ({ source: 'mine' as const, plan }))
+  return [...officialRows, ...personalRows]
 })
 const recommendations = ref<components['schemas']['LearningRecommendations'] | null>(null)
 const title = ref(t('个人训练计划'))
@@ -172,8 +188,6 @@ watch(
     difficulty.value = ''
     rankingProfile.value = ''
     title.value = t('个人训练计划')
-    search.value = ''
-    progressFilter.value = route.query.progress === 'active' ? 'active' : 'all'
     void load()
   },
   { immediate: true },
@@ -186,7 +200,7 @@ onMounted(async () => {
       if (!officialRequest.signal.aborted) official.value = result
     })
     .catch((cause) => {
-      if (!officialRequest.signal.aborted) showActionError(cause)
+      if (!officialRequest.signal.aborted) officialError.value = () => errorText(cause)
     })
   if (!user.value) {
     try {
@@ -218,125 +232,129 @@ onBeforeUnmount(() => {
       ><UiIcon name="assistant" /> {{ t('学习助手') }}</RouterLink
     >
   </PageHeading>
-  <p v-if="error" role="alert">{{ error }}</p>
-  <section
-    v-if="official || officialError"
-    class="panel training-catalog official-catalog"
-    :aria-label="t('官方训练')"
-  >
+  <TrainingNavigation section="mine" />
+  <section v-loading="loading" class="panel training-catalog" :aria-label="t('训练集列表')">
     <header>
-      <h2>{{ t('官方训练') }}</h2>
-      <span v-if="official" aria-live="polite">{{ t('{0} 个', official.items.length) }}</span>
+      <h2>{{ t('训练集列表') }}</h2>
+      <span aria-live="polite">{{ t('{0} 个', visiblePlans.length) }}</span>
     </header>
-    <p v-if="officialError" class="catalog-empty" role="alert">{{ officialError }}</p>
-    <div v-else-if="official?.items.length" class="training-table">
+    <div class="training-filters">
+      <label class="filter-row">
+        <span><UiIcon name="search" /> {{ t('搜索') }}</span>
+        <el-input
+          v-model="search"
+          clearable
+          :aria-label="t('搜索训练集')"
+          :placeholder="t('按名称搜索')"
+        />
+      </label>
+      <div class="filter-row">
+        <span>{{ t('来源') }}</span>
+        <div class="filter-options" role="group" :aria-label="t('来源')">
+          <button
+            v-for="(label, key) in sourceFilters"
+            :key="key"
+            type="button"
+            :aria-pressed="sourceFilter === key"
+            @click="sourceFilter = key"
+          >
+            {{ label }}
+          </button>
+        </div>
+      </div>
+      <div class="filter-row">
+        <span>{{ t('进度') }}</span>
+        <div class="filter-options" role="group" :aria-label="t('进度')">
+          <button
+            v-for="(label, key) in progressFilters"
+            :key="key"
+            type="button"
+            :aria-pressed="progressFilter === key"
+            @click="progressFilter = key"
+          >
+            {{ label }}
+          </button>
+        </div>
+      </div>
+    </div>
+    <p v-if="officialError && sourceFilter !== 'mine'" class="catalog-empty" role="alert">
+      {{ officialError }}
+    </p>
+    <p v-if="error && sourceFilter !== 'official'" class="catalog-empty" role="alert">
+      {{ error }}
+    </p>
+    <div v-if="visiblePlans.length" class="training-table">
       <table>
         <thead>
           <tr>
             <th scope="col">{{ t('训练名称') }}</th>
+            <th scope="col">{{ t('权限') }}</th>
+            <th scope="col">{{ t('进度') }}</th>
             <th scope="col">{{ t('题数') }}</th>
-            <th scope="col">{{ t('发布时间') }}</th>
+            <th scope="col">{{ t('创建时间') }}</th>
           </tr>
         </thead>
         <tbody>
-          <tr v-for="plan in official.items" :key="plan.id">
+          <tr v-for="{ source, plan } in visiblePlans" :key="source + plan.id">
             <th scope="row">
-              <RouterLink :to="{ name: 'official-training-detail', params: { id: plan.id } }">
-                {{ plan.title }}
-              </RouterLink>
+              <RouterLink
+                :to="{
+                  name: source === 'official' ? 'official-training-detail' : 'training-detail',
+                  params: { id: plan.id },
+                }"
+                >{{ plan.title }}</RouterLink
+              >
             </th>
+            <td>
+              <span v-if="source === 'official'" class="tag">{{ t('官方') }}</span>
+              <span v-else class="tag">{{ plan.is_public ? t('公开') : t('私有') }}</span>
+            </td>
+            <td>
+              <div v-if="source === 'mine'" class="training-list-progress">
+                <progress
+                  :value="plan.completed_count"
+                  :max="plan.item_count || 1"
+                  :aria-label="t('完成进度')"
+                />
+                <span>{{ plan.completed_count }} / {{ plan.item_count }}</span>
+              </div>
+              <span v-else class="muted">—</span>
+            </td>
             <td>{{ plan.item_count }}</td>
             <td>
-              <time :datetime="plan.published_at ?? plan.created_at">
-                {{ displayTime(plan.published_at ?? plan.created_at) }}
-              </time>
+              <time :datetime="plan.created_at">{{ displayTime(plan.created_at) }}</time>
             </td>
           </tr>
         </tbody>
       </table>
     </div>
-    <p v-else class="muted catalog-empty">{{ t('暂无官方训练。') }}</p>
-    <p v-if="official?.truncated" class="small muted catalog-limit" role="status">
+    <p
+      v-else-if="!official && !officialError && sourceFilter !== 'mine'"
+      class="catalog-empty"
+      role="status"
+    >
+      {{ t('正在加载训练集…') }}
+    </p>
+    <el-empty v-else-if="!loading" :description="t('没有匹配的训练集')" />
+    <p
+      v-if="official?.truncated && sourceFilter !== 'mine'"
+      class="small muted catalog-limit"
+      role="status"
+    >
       {{ t('显示最近 50 个官方训练。') }}
     </p>
+    <p
+      v-if="page?.truncated && sourceFilter !== 'official'"
+      class="small muted catalog-limit"
+      role="status"
+    >
+      {{ t('显示最近 {0} 个训练集。', page.limit) }}
+    </p>
   </section>
-  <LoginPrompt v-if="!user">{{ t('登录后查看本人的学习记录与训练计划') }}</LoginPrompt>
-  <div v-else v-loading="loading" class="stack">
-    <section class="panel training-catalog" :aria-label="t('我的训练集')">
-      <header>
-        <h2>{{ t('我的训练集') }}</h2>
-        <span aria-live="polite">{{ t('{0} 个', visiblePlans.length) }}</span>
-      </header>
-      <div class="training-filters" :aria-label="t('筛选我的训练集')">
-        <label class="filter-row">
-          <span><UiIcon name="search" /> {{ t('搜索') }}</span>
-          <el-input
-            v-model="search"
-            clearable
-            :aria-label="t('搜索训练集')"
-            :placeholder="t('按名称搜索')"
-          />
-        </label>
-        <div class="filter-row">
-          <span>{{ t('进度') }}</span>
-          <div class="filter-options">
-            <button
-              v-for="(label, key) in progressFilters"
-              :key="key"
-              type="button"
-              :aria-pressed="progressFilter === key"
-              @click="progressFilter = key"
-            >
-              {{ label }}
-            </button>
-          </div>
-        </div>
-      </div>
-      <div v-if="visiblePlans.length" class="training-table">
-        <table>
-          <thead>
-            <tr>
-              <th scope="col">{{ t('训练名称') }}</th>
-              <th scope="col">{{ t('权限') }}</th>
-              <th scope="col">{{ t('进度') }}</th>
-              <th scope="col">{{ t('题数') }}</th>
-              <th scope="col">{{ t('创建时间') }}</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="plan in visiblePlans" :key="plan.id">
-              <th scope="row">
-                <RouterLink :to="'/trainings/' + plan.id">{{ plan.title }}</RouterLink>
-              </th>
-              <td>
-                <span class="tag">{{ t('私有') }}</span>
-              </td>
-              <td>
-                <div class="training-list-progress">
-                  <progress
-                    :value="plan.completed_count"
-                    :max="plan.item_count || 1"
-                    :aria-label="t('完成进度')"
-                  />
-                  <span>{{ plan.completed_count }} / {{ plan.item_count }}</span>
-                </div>
-              </td>
-              <td>{{ plan.item_count }}</td>
-              <td>
-                <time :datetime="plan.created_at">{{ displayTime(plan.created_at) }}</time>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      <el-empty
-        v-else-if="page"
-        :description="page.items.length ? t('没有匹配的训练集') : t('还没有训练集')"
-      />
-      <p v-if="page?.truncated" class="small muted catalog-limit" role="status">
-        {{ t('显示最近 {0} 个训练集。', page.limit) }}
-      </p>
-    </section>
+  <LoginPrompt v-if="!user && sourceFilter !== 'official'">
+    {{ t('登录后查看本人的学习记录与训练计划') }}
+  </LoginPrompt>
+  <div v-if="user" class="stack">
     <el-dialog
       v-model="createDialogOpen"
       :title="t('按条件创建')"
@@ -427,82 +445,83 @@ onBeforeUnmount(() => {
     <section class="panel training-overview-card">
       <details class="training-extra">
         <DisclosureHeading icon="rankings">{{ t('本人学习概况') }}</DisclosureHeading>
-      <PanelCard :title="t('本人学习概况')" icon="submissions">
-        <template #actions
-          ><el-button :disabled="loading || busy" @click="load">{{
-            t('刷新')
-          }}</el-button></template
-        >
-        <template v-if="overview">
-          <p class="small muted">
-            {{ t('统计范围：') }} {{ displayTime(overview.since) }} {{ t('至') }}
-            {{ displayTime(overview.generated_at) }} {{ t('，最多') }} {{ overview.limit }}
-            {{ t('次提交。') }} {{ overview.truncated ? t('已截断，仅展示该范围最近记录。') : '' }}
-          </p>
-          <p v-if="overview.earliest_record_at" class="small muted">
-            {{ t('本次样本最早记录：{0}', displayTime(overview.earliest_record_at)) }}
-          </p>
-          <p v-if="!overview.submission_count">{{ t('此范围内暂无学习记录。') }}</p>
-          <template v-else>
-            <div class="tag-list">
-              <span class="tag">{{ t('{0} 次提交', overview.submission_count) }}</span
-              ><span class="tag">{{ t('{0} 次普通判定', overview.ordinary_sample_count) }}</span
-              ><span class="tag">{{ t('{0} 道独立题目', overview.distinct_problem_count) }}</span
-              ><span class="tag">{{
-                t('{0} 道题至少一个版本 AC', overview.accepted_problem_count)
-              }}</span>
-            </div>
-            <p class="small muted">{{ t('AC 仅对应通过的版本。知识点统计仅记录评测表现。') }}</p>
-            <div class="tag-list">
-              <span v-for="(value, verdict) in overview.verdict_counts" :key="verdict" class="tag"
-                >{{ judgementLabel('finished', verdict) }} {{ value }}</span
-              >
-            </div>
-            <p v-for="tag in overview.tags" :key="tag.tag">
-              {{
-                t(
-                  '{0}：{1} 个有效样本，AC {2} 次，普通非 AC {3} 次',
-                  tag.tag,
-                  tag.sample_count,
-                  tag.accepted_count,
-                  tag.non_accepted_count,
-                )
-              }}
+        <PanelCard :title="t('本人学习概况')" icon="submissions">
+          <template #actions
+            ><el-button :disabled="loading || busy" @click="load">{{
+              t('刷新')
+            }}</el-button></template
+          >
+          <template v-if="overview">
+            <p class="small muted">
+              {{ t('统计范围：') }} {{ displayTime(overview.since) }} {{ t('至') }}
+              {{ displayTime(overview.generated_at) }} {{ t('，最多') }} {{ overview.limit }}
+              {{ t('次提交。') }}
+              {{ overview.truncated ? t('已截断，仅展示该范围最近记录。') : '' }}
             </p>
-            <p v-if="overview.missing_metadata_count" class="small muted">
-              {{
-                t('{0} 条记录缺少学习元数据，未推测知识点或难度。', overview.missing_metadata_count)
-              }}
+            <p v-if="overview.earliest_record_at" class="small muted">
+              {{ t('本次样本最早记录：{0}', displayTime(overview.earliest_record_at)) }}
             </p>
-            <details>
-              <DisclosureHeading icon="submissions" tone="muted">{{
-                t('最近提交与证据')
-              }}</DisclosureHeading>
-              <ul>
-                <li v-for="record in overview.recent" :key="record.submission_id">
-                  <RouterLink :to="'/submissions/' + record.submission_id"
-                    >{{ displayTime(record.submitted_at) }} ·
-                    {{ judgementLabel(record.state, record.verdict) }}</RouterLink
-                  >
-                  ·
-                  <RouterLink :to="'/problems/' + record.problem_version_id">{{
-                    t('题目版本')
-                  }}</RouterLink>
-                </li>
-              </ul>
-            </details>
+            <p v-if="!overview.submission_count">{{ t('此范围内暂无学习记录。') }}</p>
+            <template v-else>
+              <div class="tag-list">
+                <span class="tag">{{ t('{0} 次提交', overview.submission_count) }}</span
+                ><span class="tag">{{ t('{0} 次普通判定', overview.ordinary_sample_count) }}</span
+                ><span class="tag">{{ t('{0} 道独立题目', overview.distinct_problem_count) }}</span
+                ><span class="tag">{{
+                  t('{0} 道题至少一个版本 AC', overview.accepted_problem_count)
+                }}</span>
+              </div>
+              <p class="small muted">{{ t('AC 仅对应通过的版本。知识点统计仅记录评测表现。') }}</p>
+              <div class="tag-list">
+                <span v-for="(value, verdict) in overview.verdict_counts" :key="verdict" class="tag"
+                  >{{ judgementLabel('finished', verdict) }} {{ value }}</span
+                >
+              </div>
+              <p v-for="tag in overview.tags" :key="tag.tag">
+                {{
+                  t(
+                    '{0}：{1} 个有效样本，AC {2} 次，普通非 AC {3} 次',
+                    tag.tag,
+                    tag.sample_count,
+                    tag.accepted_count,
+                    tag.non_accepted_count,
+                  )
+                }}
+              </p>
+              <p v-if="overview.missing_metadata_count" class="small muted">
+                {{
+                  t(
+                    '{0} 条记录缺少学习元数据，未推测知识点或难度。',
+                    overview.missing_metadata_count,
+                  )
+                }}
+              </p>
+              <details>
+                <DisclosureHeading icon="submissions" tone="muted">{{
+                  t('最近提交与证据')
+                }}</DisclosureHeading>
+                <ul>
+                  <li v-for="record in overview.recent" :key="record.submission_id">
+                    <RouterLink :to="'/submissions/' + record.submission_id"
+                      >{{ displayTime(record.submitted_at) }} ·
+                      {{ judgementLabel(record.state, record.verdict) }}</RouterLink
+                    >
+                    ·
+                    <RouterLink :to="'/problems/' + record.problem_version_id">{{
+                      t('题目版本')
+                    }}</RouterLink>
+                  </li>
+                </ul>
+              </details>
+            </template>
           </template>
-        </template>
-      </PanelCard>
+        </PanelCard>
       </details>
     </section>
   </div>
 </template>
 
 <style scoped>
-.official-catalog {
-  margin-block-end: 1.15rem;
-}
 .catalog-empty {
   margin: 0;
   padding: 0 1.25rem 1.15rem;

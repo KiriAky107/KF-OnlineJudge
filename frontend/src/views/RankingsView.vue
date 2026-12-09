@@ -187,13 +187,16 @@ watch(
           <template #default="{ row }">
             <ul class="ranked-team-members" :aria-label="t('团队成员')">
               <li v-for="member in row.members" :key="member.username">
-                <RouterLink :to="'/users/' + member.username" class="user-inline table-link">
+                <RouterLink
+                  :to="'/users/' + encodeURIComponent(member.username)"
+                  class="user-inline table-link"
+                >
                   <AccountAvatar
                     :username="member.username"
                     :nickname="member.nickname"
                     :avatar-id="member.avatar_id"
                   />
-                  <AccountName :username="member.username" :nickname="member.nickname" />
+                  <AccountName disabled :username="member.username" :nickname="member.nickname" />
                 </RouterLink>
                 <strong :class="ratingClass(member.cf_rating)">
                   {{ member.cf_rating ?? t('未定级') }}
@@ -228,13 +231,16 @@ watch(
         </el-table-column>
         <el-table-column :label="t('用户')" min-width="150">
           <template #default="{ row }">
-            <RouterLink :to="'/users/' + row.username" class="user-inline table-link">
+            <RouterLink
+              :to="'/users/' + encodeURIComponent(row.username)"
+              class="user-inline table-link"
+            >
               <AccountAvatar
                 :username="row.username"
                 :nickname="row.nickname"
                 :avatar-id="row.avatar_id"
               />
-              <AccountName :username="row.username" :nickname="row.nickname" />
+              <AccountName disabled :username="row.username" :nickname="row.nickname" />
             </RouterLink>
           </template>
         </el-table-column>

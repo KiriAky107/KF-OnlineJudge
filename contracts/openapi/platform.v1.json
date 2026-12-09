@@ -4865,6 +4865,21 @@
             "title": "Profile Private",
             "type": "boolean"
           },
+          "public_achievements": {
+            "default": true,
+            "title": "Public Achievements",
+            "type": "boolean"
+          },
+          "public_notes": {
+            "default": true,
+            "title": "Public Notes",
+            "type": "boolean"
+          },
+          "public_submissions": {
+            "default": true,
+            "title": "Public Submissions",
+            "type": "boolean"
+          },
           "role": {
             "default": "user",
             "enum": [
@@ -11614,6 +11629,141 @@
         "title": "ProblemSubmissionStatus",
         "type": "object"
       },
+      "ProfileAchievement": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "first_acceptance",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "ProfileAchievement",
+        "type": "object"
+      },
+      "ProfileDetails": {
+        "additionalProperties": false,
+        "properties": {
+          "achievements": {
+            "items": {
+              "$ref": "#/components/schemas/ProfileAchievement"
+            },
+            "title": "Achievements",
+            "type": "array"
+          },
+          "avatar_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avatar Id"
+          },
+          "is_owner": {
+            "title": "Is Owner",
+            "type": "boolean"
+          },
+          "nickname": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nickname"
+          },
+          "notes": {
+            "items": {
+              "$ref": "#/components/schemas/ProfileNote"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "public_achievements": {
+            "default": true,
+            "title": "Public Achievements",
+            "type": "boolean"
+          },
+          "public_notes": {
+            "default": true,
+            "title": "Public Notes",
+            "type": "boolean"
+          },
+          "public_submissions": {
+            "default": true,
+            "title": "Public Submissions",
+            "type": "boolean"
+          },
+          "public_trainings": {
+            "items": {
+              "$ref": "#/components/schemas/PublicTrainingListing"
+            },
+            "title": "Public Trainings",
+            "type": "array"
+          },
+          "recent_submissions": {
+            "items": {
+              "$ref": "#/components/schemas/ProfileSubmission"
+            },
+            "title": "Recent Submissions",
+            "type": "array"
+          },
+          "signature": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signature"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "username",
+          "nickname",
+          "is_owner",
+          "notes",
+          "recent_submissions",
+          "achievements",
+          "public_trainings"
+        ],
+        "title": "ProfileDetails",
+        "type": "object"
+      },
+      "ProfileNote": {
+        "additionalProperties": false,
+        "properties": {
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "problem_title": {
+            "title": "Problem Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "problem_title",
+          "note"
+        ],
+        "title": "ProfileNote",
+        "type": "object"
+      },
       "ProfilePrivacy": {
         "additionalProperties": false,
         "properties": {
@@ -11626,6 +11776,68 @@
           "profile_private"
         ],
         "title": "ProfilePrivacy",
+        "type": "object"
+      },
+      "ProfileSubmission": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "problem_slug": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem Slug"
+          },
+          "problem_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem Title"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "verdict": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verdict"
+          }
+        },
+        "required": [
+          "id",
+          "problem_slug",
+          "problem_title",
+          "state",
+          "verdict",
+          "created_at"
+        ],
+        "title": "ProfileSubmission",
         "type": "object"
       },
       "ProposedExercise": {
@@ -12129,6 +12341,254 @@
           "output"
         ],
         "title": "PublicSample",
+        "type": "object"
+      },
+      "PublicTrainingDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "author_nickname": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author Nickname"
+          },
+          "author_username": {
+            "title": "Author Username",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "item_count": {
+            "title": "Item Count",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PublicTrainingProblem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "item_count",
+          "created_at",
+          "author_username",
+          "author_nickname",
+          "updated_at",
+          "items"
+        ],
+        "title": "PublicTrainingDetail",
+        "type": "object"
+      },
+      "PublicTrainingListing": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "item_count": {
+            "title": "Item Count",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "item_count",
+          "created_at"
+        ],
+        "title": "PublicTrainingListing",
+        "type": "object"
+      },
+      "PublicTrainingPage": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PublicTrainingSummary"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_offset": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Offset"
+          }
+        },
+        "required": [
+          "items",
+          "next_offset"
+        ],
+        "title": "PublicTrainingPage",
+        "type": "object"
+      },
+      "PublicTrainingProblem": {
+        "additionalProperties": false,
+        "properties": {
+          "difficulty": {
+            "anyOf": [
+              {
+                "enum": [
+                  "easy",
+                  "medium",
+                  "hard"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Difficulty"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "slug": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Slug"
+          },
+          "tags": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "version_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version Id"
+          }
+        },
+        "required": [
+          "position"
+        ],
+        "title": "PublicTrainingProblem",
+        "type": "object"
+      },
+      "PublicTrainingSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "author_nickname": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author Nickname"
+          },
+          "author_username": {
+            "title": "Author Username",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "item_count": {
+            "title": "Item Count",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "item_count",
+          "created_at",
+          "author_username",
+          "author_nickname",
+          "updated_at"
+        ],
+        "title": "PublicTrainingSummary",
         "type": "object"
       },
       "PublishCandidate": {
@@ -17591,6 +18051,11 @@
             "title": "Id",
             "type": "string"
           },
+          "is_public": {
+            "default": false,
+            "title": "Is Public",
+            "type": "boolean"
+          },
           "item_count": {
             "title": "Item Count",
             "type": "integer"
@@ -18564,6 +19029,11 @@
             "title": "Id",
             "type": "string"
           },
+          "is_public": {
+            "default": false,
+            "title": "Is Public",
+            "type": "boolean"
+          },
           "item_count": {
             "title": "Item Count",
             "type": "integer"
@@ -18670,6 +19140,20 @@
           "status"
         ],
         "title": "TrainingTiming",
+        "type": "object"
+      },
+      "TrainingVisibility": {
+        "additionalProperties": false,
+        "properties": {
+          "is_public": {
+            "title": "Is Public",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "is_public"
+        ],
+        "title": "TrainingVisibility",
         "type": "object"
       },
       "UbsanFinding": {
@@ -18902,6 +19386,25 @@
           "note"
         ],
         "title": "UpdatePersonalMistake",
+        "type": "object"
+      },
+      "UpdateProfileSectionVisibility": {
+        "additionalProperties": false,
+        "properties": {
+          "public_achievements": {
+            "title": "Public Achievements",
+            "type": "boolean"
+          },
+          "public_notes": {
+            "title": "Public Notes",
+            "type": "boolean"
+          },
+          "public_submissions": {
+            "title": "Public Submissions",
+            "type": "boolean"
+          }
+        },
+        "title": "UpdateProfileSectionVisibility",
         "type": "object"
       },
       "UpdateRunFeedback": {
@@ -23908,6 +24411,45 @@
       }
     },
     "/api/v1/auth/me/privacy": {
+      "patch": {
+        "operationId": "set_section_visibility_api_v1_auth_me_privacy_patch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateProfileSectionVisibility"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CurrentUser"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Section Visibility",
+        "tags": [
+          "identity"
+        ]
+      },
       "put": {
         "operationId": "set_privacy_api_v1_auth_me_privacy_put",
         "requestBody": {
@@ -24149,7 +24691,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PublicProfile"
+                  "$ref": "#/components/schemas/ProfileDetails"
                 }
               }
             },
@@ -28418,6 +28960,59 @@
         ]
       }
     },
+    "/api/v1/learning/plans/{plan_id}/visibility": {
+      "patch": {
+        "operationId": "set_training_visibility_api_v1_learning_plans__plan_id__visibility_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "plan_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Plan Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrainingVisibility"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrainingVisibility"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Training Visibility",
+        "tags": [
+          "learning"
+        ]
+      }
+    },
     "/api/v1/learning/problem-notes/{problem_version_id}": {
       "get": {
         "operationId": "problem_note_api_v1_learning_problem_notes__problem_version_id__get",
@@ -28507,6 +29102,161 @@
           }
         },
         "summary": "Save Problem Note",
+        "tags": [
+          "learning"
+        ]
+      }
+    },
+    "/api/v1/learning/public-plans": {
+      "get": {
+        "operationId": "public_trainings_api_v1_learning_public_plans_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 120,
+              "pattern": "^[^\\x00]*$",
+              "title": "Search",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 10000,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicTrainingPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Public Trainings",
+        "tags": [
+          "learning"
+        ]
+      }
+    },
+    "/api/v1/learning/public-plans/{plan_id}": {
+      "get": {
+        "operationId": "public_training_api_v1_learning_public_plans__plan_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "plan_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Plan Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicTrainingDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Public Training",
+        "tags": [
+          "learning"
+        ]
+      }
+    },
+    "/api/v1/learning/public-plans/{plan_id}/save": {
+      "post": {
+        "operationId": "save_public_training_api_v1_learning_public_plans__plan_id__save_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "plan_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Plan Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrainingSummary"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Public Training",
         "tags": [
           "learning"
         ]

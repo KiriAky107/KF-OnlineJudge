@@ -213,7 +213,7 @@ watch(
       {{ t('加载更多') }}
     </el-button>
   </template>
-  <EmptyState v-else :title="t('笔记仅本人可见')">
+  <EmptyState v-else :title="t('只能编辑自己的笔记')">
     <RouterLink v-if="user" :to="profile" class="el-button">{{ t('返回我的主页') }}</RouterLink>
   </EmptyState>
 </template>

@@ -16,16 +16,21 @@ from kf_oj.contracts.learning import (
     LearningRecommendations,
     PersonalNotePage,
     ProblemNoteView,
+    PublicTrainingDetail,
+    PublicTrainingPage,
     TeamTrainingReview,
     TrainingDetail,
     TrainingPage,
     TrainingPublicationDetail,
     TrainingPublicationPage,
+    TrainingSummary,
+    TrainingVisibility,
     UpdateTrainingFeedback,
     UpdateTrainingNote,
 )
 from kf_oj.contracts.learning_model import LearningHintCeiling
 from kf_oj.modules.identity.public import AdministrationDenied, AuthenticationFailed, Principal
+from kf_oj.modules.learning.community_trainings import MAX_PUBLIC_TRAINING_OFFSET
 from kf_oj.modules.learning.public import (
     IdempotencyConflict,
     LearningUnavailable,
@@ -128,6 +133,57 @@ async def training_detail(
         return await service(request).detail(principal, training_id)
     except LearningUnavailable:
         raise HTTPException(404, "training unavailable") from None
+
+
+@router.patch("/learning/plans/{plan_id}/visibility", response_model=TrainingVisibility)
+async def set_training_visibility(
+    plan_id: UUID,
+    body: TrainingVisibility,
+    request: Request,
+    principal: Annotated[Principal, Depends(unsafe_principal)],
+):
+    try:
+        return await service(request).set_visibility(principal, plan_id, body)
+    except TrainingSourceUnavailable:
+        raise HTTPException(404, "training unavailable") from None
+    except LearningUnavailable:
+        raise HTTPException(409, "training includes unavailable problems") from None
+
+
+@router.get("/learning/public-plans", response_model=PublicTrainingPage)
+async def public_trainings(
+    request: Request,
+    search: Annotated[str, Query(max_length=120, pattern=r"^[^\x00]*$")] = "",
+    offset: Annotated[int, Query(ge=0, le=MAX_PUBLIC_TRAINING_OFFSET)] = 0,
+    limit: Annotated[int, Query(ge=1, le=50)] = 20,
+):
+    return await service(request).public_page(search=search.strip(), offset=offset, limit=limit)
+
+
+@router.get("/learning/public-plans/{plan_id}", response_model=PublicTrainingDetail)
+async def public_training(plan_id: UUID, request: Request):
+    try:
+        return await service(request).public_detail(plan_id)
+    except TrainingSourceUnavailable:
+        raise HTTPException(404, "public training unavailable") from None
+
+
+@router.post(
+    "/learning/public-plans/{plan_id}/save", response_model=TrainingSummary, status_code=201
+)
+async def save_public_training(
+    plan_id: UUID,
+    request: Request,
+    principal: Annotated[Principal, Depends(unsafe_principal)],
+):
+    try:
+        return await service(request).save_public(principal, plan_id)
+    except TrainingSourceUnavailable:
+        raise HTTPException(404, "public training unavailable") from None
+    except LearningUnavailable:
+        raise HTTPException(409, "training includes unavailable problems") from None
+    except IdempotencyConflict:
+        raise HTTPException(409, "idempotency request conflict") from None
 
 
 @router.post(

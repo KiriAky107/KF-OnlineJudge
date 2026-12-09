@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import {
   ElMessage,
   ElUpload,
@@ -22,6 +22,11 @@ import PanelCard from '../components/PanelCard.vue'
 
 const { user, refresh } = useSession()
 const busy = ref(false)
+const sectionSettings = computed(() => ({
+  public_notes: t('公开我的笔记'),
+  public_submissions: t('公开最近评测'),
+  public_achievements: t('公开我的成就'),
+}))
 const avatarUpload = ref<UploadInstance>()
 const avatarTypes = ['image/png', 'image/jpeg', 'image/webp']
 const signature = ref('')
@@ -71,6 +76,17 @@ function privacy(profile_private: boolean) {
       await api.PUT('/api/v1/auth/me/privacy', {
         headers: csrfHeaders(),
         body: { profile_private },
+      }),
+    )
+  }, t('主页可见性已更新'))
+}
+
+function sectionVisibility(section: keyof typeof sectionSettings.value, value: boolean) {
+  return save(async () => {
+    unwrap(
+      await api.PATCH('/api/v1/auth/me/privacy', {
+        headers: csrfHeaders(),
+        body: { [section]: value },
       }),
     )
   }, t('主页可见性已更新'))
@@ -163,6 +179,15 @@ function saveSignature() {
         <p class="privacy-help muted">
           {{ t('开启私密主页后，仅你和站点管理员可以查看个人资料。') }}
         </p>
+        <div v-for="(label, section) in sectionSettings" :key="section" class="privacy-row">
+          <span>{{ label }}</span>
+          <el-switch
+            :model-value="user[section]"
+            :disabled="busy"
+            :aria-label="label"
+            @change="sectionVisibility(section, $event === true)"
+          />
+        </div>
         <AccountEmailSecurity :key="user.id" :email="user.email" />
       </PanelCard>
     </div>

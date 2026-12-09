@@ -253,6 +253,41 @@ class CreateTrainingFollowUp(WireModel):
     )
 
 
+class TrainingVisibility(WireModel):
+    is_public: StrictBool
+
+
+class PublicTrainingListing(WireModel):
+    id: UUID
+    title: str
+    item_count: int
+    created_at: AwareDatetime
+
+
+class PublicTrainingSummary(PublicTrainingListing):
+    author_username: str
+    author_nickname: str | None
+    updated_at: AwareDatetime
+
+
+class PublicTrainingPage(WireModel):
+    items: tuple[PublicTrainingSummary, ...]
+    next_offset: int | None
+
+
+class PublicTrainingProblem(WireModel):
+    position: int
+    version_id: UUID | None = None
+    slug: str | None = None
+    title: str | None = None
+    difficulty: Difficulty | None = None
+    tags: tuple[str, ...] = ()
+
+
+class PublicTrainingDetail(PublicTrainingSummary):
+    items: tuple[PublicTrainingProblem, ...]
+
+
 class TrainingSummary(WireModel):
     id: UUID
     title: str
@@ -260,6 +295,7 @@ class TrainingSummary(WireModel):
     rule_version: str
     item_count: int
     completed_count: int
+    is_public: bool = False
 
 
 class TrainingItem(RecommendedProblem):

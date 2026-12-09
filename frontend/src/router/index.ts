@@ -51,6 +51,17 @@ export const router = createRouter({
       component: () => import('../views/TrainingsView.vue'),
     },
     {
+      path: '/trainings/public',
+      meta: { title: '公开训练集' },
+      component: () => import('../views/PublicTrainingsView.vue'),
+    },
+    {
+      path: '/trainings/public/:id',
+      name: 'public-training-detail',
+      meta: { title: '公开训练集' },
+      component: () => import('../views/PublicTrainingDetailView.vue'),
+    },
+    {
       path: '/trainings/assistant',
       alias: '/agent',
       name: assistantRouteName,

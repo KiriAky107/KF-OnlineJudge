@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from kf_oj.contracts.judging import MAX_SOURCE_BYTES, ArtifactReference, Verdict
 from kf_oj.contracts.judging_versions import decode_report
 from kf_oj.contracts.learning_model import ChatSubmissionSummary
+from kf_oj.contracts.profiles import ProfileAchievement, ProfileSubmission
 from kf_oj.contracts.submission_evidence import (
     CodeSubmissionRef,
     SubmissionCodeEvidence,
@@ -240,6 +241,50 @@ def summary(
         verdict=evaluation.verdict if terminal and not hidden else None,
         failure_code=None if hidden else evaluation.failure_code,
     )
+
+
+async def profile_submissions(session, owner_id: UUID, *, is_owner: bool):
+    labels = submission_version_labels(include_nonpublic=False)
+    rows = await session.execute(
+        select(
+            Submission.id,
+            labels.c.slug.label("problem_slug"),
+            labels.c.title.label("problem_title"),
+            Evaluation.state,
+            Evaluation.verdict,
+            Submission.created_at,
+        )
+        .select_from(Submission)
+        .join(Evaluation, Evaluation.submission_id == Submission.id)
+        .join(labels, labels.c.id == Submission.problem_version_id, isouter=is_owner)
+        .where(
+            Submission.account_id == owner_id,
+            Evaluation.is_current,
+            ~hidden_result_at(datetime.now(UTC)),
+        )
+        .order_by(Submission.created_at.desc(), Submission.id.desc())
+        .limit(10)
+    )
+    return tuple(ProfileSubmission.model_validate(row) for row in rows.mappings())
+
+
+async def profile_achievements(session, owner_id: UUID, *, is_owner: bool):
+    labels = submission_version_labels(include_nonpublic=False)
+    acceptance = (
+        select(Submission.id)
+        .join(Evaluation, Evaluation.submission_id == Submission.id)
+        .where(
+            Submission.account_id == owner_id,
+            Evaluation.is_current,
+            VERIFIED_ACCEPTANCE,
+            ~hidden_result_at(datetime.now(UTC)),
+        )
+    )
+    if not is_owner:
+        acceptance = acceptance.join(labels, labels.c.id == Submission.problem_version_id)
+    if await session.scalar(select(acceptance.exists())):
+        return (ProfileAchievement(kind="first_acceptance"),)
+    return ()
 
 
 class SubmissionQueries:

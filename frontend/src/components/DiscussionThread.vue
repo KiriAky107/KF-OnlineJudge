@@ -271,12 +271,12 @@ async function hide() {
           >
         </template>
         <div class="detail-meta">
-          <RouterLink :to="'/users/' + post.author_name"
+          <RouterLink :to="'/users/' + encodeURIComponent(post.author_name)"
             ><AccountAvatar
               :username="post.author_name"
               :nickname="post.author_nickname"
               :avatar-id="post.avatar_id" />
-            <AccountName :username="post.author_name" :nickname="post.author_nickname"
+            <AccountName disabled :username="post.author_name" :nickname="post.author_nickname"
           /></RouterLink>
           <time :datetime="post.created_at">{{ displayTime(post.created_at) }}</time>
           <span v-if="post.revision > 1">{{ t('编辑于 {0}', displayTime(post.updated_at)) }}</span>

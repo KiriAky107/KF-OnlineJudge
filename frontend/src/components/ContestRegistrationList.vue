@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AccountName from './AccountName.vue'
 import { ref, watch } from 'vue'
 import { api } from '../api/client'
 import type { components } from '../api/generated/schema'
@@ -66,8 +67,7 @@ watch(
               :avatar-id="row.avatar_id"
             />
             <div>
-              <strong>{{ row.nickname || row.username }}</strong>
-              <small v-if="row.nickname">@{{ row.username }}</small>
+              <AccountName :username="row.username" :nickname="row.nickname" />
               <el-tag v-if="row.temporary" size="small" effect="plain">{{ t('临时赛号') }}</el-tag>
             </div>
           </div>

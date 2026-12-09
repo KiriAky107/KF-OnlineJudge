@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AccountName from './AccountName.vue'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import type { components } from '../api/generated/schema'
 import { t } from '../i18n'
@@ -114,7 +115,9 @@ onBeforeUnmount(() => (playing.value = false))
       </div>
       <p role="status" class="resolver-status">
         <template v-if="last">
-          {{ last.row.team?.name ?? last.row.username }} ·
+          <span v-if="last.row.team">{{ last.row.team.name }}</span>
+          <AccountName v-else :username="last.row.username" />
+          ·
           {{ contestProblemLabel(board.version_ids.indexOf(last.version_id)) }} ·
           {{ t('排位 {0} → {1}', last.from_position, last.to_position) }}
         </template>

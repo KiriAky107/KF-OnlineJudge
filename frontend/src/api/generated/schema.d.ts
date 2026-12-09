@@ -1465,7 +1465,8 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /** Set Section Visibility */
+        patch: operations["set_section_visibility_api_v1_auth_me_privacy_patch"];
         trace?: never;
     };
     "/api/v1/auth/me/security-policy": {
@@ -2702,6 +2703,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/learning/plans/{plan_id}/visibility": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Set Training Visibility */
+        patch: operations["set_training_visibility_api_v1_learning_plans__plan_id__visibility_patch"];
+        trace?: never;
+    };
     "/api/v1/learning/problem-notes/{problem_version_id}": {
         parameters: {
             query?: never;
@@ -2714,6 +2732,57 @@ export interface paths {
         /** Save Problem Note */
         put: operations["save_problem_note_api_v1_learning_problem_notes__problem_version_id__put"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/learning/public-plans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Public Trainings */
+        get: operations["public_trainings_api_v1_learning_public_plans_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/learning/public-plans/{plan_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Public Training */
+        get: operations["public_training_api_v1_learning_public_plans__plan_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/learning/public-plans/{plan_id}/save": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Save Public Training */
+        post: operations["save_public_training_api_v1_learning_public_plans__plan_id__save_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5495,6 +5564,21 @@ export interface components {
              */
             profile_private: boolean;
             /**
+             * Public Achievements
+             * @default true
+             */
+            public_achievements: boolean;
+            /**
+             * Public Notes
+             * @default true
+             */
+            public_notes: boolean;
+            /**
+             * Public Submissions
+             * @default true
+             */
+            public_submissions: boolean;
+            /**
              * Role
              * @default user
              * @enum {string}
@@ -7928,10 +8012,82 @@ export interface components {
             /** Solved */
             solved: boolean;
         };
+        /** ProfileAchievement */
+        ProfileAchievement: {
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "first_acceptance";
+        };
+        /** ProfileDetails */
+        ProfileDetails: {
+            /** Achievements */
+            achievements: components["schemas"]["ProfileAchievement"][];
+            /** Avatar Id */
+            avatar_id?: string | null;
+            /** Is Owner */
+            is_owner: boolean;
+            /** Nickname */
+            nickname: string | null;
+            /** Notes */
+            notes: components["schemas"]["ProfileNote"][];
+            /**
+             * Public Achievements
+             * @default true
+             */
+            public_achievements: boolean;
+            /**
+             * Public Notes
+             * @default true
+             */
+            public_notes: boolean;
+            /**
+             * Public Submissions
+             * @default true
+             */
+            public_submissions: boolean;
+            /** Public Trainings */
+            public_trainings: components["schemas"]["PublicTrainingListing"][];
+            /** Recent Submissions */
+            recent_submissions: components["schemas"]["ProfileSubmission"][];
+            /** Signature */
+            signature?: string | null;
+            /** Username */
+            username: string;
+        };
+        /** ProfileNote */
+        ProfileNote: {
+            /** Note */
+            note: string;
+            /** Problem Title */
+            problem_title: string;
+        };
         /** ProfilePrivacy */
         ProfilePrivacy: {
             /** Profile Private */
             profile_private: boolean;
+        };
+        /** ProfileSubmission */
+        ProfileSubmission: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Problem Slug */
+            problem_slug: string | null;
+            /** Problem Title */
+            problem_title: string | null;
+            /** State */
+            state: string;
+            /** Verdict */
+            verdict: string | null;
         };
         /** ProposedExercise */
         ProposedExercise: {
@@ -8084,6 +8240,102 @@ export interface components {
             input: string;
             /** Output */
             output: string;
+        };
+        /** PublicTrainingDetail */
+        PublicTrainingDetail: {
+            /** Author Nickname */
+            author_nickname: string | null;
+            /** Author Username */
+            author_username: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Item Count */
+            item_count: number;
+            /** Items */
+            items: components["schemas"]["PublicTrainingProblem"][];
+            /** Title */
+            title: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** PublicTrainingListing */
+        PublicTrainingListing: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Item Count */
+            item_count: number;
+            /** Title */
+            title: string;
+        };
+        /** PublicTrainingPage */
+        PublicTrainingPage: {
+            /** Items */
+            items: components["schemas"]["PublicTrainingSummary"][];
+            /** Next Offset */
+            next_offset: number | null;
+        };
+        /** PublicTrainingProblem */
+        PublicTrainingProblem: {
+            /** Difficulty */
+            difficulty?: ("easy" | "medium" | "hard") | null;
+            /** Position */
+            position: number;
+            /** Slug */
+            slug?: string | null;
+            /**
+             * Tags
+             * @default []
+             */
+            tags: string[];
+            /** Title */
+            title?: string | null;
+            /** Version Id */
+            version_id?: string | null;
+        };
+        /** PublicTrainingSummary */
+        PublicTrainingSummary: {
+            /** Author Nickname */
+            author_nickname: string | null;
+            /** Author Username */
+            author_username: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Item Count */
+            item_count: number;
+            /** Title */
+            title: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
         };
         /** PublishCandidate */
         PublishCandidate: {
@@ -10112,6 +10364,11 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /**
+             * Is Public
+             * @default false
+             */
+            is_public: boolean;
             /** Item Count */
             item_count: number;
             /** Items */
@@ -10457,6 +10714,11 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /**
+             * Is Public
+             * @default false
+             */
+            is_public: boolean;
             /** Item Count */
             item_count: number;
             /** Rule Version */
@@ -10481,6 +10743,11 @@ export interface components {
              * @enum {string}
              */
             status: "review_due" | "practice" | "review_later" | "recent_attempt" | "recent_plan";
+        };
+        /** TrainingVisibility */
+        TrainingVisibility: {
+            /** Is Public */
+            is_public: boolean;
         };
         /** UbsanFinding */
         UbsanFinding: {
@@ -10583,6 +10850,15 @@ export interface components {
         UpdatePersonalMistake: {
             /** Note */
             note: string;
+        };
+        /** UpdateProfileSectionVisibility */
+        UpdateProfileSectionVisibility: {
+            /** Public Achievements */
+            public_achievements?: boolean;
+            /** Public Notes */
+            public_notes?: boolean;
+            /** Public Submissions */
+            public_submissions?: boolean;
         };
         /** UpdateRunFeedback */
         UpdateRunFeedback: {
@@ -14415,6 +14691,39 @@ export interface operations {
             };
         };
     };
+    set_section_visibility_api_v1_auth_me_privacy_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateProfileSectionVisibility"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CurrentUser"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     security_policy_api_v1_auth_me_security_policy_get: {
         parameters: {
             query?: never;
@@ -14613,7 +14922,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PublicProfile"];
+                    "application/json": components["schemas"]["ProfileDetails"];
                 };
             };
             /** @description Private profile */
@@ -17507,6 +17816,41 @@ export interface operations {
             };
         };
     };
+    set_training_visibility_api_v1_learning_plans__plan_id__visibility_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrainingVisibility"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrainingVisibility"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     problem_note_api_v1_learning_problem_notes__problem_version_id__get: {
         parameters: {
             query?: never;
@@ -17560,6 +17904,101 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProblemNoteView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    public_trainings_api_v1_learning_public_plans_get: {
+        parameters: {
+            query?: {
+                search?: string;
+                offset?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicTrainingPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    public_training_api_v1_learning_public_plans__plan_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicTrainingDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_public_training_api_v1_learning_public_plans__plan_id__save_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrainingSummary"];
                 };
             };
             /** @description Validation Error */

@@ -10,10 +10,11 @@ import { errorText, unwrap } from '../api/transport'
 import type { components } from '../api/generated/schema'
 import { relatedMistakes, type MistakeLink } from '../api/relatedMistakes'
 import { useSession } from '../composables/useSession'
-import { profilePreview } from '../data/preview'
 import { confirmedMistakeReview } from '../lib/assistantNavigation'
 import { difficultyName, displayTime } from '../lib/presentation'
 import PublicProfileCard from '../components/PublicProfileCard.vue'
+import ProfileLock from '../components/ProfileLock.vue'
+import ProfileSections from '../components/ProfileSections.vue'
 import { roleLabels } from '../admin/roles'
 import JudgementStatus from '../components/JudgementStatus.vue'
 import PanelCard from '../components/PanelCard.vue'
@@ -33,6 +34,8 @@ const submissionMistakes = ref<Record<string, MistakeLink>>({})
 const page = ref<components['schemas']['SubmissionPage'] | null>(null)
 const versions = computed(() => page.value?.problem_versions ?? {})
 const error = useFeedback()
+const profile = ref<components['schemas']['ProfileDetails']>()
+const profileError = useFeedback()
 const activity = ref<components['schemas']['SubmissionActivity']>()
 const difficultyLevels = ref<components['schemas']['DifficultyLevel'][]>()
 const difficultyError = useFeedback()
@@ -124,11 +127,13 @@ async function resumeTraining() {
 }
 
 watch(
-  () => owner.value?.id,
-  async (user, _, onCleanup) => {
+  () => owner.value?.username,
+  async (username, _, onCleanup) => {
     page.value = null
     submissionMistakes.value = {}
     error.value = ''
+    profile.value = undefined
+    profileError.value = ''
     activity.value = undefined
     activityError.value = ''
     difficultyLevels.value = undefined
@@ -136,7 +141,7 @@ watch(
     rating.value = undefined
     ratingError.value = ''
     resumingTraining.value = false
-    if (!user) return
+    if (!username) return
 
     const request = new AbortController()
     onCleanup(() => {
@@ -144,6 +149,15 @@ watch(
       resumeRequest?.abort()
     })
     const { signal } = request
+    const loadProfile = api
+      .GET('/api/v1/auth/users/{username}', { params: { path: { username } }, signal })
+      .then(unwrap)
+      .then((result) => {
+        if (!signal.aborted && result.is_owner) profile.value = result
+      })
+      .catch((cause) => {
+        if (!signal.aborted) profileError.value = () => errorText(cause)
+      })
     const loadRating = api
       .GET('/api/v1/contests/my-rating', { signal })
       .then(unwrap)
@@ -193,7 +207,7 @@ watch(
     } catch (cause) {
       if (!signal.aborted && page.value === null) error.value = () => errorText(cause)
     } finally {
-      await Promise.all([loadActivity, loadDifficultyLevels, loadRating])
+      await Promise.all([loadProfile, loadActivity, loadDifficultyLevels, loadRating])
     }
   },
   { immediate: true, flush: 'sync' },
@@ -376,6 +390,7 @@ watch(
       <div class="profile-lower">
         <PanelCard :title="t('近期记录')" icon="submissions">
           <template #actions>
+            <ProfileLock v-if="!owner.public_submissions" owner />
             <RouterLink class="text-link" to="/submissions"
               >{{ t('全部提交') }} <UiIcon name="arrow"
             /></RouterLink>
@@ -453,18 +468,11 @@ watch(
             </ul>
           </template>
         </PanelCard>
-        <PanelCard class="profile-preview" title="成就与贡献" icon="contests">
-          <dl class="profile-preview-list">
-            <div>
-              <dt><UiIcon name="contests" />成就</dt>
-              <dd>{{ profilePreview.achievement }}</dd>
-            </div>
-            <div>
-              <dt><UiIcon name="trainings" />贡献</dt>
-              <dd>{{ profilePreview.contribution }}</dd>
-            </div>
-          </dl>
-        </PanelCard>
+        <div class="profile-sections">
+          <p v-if="profileError" role="alert">{{ profileError }}</p>
+          <ProfileSections v-else-if="profile" :profile="profile" />
+          <p v-else role="status">{{ t('正在读取个人资料…') }}</p>
+        </div>
       </div>
     </template>
   </div>
@@ -480,6 +488,10 @@ watch(
   gap: 0.85rem;
   max-width: 72rem;
   margin-inline: auto;
+}
+.profile-sections {
+  display: grid;
+  gap: 0.85rem;
 }
 .profile-overview,
 .profile-lower {
@@ -672,29 +684,6 @@ watch(
   padding: 1rem 0.8rem;
   border-radius: 0.62rem;
   background: var(--surface-soft);
-}
-.profile-preview-list {
-  display: grid;
-  gap: 0.7rem;
-  margin: 0.25rem 0 0;
-}
-.profile-preview-list div {
-  padding: 0.72rem;
-  border: 1px solid var(--line);
-  border-radius: 0.65rem;
-  background: var(--surface-soft);
-}
-.profile-preview-list dt {
-  display: flex;
-  align-items: center;
-  gap: 0.42rem;
-  color: var(--secondary-ink);
-  font-size: 0.82rem;
-}
-.profile-preview-list dd {
-  margin: 0.28rem 0 0;
-  color: var(--strong-ink);
-  font-weight: 600;
 }
 .rating-summary {
   display: flex;

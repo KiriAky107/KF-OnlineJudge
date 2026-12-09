@@ -301,7 +301,7 @@ function backToTag(tag: string) {
         <article v-for="post in result.items" :key="post.id" class="discussion-item">
           <RouterLink
             class="avatar"
-            :to="'/users/' + post.author_name"
+            :to="'/users/' + encodeURIComponent(post.author_name)"
             :aria-label="post.author_nickname ?? post.author_name"
             ><AccountAvatar
               :username="post.author_name"
@@ -331,9 +331,7 @@ function backToTag(tag: string) {
               <span v-if="!embedded && post.problem_version_id">
                 {{ post.problem_code }} · {{ post.problem_title }}
               </span>
-              <RouterLink :to="'/users/' + post.author_name"
-                ><AccountName :username="post.author_name" :nickname="post.author_nickname"
-              /></RouterLink>
+              <AccountName :username="post.author_name" :nickname="post.author_nickname" />
               <time :datetime="post.created_at">{{ displayTime(post.created_at) }}</time>
             </p>
             <div v-if="post.tags.length" class="post-tags">

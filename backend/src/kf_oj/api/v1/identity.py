@@ -21,14 +21,15 @@ from kf_oj.contracts.identity import (
     LoginRequest,
     LoginResponse,
     ProfilePrivacy,
-    PublicProfile,
     RegisterRequest,
     RegistrationPolicy,
     UpdateNickname,
+    UpdateProfileSectionVisibility,
     UpdateSignature,
     Username,
 )
 from kf_oj.contracts.mail import CodeSent, MailRecipient
+from kf_oj.contracts.profiles import ProfileDetails
 from kf_oj.infra.raster import MEDIA_TYPES
 from kf_oj.modules.identity.mail import (
     RESEND_SECONDS,
@@ -52,6 +53,8 @@ from kf_oj.modules.identity.service import (
     IssuedSession,
     RegistrationDisabled,
 )
+from kf_oj.modules.learning.public import profile_notes, profile_trainings
+from kf_oj.modules.submissions.public import profile_achievements, profile_submissions
 
 router = APIRouter(prefix="/auth", tags=["identity"])
 
@@ -65,6 +68,9 @@ def current_user(principal: Principal) -> CurrentUser:
         email=principal.email,
         avatar_id=principal.avatar_id,
         profile_private=principal.profile_private,
+        public_notes=principal.public_notes,
+        public_submissions=principal.public_submissions,
+        public_achievements=principal.public_achievements,
         role=principal.role,
         muted=principal.muted,
         capabilities=AccountCapabilities(
@@ -233,17 +239,33 @@ async def public_profile(
     viewer: Annotated[Principal | None, Depends(optional_principal)],
     response: Response,
     identity: Annotated[IdentityService, Depends(identity_service)],
-) -> PublicProfile:
+) -> ProfileDetails:
     response.headers["Cache-Control"] = "private, no-store"
-    try:
-        profile = await identity.public_profile(username, viewer)
-    except PrivateProfile:
-        raise HTTPException(
-            403, "profile is private", headers={"Cache-Control": "no-store"}
-        ) from None
-    if profile is None:
-        raise HTTPException(404, "profile unavailable")
-    return profile
+    async with identity.sessions() as db:
+        try:
+            result = await identity.public_profile(db, username, viewer)
+        except PrivateProfile:
+            raise HTTPException(
+                403, "profile is private", headers={"Cache-Control": "no-store"}
+            ) from None
+        if result is None:
+            raise HTTPException(404, "profile unavailable")
+        owner_id, profile = result
+        is_owner = viewer is not None and viewer.account_id == owner_id
+        return ProfileDetails(
+            **profile.model_dump(),
+            is_owner=is_owner,
+            notes=await profile_notes(db, owner_id, is_owner=is_owner)
+            if is_owner or profile.public_notes
+            else (),
+            recent_submissions=await profile_submissions(db, owner_id, is_owner=is_owner)
+            if is_owner or profile.public_submissions
+            else (),
+            achievements=await profile_achievements(db, owner_id, is_owner=is_owner)
+            if is_owner or profile.public_achievements
+            else (),
+            public_trainings=await profile_trainings(db, owner_id),
+        )
 
 
 @router.put(
@@ -297,6 +319,16 @@ Identity = Annotated[IdentityService, Depends(identity_service)]
 async def set_privacy(body: ProfilePrivacy, principal: Writer, identity: Identity) -> CurrentUser:
     try:
         return current_user(await identity.set_privacy(principal, body.profile_private))
+    except AuthenticationFailed:
+        raise HTTPException(401, "authentication required") from None
+
+
+@router.patch("/me/privacy")
+async def set_section_visibility(
+    body: UpdateProfileSectionVisibility, principal: Writer, identity: Identity
+) -> CurrentUser:
+    try:
+        return current_user(await identity.set_section_visibility(principal, body))
     except AuthenticationFailed:
         raise HTTPException(401, "authentication required") from None
 

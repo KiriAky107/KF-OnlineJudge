@@ -21,11 +21,12 @@ from kf_oj.contracts.identity import (
     ChangePassword,
     ManagedAccount,
     ManagedAccounts,
-    PublicProfile,
+    ProfileSectionVisibility,
     PublicRegistration,
     RegisterRequest,
     RegistrationPolicy,
 )
+from kf_oj.contracts.profiles import ProfileIdentity
 from kf_oj.contracts.site import SiteBranding, SiteImageKind, SiteSettings
 from kf_oj.infra.redis import RedisServices
 from kf_oj.modules.identity import repository
@@ -343,33 +344,38 @@ class IdentityService:
             raise UsernameTaken("username already taken")
         return Principal(account_id, username, nickname=nickname, email=email)
 
+    @staticmethod
     async def public_profile(
-        self, username: str, viewer: Principal | None = None
-    ) -> PublicProfile | None:
-        async with self.sessions() as db:
-            row = (
+        db, username: str, viewer: Principal | None
+    ) -> tuple[UUID, ProfileIdentity] | None:
+        row = (
+            (
                 await db.execute(
                     select(
+                        Account.id,
                         Account.username,
                         Account.nickname,
                         Account.signature,
                         Account.avatar_id,
                         Account.profile_private,
-                    ).where(Account.username == username, Account.enabled)
+                        Account.public_notes,
+                        Account.public_submissions,
+                        Account.public_achievements,
+                    )
+                    .where(Account.username == username, Account.enabled)
+                    .with_for_update(read=True)
                 )
-            ).one_or_none()
-            if row is None:
-                return None
-            if row.profile_private and not (
-                viewer and (viewer.username == username or viewer.is_administrator)
-            ):
-                raise PrivateProfile
-            return PublicProfile(
-                username=row.username,
-                nickname=row.nickname,
-                avatar_id=row.avatar_id,
-                signature=row.signature,
             )
+            .mappings()
+            .one_or_none()
+        )
+        if row is None:
+            return None
+        if row.profile_private and not (
+            viewer and (viewer.account_id == row.id or viewer.is_administrator)
+        ):
+            raise PrivateProfile
+        return row.id, ProfileIdentity(**{name: row[name] for name in ProfileIdentity.model_fields})
 
     async def avatar(self, avatar_id: UUID) -> bytes | None:
         async with self.sessions() as db:
@@ -398,6 +404,15 @@ class IdentityService:
             )
             await self.require_active_session(db, principal)
         return replace(principal, profile_private=private)
+
+    async def set_section_visibility(
+        self, principal: Principal, settings: ProfileSectionVisibility
+    ) -> Principal:
+        async with self.sessions.begin() as db:
+            account = await self._active_account(db, principal, write=True)
+            for name, value in settings.model_dump(exclude_unset=True).items():
+                setattr(account, name, value)
+            return self._principal(account, principal.session_token_hash)
 
     async def set_signature(self, principal: Principal, signature: str | None) -> Principal:
         async with self.sessions.begin() as db:
@@ -622,7 +637,7 @@ class IdentityService:
             return self._principal(account, record.token_hash)
 
     @staticmethod
-    def _principal(account: Account, session_token_hash: str) -> Principal:
+    def _principal(account: Account, session_token_hash: str | None) -> Principal:
         return Principal(
             account.id,
             account.username,
@@ -634,6 +649,9 @@ class IdentityService:
             muted=account.muted,
             avatar_id=account.avatar_id,
             profile_private=account.profile_private,
+            public_notes=account.public_notes,
+            public_submissions=account.public_submissions,
+            public_achievements=account.public_achievements,
             signature=account.signature,
             email=account.email,
             contest_temp_key=account.contest_temp_key,

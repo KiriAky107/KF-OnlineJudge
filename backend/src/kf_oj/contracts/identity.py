@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, Field, SecretStr, StringConstraints
+from pydantic import AfterValidator, Field, SecretStr, StrictBool, StringConstraints
 
 from kf_oj.contracts.judging import Digest, Identifier, WireModel
 from kf_oj.contracts.mail import Mailbox
@@ -78,6 +78,18 @@ class ProfilePrivacy(WireModel):
     profile_private: bool
 
 
+class ProfileSectionVisibility(WireModel):
+    public_notes: StrictBool = True
+    public_submissions: StrictBool = True
+    public_achievements: StrictBool = True
+
+
+class UpdateProfileSectionVisibility(ProfileSectionVisibility):
+    public_notes: StrictBool = Field(default_factory=lambda: True)
+    public_submissions: StrictBool = Field(default_factory=lambda: True)
+    public_achievements: StrictBool = Field(default_factory=lambda: True)
+
+
 class PublicProfile(WireModel):
     avatar_id: Identifier | None = None
     username: str
@@ -122,7 +134,7 @@ class ChangeAuthority(WireModel):
     muted: bool | None = None
 
 
-class CurrentUser(PublicProfile):
+class CurrentUser(PublicProfile, ProfileSectionVisibility):
     email: str | None = None
     profile_private: bool = False
     role: AccountRole = "user"

@@ -11,7 +11,13 @@ from .models import LearningPlan, LearningPlanItem, ProblemNote
 
 
 async def personal_notes(
-    session, owner_id: UUID, *, search: str, after: str | None, limit: int
+    session,
+    owner_id: UUID,
+    *,
+    search: str,
+    after: str | None,
+    limit: int,
+    public_only: bool = False,
 ) -> PersonalNotePage:
     versions = learning_version_labels()
     problem_notes = (
@@ -46,6 +52,8 @@ async def personal_notes(
     )
     notes = union_all(problem_notes, training_notes).subquery()
     query = select(notes).order_by(notes.c.source, notes.c.id).limit(limit + 1)
+    if public_only:
+        query = query.where(notes.c.problem_available.is_(True))
     if search:
         query = query.where(notes.c.problem_title.icontains(search, autoescape=True))
     if after is not None:

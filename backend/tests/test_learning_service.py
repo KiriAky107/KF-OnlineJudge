@@ -192,6 +192,7 @@ def test_plan_projection_preserves_snapshot_and_version_progress():
         (c,), LearningParameters(), LearningHistory((), False), {}, set(), NOW
     ).items[0]
     plan = SimpleNamespace(
+        is_public=False,
         id=UUID(int=50),
         title="计划",
         created_at=NOW - timedelta(days=120),

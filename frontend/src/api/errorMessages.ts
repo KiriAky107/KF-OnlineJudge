@@ -125,6 +125,8 @@ export const apiErrorMessages = new Map<string, Message>([
   ['problem note unavailable', '无法访问这条题目笔记。'],
   ['recommendation changed; regenerate', '推荐内容已变化，请重新生成。'],
   ['training unavailable', '无法访问这项训练。'],
+  ['public training unavailable', '该公开训练集不可用。'],
+  ['training includes unavailable problems', '训练包含不可用的题目。'],
   ['official training includes unavailable problems', '训练包含不可用的题目。'],
   ['training includes unavailable or duplicate problems', '训练包含不可用或重复的题目。'],
   ['official training unavailable', '这项官方训练当前不可用。'],

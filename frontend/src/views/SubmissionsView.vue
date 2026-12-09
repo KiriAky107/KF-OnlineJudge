@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AccountName from '../components/AccountName.vue'
 import { useFeedback } from '../i18n/feedback'
 import { t } from '../i18n'
 import LoginPrompt from '../components/LoginPrompt.vue'
@@ -137,12 +138,11 @@ onBeforeUnmount(() => {
       :data="page?.items ?? []"
       :empty-text="loadingPage ? t('正在加载提交…') : t('当前页没有提交')"
     >
-      <el-table-column
-        v-if="administrator && allAccounts"
-        prop="submitter"
-        :label="t('提交账号')"
-        min-width="130"
-      />
+      <el-table-column :label="t('提交账号')" min-width="130">
+        <template #default="{ row }">
+          <AccountName :username="allAccounts ? row.submitter : session.user.value?.username" />
+        </template>
+      </el-table-column>
       <el-table-column :label="t('提交')" width="110"
         ><template #default="{ row }"
           ><RouterLink :to="'/submissions/' + row.submission_id" class="text-link">{{

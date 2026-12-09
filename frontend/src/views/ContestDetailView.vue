@@ -603,9 +603,7 @@ async function unfreeze() {
         <RouterLink :to="'/teams/' + registeredTeam.id">{{ registeredTeam.name }}</RouterLink>
         <ul :aria-label="t('参赛队员')">
           <li v-for="member in registeredTeam.members" :key="member.username">
-            <RouterLink :to="'/users/' + member.username">
-              <AccountName :username="member.username" :nickname="member.nickname" />
-            </RouterLink>
+            <AccountName :username="member.username" :nickname="member.nickname" />
           </li>
         </ul>
       </div>
@@ -896,7 +894,11 @@ async function unfreeze() {
                     >
                   </template>
                 </el-table-column>
-                <el-table-column v-if="admin" :label="t('选手')" prop="submitter" min-width="110" />
+                <el-table-column v-if="admin" :label="t('选手')" min-width="110">
+                  <template #default="{ row }">
+                    <AccountName :username="row.submitter" />
+                  </template>
+                </el-table-column>
                 <el-table-column :label="t('判定')" min-width="182">
                   <template #default="{ row }">
                     <el-tag v-if="row.result_hidden" type="info" effect="plain">{{

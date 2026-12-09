@@ -52,13 +52,11 @@ const balloonColors = ['#e65472', '#3e99df', '#e99c24', '#21a887', '#a479e3', '#
               <RouterLink :to="'/teams/' + row.team.id">{{ row.team.name }}</RouterLink>
               <ul class="standing-members" :aria-label="t('参赛队员')">
                 <li v-for="member in row.team.members" :key="member.username">
-                  <RouterLink :to="'/users/' + member.username">
-                    <AccountName :username="member.username" :nickname="member.nickname" />
-                  </RouterLink>
+                  <AccountName :username="member.username" :nickname="member.nickname" />
                 </li>
               </ul>
             </template>
-            <template v-else>{{ row.username }}</template>
+            <AccountName v-else :username="row.username" />
           </th>
           <td v-if="board.format === 'oi'">{{ row.score ?? '—' }}</td>
           <template v-else>

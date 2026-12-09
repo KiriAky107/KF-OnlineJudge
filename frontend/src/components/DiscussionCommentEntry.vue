@@ -53,12 +53,10 @@ async function save(_title: string, body: string, _key: string, signal: AbortSig
     />
     <div class="comment-main">
       <header class="comment-byline">
-        <RouterLink :to="'/users/' + item.author_name"
-          ><AccountName :username="item.author_name" :nickname="item.author_nickname"
-        /></RouterLink>
+        <AccountName :username="item.author_name" :nickname="item.author_nickname" />
         <span v-if="item.reply_to_name"
           >{{ t('回复') }}
-          <RouterLink :to="'/users/' + item.reply_to_name"
+          <RouterLink :to="'/users/' + encodeURIComponent(item.reply_to_name)"
             >@{{ item.reply_to_nickname ?? item.reply_to_name }}</RouterLink
           ></span
         >

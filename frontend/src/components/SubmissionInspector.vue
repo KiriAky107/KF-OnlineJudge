@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AccountName from './AccountName.vue'
 import { useFeedback } from '../i18n/feedback'
 import { t } from '../i18n'
 import { showActionError } from '../lib/actionError'
@@ -253,9 +254,11 @@ onBeforeUnmount(() => {
           </div>
         </div>
         <dl class="submission-facts">
-          <div v-if="!submission.owned">
+          <div v-if="submission.submitter || (submission.owned && session.user.value)">
             <dt>{{ t('提交账号') }}</dt>
-            <dd>{{ submission.submitter }}</dd>
+            <dd>
+              <AccountName :username="submission.submitter ?? session.user.value?.username" />
+            </dd>
           </div>
           <div>
             <dt>{{ t('语言') }}</dt>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AccountName from './AccountName.vue'
 import { t } from '../i18n'
 import type { SubmissionRow } from '../lib/submissionTable'
 import VerdictTag from './VerdictTag.vue'
@@ -20,8 +21,7 @@ defineProps<{ items: SubmissionRow[]; compact?: boolean }>()
       ></el-table-column
     ><el-table-column v-if="!compact" :label="t('用户')" min-width="120"
       ><template #default="{ row }"
-        ><RouterLink :to="'/users/' + row.username">{{ row.username }}</RouterLink></template
-      ></el-table-column
+        ><AccountName :username="row.username" /></template></el-table-column
     ><el-table-column :label="t('结果')" min-width="150"
       ><template #default="{ row }"><VerdictTag :value="row.verdict" /></template></el-table-column
     ><el-table-column :label="t('语言')" prop="language" width="90" /><el-table-column

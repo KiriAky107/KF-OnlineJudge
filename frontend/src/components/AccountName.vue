@@ -1,11 +1,19 @@
 <script setup lang="ts">
-defineProps<{ username: string; nickname?: string | null }>()
+import { RouterLink } from 'vue-router'
+
+defineProps<{ username?: string | null; nickname?: string | null; disabled?: boolean }>()
 </script>
+
 <template>
-  <span class="identity-name"
-    >{{ nickname ?? username }}<small v-if="nickname"> @{{ username }}</small></span
+  <component
+    :is="username && !disabled ? RouterLink : 'span'"
+    v-bind="username && !disabled ? { to: '/users/' + encodeURIComponent(username) } : {}"
+    class="identity-name"
   >
+    {{ nickname || username }}<small v-if="nickname && username"> @{{ username }}</small>
+  </component>
 </template>
+
 <style scoped>
 .identity-name {
   overflow-wrap: anywhere;
