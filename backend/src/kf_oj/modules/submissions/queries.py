@@ -135,14 +135,17 @@ def eligible_oi_scores(query):
     )
 
 
-async def _oi_score(session, account_id: UUID, as_of: datetime) -> int | float | None:
-    submissions = eligible_oi_scores(
-        oi_submission_scores().where(
-            Submission.account_id == account_id,
-            Submission.created_at <= as_of,
-            Evaluation.updated_at <= as_of,
-        )
+async def _oi_score(
+    session, account_id: UUID, as_of: datetime, public_versions
+) -> int | float | None:
+    scores = oi_submission_scores().where(
+        Submission.account_id == account_id,
+        Submission.created_at <= as_of,
+        Evaluation.updated_at <= as_of,
     )
+    if public_versions is not None:
+        scores = scores.join(public_versions, public_versions.c.id == Submission.problem_version_id)
+    submissions = eligible_oi_scores(scores)
     best = (
         select(func.max(submissions.c.points).label("points"))
         .group_by(submissions.c.problem_id)
@@ -391,25 +394,36 @@ class SubmissionQueries:
     async def activity(
         self, principal: Principal, *, as_of: datetime | None = None
     ) -> SubmissionActivity:
+        async with self.sessions() as session:
+            return await self.profile_activity(
+                session, principal.account_id, is_owner=True, as_of=as_of
+            )
+
+    @staticmethod
+    async def profile_activity(
+        session, account_id: UUID, *, is_owner: bool, as_of: datetime | None = None
+    ) -> SubmissionActivity:
         zone = ZoneInfo("Asia/Shanghai")
         now = as_of or datetime.now(UTC)
         end = now.astimezone(zone).date()
         start = end - timedelta(days=364)
-        entries = (
-            select(
-                Submission.id,
-                Submission.problem_id,
-                Submission.problem_version_id,
-                Submission.created_at,
-            )
-            .where(
-                Submission.account_id == principal.account_id,
-                Submission.created_at >= datetime.combine(start, time.min, zone),
-                Submission.created_at <= now,
-                ~hidden_result_at(now),
-            )
-            .cte()
+        entries = select(
+            Submission.id,
+            Submission.problem_id,
+            Submission.problem_version_id,
+            Submission.created_at,
+        ).where(
+            Submission.account_id == account_id,
+            Submission.created_at >= datetime.combine(start, time.min, zone),
+            Submission.created_at <= now,
+            ~hidden_result_at(now),
         )
+        public_versions = None if is_owner else submission_version_labels(include_nonpublic=False)
+        if public_versions is not None:
+            entries = entries.join(
+                public_versions, public_versions.c.id == Submission.problem_version_id
+            )
+        entries = entries.cte()
         day = cast(func.timezone(zone.key, entries.c.created_at), Date).label("day")
         days = select(day, null(), null(), func.count()).group_by(day)
         solved = (
@@ -430,9 +444,8 @@ class SubmissionQueries:
             .group_by(versions.c.difficulty, versions.c.difficulty_key)
         )
         query = union_all(days, distribution).order_by("day")
-        async with self.sessions() as session:
-            rows = (await session.execute(query)).all()
-            oi_score = await _oi_score(session, principal.account_id, now)
+        rows = (await session.execute(query)).all()
+        oi_score = await _oi_score(session, account_id, now, public_versions)
         counts: Counter[str] = Counter()
         level_counts: Counter[str] = Counter()
         for day, tier, key, count in rows:

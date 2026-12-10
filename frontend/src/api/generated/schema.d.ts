@@ -8127,8 +8127,10 @@ export interface components {
         ProfileDetails: {
             /** Achievements */
             achievements: components["schemas"]["ProfileAchievement"][];
+            activity: components["schemas"]["SubmissionActivity"];
             /** Avatar Id */
             avatar_id?: string | null;
+            contest_rating: components["schemas"]["ContestRating"];
             /** Is Owner */
             is_owner: boolean;
             /** Nickname */

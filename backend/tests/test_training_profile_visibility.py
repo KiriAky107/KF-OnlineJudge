@@ -184,6 +184,8 @@ def test_profile_section_privacy_hides_only_selected_sections(postgres_url, tmp_
                 response = (await visitor.get(path)).raise_for_status()
                 assert "no-store" in response.headers["Cache-Control"]
                 observed = response.json()
+                assert observed["activity"] == public["activity"]
+                assert observed["contest_rating"] == public["contest_rating"]
                 for key, content in sections.items():
                     assert observed[key] is (key not in closed)
                     assert observed[content] == ([] if key in closed else public[content])
@@ -196,6 +198,7 @@ def test_profile_section_privacy_hides_only_selected_sections(postgres_url, tmp_
             )
             (await owner.put(privacy, json={"profile_private": True})).raise_for_status()
             assert (await guest.get(path)).status_code == 403
-            assert (await owner.get(path)).raise_for_status().json()["notes"] == public["notes"]
+            assert (await visitor.get(path)).status_code == 403
+            assert (await owner.get(path)).raise_for_status().json() == own
 
     asyncio.run(run())

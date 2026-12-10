@@ -371,9 +371,7 @@ class IdentityService:
         )
         if row is None:
             return None
-        if row.profile_private and not (
-            viewer and (viewer.account_id == row.id or viewer.is_administrator)
-        ):
+        if row.profile_private and (viewer is None or viewer.account_id != row.id):
             raise PrivateProfile
         return row.id, ProfileIdentity(**{name: row[name] for name in ProfileIdentity.model_fields})
 

@@ -2,7 +2,6 @@
 import type { components } from '../api/generated/schema'
 import { t } from '../i18n'
 import { displayTime } from '../lib/presentation'
-import { judgementLabel } from '../lib/judgementStatus'
 import PanelCard from './PanelCard.vue'
 import ProfileLock from './ProfileLock.vue'
 
@@ -10,7 +9,7 @@ defineProps<{ profile: components['schemas']['ProfileDetails'] }>()
 </script>
 
 <template>
-  <PanelCard :title="t('笔记')" icon="document">
+  <PanelCard id="profile-notes" :title="t('笔记')" icon="document">
     <template v-if="profile.is_owner" #actions>
       <ProfileLock v-if="!profile.public_notes" owner />
       <RouterLink :to="{ name: 'profile-notes', params: { username: profile.username } }">
@@ -25,27 +24,6 @@ defineProps<{ profile: components['schemas']['ProfileDetails'] }>()
           <summary>{{ note.problem_title }}</summary>
           <p class="profile-note-text">{{ note.note }}</p>
         </details>
-      </li>
-    </ul>
-  </PanelCard>
-
-  <PanelCard v-if="!profile.is_owner" :title="t('最近评测')" icon="submissions">
-    <ProfileLock v-if="!profile.public_submissions" />
-    <p v-else-if="!profile.recent_submissions.length" class="muted">{{ t('暂无提交') }}</p>
-    <ul v-else class="profile-content-list">
-      <li v-for="submission in profile.recent_submissions" :key="submission.id">
-        <div class="profile-content-row">
-          <RouterLink
-            v-if="submission.problem_slug"
-            :to="{ name: 'problem-workspace', params: { id: submission.problem_slug } }"
-          >
-            {{ submission.problem_title }}
-          </RouterLink>
-          <span>{{ judgementLabel(submission.state, submission.verdict) }}</span>
-          <time class="muted" :datetime="submission.created_at">
-            {{ displayTime(submission.created_at) }}
-          </time>
-        </div>
       </li>
     </ul>
   </PanelCard>

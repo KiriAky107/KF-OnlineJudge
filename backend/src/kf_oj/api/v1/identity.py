@@ -31,6 +31,7 @@ from kf_oj.contracts.identity import (
 from kf_oj.contracts.mail import CodeSent, MailRecipient
 from kf_oj.contracts.profiles import ProfileDetails
 from kf_oj.infra.raster import MEDIA_TYPES
+from kf_oj.modules.contests.public import profile_rating
 from kf_oj.modules.identity.mail import (
     RESEND_SECONDS,
     InvalidCode,
@@ -54,7 +55,11 @@ from kf_oj.modules.identity.service import (
     RegistrationDisabled,
 )
 from kf_oj.modules.learning.public import profile_notes, profile_trainings
-from kf_oj.modules.submissions.public import profile_achievements, profile_submissions
+from kf_oj.modules.submissions.public import (
+    profile_achievements,
+    profile_activity,
+    profile_submissions,
+)
 
 router = APIRouter(prefix="/auth", tags=["identity"])
 
@@ -255,6 +260,8 @@ async def public_profile(
         return ProfileDetails(
             **profile.model_dump(),
             is_owner=is_owner,
+            activity=await profile_activity(db, owner_id, is_owner=is_owner),
+            contest_rating=await profile_rating(db, owner_id, is_owner=is_owner),
             notes=await profile_notes(db, owner_id, is_owner=is_owner)
             if is_owner or profile.public_notes
             else (),

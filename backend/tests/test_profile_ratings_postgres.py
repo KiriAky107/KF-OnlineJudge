@@ -119,6 +119,21 @@ def test_profile_activity_counts_verified_owned_problems_once(postgres_url, tmp_
                 assert activity["solved_by_difficulty"] == dict(easy=0, medium=0, hard=1, unrated=1)
                 assert activity["solved_by_difficulty_key"] == {"luogu_provincial": 1}
                 assert activity["oi_score"] is None
+                profile_path = f"/api/v1/auth/users/{owner.username}"
+                assert (await client.get(profile_path)).raise_for_status().json()[
+                    "activity"
+                ] == activity
+                async with httpx.AsyncClient(
+                    transport=httpx.ASGITransport(app=app), base_url=origin
+                ) as guest:
+                    public_activity = (
+                        (await guest.get(profile_path)).raise_for_status().json()["activity"]
+                    )
+                    assert sum(day["count"] for day in public_activity["days"]) == 3
+                    assert public_activity["solved_by_difficulty"] == dict(
+                        easy=0, medium=0, hard=1, unrated=0
+                    )
+                    assert public_activity["solved_by_difficulty_key"] == {"luogu_provincial": 1}
 
                 history = "/api/v1/submissions"
                 ordinary = (
@@ -304,9 +319,39 @@ def test_owner_activity_final_standings_and_custom_difficulty(postgres_url, tmp_
                 next_rating = (await client.get(rating)).json()
                 assert next_rating["rated_contests"] == 2 and next_rating["rating"] == 839
                 assert next_rating["history"][0]["old_rating"] == 565
-                await login("work_member")
+                member_headers = await login("work_member")
                 other = (await client.get(rating)).json()
                 assert other["rating"] == 858 and other["history"][0]["rank"] == 1
                 assert other["history"][0]["old_rating"] == 433
+                public = (
+                    (await client.get("/api/v1/auth/users/work_admin")).raise_for_status().json()
+                )
+                assert not public["is_owner"] and public["contest_rating"] == next_rating
+                conn = await connect(postgres_url)
+                try:
+                    await conn.execute(
+                        "INSERT INTO scheduled_contests "
+                        "(key, title, starts_at, ends_at, public_standings) "
+                        "SELECT key, title, ended_at - interval '1 hour', ended_at, false "
+                        "FROM rated_contests WHERE key='round-two'"
+                    )
+                finally:
+                    await conn.close()
+                public = (
+                    (await client.get("/api/v1/auth/users/work_admin")).raise_for_status().json()
+                )
+                assert public["contest_rating"] == next_rating | {
+                    "history": next_rating["history"][1:]
+                }
+                (
+                    await client.put(
+                        "/api/v1/auth/me/privacy",
+                        json={"profile_private": True},
+                        headers=member_headers,
+                    )
+                ).raise_for_status()
+                await login("work_admin")
+                assert (await client.get(rating)).raise_for_status().json() == next_rating
+                assert (await client.get("/api/v1/auth/users/work_member")).status_code == 403
 
     asyncio.run(run())

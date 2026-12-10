@@ -11747,6 +11747,9 @@
             "title": "Achievements",
             "type": "array"
           },
+          "activity": {
+            "$ref": "#/components/schemas/SubmissionActivity"
+          },
           "avatar_id": {
             "anyOf": [
               {
@@ -11758,6 +11761,9 @@
               }
             ],
             "title": "Avatar Id"
+          },
+          "contest_rating": {
+            "$ref": "#/components/schemas/ContestRating"
           },
           "is_owner": {
             "title": "Is Owner",
@@ -11830,6 +11836,8 @@
           "username",
           "nickname",
           "is_owner",
+          "activity",
+          "contest_rating",
           "notes",
           "recent_submissions",
           "achievements",

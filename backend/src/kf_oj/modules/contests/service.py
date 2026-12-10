@@ -10,7 +10,6 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from kf_oj.contracts.contests import (
     ContestRating,
     ContestSettlement,
-    RatingChange,
     SettleContest,
     Standing,
 )
@@ -22,6 +21,7 @@ from kf_oj.modules.contests.models import (
     ScheduledContest,
     TeamRatingChange,
 )
+from kf_oj.modules.contests.public import profile_rating
 from kf_oj.modules.contests.rating import INITIAL_RATING, PROMOTIONS, rating_deltas
 from kf_oj.modules.contests.standings import IGNORED, Board
 from kf_oj.modules.identity.public import (
@@ -249,33 +249,5 @@ class ContestRatings:
         await db.flush()
 
     async def profile(self, principal: Principal) -> ContestRating:
-        scope = ContestRatingChange.account_id == principal.account_id
-        # A single statement keeps the counts and the recent rows on the same snapshot.
-        total = func.count().over()
-        peak = func.max(ContestRatingChange.new_rating).over()
         async with self.sessions() as db:
-            entries = (
-                await db.execute(
-                    select(ContestRatingChange, RatedContest, total, peak)
-                    .join(RatedContest, RatedContest.key == ContestRatingChange.contest_key)
-                    .where(scope)
-                    .order_by(ContestRatingChange.round_number.desc())
-                    .limit(50)
-                )
-            ).all()
-        return ContestRating(
-            rating=entries[0][0].new_rating if entries else None,
-            highest_rating=entries[0][3] if entries else None,
-            rated_contests=entries[0][2] if entries else 0,
-            history=tuple(
-                RatingChange(
-                    contest_key=contest.key,
-                    title=contest.title,
-                    ended_at=contest.ended_at,
-                    rank=change.rank,
-                    old_rating=change.old_rating,
-                    new_rating=change.new_rating,
-                )
-                for change, contest, _, _ in entries
-            ),
-        )
+            return await profile_rating(db, principal.account_id, is_owner=True)

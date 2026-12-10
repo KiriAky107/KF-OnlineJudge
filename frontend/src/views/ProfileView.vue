@@ -40,12 +40,10 @@ const error = useFeedback()
 const profile = ref<components['schemas']['ProfileDetails']>()
 const profileError = useFeedback()
 const identity = computed(() => owner.value ?? profile.value)
-const activity = ref<components['schemas']['SubmissionActivity']>()
+const activity = computed(() => profile.value?.activity)
 const difficultyLevels = ref<components['schemas']['DifficultyLevel'][]>()
 const difficultyError = useFeedback()
-const activityError = useFeedback()
-const rating = ref<components['schemas']['ContestRating']>()
-const ratingError = useFeedback()
+const rating = computed(() => profile.value?.contest_rating)
 const resumingTraining = ref(false)
 let resumeRequest: AbortController | undefined
 const limit = 100
@@ -177,17 +175,29 @@ watch(
 )
 
 watch(
+  username,
+  async (name, _, onCleanup) => {
+    if (!name || difficultyLevels.value) return
+    difficultyError.value = ''
+    const request = new AbortController()
+    onCleanup(() => request.abort())
+    const { signal } = request
+    try {
+      const result = unwrap(await api.GET('/api/v1/problems/difficulty-levels', { signal }))
+      if (!signal.aborted) difficultyLevels.value = result
+    } catch (cause) {
+      if (!signal.aborted) difficultyError.value = () => errorText(cause)
+    }
+  },
+  { immediate: true },
+)
+
+watch(
   () => owner.value?.id,
   async (ownerId, _, onCleanup) => {
     page.value = null
     submissionMistakes.value = {}
     error.value = ''
-    activity.value = undefined
-    activityError.value = ''
-    difficultyLevels.value = undefined
-    difficultyError.value = ''
-    rating.value = undefined
-    ratingError.value = ''
     resumingTraining.value = false
     if (!ownerId) return
 
@@ -197,33 +207,6 @@ watch(
       resumeRequest?.abort()
     })
     const { signal } = request
-    const loadRating = api
-      .GET('/api/v1/contests/my-rating', { signal })
-      .then(unwrap)
-      .then((result) => {
-        if (!signal.aborted) rating.value = result
-      })
-      .catch((cause) => {
-        if (!signal.aborted) ratingError.value = () => errorText(cause)
-      })
-    const loadActivity = api
-      .GET('/api/v1/submissions/activity', { signal })
-      .then(unwrap)
-      .then((result) => {
-        if (!signal.aborted) activity.value = result
-      })
-      .catch((cause) => {
-        if (!signal.aborted) activityError.value = () => errorText(cause)
-      })
-    const loadDifficultyLevels = api
-      .GET('/api/v1/problems/difficulty-levels', { signal })
-      .then(unwrap)
-      .then((result) => {
-        if (!signal.aborted) difficultyLevels.value = result
-      })
-      .catch((cause) => {
-        if (!signal.aborted) difficultyError.value = () => errorText(cause)
-      })
     try {
       const result = unwrap(
         await api.GET('/api/v1/submissions', {
@@ -245,8 +228,6 @@ watch(
       }
     } catch (cause) {
       if (!signal.aborted && page.value === null) error.value = () => errorText(cause)
-    } finally {
-      await Promise.all([loadActivity, loadDifficultyLevels, loadRating])
     }
   },
   { immediate: true, flush: 'sync' },
@@ -255,7 +236,10 @@ watch(
 
 <template>
   <div class="profile-shell">
-    <div class="profile-overview" :class="{ 'profile-overview--wide': !owner || showingContests }">
+    <div
+      class="profile-overview"
+      :class="{ 'profile-overview--wide': !identity || showingContests }"
+    >
       <section class="panel profile-identity-card">
         <div v-if="identity" class="profile-identity-row">
           <div class="profile-identity">
@@ -286,7 +270,7 @@ watch(
         <p v-else-if="profileError" role="alert">{{ profileError }}</p>
         <p v-else role="status">{{ t('正在读取个人资料…') }}</p>
         <p v-if="identity?.signature" class="profile-signature muted">{{ identity.signature }}</p>
-        <dl v-if="owner" class="profile-summary">
+        <dl v-if="identity" class="profile-summary">
           <div class="profile-stat profile-stat--submissions">
             <dt><UiIcon name="submissions" />{{ t('近 365 天提交') }}</dt>
             <dd>{{ submissionCount?.toLocaleString(locale) ?? '—' }}</dd>
@@ -306,7 +290,7 @@ watch(
         </dl>
       </section>
       <PanelCard
-        v-if="owner && !showingContests"
+        v-if="identity && !showingContests"
         class="profile-progress"
         :title="t('解题难度分布')"
         icon="problems"
@@ -314,7 +298,7 @@ watch(
         <p class="small muted profile-progress-caption">
           {{ t('近 365 天按题目去重，以最近通过版本的难度归类。') }}
         </p>
-        <p v-if="activityError" role="alert">{{ activityError }}</p>
+        <p v-if="profileError" role="alert">{{ profileError }}</p>
         <p v-else-if="!activity" role="status">{{ t('正在读取解题记录…') }}</p>
         <p v-else-if="activity.solved_by_difficulty_key && difficultyError" role="alert">
           {{ difficultyError }}
@@ -339,7 +323,7 @@ watch(
         </dl>
       </PanelCard>
     </div>
-    <nav v-if="owner" class="panel profile-nav" :aria-label="t('个人主页')">
+    <nav v-if="identity" class="panel profile-nav" :aria-label="t('个人主页')">
       <RouterLink :to="{ path: route.path }" :aria-current="!showingContests ? 'page' : undefined">
         <UiIcon name="submissions" /> {{ t('练习动态') }}
       </RouterLink>
@@ -349,27 +333,28 @@ watch(
       >
         <UiIcon name="contests" /> {{ t('比赛') }}
       </RouterLink>
-      <RouterLink :to="{ name: 'profile-notes', params: { username: owner.username } }">
-        <UiIcon name="document" /> {{ t('我的笔记') }}
+      <RouterLink
+        :to="
+          owner
+            ? { name: 'profile-notes', params: { username: owner.username } }
+            : { path: route.path, hash: '#profile-notes' }
+        "
+      >
+        <UiIcon name="document" /> {{ owner ? t('我的笔记') : t('笔记') }}
       </RouterLink>
     </nav>
     <PanelCard
-      v-if="owner && !showingContests"
+      v-if="identity && !showingContests"
       class="profile-calendar"
       :title="t('交题热力图')"
       icon="rankings"
     >
       <SubmissionHeatmap v-if="activity" :activity="activity" />
-      <p v-else-if="activityError" role="alert">{{ activityError }}</p>
+      <p v-else-if="profileError" role="alert">{{ profileError }}</p>
       <p v-else role="status">{{ t('正在读取交题活动…') }}</p>
     </PanelCard>
-    <PanelCard
-      v-if="owner && showingContests"
-      class="profile-calendar"
-      :title="t('比赛评分')"
-      icon="contests"
-    >
-      <p v-if="ratingError" role="alert">{{ ratingError }}</p>
+    <PanelCard v-else-if="identity" class="profile-calendar" :title="t('比赛评分')" icon="contests">
+      <p v-if="profileError" role="alert">{{ profileError }}</p>
       <p v-else-if="!rating" role="status">{{ t('正在读取比赛评分…') }}</p>
       <p v-else-if="rating.rating === null" class="muted">
         {{ t('未定级 · 完成首场正式计分赛并结算后显示评分。') }}
@@ -389,7 +374,7 @@ watch(
             <dd>{{ rating.rated_contests }}</dd>
           </div>
         </dl>
-        <div class="training-table">
+        <div v-if="rating.history.length" class="training-table">
           <table>
             <thead>
               <tr>
@@ -424,91 +409,129 @@ watch(
             </tbody>
           </table>
         </div>
-        <p v-if="rating.rated_contests > rating.history.length" class="small muted">
+        <p v-else class="muted">{{ t('暂无历史记录。') }}</p>
+        <p
+          v-if="rating.history.length && rating.rated_contests > rating.history.length"
+          class="small muted"
+        >
           {{ t('显示最近 {0} 场。', rating.history.length) }}
         </p>
       </template>
     </PanelCard>
-    <template v-if="owner && !showingContests">
+    <template v-if="identity && !showingContests">
       <div class="profile-lower">
-        <PanelCard :title="t('近期记录')" icon="submissions">
-          <template #actions>
+        <PanelCard :title="owner ? t('近期记录') : t('最近评测')" icon="submissions">
+          <template v-if="owner" #actions>
             <ProfileLock v-if="!owner.public_submissions" owner />
             <RouterLink class="text-link" to="/submissions"
               >{{ t('全部提交') }} <UiIcon name="arrow"
             /></RouterLink>
           </template>
-          <nav class="profile-record-nav" :aria-label="t('近期记录')">
-            <RouterLink
-              :to="{ path: route.path }"
-              :aria-current="!showingSolved ? 'page' : undefined"
-            >
-              {{ t('最近提交') }}
-            </RouterLink>
-            <RouterLink
-              :to="{ path: route.path, query: { records: 'solved' } }"
-              :aria-current="showingSolved ? 'page' : undefined"
-            >
-              {{ t('最近通过') }}
-            </RouterLink>
-          </nav>
-          <p v-if="error" role="alert">{{ error }}</p>
-          <p v-else-if="!page" role="status">{{ t('正在读取记录…') }}</p>
-          <template v-else-if="showingSolved">
-            <p v-if="!solved.length" class="profile-record-empty muted">{{ t('暂无通过记录') }}</p>
-            <ul v-else class="profile-record-list" :aria-label="t('最近通过的题目版本')">
+          <template v-if="!owner">
+            <p v-if="profileError" role="alert">{{ profileError }}</p>
+            <p v-else-if="!profile" role="status">{{ t('正在读取记录…') }}</p>
+            <ProfileLock v-else-if="!profile.public_submissions" />
+            <p v-else-if="!profile.recent_submissions.length" class="profile-record-empty muted">
+              {{ t('暂无提交') }}
+            </p>
+            <ul v-else class="profile-record-list" :aria-label="t('最近评测')">
               <li
-                v-for="row in solved"
-                :key="row.problem_version_id"
-                class="profile-record profile-record--solved"
+                v-for="row in profile.recent_submissions"
+                :key="row.id"
+                class="profile-record profile-record--public"
               >
                 <div class="profile-record-main">
                   <RouterLink
-                    v-if="versions[row.problem_version_id]?.available"
-                    :to="'/problems/' + row.problem_version_id"
+                    v-if="row.problem_slug"
+                    :to="{ name: 'problem-workspace', params: { id: row.problem_slug } }"
                     class="text-link"
                   >
-                    {{ problemTitle(row.problem_version_id) }}
+                    {{ row.problem_title }}
                   </RouterLink>
-                  <span v-else>{{ problemTitle(row.problem_version_id) }}</span>
-                  <small v-if="versions[row.problem_version_id]?.available === false" class="muted">
-                    {{ t('题目暂不可用') }}
-                  </small>
                 </div>
-                <span class="profile-record-language">{{ languages[row.language] }}</span>
+                <JudgementStatus :state="row.state" :verdict="row.verdict" />
                 <time :datetime="row.created_at">{{ displayTime(row.created_at) }}</time>
               </li>
             </ul>
           </template>
           <template v-else>
-            <p v-if="!records.length" class="profile-record-empty muted">{{ t('暂无提交') }}</p>
-            <ul v-else class="profile-record-list" :aria-label="t('最近提交')">
-              <li
-                v-for="row in records.slice(0, 8)"
-                :key="row.submission_id"
-                class="profile-record"
+            <nav class="profile-record-nav" :aria-label="t('近期记录')">
+              <RouterLink
+                :to="{ path: route.path }"
+                :aria-current="!showingSolved ? 'page' : undefined"
               >
-                <div class="profile-record-main">
-                  <RouterLink :to="'/submissions/' + row.submission_id" class="text-link">
-                    {{ problemTitle(row.problem_version_id) }}
-                  </RouterLink>
-                  <RouterLink
-                    v-if="submissionMistakes[row.submission_id]"
-                    :to="confirmedMistakeReview(submissionMistakes[row.submission_id]!)"
-                    class="small text-link mistake-link"
-                  >
-                    {{ t('按错因复盘') }}
-                  </RouterLink>
-                </div>
-                <span class="profile-record-language">{{ languages[row.language] }}</span>
-                <JudgementStatus
-                  :state="row.state"
-                  :verdict="row.verdict"
-                  :language="row.language"
-                />
-                <time :datetime="row.created_at">{{ displayTime(row.created_at) }}</time>
-              </li>
-            </ul>
+                {{ t('最近提交') }}
+              </RouterLink>
+              <RouterLink
+                :to="{ path: route.path, query: { records: 'solved' } }"
+                :aria-current="showingSolved ? 'page' : undefined"
+              >
+                {{ t('最近通过') }}
+              </RouterLink>
+            </nav>
+            <p v-if="error" role="alert">{{ error }}</p>
+            <p v-else-if="!page" role="status">{{ t('正在读取记录…') }}</p>
+            <template v-else-if="showingSolved">
+              <p v-if="!solved.length" class="profile-record-empty muted">
+                {{ t('暂无通过记录') }}
+              </p>
+              <ul v-else class="profile-record-list" :aria-label="t('最近通过的题目版本')">
+                <li
+                  v-for="row in solved"
+                  :key="row.problem_version_id"
+                  class="profile-record profile-record--solved"
+                >
+                  <div class="profile-record-main">
+                    <RouterLink
+                      v-if="versions[row.problem_version_id]?.available"
+                      :to="'/problems/' + row.problem_version_id"
+                      class="text-link"
+                    >
+                      {{ problemTitle(row.problem_version_id) }}
+                    </RouterLink>
+                    <span v-else>{{ problemTitle(row.problem_version_id) }}</span>
+                    <small
+                      v-if="versions[row.problem_version_id]?.available === false"
+                      class="muted"
+                    >
+                      {{ t('题目暂不可用') }}
+                    </small>
+                  </div>
+                  <span class="profile-record-language">{{ languages[row.language] }}</span>
+                  <time :datetime="row.created_at">{{ displayTime(row.created_at) }}</time>
+                </li>
+              </ul>
+            </template>
+            <template v-else>
+              <p v-if="!records.length" class="profile-record-empty muted">{{ t('暂无提交') }}</p>
+              <ul v-else class="profile-record-list" :aria-label="t('最近提交')">
+                <li
+                  v-for="row in records.slice(0, 8)"
+                  :key="row.submission_id"
+                  class="profile-record"
+                >
+                  <div class="profile-record-main">
+                    <RouterLink :to="'/submissions/' + row.submission_id" class="text-link">
+                      {{ problemTitle(row.problem_version_id) }}
+                    </RouterLink>
+                    <RouterLink
+                      v-if="submissionMistakes[row.submission_id]"
+                      :to="confirmedMistakeReview(submissionMistakes[row.submission_id]!)"
+                      class="small text-link mistake-link"
+                    >
+                      {{ t('按错因复盘') }}
+                    </RouterLink>
+                  </div>
+                  <span class="profile-record-language">{{ languages[row.language] }}</span>
+                  <JudgementStatus
+                    :state="row.state"
+                    :verdict="row.verdict"
+                    :language="row.language"
+                  />
+                  <time :datetime="row.created_at">{{ displayTime(row.created_at) }}</time>
+                </li>
+              </ul>
+            </template>
           </template>
         </PanelCard>
         <div class="profile-sections">
@@ -518,7 +541,6 @@ watch(
         </div>
       </div>
     </template>
-    <ProfileSections v-else-if="!owner && profile" :profile="profile" />
   </div>
 </template>
 
@@ -702,6 +724,9 @@ watch(
 }
 .profile-record--solved {
   grid-template-columns: minmax(0, 1fr) 5.4rem 9rem;
+}
+.profile-record--public {
+  grid-template-columns: minmax(0, 1fr) 5rem 9rem;
 }
 .profile-record-main {
   min-width: 0;

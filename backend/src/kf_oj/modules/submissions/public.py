@@ -14,6 +14,7 @@ from kf_oj.contracts.learning_model import (
 )
 from kf_oj.contracts.profiles import ProfileAchievement, ProfileSubmission
 from kf_oj.contracts.submission_evidence import SubmissionCodeEvidence, SubmissionSourceExcerpt
+from kf_oj.contracts.submissions import SubmissionActivity
 
 
 class CancelUnavailable(ValueError):
@@ -442,6 +443,12 @@ async def visible_learning_progress(
     return await progress(
         session, principal, version_ids, since=since, as_of=as_of, visible_only=True
     )
+
+
+async def profile_activity(session, owner_id: UUID, *, is_owner: bool) -> SubmissionActivity:
+    from .queries import SubmissionQueries
+
+    return await SubmissionQueries.profile_activity(session, owner_id, is_owner=is_owner)
 
 
 async def profile_submissions(

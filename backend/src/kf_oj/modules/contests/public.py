@@ -7,11 +7,13 @@ from uuid import UUID
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from kf_oj.contracts.contests import ContestAgentAccess
+from kf_oj.contracts.contests import ContestAgentAccess, ContestRating, RatingChange
 from kf_oj.modules.contests.models import (
     ContestEditorProblem,
     ContestEntrant,
+    ContestRatingChange,
     ContestTeamRegistration,
+    RatedContest,
     ScheduledContest,
 )
 from kf_oj.modules.identity.public import Principal
@@ -141,16 +143,48 @@ async def agent_access(
     return ContestAgentAccess(blocked_until=end, next_start_at=start, checked_at=now)
 
 
+async def profile_rating(db: AsyncSession, account_id: UUID, *, is_owner: bool) -> ContestRating:
+    total = func.count().over()
+    peak = func.max(ContestRatingChange.new_rating).over()
+    entries = (
+        await db.execute(
+            select(
+                ContestRatingChange, RatedContest, total, peak, ScheduledContest.public_standings
+            )
+            .join(RatedContest, RatedContest.key == ContestRatingChange.contest_key)
+            .outerjoin(ScheduledContest, ScheduledContest.key == RatedContest.key)
+            .where(ContestRatingChange.account_id == account_id)
+            .order_by(ContestRatingChange.round_number.desc())
+            .limit(50)
+        )
+    ).all()
+    return ContestRating(
+        rating=entries[0][0].new_rating if entries else None,
+        highest_rating=entries[0][3] if entries else None,
+        rated_contests=entries[0][2] if entries else 0,
+        history=tuple(
+            RatingChange(
+                contest_key=contest.key,
+                title=contest.title,
+                ended_at=contest.ended_at,
+                rank=change.rank,
+                old_rating=change.old_rating,
+                new_rating=change.new_rating,
+            )
+            for change, contest, _, _, public_standings in entries
+            if is_owner or public_standings is not False
+        ),
+    )
+
+
 def latest_public_ratings():
     """Latest settled display score per account, including negative scores."""
     from sqlalchemy.dialects.postgresql import distinct_on
 
-    from .models import ContestRatingChange as Change
-
     return (
-        select(Change.account_id, Change.new_rating.label("rating"))
-        .ext(distinct_on(Change.account_id))
-        .order_by(Change.account_id, Change.round_number.desc())
+        select(ContestRatingChange.account_id, ContestRatingChange.new_rating.label("rating"))
+        .ext(distinct_on(ContestRatingChange.account_id))
+        .order_by(ContestRatingChange.account_id, ContestRatingChange.round_number.desc())
         .subquery()
     )
 
