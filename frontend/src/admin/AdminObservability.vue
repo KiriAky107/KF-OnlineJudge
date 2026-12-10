@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
+import { computed, onScopeDispose, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { api } from '../api/client'
 import type { components, operations } from '../api/generated/schema'
 import { errorText, unwrap } from '../api/transport'
@@ -7,6 +7,7 @@ import { locale, t } from '../i18n'
 import { useFeedback } from '../i18n/feedback'
 import type { Message } from '../i18n/messages'
 import { displayTime } from '../lib/presentation'
+import TokenUsageChart from './TokenUsageChart.vue'
 
 type LogQuery = NonNullable<
   operations['logs_api_v1_admin_observability_logs_get']['parameters']['query']
@@ -16,6 +17,8 @@ type Level = NonNullable<LogQuery['level']>
 
 const days = ref(7)
 const autoRefresh = ref(false)
+const followTail = ref(true)
+const logScroll = useTemplateRef('logScroll')
 const source = ref<'app' | 'audit'>('app')
 const level = ref<Level>('ALL')
 const levels: Level[] = ['ALL', 'INFO', 'WARNING', 'ERROR']
@@ -32,12 +35,17 @@ function useQuery<T>(fetch: (signal: AbortSignal) => Promise<T>) {
     request?.abort()
     request = new AbortController()
     const { signal } = request
-    if (reset) data.value = undefined
+    if (reset) {
+      data.value = undefined
+      error.value = ''
+    }
     loading.value = true
-    error.value = ''
     try {
       const result = await fetch(signal)
-      if (!signal.aborted) data.value = result
+      if (!signal.aborted) {
+        data.value = result
+        error.value = ''
+      }
     } catch (cause) {
       if (!signal.aborted) error.value = () => errorText(cause)
     } finally {
@@ -88,6 +96,69 @@ const errorCount = ref<number>()
 watch(logs, (value) => {
   if (value) errorCount.value = value.error_count_24h
 })
+const appRows = computed(() => {
+  if (logs.value?.source !== 'app') return []
+  const duplicates = new Map<string, number>()
+  return logs.value.entries
+    .map((entry) => {
+      const identity = JSON.stringify([entry.timestamp, entry.level, entry.logger, entry.message])
+      const ordinal = (duplicates.get(identity) ?? 0) + 1
+      duplicates.set(identity, ordinal)
+      return { ...entry, key: `${identity}:${ordinal}` }
+    })
+    .reverse()
+})
+const auditRows = computed(() =>
+  logs.value?.source === 'audit' ? [...logs.value.entries].reverse() : [],
+)
+const tailKey = computed(() => appRows.value.at(-1)?.key ?? auditRows.value.at(-1)?.id)
+let scrollingToTail = false
+let previousScrollTop = 0
+
+function scrollToTail(smooth: boolean) {
+  const container = logScroll.value
+  if (!container) return
+  const bottom = container.scrollHeight - container.clientHeight
+  previousScrollTop = container.scrollTop
+  scrollingToTail =
+    smooth &&
+    !window.matchMedia('(prefers-reduced-motion: reduce)').matches &&
+    bottom - previousScrollTop > 1
+  container.scrollTo({ top: bottom, behavior: scrollingToTail ? 'smooth' : 'instant' })
+}
+
+function pauseFollow() {
+  followTail.value = false
+  const container = logScroll.value
+  if (container && scrollingToTail)
+    container.scrollTo({ top: container.scrollTop, behavior: 'instant' })
+  scrollingToTail = false
+}
+
+function onLogScroll(event: Event) {
+  const container = event.currentTarget as HTMLElement
+  const top = container.scrollTop
+  const atTail = container.scrollHeight - container.clientHeight - top <= 8
+  if (atTail) scrollingToTail = false
+  else if (followTail.value && (!scrollingToTail || top < previousScrollTop)) pauseFollow()
+  previousScrollTop = top
+}
+
+function toggleFollow() {
+  if (followTail.value) pauseFollow()
+  else {
+    followTail.value = true
+    scrollToTail(true)
+  }
+}
+
+watch(
+  [logScroll, tailKey],
+  ([container], [previousContainer]) => {
+    if (container && followTail.value) scrollToTail(container === previousContainer)
+  },
+  { flush: 'post' },
+)
 
 function refresh() {
   void loadUsage()
@@ -112,27 +183,22 @@ function searchLogs() {
   else keyword.value = value
 }
 
-const loading = computed(() => usageLoading.value || cacheLoading.value || logsLoading.value)
 const numbers = computed(() => new Intl.NumberFormat(locale.value))
 const percentages = computed(
   () => new Intl.NumberFormat(locale.value, { style: 'percent', maximumFractionDigits: 1 }),
-)
-const dateLabel = computed(
-  () => new Intl.DateTimeFormat(locale.value, { month: 'short', day: 'numeric', timeZone: 'UTC' }),
 )
 const number = (value: number | null | undefined) =>
   value == null ? '—' : numbers.value.format(value)
 const percent = (value: number | null | undefined) =>
   value == null ? '—' : percentages.value.format(value)
+const modelCacheCounts = (usage?: { cached_input_tokens: number; input_tokens: number }) =>
+  t('缓存 {0} / 输入 {1}', number(usage?.cached_input_tokens), number(usage?.input_tokens))
 function memory(value: number | null | undefined) {
   if (value == null) return '—'
   const unit = Math.min(3, Math.floor(Math.log(Math.max(value, 1)) / Math.log(1024)))
   const amount = new Intl.NumberFormat(locale.value, { maximumFractionDigits: 1 })
   return `${amount.format(value / 1024 ** unit)} ${['B', 'KiB', 'MiB', 'GiB'][unit]}`
 }
-const peak = computed(() =>
-  Math.max(1, ...(usage.value?.daily.map((day) => day.total_tokens) ?? [])),
-)
 const successRate = computed(() => {
   const summary = usage.value?.summary
   if (!summary) return null
@@ -196,7 +262,7 @@ const label = (names: Record<string, Message>, value: string) =>
           <option :value="7">{{ t('最近 7 天') }}</option>
           <option :value="30">{{ t('最近 30 天') }}</option>
         </select>
-        <button type="button" class="admin-link-button" :disabled="loading" @click="refresh">
+        <button type="button" class="admin-link-button" @click="refresh">
           {{ t('刷新') }}
         </button>
         <label class="refresh-toggle">
@@ -224,6 +290,11 @@ const label = (names: Record<string, Message>, value: string) =>
         <h2>{{ t('AI 调用') }}</h2>
         <strong>{{ number(usage?.summary.run_count) }}</strong>
         <p class="admin-muted">{{ t('运行成功率 {0}', percent(successRate)) }}</p>
+      </section>
+      <section class="admin-real-panel kpi">
+        <h2>{{ t('模型缓存命中率') }}</h2>
+        <strong>{{ percent(usage?.summary.cache_hit_rate) }}</strong>
+        <p class="admin-muted">{{ modelCacheCounts(usage?.summary) }}</p>
       </section>
       <section class="admin-real-panel kpi">
         <h2>{{ t('Redis 缓存命中率') }}</h2>
@@ -270,68 +341,43 @@ const label = (names: Record<string, Message>, value: string) =>
             )
           }}
         </p>
+        <h3>{{ t('每日趋势') }}</h3>
+        <TokenUsageChart :days="usage.daily" />
         <div class="usage-grid">
-          <div class="subsection">
-            <h3>{{ t('每日趋势') }}</h3>
-            <div class="table-scroll trend">
-              <table class="telemetry-table" :aria-label="t('每日趋势')">
+          <div v-for="group in breakdowns" :key="group.id" class="subsection">
+            <h3>{{ group.title }}</h3>
+            <div v-if="group.rows?.length" class="table-scroll breakdown">
+              <table class="telemetry-table" :aria-label="group.title">
                 <thead>
                   <tr>
-                    <th scope="col">{{ t('日期') }}</th>
-                    <th scope="col">{{ t('输入 Token') }}</th>
-                    <th scope="col">{{ t('输出 Token') }}</th>
-                    <th scope="col">{{ t('总量') }}</th>
+                    <th scope="col">{{ group.title }}</th>
+                    <th scope="col">{{ t('Token 总量') }}</th>
+                    <th scope="col">{{ t('模型缓存命中率') }}</th>
                     <th scope="col">{{ t('调用') }}</th>
                   </tr>
                 </thead>
                 <tbody>
-                  <tr v-for="row in usage.daily" :key="row.date">
+                  <tr v-for="row in group.rows" :key="row.name ?? ''">
                     <th scope="row">
-                      <time :datetime="row.date">{{ dateLabel.format(new Date(row.date)) }}</time>
+                      {{
+                        row.name === null
+                          ? t('未知模型')
+                          : group.id === 'purpose'
+                            ? label(purposes, row.name)
+                            : row.name
+                      }}
                     </th>
-                    <td>{{ number(row.input_tokens) }}</td>
-                    <td>{{ number(row.output_tokens) }}</td>
-                    <td class="bar-cell">
-                      <span>{{ number(row.total_tokens) }}</span>
-                      <progress :value="row.total_tokens" :max="peak" aria-hidden="true" />
+                    <td>{{ number(row.total_tokens) }}</td>
+                    <td>
+                      {{ percent(row.cache_hit_rate) }}
+                      <small class="admin-muted cache-counts">{{ modelCacheCounts(row) }}</small>
                     </td>
                     <td>{{ number(row.run_count) }}</td>
                   </tr>
                 </tbody>
               </table>
             </div>
-          </div>
-          <div class="subsection">
-            <div v-for="group in breakdowns" :key="group.id" class="subsection">
-              <h3>{{ group.title }}</h3>
-              <div v-if="group.rows?.length" class="table-scroll breakdown">
-                <table class="telemetry-table" :aria-label="group.title">
-                  <thead>
-                    <tr>
-                      <th scope="col">{{ group.title }}</th>
-                      <th scope="col">{{ t('Token 总量') }}</th>
-                      <th scope="col">{{ t('调用') }}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr v-for="row in group.rows" :key="row.name ?? ''">
-                      <th scope="row">
-                        {{
-                          row.name === null
-                            ? t('未知模型')
-                            : group.id === 'purpose'
-                              ? label(purposes, row.name)
-                              : row.name
-                        }}
-                      </th>
-                      <td>{{ number(row.total_tokens) }}</td>
-                      <td>{{ number(row.run_count) }}</td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-              <p v-else class="admin-muted">{{ t('暂无记录') }}</p>
-            </div>
+            <p v-else class="admin-muted">{{ t('暂无记录') }}</p>
           </div>
         </div>
         <h3>{{ t('最近 20 次调用') }}</h3>
@@ -410,6 +456,11 @@ const label = (names: Record<string, Message>, value: string) =>
             {{ option }}
           </button>
         </div>
+        <div class="pill-group">
+          <button type="button" :aria-pressed="followTail" @click="toggleFollow">
+            {{ t('自动滚动') }}
+          </button>
+        </div>
         <form class="log-search" @submit.prevent="searchLogs">
           <input
             v-model="search"
@@ -423,7 +474,16 @@ const label = (names: Record<string, Message>, value: string) =>
       </div>
       <p v-if="logsLoading && !logs" role="status">{{ t('读取中') }}</p>
       <p v-if="logsError" class="error-value" role="alert">{{ logsError }}</p>
-      <div v-if="logs?.entries.length" class="table-scroll log-scroll">
+      <div
+        v-if="logs?.entries.length"
+        ref="logScroll"
+        class="table-scroll log-scroll"
+        tabindex="0"
+        role="region"
+        :aria-label="t('日志查看器')"
+        @scroll.passive="onLogScroll"
+        @wheel.passive="scrollingToTail && $event.deltaY < 0 && pauseFollow()"
+      >
         <table
           v-if="logs.source === 'app'"
           class="telemetry-table mono"
@@ -438,7 +498,7 @@ const label = (names: Record<string, Message>, value: string) =>
             </tr>
           </thead>
           <tbody>
-            <tr v-for="(entry, index) in logs.entries" :key="index">
+            <tr v-for="entry in appRows" :key="entry.key">
               <td>
                 <time :datetime="entry.timestamp">{{ displayTime(entry.timestamp) }}</time>
               </td>
@@ -461,7 +521,7 @@ const label = (names: Record<string, Message>, value: string) =>
             </tr>
           </thead>
           <tbody>
-            <tr v-for="entry in logs.entries" :key="entry.id">
+            <tr v-for="entry in auditRows" :key="entry.id">
               <td>
                 <time :datetime="entry.created_at">{{ displayTime(entry.created_at) }}</time>
               </td>
@@ -512,7 +572,7 @@ const label = (names: Record<string, Message>, value: string) =>
   gap: 12px;
 }
 .kpis {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 175px), 1fr));
 }
 .kpi,
 .panel {
@@ -542,7 +602,7 @@ const label = (names: Record<string, Message>, value: string) =>
   justify-items: stretch;
 }
 .usage-grid {
-  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 18px;
 }
 .subsection {
@@ -556,7 +616,6 @@ const label = (names: Record<string, Message>, value: string) =>
   border: 1px solid var(--line);
   border-radius: 8px;
 }
-.trend,
 .log-scroll {
   max-height: 360px;
 }
@@ -592,8 +651,8 @@ const label = (names: Record<string, Message>, value: string) =>
   white-space: normal;
   overflow-wrap: anywhere;
 }
-.bar-cell {
-  min-width: 84px;
+.cache-counts {
+  display: block;
 }
 progress {
   display: block;
@@ -665,9 +724,6 @@ progress {
   background: var(--success-soft);
 }
 @media (max-width: 1120px) {
-  .kpis {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
   .usage-grid {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -676,9 +732,6 @@ progress {
   }
 }
 @media (max-width: 460px) {
-  .kpis {
-    grid-template-columns: minmax(0, 1fr);
-  }
   .log-search {
     flex-wrap: nowrap;
   }

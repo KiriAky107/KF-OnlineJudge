@@ -127,7 +127,15 @@ def test_token_and_audit_projections_under_platform_role(postgres_url):
                 )
                 for index, (status, usage) in enumerate(
                     [
-                        ("succeeded", {"input_tokens": 16, "output_tokens": 8, "total_tokens": 24}),
+                        (
+                            "succeeded",
+                            {
+                                "input_tokens": 16,
+                                "cached_input_tokens": 12,
+                                "output_tokens": 8,
+                                "total_tokens": 24,
+                            },
+                        ),
                         ("failed", None),
                         (
                             "succeeded",
@@ -187,6 +195,8 @@ def test_token_and_audit_projections_under_platform_role(postgres_url):
                     report = response.json()
                     assert report["summary"] == {
                         "input_tokens": 16,
+                        "cached_input_tokens": 12,
+                        "cache_hit_rate": 0.75,
                         "output_tokens": 8,
                         "total_tokens": 24,
                         "run_count": 2,
@@ -195,8 +205,16 @@ def test_token_and_audit_projections_under_platform_role(postgres_url):
                         "reported_run_count": 1,
                     }
                     assert sum(row["total_tokens"] for row in report["daily"]) == 24
-                    assert report["by_purpose"][0]["name"] == "guided_help"
+                    assert sum(row["cached_input_tokens"] for row in report["daily"]) == 12
+                    assert all(
+                        row["cache_hit_rate"] == (0.75 if row["input_tokens"] else None)
+                        for row in report["daily"]
+                    )
+                    purpose = report["by_purpose"][0]
+                    assert purpose["name"] == "guided_help"
+                    assert purpose["cache_hit_rate"] == 0.75
                     assert [row["name"] for row in report["by_model"]] == ["fixture-model", None]
+                    assert [row["cache_hit_rate"] for row in report["by_model"]] == [0.75, None]
                     assert report["recent_runs"][0]["account_id"] == str(owner)
                     assert report["recent_runs"][0]["total_tokens"] is None
                     assert "private answer" not in response.text

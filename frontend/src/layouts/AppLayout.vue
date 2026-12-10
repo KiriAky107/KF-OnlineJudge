@@ -75,7 +75,7 @@ const aboutLinks = computed(() => [
 ])
 const accountLinks = computed(() => [
   {
-    to: { name: 'profile', params: { username: user.value?.username } },
+    to: { name: 'my-profile' },
     label: t('我的主页'),
   },
   { to: '/submissions', label: t('我的提交') },

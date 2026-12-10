@@ -21,6 +21,7 @@ from kf_oj.modules.learning.agent_models import (
 )
 
 TOKEN_FIELDS = ("input_tokens", "output_tokens", "total_tokens")
+USAGE_FIELDS = (*TOKEN_FIELDS, "cached_input_tokens")
 COUNT_FIELDS = ("run_count", "failed_count", "succeeded_count", "reported_run_count")
 
 
@@ -39,7 +40,7 @@ async def token_usage(sessions: async_sessionmaker[AsyncSession], days: int) -> 
             run.state.label("status"),
             *(
                 cast(attempt.reported_usage[name].astext, BigInteger).label(name)
-                for name in TOKEN_FIELDS
+                for name in USAGE_FIELDS
             ),
         )
         .select_from(attempt)
@@ -49,7 +50,7 @@ async def token_usage(sessions: async_sessionmaker[AsyncSession], days: int) -> 
         .subquery()
     )
     counts = (
-        *(func.coalesce(func.sum(runs.c[name]), 0).label(name) for name in TOKEN_FIELDS),
+        *(func.coalesce(func.sum(runs.c[name]), 0).label(name) for name in USAGE_FIELDS),
         func.count().label("run_count"),
     )
     day = cast(func.timezone("UTC", runs.c.started_at), Date).label("date")
@@ -128,12 +129,12 @@ async def token_usage(sessions: async_sessionmaker[AsyncSession], days: int) -> 
         day_totals.append(
             TokenDay(
                 date=date,
-                **{name: row[name] if row else 0 for name in (*TOKEN_FIELDS, "run_count")},
+                **{name: row[name] if row else 0 for name in (*USAGE_FIELDS, "run_count")},
             )
         )
     return TokenUsageReport(
         summary=TokenSummary(
-            **{name: sum(row[name] for row in daily) for name in (*TOKEN_FIELDS, *COUNT_FIELDS)}
+            **{name: sum(row[name] for row in daily) for name in (*USAGE_FIELDS, *COUNT_FIELDS)}
         ),
         daily=tuple(day_totals),
         by_purpose=tuple(TokenBreakdown(**row) for row in by_purpose),

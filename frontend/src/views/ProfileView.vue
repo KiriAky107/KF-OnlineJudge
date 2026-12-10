@@ -5,14 +5,14 @@ import AccountAvatar from '../components/AccountAvatar.vue'
 import { showActionError } from '../lib/actionError'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
 import { api } from '../api/client'
-import { errorText, unwrap } from '../api/transport'
+import { ApiError, errorText, unwrap } from '../api/transport'
 import type { components } from '../api/generated/schema'
 import { relatedMistakes, type MistakeLink } from '../api/relatedMistakes'
 import { useSession } from '../composables/useSession'
 import { confirmedMistakeReview } from '../lib/assistantNavigation'
 import { difficultyName, displayTime } from '../lib/presentation'
-import PublicProfileCard from '../components/PublicProfileCard.vue'
 import ProfileLock from '../components/ProfileLock.vue'
 import ProfileSections from '../components/ProfileSections.vue'
 import { roleLabels } from '../admin/roles'
@@ -24,9 +24,12 @@ import UiIcon from '../components/UiIcon.vue'
 const route = useRoute()
 const router = useRouter()
 const session = useSession()
+const username = computed(() =>
+  typeof route.params.username === 'string' ? route.params.username : session.user.value?.username,
+)
 const owner = computed(() => {
   const user = session.user.value
-  return user?.username === route.params.username ? user : null
+  return user?.username === username.value ? user : null
 })
 const showingContests = computed(() => route.query.tab === 'contests')
 const showingSolved = computed(() => route.query.records === 'solved')
@@ -36,6 +39,7 @@ const versions = computed(() => page.value?.problem_versions ?? {})
 const error = useFeedback()
 const profile = ref<components['schemas']['ProfileDetails']>()
 const profileError = useFeedback()
+const identity = computed(() => owner.value ?? profile.value)
 const activity = ref<components['schemas']['SubmissionActivity']>()
 const difficultyLevels = ref<components['schemas']['DifficultyLevel'][]>()
 const difficultyError = useFeedback()
@@ -127,13 +131,57 @@ async function resumeTraining() {
 }
 
 watch(
-  () => owner.value?.username,
-  async (username, _, onCleanup) => {
+  [username, () => session.user.value?.id],
+  async ([name], _, onCleanup) => {
+    profile.value = undefined
+    profileError.value = ''
+    if (!name) return
+    const request = new AbortController()
+    onCleanup(() => request.abort())
+    const { signal } = request
+    try {
+      const result = unwrap(
+        await api.GET('/api/v1/auth/users/{username}', {
+          params: { path: { username: name } },
+          signal,
+        }),
+      )
+      if (!signal.aborted) profile.value = result
+    } catch (cause) {
+      if (signal.aborted) return
+      if (
+        cause instanceof ApiError &&
+        cause.status === 403 &&
+        cause.reason === 'profile is private'
+      ) {
+        ElMessage.warning(errorText(cause))
+        const sameOriginReferrer =
+          document.referrer && new URL(document.referrer).origin === window.location.origin
+        if (
+          router.options.history.state.back ||
+          (sameOriginReferrer && window.history.length > 1)
+        ) {
+          router.back()
+        } else {
+          void router.replace({ name: 'home' })
+        }
+        return
+      }
+      profileError.value = () =>
+        cause instanceof ApiError && cause.status === 404
+          ? t('该用户的公开资料不可用。')
+          : errorText(cause)
+    }
+  },
+  { immediate: true },
+)
+
+watch(
+  () => owner.value?.id,
+  async (ownerId, _, onCleanup) => {
     page.value = null
     submissionMistakes.value = {}
     error.value = ''
-    profile.value = undefined
-    profileError.value = ''
     activity.value = undefined
     activityError.value = ''
     difficultyLevels.value = undefined
@@ -141,7 +189,7 @@ watch(
     rating.value = undefined
     ratingError.value = ''
     resumingTraining.value = false
-    if (!username) return
+    if (!ownerId) return
 
     const request = new AbortController()
     onCleanup(() => {
@@ -149,15 +197,6 @@ watch(
       resumeRequest?.abort()
     })
     const { signal } = request
-    const loadProfile = api
-      .GET('/api/v1/auth/users/{username}', { params: { path: { username } }, signal })
-      .then(unwrap)
-      .then((result) => {
-        if (!signal.aborted && result.is_owner) profile.value = result
-      })
-      .catch((cause) => {
-        if (!signal.aborted) profileError.value = () => errorText(cause)
-      })
     const loadRating = api
       .GET('/api/v1/contests/my-rating', { signal })
       .then(unwrap)
@@ -207,7 +246,7 @@ watch(
     } catch (cause) {
       if (!signal.aborted && page.value === null) error.value = () => errorText(cause)
     } finally {
-      await Promise.all([loadProfile, loadActivity, loadDifficultyLevels, loadRating])
+      await Promise.all([loadActivity, loadDifficultyLevels, loadRating])
     }
   },
   { immediate: true, flush: 'sync' },
@@ -215,35 +254,39 @@ watch(
 </script>
 
 <template>
-  <div v-if="owner" class="profile-shell">
-    <div class="profile-overview" :class="{ 'profile-overview--wide': showingContests }">
+  <div class="profile-shell">
+    <div class="profile-overview" :class="{ 'profile-overview--wide': !owner || showingContests }">
       <section class="panel profile-identity-card">
-        <div class="profile-identity-row">
+        <div v-if="identity" class="profile-identity-row">
           <div class="profile-identity">
             <AccountAvatar
               class="profile-avatar"
-              :username="owner.username"
-              :nickname="owner.nickname"
-              :avatar-id="owner.avatar_id"
+              :username="identity.username"
+              :nickname="identity.nickname"
+              :avatar-id="identity.avatar_id"
             />
             <div>
-              <h1>{{ owner.nickname ?? owner.username }}</h1>
-              <small class="muted">@{{ owner.username }}</small>
-              <RouterLink class="text-link" to="/account/settings">{{ t('账户设置') }}</RouterLink>
-              <span v-if="owner.capabilities?.problem_maintenance" class="tag">{{
+              <h1>{{ identity.nickname ?? identity.username }}</h1>
+              <small class="muted">@{{ identity.username }}</small>
+              <RouterLink v-if="owner" class="text-link" to="/account/settings">
+                {{ t('账户设置') }}
+              </RouterLink>
+              <span v-if="owner?.capabilities?.problem_maintenance" class="tag">{{
                 roleLabels[owner.role]
               }}</span>
             </div>
           </div>
-          <div class="profile-actions">
+          <div v-if="owner" class="profile-actions">
             <el-button type="primary" :loading="resumingTraining" @click="resumeTraining">
               {{ t('继续训练') }}
             </el-button>
             <RouterLink class="el-button" to="/trainings">{{ t('我的训练') }}</RouterLink>
           </div>
         </div>
-        <p v-if="owner.signature" class="profile-signature muted">{{ owner.signature }}</p>
-        <dl class="profile-summary">
+        <p v-else-if="profileError" role="alert">{{ profileError }}</p>
+        <p v-else role="status">{{ t('正在读取个人资料…') }}</p>
+        <p v-if="identity?.signature" class="profile-signature muted">{{ identity.signature }}</p>
+        <dl v-if="owner" class="profile-summary">
           <div class="profile-stat profile-stat--submissions">
             <dt><UiIcon name="submissions" />{{ t('近 365 天提交') }}</dt>
             <dd>{{ submissionCount?.toLocaleString(locale) ?? '—' }}</dd>
@@ -263,7 +306,7 @@ watch(
         </dl>
       </section>
       <PanelCard
-        v-if="!showingContests"
+        v-if="owner && !showingContests"
         class="profile-progress"
         :title="t('解题难度分布')"
         icon="problems"
@@ -296,7 +339,7 @@ watch(
         </dl>
       </PanelCard>
     </div>
-    <nav class="panel profile-nav" :aria-label="t('个人主页')">
+    <nav v-if="owner" class="panel profile-nav" :aria-label="t('个人主页')">
       <RouterLink :to="{ path: route.path }" :aria-current="!showingContests ? 'page' : undefined">
         <UiIcon name="submissions" /> {{ t('练习动态') }}
       </RouterLink>
@@ -311,7 +354,7 @@ watch(
       </RouterLink>
     </nav>
     <PanelCard
-      v-if="!showingContests"
+      v-if="owner && !showingContests"
       class="profile-calendar"
       :title="t('交题热力图')"
       icon="rankings"
@@ -321,7 +364,7 @@ watch(
       <p v-else role="status">{{ t('正在读取交题活动…') }}</p>
     </PanelCard>
     <PanelCard
-      v-if="showingContests"
+      v-if="owner && showingContests"
       class="profile-calendar"
       :title="t('比赛评分')"
       icon="contests"
@@ -386,7 +429,7 @@ watch(
         </p>
       </template>
     </PanelCard>
-    <template v-if="!showingContests">
+    <template v-if="owner && !showingContests">
       <div class="profile-lower">
         <PanelCard :title="t('近期记录')" icon="submissions">
           <template #actions>
@@ -475,8 +518,8 @@ watch(
         </div>
       </div>
     </template>
+    <ProfileSections v-else-if="!owner && profile" :profile="profile" />
   </div>
-  <PublicProfileCard v-else :username="String(route.params.username)" />
 </template>
 
 <style scoped>

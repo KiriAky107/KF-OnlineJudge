@@ -192,6 +192,7 @@ def test_worker_replicas_share_one_paid_attempt_budget_without_external_requests
                     "input_tokens": 12,
                     "output_tokens": 128,
                     "total_tokens": 140,
+                    "cached_input_tokens": 0,
                 }
                 step = failed_trace["steps"][0]
                 assert step["state"] == "failed"

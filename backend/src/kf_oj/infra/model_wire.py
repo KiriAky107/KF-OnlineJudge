@@ -78,6 +78,8 @@ class ModelWire:
             return _decode_anthropic(result)
         if result.get("object") != "response":
             raise ValueError("invalid Responses envelope")
+        if (usage := result.get("usage")) is not None:
+            return {**result, "usage": {**usage, "cached_input_tokens": _openai_cached(usage)}}
         return result
 
     def stream_events(self, events: AsyncIterator[dict]) -> AsyncIterator[dict]:
@@ -232,6 +234,7 @@ def _decode_chat(result: dict) -> dict:
             "input_tokens": usage["prompt_tokens"],
             "output_tokens": usage["completion_tokens"],
             "total_tokens": usage["total_tokens"],
+            "cached_input_tokens": _openai_cached(usage),
         }
     return _result(result, output, status, usage)
 
@@ -272,17 +275,28 @@ def _decode_anthropic(result: dict) -> dict:
     if usage is not None:
         if not isinstance(usage, dict):
             raise ValueError("invalid Anthropic usage")
-        input_tokens = sum(
-            _token_count(usage.get(key, 0))
-            for key in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
+        cached_input_tokens = _token_count(usage.get("cache_read_input_tokens", 0))
+        input_tokens = (
+            _token_count(usage.get("input_tokens", 0))
+            + _token_count(usage.get("cache_creation_input_tokens", 0))
+            + cached_input_tokens
         )
         output_tokens = _token_count(usage["output_tokens"])
         usage = {
             "input_tokens": input_tokens,
             "output_tokens": output_tokens,
             "total_tokens": input_tokens + output_tokens,
+            "cached_input_tokens": cached_input_tokens,
         }
     return _result(result, output, status, usage)
+
+
+def _openai_cached(usage: dict) -> int:
+    for key in ("input_tokens_details", "prompt_tokens_details"):
+        details = usage.get(key)
+        if isinstance(details, dict) and (cached := details.get("cached_tokens")) is not None:
+            return _token_count(cached)
+    return 0
 
 
 def _token_count(value: object) -> int:

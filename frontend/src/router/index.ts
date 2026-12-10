@@ -8,6 +8,8 @@ import { assistantRouteName } from '../lib/assistantNavigation'
 import { contestProblemLink } from '../lib/contest'
 
 const assistantQueryKeys = new Set(['helpRun', 'trainingRun', 'assistantTab'])
+const profileView = () => import('../views/ProfileView.vue')
+const profileMeta = { title: '个人主页', viewKey: 'profile' } as const
 export const router = createRouter({
   history: createWebHistory(),
   scrollBehavior: (to, from, saved) => {
@@ -169,10 +171,16 @@ export const router = createRouter({
       component: () => import('../views/TrainingPublicationView.vue'),
     },
     {
+      path: '/profile',
+      name: 'my-profile',
+      meta: profileMeta,
+      component: profileView,
+    },
+    {
       path: '/users/:username',
       name: 'profile',
-      meta: { title: '个人主页' },
-      component: () => import('../views/ProfileView.vue'),
+      meta: profileMeta,
+      component: profileView,
     },
     {
       path: '/users/:username/notes',
@@ -219,6 +227,7 @@ router.beforeEach(async (to) => {
     return { ...target, query: { ...query, ...target.query }, hash: to.hash }
   }
   if (
+    to.name === 'my-profile' ||
     to.name === 'profile-notes' ||
     to.name === 'notifications' ||
     to.path === '/submissions' ||

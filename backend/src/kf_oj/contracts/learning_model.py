@@ -369,6 +369,7 @@ class ModelTokenUsage(WireModel):
     input_tokens: Measurement
     output_tokens: Measurement
     total_tokens: Measurement
+    cached_input_tokens: Measurement = 0
 
 
 class ReviewFocusSelection(WireModel):

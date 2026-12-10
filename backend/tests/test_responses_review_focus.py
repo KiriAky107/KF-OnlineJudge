@@ -107,6 +107,12 @@ def test_deepseek_chat_streams_only_original_reasoning(monkeypatch, reasoning_ki
         if not body.get("stream"):
             return httpx.Response(200, json=result)
         result["output"] = [output(answer)]
+        result["usage"] = {
+            "input_tokens": 128,
+            "input_tokens_details": {"cached_tokens": 96},
+            "output_tokens": 20,
+            "total_tokens": 148,
+        }
         events = [
             {"type": "response.reasoning_summary_text.delta", "delta": reasoning},
             {"type": "response.output_text.delta", "delta": answer},
@@ -161,6 +167,7 @@ def test_deepseek_chat_streams_only_original_reasoning(monkeypatch, reasoning_ki
         )
         assert short_hint.reasoning is None
         assert chat_hint.text == answer
+        assert chat_hint.usage is not None and chat_hint.usage.cached_input_tokens == 96
         expected = reasoning if reasoning_kind == "text" else None
         assert chat_hint.reasoning == expected
         assert chat_hint.reasoning_kind == ("text" if expected else None)
@@ -303,7 +310,7 @@ def test_review_rejects_unoffered_categories_and_record_identifiers(monkeypatch,
         asyncio.run(adapter.hint(content))
     assert rejected.value.code == "model_invalid_response"
     assert rejected.value.usage is not None
-    assert rejected.value.usage.model_dump() == reported
+    assert rejected.value.usage.model_dump() == {**reported, "cached_input_tokens": 0}
 
 
 @pytest.mark.parametrize(

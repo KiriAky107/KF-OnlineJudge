@@ -7331,6 +7331,11 @@ export interface components {
         };
         /** ModelTokenUsage */
         ModelTokenUsage: {
+            /**
+             * Cached Input Tokens
+             * @default 0
+             */
+            cached_input_tokens: number;
             /** Input Tokens */
             input_tokens: number;
             /** Output Tokens */
@@ -10491,6 +10496,10 @@ export interface components {
         };
         /** TokenBreakdown */
         TokenBreakdown: {
+            /** Cache Hit Rate */
+            readonly cache_hit_rate: number | null;
+            /** Cached Input Tokens */
+            cached_input_tokens: number;
             /** Input Tokens */
             input_tokens: number;
             /** Name */
@@ -10504,6 +10513,10 @@ export interface components {
         };
         /** TokenDay */
         TokenDay: {
+            /** Cache Hit Rate */
+            readonly cache_hit_rate: number | null;
+            /** Cached Input Tokens */
+            cached_input_tokens: number;
             /**
              * Date
              * Format: date
@@ -10520,6 +10533,10 @@ export interface components {
         };
         /** TokenSummary */
         TokenSummary: {
+            /** Cache Hit Rate */
+            readonly cache_hit_rate: number | null;
+            /** Cached Input Tokens */
+            cached_input_tokens: number;
             /** Failed Count */
             failed_count: number;
             /** Input Tokens */

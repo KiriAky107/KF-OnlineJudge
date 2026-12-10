@@ -4,6 +4,8 @@ from datetime import date, datetime
 from typing import Literal
 from uuid import UUID
 
+from pydantic import computed_field
+
 from kf_oj.contracts.judging import WireModel
 from kf_oj.contracts.problem_maintenance import MaintenanceAuditEvent
 
@@ -12,9 +14,15 @@ LogLevel = Literal["ALL", "INFO", "WARNING", "ERROR"]
 
 class TokenTotals(WireModel):
     input_tokens: int
+    cached_input_tokens: int
     output_tokens: int
     total_tokens: int
     run_count: int
+
+    @computed_field
+    @property
+    def cache_hit_rate(self) -> float | None:
+        return self.cached_input_tokens / self.input_tokens if self.input_tokens > 0 else None
 
 
 class TokenSummary(TokenTotals):

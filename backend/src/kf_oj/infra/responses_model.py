@@ -69,6 +69,7 @@ def _token_usage(result: dict) -> ModelTokenUsage | None:
         input_tokens=usage["input_tokens"],
         output_tokens=usage["output_tokens"],
         total_tokens=usage["total_tokens"],
+        cached_input_tokens=usage["cached_input_tokens"],
     )
 
 
@@ -81,6 +82,7 @@ def _add_usage(
         input_tokens=first.input_tokens + second.input_tokens,
         output_tokens=first.output_tokens + second.output_tokens,
         total_tokens=first.total_tokens + second.total_tokens,
+        cached_input_tokens=first.cached_input_tokens + second.cached_input_tokens,
     )
 
 
@@ -360,6 +362,8 @@ async def _streamed_response(
                 or result.get("status") != kind.removeprefix("response.")
             ):
                 raise ValueError("invalid Responses envelope")
+            if wire.protocol == "openai_responses":
+                result = wire.decode(result)
             return result, "".join(parts["reasoning"])
         elif kind == "error":
             raise ValueError("Responses stream failed")

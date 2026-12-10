@@ -7,7 +7,7 @@ defineProps<{ username?: string | null; nickname?: string | null; disabled?: boo
 <template>
   <component
     :is="username && !disabled ? RouterLink : 'span'"
-    v-bind="username && !disabled ? { to: '/users/' + encodeURIComponent(username) } : {}"
+    v-bind="username && !disabled ? { to: { name: 'profile', params: { username } } } : {}"
     class="identity-name"
   >
     {{ nickname || username }}<small v-if="nickname && username"> @{{ username }}</small>
