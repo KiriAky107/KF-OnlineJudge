@@ -20,6 +20,7 @@ from redis.backoff import NoBackoff
 from redis.exceptions import RedisError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from kf_oj.contracts.observability import RedisMetrics
 from kf_oj.core.settings import Settings
 from kf_oj.infra.cache_revisions import REVISION_TTL, PublicProjection, cache_revision
 
@@ -131,6 +132,40 @@ class RedisServices:
     async def health(self) -> RedisStatus:
         await self._run(lambda client: client.ping())
         return self._status
+
+    async def metrics(self) -> RedisMetrics:
+        if self._client is None:
+            return RedisMetrics(connected=False, status=self._status)
+        try:
+            async with (
+                asyncio.timeout(self._timeout),
+                self._client.pipeline(transaction=False) as pipe,
+            ):
+                stats, memory, clients, server = await (
+                    pipe.info("stats").info("memory").info("clients").info("server").execute()
+                )
+        except (RedisError, OSError, TimeoutError):
+            # INFO can be restricted separately from normal cache commands.
+            return RedisMetrics(connected=False, status="degraded")
+        hits = stats.get("keyspace_hits")
+        misses = stats.get("keyspace_misses")
+        hit_rate = (
+            hits / (hits + misses)
+            if hits is not None and misses is not None and hits + misses
+            else None
+        )
+        return RedisMetrics(
+            connected=True,
+            status="connected",
+            keyspace_hits=hits,
+            keyspace_misses=misses,
+            hit_rate=hit_rate,
+            used_memory_bytes=memory.get("used_memory"),
+            maxmemory_bytes=memory.get("maxmemory"),
+            evicted_keys=stats.get("evicted_keys"),
+            connected_clients=clients.get("connected_clients"),
+            uptime_seconds=server.get("uptime_in_seconds"),
+        )
 
     async def aclose(self) -> None:
         if self._client is not None:

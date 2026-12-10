@@ -1110,6 +1110,64 @@
         "title": "AgentTraceStep",
         "type": "object"
       },
+      "ApplicationLogEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "level": {
+            "title": "Level",
+            "type": "string"
+          },
+          "logger": {
+            "title": "Logger",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "date-time",
+            "title": "Timestamp",
+            "type": "string"
+          }
+        },
+        "required": [
+          "timestamp",
+          "level",
+          "logger",
+          "message"
+        ],
+        "title": "ApplicationLogEntry",
+        "type": "object"
+      },
+      "ApplicationLogs": {
+        "additionalProperties": false,
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/ApplicationLogEntry"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "error_count_24h": {
+            "title": "Error Count 24H",
+            "type": "integer"
+          },
+          "source": {
+            "const": "app",
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "error_count_24h",
+          "entries"
+        ],
+        "title": "ApplicationLogs",
+        "type": "object"
+      },
       "ArtifactReference": {
         "additionalProperties": false,
         "properties": {
@@ -1238,6 +1296,34 @@
           "page_type"
         ],
         "title": "AssistantPageContext",
+        "type": "object"
+      },
+      "AuditLogs": {
+        "additionalProperties": false,
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/MaintenanceAuditEvent"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "error_count_24h": {
+            "title": "Error Count 24H",
+            "type": "integer"
+          },
+          "source": {
+            "const": "audit",
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "error_count_24h",
+          "entries"
+        ],
+        "title": "AuditLogs",
         "type": "object"
       },
       "AuthoringCase": {
@@ -13198,6 +13284,79 @@
         "title": "RatingChange",
         "type": "object"
       },
+      "RecentTokenRun": {
+        "additionalProperties": false,
+        "properties": {
+          "account_id": {
+            "format": "uuid",
+            "title": "Account Id",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "input_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Tokens"
+          },
+          "output_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Tokens"
+          },
+          "purpose": {
+            "title": "Purpose",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "total_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Tokens"
+          }
+        },
+        "required": [
+          "id",
+          "created_at",
+          "account_id",
+          "purpose",
+          "input_tokens",
+          "output_tokens",
+          "total_tokens",
+          "status"
+        ],
+        "title": "RecentTokenRun",
+        "type": "object"
+      },
       "RecommendedProblem": {
         "additionalProperties": false,
         "properties": {
@@ -13327,6 +13486,118 @@
           "evidence"
         ],
         "title": "RecommendedProblem",
+        "type": "object"
+      },
+      "RedisMetrics": {
+        "additionalProperties": false,
+        "properties": {
+          "connected": {
+            "title": "Connected",
+            "type": "boolean"
+          },
+          "connected_clients": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connected Clients"
+          },
+          "evicted_keys": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evicted Keys"
+          },
+          "hit_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hit Rate"
+          },
+          "keyspace_hits": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keyspace Hits"
+          },
+          "keyspace_misses": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keyspace Misses"
+          },
+          "maxmemory_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maxmemory Bytes"
+          },
+          "status": {
+            "enum": [
+              "disabled",
+              "connected",
+              "degraded"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "uptime_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Uptime Seconds"
+          },
+          "used_memory_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Used Memory Bytes"
+          }
+        },
+        "required": [
+          "connected",
+          "status"
+        ],
+        "title": "RedisMetrics",
         "type": "object"
       },
       "RegisterRequest": {
@@ -17996,6 +18267,171 @@
         "title": "TestMcpServer",
         "type": "object"
       },
+      "TokenBreakdown": {
+        "additionalProperties": false,
+        "properties": {
+          "input_tokens": {
+            "title": "Input Tokens",
+            "type": "integer"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "output_tokens": {
+            "title": "Output Tokens",
+            "type": "integer"
+          },
+          "run_count": {
+            "title": "Run Count",
+            "type": "integer"
+          },
+          "total_tokens": {
+            "title": "Total Tokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "input_tokens",
+          "output_tokens",
+          "total_tokens",
+          "run_count",
+          "name"
+        ],
+        "title": "TokenBreakdown",
+        "type": "object"
+      },
+      "TokenDay": {
+        "additionalProperties": false,
+        "properties": {
+          "date": {
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          },
+          "input_tokens": {
+            "title": "Input Tokens",
+            "type": "integer"
+          },
+          "output_tokens": {
+            "title": "Output Tokens",
+            "type": "integer"
+          },
+          "run_count": {
+            "title": "Run Count",
+            "type": "integer"
+          },
+          "total_tokens": {
+            "title": "Total Tokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "input_tokens",
+          "output_tokens",
+          "total_tokens",
+          "run_count",
+          "date"
+        ],
+        "title": "TokenDay",
+        "type": "object"
+      },
+      "TokenSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "failed_count": {
+            "title": "Failed Count",
+            "type": "integer"
+          },
+          "input_tokens": {
+            "title": "Input Tokens",
+            "type": "integer"
+          },
+          "output_tokens": {
+            "title": "Output Tokens",
+            "type": "integer"
+          },
+          "reported_run_count": {
+            "title": "Reported Run Count",
+            "type": "integer"
+          },
+          "run_count": {
+            "title": "Run Count",
+            "type": "integer"
+          },
+          "succeeded_count": {
+            "title": "Succeeded Count",
+            "type": "integer"
+          },
+          "total_tokens": {
+            "title": "Total Tokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "input_tokens",
+          "output_tokens",
+          "total_tokens",
+          "run_count",
+          "failed_count",
+          "succeeded_count",
+          "reported_run_count"
+        ],
+        "title": "TokenSummary",
+        "type": "object"
+      },
+      "TokenUsageReport": {
+        "additionalProperties": false,
+        "properties": {
+          "by_model": {
+            "items": {
+              "$ref": "#/components/schemas/TokenBreakdown"
+            },
+            "title": "By Model",
+            "type": "array"
+          },
+          "by_purpose": {
+            "items": {
+              "$ref": "#/components/schemas/TokenBreakdown"
+            },
+            "title": "By Purpose",
+            "type": "array"
+          },
+          "daily": {
+            "items": {
+              "$ref": "#/components/schemas/TokenDay"
+            },
+            "title": "Daily",
+            "type": "array"
+          },
+          "recent_runs": {
+            "items": {
+              "$ref": "#/components/schemas/RecentTokenRun"
+            },
+            "title": "Recent Runs",
+            "type": "array"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/TokenSummary"
+          }
+        },
+        "required": [
+          "summary",
+          "daily",
+          "by_purpose",
+          "by_model",
+          "recent_runs"
+        ],
+        "title": "TokenUsageReport",
+        "type": "object"
+      },
       "Toolchain": {
         "additionalProperties": false,
         "properties": {
@@ -21133,6 +21569,227 @@
         "summary": "Save Notice",
         "tags": [
           "site"
+        ]
+      }
+    },
+    "/api/v1/admin/observability/cache": {
+      "get": {
+        "description": "Read counters from the configured Redis server.",
+        "operationId": "cache_api_v1_admin_observability_cache_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RedisMetrics"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Active session required"
+          },
+          "403": {
+            "description": "Administrator required"
+          }
+        },
+        "summary": "Cache",
+        "tags": [
+          "admin-observability"
+        ]
+      }
+    },
+    "/api/v1/admin/observability/logs": {
+      "get": {
+        "description": "Read safe application events or append-only administrator audit records.",
+        "operationId": "logs_api_v1_admin_observability_logs_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "source",
+            "required": false,
+            "schema": {
+              "default": "app",
+              "enum": [
+                "app",
+                "audit"
+              ],
+              "title": "Source",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "level",
+            "required": false,
+            "schema": {
+              "default": "ALL",
+              "enum": [
+                "ALL",
+                "INFO",
+                "WARNING",
+                "ERROR"
+              ],
+              "title": "Level",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 160,
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "action",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "upload_created",
+                    "upload_received",
+                    "import_ready",
+                    "import_failed",
+                    "import_discarded",
+                    "import_expired",
+                    "published",
+                    "disabled",
+                    "restored",
+                    "learning_metadata_updated",
+                    "authority_bootstrap",
+                    "authority_grant",
+                    "authority_revoke",
+                    "authority_enable",
+                    "authority_disable"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Action"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "discriminator": {
+                    "mapping": {
+                      "app": "#/components/schemas/ApplicationLogs",
+                      "audit": "#/components/schemas/AuditLogs"
+                    },
+                    "propertyName": "source"
+                  },
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ApplicationLogs"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuditLogs"
+                    }
+                  ],
+                  "title": "Response Logs Api V1 Admin Observability Logs Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Active session required"
+          },
+          "403": {
+            "description": "Administrator required"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Logs",
+        "tags": [
+          "admin-observability"
+        ]
+      }
+    },
+    "/api/v1/admin/observability/tokens": {
+      "get": {
+        "description": "Group model attempts in a rolling window using UTC dates and recorded usage.",
+        "operationId": "tokens_api_v1_admin_observability_tokens_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 7,
+              "maximum": 90,
+              "minimum": 1,
+              "title": "Days",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenUsageReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Active session required"
+          },
+          "403": {
+            "description": "Administrator required"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Tokens",
+        "tags": [
+          "admin-observability"
         ]
       }
     },

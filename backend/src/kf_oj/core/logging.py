@@ -1,6 +1,9 @@
 import json
 import logging
+from collections import deque
 from datetime import UTC, datetime
+
+from kf_oj.contracts.observability import ApplicationLogEntry
 
 
 class JsonFormatter(logging.Formatter):
@@ -24,8 +27,21 @@ class ProductionFormatter(logging.Formatter):
         ("kf_oj.api", "Platform API stopped"): "api_stopped",
         ("kf_oj.outbox", "outbox broker unavailable"): "outbox_broker_unavailable",
         ("kf_oj.outbox", "outbox database unavailable"): "outbox_database_unavailable",
+        (
+            "kf_oj.api",
+            "Isolated language analysis unavailable; keeping basic completion",
+        ): "isolated_language_analysis_unavailable",
+        ("kf_oj.infra.redis", "Redis unavailable; using local mode"): "redis_unavailable",
+        (
+            "kf_oj.infra.redis",
+            "Invalid Redis configuration; using local mode",
+        ): "redis_configuration_invalid",
+        (
+            "kf_oj.infra.cache_revisions",
+            "Public cache revision listener disconnected",
+        ): "cache_revision_listener_disconnected",
     }
-    LOGGERS = {"kf_oj.api", "kf_oj.outbox", "uvicorn", "uvicorn.error", "uvicorn.access"}
+    LOGGERS = {name for name, _ in EVENTS} | {"uvicorn", "uvicorn.error", "uvicorn.access"}
     LEVELS = {
         logging.DEBUG: "DEBUG",
         logging.INFO: "INFO",
@@ -34,22 +50,43 @@ class ProductionFormatter(logging.Formatter):
         logging.CRITICAL: "CRITICAL",
     }
 
-    def format(self, record: logging.LogRecord) -> str:
+    @classmethod
+    def entry(cls, record: logging.LogRecord) -> ApplicationLogEntry:
         # Do not call getMessage/formatException: library errors can contain
         # connection URIs, query parameters, source or diagnostic body bytes.
         event = "infrastructure_event"
         if isinstance(record.msg, str) and not record.args:
-            event = self.EVENTS.get((record.name, record.msg), event)
+            event = cls.EVENTS.get((record.name, record.msg), event)
+        return ApplicationLogEntry(
+            timestamp=datetime.fromtimestamp(record.created, UTC),
+            level=cls.LEVELS.get(record.levelno, "UNKNOWN"),
+            logger=record.name if record.name in cls.LOGGERS else "infrastructure",
+            message=event,
+        )
+
+    def format(self, record: logging.LogRecord) -> str:
         return json.dumps(
             {
-                "timestamp": datetime.fromtimestamp(record.created, UTC).isoformat(),
-                "level": self.LEVELS.get(record.levelno, "UNKNOWN"),
-                "logger": record.name if record.name in self.LOGGERS else "infrastructure",
-                "message": event,
+                **self.entry(record).model_dump(),
                 "exception_present": record.exc_info is not None,
             },
             ensure_ascii=False,
+            default=datetime.isoformat,
         )
+
+
+class ApplicationLogBuffer(logging.Handler):
+    def __init__(self) -> None:
+        super().__init__(logging.INFO)
+        self._entries: deque[ApplicationLogEntry] = deque(maxlen=500)
+
+    def emit(self, record: logging.LogRecord) -> None:
+        # Handler.handle holds the same lock used by snapshot().
+        self._entries.append(ProductionFormatter.entry(record))
+
+    def snapshot(self) -> tuple[ApplicationLogEntry, ...]:
+        with self.lock:
+            return tuple(reversed(self._entries))
 
 
 def configure_logging(level: str, *, production: bool = False) -> None:

@@ -11,6 +11,7 @@ export const roleLabels = computed<Record<AccountRole, string>>(() => ({
 }))
 
 export function canOpenSection(role: AccountRole | undefined, section: string) {
+  if (section === 'telemetry') return role === 'admin' || role === 'super_admin'
   if (!role || role === 'user') return false
   if (role === 'super_admin') return true
   if (['settings', 'notices', 'carousel'].includes(section)) return false

@@ -24,6 +24,7 @@ export const adminRouter = createRouter({
     { path: '/skill-reviews', component: () => import('./AdminSkillReviews.vue') },
     { path: '/skill-reports', component: () => import('./AdminSkillReports.vue') },
     { path: '/learning-observations', component: () => import('./AdminLearningObservations.vue') },
+    { path: '/telemetry', component: () => import('./AdminObservability.vue') },
     { path: '/notices', component: () => import('./AdminNotices.vue') },
     { path: '/carousel', component: () => import('./AdminCarousel.vue') },
     { path: '/accounts', redirect: '/users' },

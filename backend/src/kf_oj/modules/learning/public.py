@@ -18,6 +18,7 @@ from kf_oj.modules.learning.agent_store import LearningQueueBusy as LearningQueu
 from kf_oj.modules.learning.agent_store import PostgresAgentStorage
 from kf_oj.modules.learning.agent_tool_policy import AgentToolGrants as AgentToolGrants
 from kf_oj.modules.learning.agent_tool_policy import AgentToolLimits as AgentToolLimits
+from kf_oj.modules.learning.token_usage import token_usage as token_usage
 from kf_oj.runtime.storage import AgentStorage
 from kf_oj.runtime.tools import SOURCE_EVIDENCE as SOURCE_EVIDENCE
 from kf_oj.runtime.tools import SUBMISSION_HISTORY as SUBMISSION_HISTORY

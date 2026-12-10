@@ -16,6 +16,7 @@ from kf_oj.api.v1.admin_judges import router as admin_judge_router
 from kf_oj.api.v1.admin_judges import worker_router as judge_heartbeat_router
 from kf_oj.api.v1.admin_learning import router as admin_learning_router
 from kf_oj.api.v1.admin_mail import router as admin_mail_router
+from kf_oj.api.v1.admin_observability import router as admin_observability_router
 from kf_oj.api.v1.admin_problems import router as maintenance_router
 from kf_oj.api.v1.agent_learning import router as agent_learning_router
 from kf_oj.api.v1.community import router as community_router
@@ -37,7 +38,7 @@ from kf_oj.api.v1.system_settings import router as system_settings_router
 from kf_oj.api.v1.teams import router as team_router
 from kf_oj.api.v1.training_management import router as training_management_router
 from kf_oj.api.v1.worker_artifacts import router as worker_router
-from kf_oj.core.logging import configure_logging
+from kf_oj.core.logging import ApplicationLogBuffer, configure_logging
 from kf_oj.core.settings import Settings
 from kf_oj.infra.artifacts.repository import ArtifactRepository
 from kf_oj.infra.artifacts.staging import ImportStaging
@@ -89,6 +90,9 @@ def create_app(
     async def lifespan(_: FastAPI):
         nonlocal revision_listener
         configure_logging(settings.log_level, production=settings.environment == "production")
+        application_logs = ApplicationLogBuffer()
+        app.state.application_logs = application_logs
+        logging.getLogger().addHandler(application_logs)
         logger = logging.getLogger("kf_oj.api")
         logger.info("Platform API started")
         engine = None
@@ -262,6 +266,8 @@ def create_app(
                 app.state.skill_reports = SkillReports(app.state.sessions, app.state.identity)
             yield
         finally:
+            logging.getLogger().removeHandler(application_logs)
+            application_logs.close()
             if isinstance(editor, ClangdCompletion):
                 await editor.close()
             app.state.skill_reports = None
@@ -368,6 +374,7 @@ def create_app(
     app.include_router(editor_router, prefix="/api/v1")
     app.include_router(admin_accounts_router, prefix="/api/v1")
     app.include_router(admin_mail_router, prefix="/api/v1")
+    app.include_router(admin_observability_router, prefix="/api/v1")
     app.include_router(system_settings_router, prefix="/api/v1")
     app.include_router(identity_router, prefix="/api/v1")
     app.include_router(training_management_router, prefix="/api/v1")

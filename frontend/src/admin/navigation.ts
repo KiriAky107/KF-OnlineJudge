@@ -1,7 +1,13 @@
 import { t } from '../i18n/index.ts'
 import { computed } from 'vue'
 export const adminGroups = computed(() => [
-  { title: t('概览'), sections: [{ id: 'overview', title: t('概览'), icon: 'monitor' }] },
+  {
+    title: t('概览'),
+    sections: [
+      { id: 'overview', title: t('概览'), icon: 'monitor' },
+      { id: 'telemetry', title: t('数据与日志'), icon: 'rankings' },
+    ],
+  },
   {
     title: t('用户与权限'),
     sections: [{ id: 'users', title: t('用户管理'), icon: 'teams' }],

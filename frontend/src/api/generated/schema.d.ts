@@ -466,6 +466,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/observability/cache": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Cache
+         * @description Read counters from the configured Redis server.
+         */
+        get: operations["cache_api_v1_admin_observability_cache_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/observability/logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Logs
+         * @description Read safe application events or append-only administrator audit records.
+         */
+        get: operations["logs_api_v1_admin_observability_logs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/observability/tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Tokens
+         * @description Group model attempts in a rolling window using UTC dates and recorded usage.
+         */
+        get: operations["tokens_api_v1_admin_observability_tokens_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/official-trainings": {
         parameters: {
             query?: never;
@@ -4139,6 +4199,32 @@ export interface components {
              */
             state: "running" | "succeeded" | "failed" | "cancelled";
         };
+        /** ApplicationLogEntry */
+        ApplicationLogEntry: {
+            /** Level */
+            level: string;
+            /** Logger */
+            logger: string;
+            /** Message */
+            message: string;
+            /**
+             * Timestamp
+             * Format: date-time
+             */
+            timestamp: string;
+        };
+        /** ApplicationLogs */
+        ApplicationLogs: {
+            /** Entries */
+            entries: components["schemas"]["ApplicationLogEntry"][];
+            /** Error Count 24H */
+            error_count_24h: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            source: "app";
+        };
         /** ArtifactReference */
         ArtifactReference: {
             /** Bytes */
@@ -4176,6 +4262,18 @@ export interface components {
             submission_id?: string | null;
             /** Training Id */
             training_id?: string | null;
+        };
+        /** AuditLogs */
+        AuditLogs: {
+            /** Entries */
+            entries: components["schemas"]["MaintenanceAuditEvent"][];
+            /** Error Count 24H */
+            error_count_24h: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            source: "audit";
         };
         /** AuthoringCase */
         AuthoringCase: {
@@ -8597,6 +8695,34 @@ export interface components {
             /** Title */
             title: string;
         };
+        /** RecentTokenRun */
+        RecentTokenRun: {
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Input Tokens */
+            input_tokens: number | null;
+            /** Output Tokens */
+            output_tokens: number | null;
+            /** Purpose */
+            purpose: string;
+            /** Status */
+            status: string;
+            /** Total Tokens */
+            total_tokens: number | null;
+        };
         /** RecommendedProblem */
         RecommendedProblem: {
             /** Difficulty */
@@ -8634,6 +8760,32 @@ export interface components {
             timing?: components["schemas"]["TrainingTiming"] | null;
             /** Title */
             title: string;
+        };
+        /** RedisMetrics */
+        RedisMetrics: {
+            /** Connected */
+            connected: boolean;
+            /** Connected Clients */
+            connected_clients?: number | null;
+            /** Evicted Keys */
+            evicted_keys?: number | null;
+            /** Hit Rate */
+            hit_rate?: number | null;
+            /** Keyspace Hits */
+            keyspace_hits?: number | null;
+            /** Keyspace Misses */
+            keyspace_misses?: number | null;
+            /** Maxmemory Bytes */
+            maxmemory_bytes?: number | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "disabled" | "connected" | "degraded";
+            /** Uptime Seconds */
+            uptime_seconds?: number | null;
+            /** Used Memory Bytes */
+            used_memory_bytes?: number | null;
         };
         /** RegisterRequest */
         RegisterRequest: {
@@ -10336,6 +10488,64 @@ export interface components {
              * @enum {string}
              */
             transport: "streamable_http" | "sse";
+        };
+        /** TokenBreakdown */
+        TokenBreakdown: {
+            /** Input Tokens */
+            input_tokens: number;
+            /** Name */
+            name: string | null;
+            /** Output Tokens */
+            output_tokens: number;
+            /** Run Count */
+            run_count: number;
+            /** Total Tokens */
+            total_tokens: number;
+        };
+        /** TokenDay */
+        TokenDay: {
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Input Tokens */
+            input_tokens: number;
+            /** Output Tokens */
+            output_tokens: number;
+            /** Run Count */
+            run_count: number;
+            /** Total Tokens */
+            total_tokens: number;
+        };
+        /** TokenSummary */
+        TokenSummary: {
+            /** Failed Count */
+            failed_count: number;
+            /** Input Tokens */
+            input_tokens: number;
+            /** Output Tokens */
+            output_tokens: number;
+            /** Reported Run Count */
+            reported_run_count: number;
+            /** Run Count */
+            run_count: number;
+            /** Succeeded Count */
+            succeeded_count: number;
+            /** Total Tokens */
+            total_tokens: number;
+        };
+        /** TokenUsageReport */
+        TokenUsageReport: {
+            /** By Model */
+            by_model: components["schemas"]["TokenBreakdown"][];
+            /** By Purpose */
+            by_purpose: components["schemas"]["TokenBreakdown"][];
+            /** Daily */
+            daily: components["schemas"]["TokenDay"][];
+            /** Recent Runs */
+            recent_runs: components["schemas"]["RecentTokenRun"][];
+            summary: components["schemas"]["TokenSummary"];
         };
         /** Toolchain */
         Toolchain: {
@@ -12116,6 +12326,134 @@ export interface operations {
                 content?: never;
             };
             /** @description Administrator, trusted origin and session CSRF token required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cache_api_v1_admin_observability_cache_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RedisMetrics"];
+                };
+            };
+            /** @description Active session required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Administrator required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    logs_api_v1_admin_observability_logs_get: {
+        parameters: {
+            query?: {
+                source?: "app" | "audit";
+                level?: "ALL" | "INFO" | "WARNING" | "ERROR";
+                q?: string;
+                limit?: number;
+                action?: ("upload_created" | "upload_received" | "import_ready" | "import_failed" | "import_discarded" | "import_expired" | "published" | "disabled" | "restored" | "learning_metadata_updated" | "authority_bootstrap" | "authority_grant" | "authority_revoke" | "authority_enable" | "authority_disable") | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationLogs"] | components["schemas"]["AuditLogs"];
+                };
+            };
+            /** @description Active session required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Administrator required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    tokens_api_v1_admin_observability_tokens_get: {
+        parameters: {
+            query?: {
+                days?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenUsageReport"];
+                };
+            };
+            /** @description Active session required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Administrator required */
             403: {
                 headers: {
                     [name: string]: unknown;
