@@ -146,10 +146,7 @@ onBeforeUnmount(() => controller.abort())
               <span v-if="row.participation_mode === 'team'" class="contest-badge team">
                 {{ t('团队赛') }}
               </span>
-              <span
-                v-if="row.registration_mode !== 'open'"
-                class="contest-badge access"
-              >
+              <span v-if="row.registration_mode !== 'open'" class="contest-badge access">
                 {{ row.accessLabel }}
               </span>
             </div>

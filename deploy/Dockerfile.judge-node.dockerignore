@@ -1,0 +1,12 @@
+**
+!judge/
+!judge/**
+judge/target/
+!deploy/
+!deploy/data/
+!deploy/data/judge-node/
+!deploy/data/judge-node/lock.json
+!deploy/data/judge-node/legacy-gnu.squashfs
+!deploy/data/judge-node/gnu.squashfs
+!deploy/data/judge-node/python313.squashfs
+!deploy/data/judge-node/java21.squashfs

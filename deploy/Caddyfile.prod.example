@@ -1,0 +1,23 @@
+{$KF_SITE_DOMAIN} {
+    encode zstd gzip
+    header Strict-Transport-Security "max-age=31536000"
+    request_body {
+        max_size 80MiB
+    }
+    @assets path /assets/*
+    handle @assets {
+        reverse_proxy {$KF_WEB_UPSTREAM:127.0.0.1:18880} {
+            @cacheable status 200 206 304
+            handle_response @cacheable {
+                header >Cache-Control "public, max-age=31536000, immutable"
+                copy_response
+            }
+        }
+    }
+    handle {
+        reverse_proxy {$KF_WEB_UPSTREAM:127.0.0.1:18880} {
+            header_up X-KF-Client-IP {remote_host}
+            flush_interval -1
+        }
+    }
+}

@@ -1,0 +1,10 @@
+[Unit]
+Description=Back up KF Online Judge database and catalog
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/kf-ops.env
+ExecStart=/opt/kf/deploy/ops/backup-kf.sh
+UMask=0077

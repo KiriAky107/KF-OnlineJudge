@@ -45,3 +45,83 @@ make learning-worker
 ```
 
 如需启用可选模型提示，在 `backend/.env` 中配置 OpenAI Responses 兼容端点与密钥即可；未配置时自动以规则引擎运行。
+
+## 生产 Compose 部署
+
+在有 Docker Engine、Compose v2、OpenSSL、jq 和 GNU 工具的 Linux 主机上，从仓库根目录执行。所用账号需要访问 Docker，并能创建站点数据目录。域名须解析到 HTTPS 入口。
+
+```bash
+sudo deploy/install-platform.sh --domain oj.example.com --caddy --admin site_admin
+```
+
+首次执行生成 `deploy/.env.prod`（0600）、配置独立数据库登录角色并运行
+`alembic upgrade head`。指定 `--admin` 时，通过现有账号命令交互设置初始管理员密码。
+重复执行沿用原密钥。会话使用每次登录独立生成的随机令牌。备份时单独保管
+`.env.prod`，恢复已加密的模型、SMTP 和批量账号设置需要原 Fernet 密钥。
+
+启用 Caddy 时开放 TCP 80/443 和 UDP 443。使用外部反代时，将公开站点指向
+`127.0.0.1:18880`，沿用 [Caddy 模板](Caddyfile.prod.example) 的上传和 SSE 设置。
+由可信反代覆盖 `X-KF-Client-IP`。Worker 使用各自的受信 HTTPS origin，
+分别代理至 `127.0.0.1:18882`（平台内部 API）与 `127.0.0.1:18881`（协调器）。
+按 [多节点说明](multi-node.md) 限制这两个入口的访问。注册节点直接从协调器领取任务，
+可省略 AMQP 地址。
+
+管理现有 Compose 实例时，从仓库根目录加载已生成的准入策略：
+
+```bash
+export KF_JUDGE_ADMISSION="$(cat deploy/data/prod-admission.json)"
+docker compose --env-file deploy/.env.prod -f deploy/compose.prod.full.yml --profile caddy ps
+```
+
+默认准入支持旧版 GNU 题目。部署多语言运行时前，将与判题节点镜像配套的
+`lock.json` 传给 `--runtime-lock`。沙箱和对应镜像完成独立环境验收后，
+平台和节点均可显式传入 `--enable-spj`。ZIP 导入处理仍需按
+[题库运维说明](admin-problems.md) 部署受信导题进程。
+
+### 判题节点镜像与安装
+
+将经独立环境验收的根拥有、只读运行时目录制成 SquashFS，
+存放于忽略的 `deploy/data/judge-node/`。文件固定为
+`legacy-gnu.squashfs`、`gnu.squashfs`、`python313.squashfs` 和 `java21.squashfs`。
+`legacy-gnu` 须使用旧版 GNU 三字段 manifest，既有发布安装器生成该兼容目录。
+其余三个目录保留原始 v2 `manifest.json`。制作制品时用
+`mksquashfs <runtime-dir> <name>.squashfs -all-root -noappend`。
+
+同目录的发布锁 `lock.json` 包含 `images` 对象，以这四个文件的无扩展名名称为键。
+每项的 `sha256` 是发布方确认的 SquashFS 文件 SHA-256。
+`gnu`、`python313` 与 `java21` 还须包含构建记录中的 `identity` 对象
+（`toolchain_id`、`image_kind`、`image_revision`、`runtime_version` 和
+`image_digest`）。`image_digest` 是原始 v2 manifest 的 SHA-256。
+
+```bash
+docker build -f deploy/Dockerfile.judge-node -t kf-judge-node:prod .
+```
+
+将获准的镜像（优先使用已验证的镜像摘要）分发到 x86-64-v3、systemd、cgroup v2 的判题主机。
+该镜像用于分发文件，安装器提取文件并在宿主上挂载只读 SquashFS 和启动受限工厂。
+主机需要 Docker、jq、SquashFS/loop 支持，并保留 UID/GID 1202 和 100000。
+后台注册节点后，可在凭据窗口填写两处 HTTPS 地址并复制生产安装命令。
+命令在终端中读取 Token，也可由自动化通过 `KF_NODE_TOKEN` 传入。
+
+启用 SPJ 的节点使用已固定的 GNU 主镜像，只接收 v2 清单。需要处理旧版题目时，
+另保留普通节点。确认后台显示节点在线且就绪后，使用 v2 合成 C++20 和 SPJ 提交进行独立环境验收。
+已安装节点的镜像或配置需要变更时，先排空节点并确认执行清理完成。
+
+### 备份与巡检
+
+将 `deploy/ops/*.sh` 安装为 `/opt/kf/deploy/ops/` 下的可执行文件，
+将四个 unit 安装到 `/etc/systemd/system/`。可在 root 私有的
+`/etc/kf-ops.env` 中设置容器、数据库、目录、保留天数、巡检 URL 和 Webhook。
+默认使用生产 Compose 的容器名、`/opt/kf/catalog-state` 与
+`/var/backups/kf-onlinejudge`，每日 03:30 备份，每五分钟巡检一次。
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now kf-backup.timer kf-healthcheck.timer
+sudo systemctl start kf-backup.service
+```
+
+备份包含 PostgreSQL 自定义格式 dump 和排除导入暂存的题库归档。
+恢复演练在独立的临时数据库和目录中进行，用 `pg_restore` 检查表与行数，
+用 `tar -tzf` 检查归档并核对工件，验收后清理临时库和文件。
+巡检按数据库最近五分钟的死信时间戳告警，可在 journal 中查看 JSON 回执。

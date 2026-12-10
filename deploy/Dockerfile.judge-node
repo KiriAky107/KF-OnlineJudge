@@ -1,0 +1,24 @@
+FROM rust:1.99.0-bookworm AS build
+RUN apt-get update && apt-get install --no-install-recommends -y musl-tools jq \
+    && rm -rf /var/lib/apt/lists/* \
+    && rustup target add x86_64-unknown-linux-musl
+WORKDIR /src/judge
+COPY judge/ ./
+RUN cargo build --locked --release --target x86_64-unknown-linux-musl \
+    --bin kf-sandbox --bin kf-worker \
+    && cd assets/include && sha256sum --check testlib.h.sha256
+
+# An operator-approved lock pins the SquashFS file bytes and each v2 catalog.
+WORKDIR /images
+COPY deploy/data/judge-node/lock.json ./
+COPY deploy/data/judge-node/*.squashfs ./
+RUN jq -er '.images | ["legacy-gnu","gnu","python313","java21"][] as $name \
+    | .[$name].sha256 | if test("^[0-9a-f]{64}$") then . + "  " + $name + ".squashfs" \
+    else error("invalid SquashFS digest") end' lock.json > SHA256SUMS \
+    && sha256sum --strict --check SHA256SUMS
+
+FROM scratch
+COPY --from=build --chmod=0555 /src/judge/target/x86_64-unknown-linux-musl/release/kf-worker /src/judge/target/x86_64-unknown-linux-musl/release/kf-sandbox /opt/kf-judge/bin/
+COPY --from=build --chmod=0444 /src/judge/assets/include/testlib.h /opt/kf-judge/include/testlib.h
+COPY --from=build --chmod=0444 /images/lock.json /images/SHA256SUMS /images/legacy-gnu.squashfs /images/gnu.squashfs /images/python313.squashfs /images/java21.squashfs /opt/kf-judge/images/
+CMD ["/opt/kf-judge/bin/kf-worker", "--help"]

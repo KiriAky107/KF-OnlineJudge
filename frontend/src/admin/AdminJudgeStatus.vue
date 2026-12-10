@@ -43,7 +43,7 @@ const connectivity = ref({
   allow_insecure_http: false,
 })
 const brokerExample = 'amqps://worker:REPLACE_PASSWORD@rabbitmq.example:5671/%2f'
-const launchMode = ref<'json' | 'docker' | 'systemd'>('json')
+const launchMode = ref<'json' | 'docker' | 'systemd' | 'installer'>('json')
 const copied = ref<'token' | 'launch'>()
 const copyFeedback = useFeedback()
 const launchPreview = ref<HTMLPreElement>()
@@ -104,6 +104,7 @@ const compose = [
   '      - ' + factoryDirectory + ':' + factoryDirectory + ':ro',
   '      - ./staging:' + staging,
 ].join('\n')
+const httpsOrigin = /^https:\/\/(\[[0-9a-f:]+\]|[a-z0-9.-]+)(:\d+)?\/?$/i
 const launch = computed(() => {
   if (!issued.value) return ''
   if (launchMode.value === 'docker') return compose
@@ -111,6 +112,17 @@ const launch = computed(() => {
     return '[Service]\nExecStart=/usr/local/bin/kf-worker serve --config ' + configPath
   }
   const urls = connectivity.value
+  if (launchMode.value === 'installer') {
+    const platform = urls.platform_url.trim()
+    const coordinator = urls.coordinator_url.trim()
+    if (!httpsOrigin.test(platform) || !httpsOrigin.test(coordinator)) return ''
+    return [
+      'sudo deploy/install-judge-node.sh --image "${KF_JUDGE_IMAGE:?Set KF_JUDGE_IMAGE}"',
+      '--node-id ' + issued.value.node_id,
+      `--platform-url '${platform}'`,
+      `--coordinator-url '${coordinator}'`,
+    ].join(' ')
+  }
   return JSON.stringify(
     {
       node_id: issued.value.node_id,
@@ -624,7 +636,7 @@ function memory(node: JudgeNode) {
         </p>
 
         <template v-if="issued">
-          <p class="admin-muted">
+          <p v-if="launchMode === 'json'" class="admin-muted">
             {{
               t('将 worker.json 保存为 0600，并按节点实际部署调整工厂套接字、暂存目录和准入配置。')
             }}
@@ -632,14 +644,24 @@ function memory(node: JudgeNode) {
           <div class="launch-toolbar">
             <el-radio-group v-model="launchMode" :aria-label="t('接入配置格式')">
               <el-radio-button value="json">worker.json</el-radio-button>
+              <el-radio-button value="installer">{{ t('生产安装命令') }}</el-radio-button>
               <el-radio-button value="docker">Docker Compose</el-radio-button>
               <el-radio-button value="systemd">systemd</el-radio-button>
             </el-radio-group>
-            <el-button size="small" @click="copy('launch')">{{
+            <el-button size="small" :disabled="!launch" @click="copy('launch')">{{
               copied === 'launch' ? t('已复制') : t('复制配置')
             }}</el-button>
           </div>
-          <pre ref="launchPreview" class="launch-config" tabindex="0">{{ launch }}</pre>
+          <pre v-if="launch" ref="launchPreview" class="launch-config" tabindex="0">{{
+            launch
+          }}</pre>
+          <p v-if="launchMode === 'installer'" class="admin-muted">
+            {{
+              launch
+                ? t('在判题主机设置 KF_JUDGE_IMAGE 后运行命令，并在提示时粘贴 Token。')
+                : t('填写平台与协调器的 HTTPS 地址后即可复制生产安装命令。')
+            }}
+          </p>
           <p v-if="launchMode === 'docker'" class="admin-muted">
             {{
               t(

@@ -1,0 +1,219 @@
+name: kf-oj-prod
+
+x-backend: &backend
+  image: kf-oj-platform:prod
+  build:
+    context: ..
+    dockerfile: deploy/Dockerfile.platform
+    target: backend
+
+x-catalog: &catalog
+  type: bind
+  source: ${KF_CATALOG_DIR:-/opt/kf/catalog-state}
+  target: /opt/kf/catalog-state
+  bind:
+    create_host_path: false
+
+x-platform-env: &platform-env
+  KF_OJ_ENVIRONMENT: production
+  KF_OJ_BROWSER_ORIGINS: '["https://${KF_SITE_DOMAIN:?set the public HTTPS site domain}"]'
+  KF_OJ_DATABASE_URL: postgresql+asyncpg://kf_platform:${KF_PLATFORM_DB_PASSWORD:?run install-platform.sh}@postgres/kf_onlinejudge
+  KF_OJ_REDIS_URL: redis://:${KF_REDIS_PASSWORD:?run install-platform.sh}@redis:6379/0
+  KF_OJ_AMQP_URL: amqp://kf_outbox:${KF_RABBITMQ_PASSWORD:?run install-platform.sh}@rabbitmq:5672/%2F
+  KF_OJ_ARTIFACT_ROOT: /opt/kf/catalog-state/artifacts
+  KF_OJ_IMPORT_STAGING_ROOT: /opt/kf/catalog-state/import-staging
+  KF_OJ_JUDGE_ADMISSION: ${KF_JUDGE_ADMISSION:?run install-platform.sh}
+
+services:
+  web:
+    image: kf-oj-web:prod
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.platform
+      target: web
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:18880:8080"
+      - "127.0.0.1:18881:8081"
+      - "127.0.0.1:18882:8082"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz | grep -q '"redis":"connected"'"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+
+  # Both API and coordinator retain their required loopback origins.
+  api:
+    <<: *backend
+    network_mode: service:web
+    command: [uvicorn, 'kf_oj.api.app:create_app', --factory, --host, 127.0.0.1, --port, "8000", --forwarded-allow-ips, 127.0.0.1]
+    restart: unless-stopped
+    environment:
+      <<: *platform-env
+      KF_OJ_COORDINATOR_URL: http://127.0.0.1:8100
+      KF_OJ_COORDINATOR_TOKEN: ${KF_COORDINATOR_TOKEN:?run install-platform.sh}
+      KF_OJ_BATCH_PASSWORD_KEY: ${KF_BATCH_PASSWORD_KEY:?run install-platform.sh}
+      KF_OJ_SMTP_ENCRYPTION_KEY: ${KF_SMTP_ENCRYPTION_KEY:?run install-platform.sh}
+      KF_OJ_LEARNING_MODEL_ENCRYPTION_KEY: ${KF_LEARNING_MODEL_ENCRYPTION_KEY:?run install-platform.sh}
+    volumes:
+      - *catalog
+    depends_on:
+      web:
+        condition: service_started
+        restart: true
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  learning:
+    <<: *backend
+    command: [kf-learning-worker]
+    restart: unless-stopped
+    environment:
+      KF_OJ_ENVIRONMENT: production
+      KF_OJ_BROWSER_ORIGINS: '["https://${KF_SITE_DOMAIN}"]'
+      KF_OJ_LEARNING_DATABASE_URL: postgresql+asyncpg://kf_learning:${KF_LEARNING_DB_PASSWORD:?run install-platform.sh}@postgres/kf_onlinejudge
+      KF_OJ_LEARNING_MODEL_ENCRYPTION_KEY: ${KF_LEARNING_MODEL_ENCRYPTION_KEY}
+      KF_OJ_ARTIFACT_ROOT: /opt/kf/catalog-state/artifacts
+    volumes:
+      - *catalog
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  outbox:
+    <<: *backend
+    command: [kf-outbox-publisher]
+    restart: unless-stopped
+    environment: *platform-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:18.6-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: kf_onlinejudge
+      POSTGRES_PASSWORD: ${KF_POSTGRES_PASSWORD:?run install-platform.sh}
+      PGPASSWORD: ${KF_POSTGRES_PASSWORD}
+      POSTGRES_INITDB_ARGS: --auth-local=scram-sha-256 --auth-host=scram-sha-256
+      KF_PLATFORM_DB_PASSWORD: ${KF_PLATFORM_DB_PASSWORD}
+      KF_COORDINATOR_DB_PASSWORD: ${KF_COORDINATOR_DB_PASSWORD:?run install-platform.sh}
+      KF_LEARNING_DB_PASSWORD: ${KF_LEARNING_DB_PASSWORD}
+      KF_MIGRATOR_DB_PASSWORD: ${KF_MIGRATOR_DB_PASSWORD:?run install-platform.sh}
+      KF_IDENTITY_DB_PASSWORD: ${KF_IDENTITY_DB_PASSWORD:?run install-platform.sh}
+    volumes:
+      - postgres-data:/var/lib/postgresql
+      - postgres-socket:/var/run/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "kf_onlinejudge"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  rabbitmq:
+    image: rabbitmq:4.3.6
+    hostname: rabbitmq
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: kf_outbox
+      RABBITMQ_DEFAULT_PASS: ${KF_RABBITMQ_PASSWORD}
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    user: redis
+    mem_limit: 384m
+    environment:
+      REDIS_PASSWORD: ${KF_REDIS_PASSWORD}
+    command:
+      - sh
+      - -ec
+      - |
+        case "$$REDIS_PASSWORD" in (*[!a-zA-Z0-9_-]*|'') exit 1;; esac
+        printf 'requirepass %s\nmaxmemory 256mb\nmaxmemory-policy allkeys-lru\nsave ""\nappendonly no\n' "$$REDIS_PASSWORD" | exec redis-server -
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=$$REDIS_PASSWORD redis-cli ping | grep -qx PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  coordinator:
+    image: kf-oj-coordinator:prod
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.platform
+      target: coordinator
+    restart: unless-stopped
+    network_mode: service:web
+    environment:
+      KF_COORDINATOR_DATABASE_URL: host=/var/run/postgresql dbname=kf_onlinejudge user=kf_coordinator password=${KF_COORDINATOR_DB_PASSWORD}
+      KF_COORDINATOR_TOKEN: ${KF_COORDINATOR_TOKEN}
+      KF_COORDINATOR_ADMISSION: ${KF_JUDGE_ADMISSION}
+    volumes:
+      - postgres-socket:/var/run/postgresql:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8100/health/ready', timeout=4).close()"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    depends_on:
+      web:
+        condition: service_started
+        restart: true
+      postgres:
+        condition: service_healthy
+
+  caddy:
+    image: caddy:2.11-alpine
+    profiles: [caddy]
+    restart: unless-stopped
+    environment:
+      KF_SITE_DOMAIN: ${KF_SITE_DOMAIN}
+      KF_WEB_UPSTREAM: web:8080
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile.prod.example:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      web:
+        condition: service_healthy
+
+  setup:
+    <<: *backend
+    profiles: [setup]
+    environment:
+      <<: *platform-env
+      KF_OJ_IDENTITY_OPERATOR_DATABASE_URL: postgresql+asyncpg://kf_identity:${KF_IDENTITY_DB_PASSWORD}@postgres/kf_onlinejudge
+    volumes:
+      - *catalog
+
+  migrate:
+    <<: *backend
+    profiles: [setup]
+    environment:
+      KF_OJ_DATABASE_URL: postgresql+asyncpg://kf_migrator:${KF_MIGRATOR_DB_PASSWORD}@postgres/kf_onlinejudge
+    command: [alembic, upgrade, head]
+
+volumes:
+  postgres-data:
+  postgres-socket:
+  rabbitmq-data:
+  caddy-data:
+  caddy-config:

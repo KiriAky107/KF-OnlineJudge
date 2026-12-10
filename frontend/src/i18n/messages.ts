@@ -908,6 +908,19 @@ export const enUS = {
     'Enter a site username and final rank per line, e.g. team_member, 1.',
   比赛管理: 'Contest management',
   比赛列表: 'Contests',
+  '共 {0} 场': '{0} contests',
+  全部赛制: 'All scoring formats',
+  'ACM/ICPC': 'ACM/ICPC',
+  OI: 'OI',
+  全部形式: 'All participation modes',
+  '仅看 Rated': 'Rated only',
+  搜索比赛名称或编号: 'Search by contest name or ID',
+  专用账号: 'Contest accounts only',
+  时长: 'Duration',
+  '{0} 天 {1} 小时': '{0}d {1}h',
+  '{0} 天': '{0}d',
+  '{0} 小时 {1} 分': '{0}h {1}m',
+  '{0} 小时': '{0}h',
   站内比赛: 'Site contests',
   '结算 CF 评分': 'Calculate CF ratings',
   比赛状态: 'Contest status',
@@ -989,6 +1002,11 @@ export const enUS = {
   '将 worker.json 保存为 0600，并按节点实际部署调整工厂套接字、暂存目录和准入配置。':
     'Save worker.json with mode 0600 and adjust the factory socket, staging directory, and admission settings for this node.',
   接入配置格式: 'Worker configuration format',
+  生产安装命令: 'Production install command',
+  '在判题主机设置 KF_JUDGE_IMAGE 后运行命令，并在提示时粘贴 Token。':
+    'Set KF_JUDGE_IMAGE on the judge host, run the command, and paste the token at the prompt.',
+  '填写平台与协调器的 HTTPS 地址后即可复制生产安装命令。':
+    'Enter the platform and coordinator HTTPS origins to copy the production install command.',
   复制配置: 'Copy configuration',
   '已选中文本，请手动复制。': 'The text is selected. Copy it manually.',
   '将此示例保存为 compose.yaml，与 worker.json 放在同一目录。设置 KF_WORKER_IMAGE 后运行 docker compose up -d。':
