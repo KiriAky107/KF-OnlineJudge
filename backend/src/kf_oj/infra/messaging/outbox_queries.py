@@ -2,6 +2,19 @@
 
 from sqlalchemy import text
 
+OUTBOX_AUTHORITY = text("""
+    SELECT rolcanlogin AND NOT (rolsuper OR rolcreatedb OR rolcreaterole
+      OR rolreplication OR rolbypassrls)
+      AND pg_has_role(current_user,'kf_oj_outbox','USAGE')
+      AND NOT pg_has_role(current_user,'kf_oj_platform','MEMBER')
+      AND NOT pg_has_role(current_user,'kf_oj_coordinator','MEMBER')
+      AND NOT pg_has_role(current_user,'kf_oj_identity_authority_owner','MEMBER')
+      AND NOT has_any_column_privilege('accounts','SELECT,INSERT,UPDATE')
+      AND NOT has_any_column_privilege('sessions','SELECT,INSERT,UPDATE')
+      AND NOT has_column_privilege('evaluations','state','UPDATE')
+    FROM pg_roles WHERE rolname=current_user
+""")
+
 
 class OutboxQueries:
     def __init__(self, sessions):
@@ -12,17 +25,7 @@ class OutboxQueries:
             await session.execute(text("SET TRANSACTION READ ONLY"))
             await session.execute(text("SET LOCAL statement_timeout='1500'"))
             await session.execute(text("SET LOCAL lock_timeout='500'"))
-            safe = await session.scalar(
-                text("""
-                SELECT rolcanlogin AND NOT(rolsuper OR rolcreatedb OR rolcreaterole
-                  OR rolreplication OR rolbypassrls)
-                  AND pg_has_role(current_user,'kf_oj_platform','USAGE')
-                  AND NOT pg_has_role(current_user,'kf_oj_coordinator','MEMBER')
-                  AND NOT pg_has_role(current_user,'kf_oj_identity_authority_owner','MEMBER')
-                  AND NOT has_column_privilege(current_user,'evaluations','state','UPDATE')
-                FROM pg_roles WHERE rolname=session_user
-            """)
-            )
+            safe = await session.scalar(OUTBOX_AUTHORITY)
             if safe is not True:
                 raise ValueError("dedicated outbox projection role required")
             row = (

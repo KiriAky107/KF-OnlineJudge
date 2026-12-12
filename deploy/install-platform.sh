@@ -63,7 +63,7 @@ if [[ ! -e .env.prod && ! -L .env.prod ]]; then
     }
     {
         printf 'KF_SITE_DOMAIN=%s\nKF_CATALOG_DIR=%s\n' "$domain" "$catalog"
-        for key in POSTGRES_PASSWORD PLATFORM_DB_PASSWORD LEARNING_DB_PASSWORD COORDINATOR_DB_PASSWORD MIGRATOR_DB_PASSWORD IDENTITY_DB_PASSWORD RABBITMQ_PASSWORD REDIS_PASSWORD COORDINATOR_TOKEN; do
+        for key in POSTGRES_PASSWORD PLATFORM_DB_PASSWORD OUTBOX_DB_PASSWORD LEARNING_DB_PASSWORD COORDINATOR_DB_PASSWORD MIGRATOR_DB_PASSWORD IDENTITY_DB_PASSWORD RABBITMQ_PASSWORD REDIS_PASSWORD COORDINATOR_TOKEN; do
             hex_secret "$key"
         done
         # KF sessions carry independent random tokens. Fernet keys protect
@@ -78,6 +78,17 @@ fi
 if [[ -L .env.prod || ! -f .env.prod || $(stat -c %a .env.prod) != 600 ]]; then
     echo 'deploy/.env.prod must be a regular private file (0600)' >&2
     exit 2
+fi
+# Upgrade existing private environments without rotating any service credentials.
+if ! grep -q '^KF_OUTBOX_DB_PASSWORD=' .env.prod; then
+    tmp=$(mktemp .env.prod.XXXXXX)
+    trap 'rm -f -- "$tmp"' EXIT
+    cp -- .env.prod "$tmp"
+    password=$(openssl rand -hex 32)
+    printf '\nKF_OUTBOX_DB_PASSWORD=%s\n' "$password" >> "$tmp"
+    unset password
+    mv -T -- "$tmp" .env.prod
+    trap - EXIT
 fi
 # Compose prioritizes exported variables over its env file. Keep the persisted
 # domain authoritative once initialized.
@@ -121,7 +132,7 @@ export KF_JUDGE_ADMISSION
 KF_JUDGE_ADMISSION=$(<data/prod-admission.json)
 export KF_CATALOG_DIR=$catalog
 compose=(docker compose --env-file .env.prod -f compose.prod.full.yml "${caddy[@]}")
-for key in POSTGRES_PASSWORD PLATFORM_DB_PASSWORD LEARNING_DB_PASSWORD COORDINATOR_DB_PASSWORD MIGRATOR_DB_PASSWORD IDENTITY_DB_PASSWORD RABBITMQ_PASSWORD REDIS_PASSWORD COORDINATOR_TOKEN LEARNING_MODEL_ENCRYPTION_KEY SMTP_ENCRYPTION_KEY BATCH_PASSWORD_KEY; do
+for key in POSTGRES_PASSWORD PLATFORM_DB_PASSWORD OUTBOX_DB_PASSWORD LEARNING_DB_PASSWORD COORDINATOR_DB_PASSWORD MIGRATOR_DB_PASSWORD IDENTITY_DB_PASSWORD RABBITMQ_PASSWORD REDIS_PASSWORD COORDINATOR_TOKEN LEARNING_MODEL_ENCRYPTION_KEY SMTP_ENCRYPTION_KEY BATCH_PASSWORD_KEY; do
     unset "KF_$key"
 done
 "${compose[@]}" config --quiet

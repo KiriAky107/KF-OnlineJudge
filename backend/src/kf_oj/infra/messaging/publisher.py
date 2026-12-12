@@ -11,7 +11,7 @@ from sqlalchemy import text
 from kf_oj.contracts.judge import JudgeTaskNotification
 from kf_oj.core.settings import Settings
 from kf_oj.infra.db.session import build_engine, build_session_factory
-from kf_oj.infra.messaging.outbox_queries import OutboxQueries
+from kf_oj.infra.messaging.outbox_queries import OUTBOX_AUTHORITY, OutboxQueries
 from kf_oj.infra.messaging.publisher_diagnostics import emit_failure
 from kf_oj.infra.redis import RedisServices
 from kf_oj.infra.service_readiness import notify_ready
@@ -152,14 +152,9 @@ async def run(settings: Settings, stop: asyncio.Event, *, dispatch=None):
         _startup_phase = "database_connect"
         async with engine.connect() as c:
             _startup_phase = "database_authority"
-            allowed = await c.scalar(
-                text("""SELECT NOT r.rolsuper AND NOT r.rolbypassrls
-                AND pg_has_role(current_user,'kf_oj_platform','MEMBER')
-                AND NOT has_column_privilege(current_user,'evaluations','state','UPDATE')
-                FROM pg_roles r WHERE r.rolname=current_user""")
-            )
+            allowed = await c.scalar(OUTBOX_AUTHORITY)
             if not allowed:
-                raise ValueError("dedicated platform database role required")
+                raise ValueError("dedicated outbox database role required")
         if stop.is_set():
             return
         _startup_phase = "readiness_notify"

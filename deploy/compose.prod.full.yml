@@ -19,7 +19,6 @@ x-platform-env: &platform-env
   KF_OJ_BROWSER_ORIGINS: '["https://${KF_SITE_DOMAIN:?set the public HTTPS site domain}"]'
   KF_OJ_DATABASE_URL: postgresql+asyncpg://kf_platform:${KF_PLATFORM_DB_PASSWORD:?run install-platform.sh}@postgres/kf_onlinejudge
   KF_OJ_REDIS_URL: redis://:${KF_REDIS_PASSWORD:?run install-platform.sh}@redis:6379/0
-  KF_OJ_AMQP_URL: amqp://kf_outbox:${KF_RABBITMQ_PASSWORD:?run install-platform.sh}@rabbitmq:5672/%2F
   KF_OJ_ARTIFACT_ROOT: /opt/kf/catalog-state/artifacts
   KF_OJ_IMPORT_STAGING_ROOT: /opt/kf/catalog-state/import-staging
   KF_OJ_JUDGE_ADMISSION: ${KF_JUDGE_ADMISSION:?run install-platform.sh}
@@ -79,9 +78,6 @@ services:
       KF_OJ_BROWSER_ORIGINS: '["https://${KF_SITE_DOMAIN}"]'
       KF_OJ_LEARNING_DATABASE_URL: postgresql+asyncpg://kf_learning:${KF_LEARNING_DB_PASSWORD:?run install-platform.sh}@postgres/kf_onlinejudge
       KF_OJ_LEARNING_MODEL_ENCRYPTION_KEY: ${KF_LEARNING_MODEL_ENCRYPTION_KEY}
-      KF_OJ_ARTIFACT_ROOT: /opt/kf/catalog-state/artifacts
-    volumes:
-      - *catalog
     depends_on:
       postgres:
         condition: service_healthy
@@ -90,7 +86,13 @@ services:
     <<: *backend
     command: [kf-outbox-publisher]
     restart: unless-stopped
-    environment: *platform-env
+    environment:
+      KF_OJ_ENVIRONMENT: production
+      KF_OJ_BROWSER_ORIGINS: '["https://${KF_SITE_DOMAIN}"]'
+      KF_OJ_DATABASE_URL: postgresql+asyncpg://kf_outbox:${KF_OUTBOX_DB_PASSWORD:?run install-platform.sh}@postgres/kf_onlinejudge
+      KF_OJ_REDIS_URL: redis://:${KF_REDIS_PASSWORD}@redis:6379/0
+      KF_OJ_AMQP_URL: amqp://kf_outbox:${KF_RABBITMQ_PASSWORD:?run install-platform.sh}@rabbitmq:5672/%2F
+      KF_OJ_JUDGE_ADMISSION: ${KF_JUDGE_ADMISSION}
     depends_on:
       postgres:
         condition: service_healthy
@@ -106,6 +108,7 @@ services:
       POSTGRES_PASSWORD: ${KF_POSTGRES_PASSWORD:?run install-platform.sh}
       PGPASSWORD: ${KF_POSTGRES_PASSWORD}
       POSTGRES_INITDB_ARGS: --auth-local=scram-sha-256 --auth-host=scram-sha-256
+      KF_OUTBOX_DB_PASSWORD: ${KF_OUTBOX_DB_PASSWORD}
       KF_PLATFORM_DB_PASSWORD: ${KF_PLATFORM_DB_PASSWORD}
       KF_COORDINATOR_DB_PASSWORD: ${KF_COORDINATOR_DB_PASSWORD:?run install-platform.sh}
       KF_LEARNING_DB_PASSWORD: ${KF_LEARNING_DB_PASSWORD}

@@ -5,6 +5,9 @@ from PIL import Image, ImageOps, ImageSequence, UnidentifiedImageError
 MEDIA_TYPES = {"image/png": "PNG", "image/jpeg": "JPEG", "image/webp": "WEBP"}
 ANIMATED_MEDIA_TYPES = {**MEDIA_TYPES, "image/gif": "GIF"}
 MAX_ANIMATED_FRAMES = 300
+# At most 64 MiB of RGBA frame pixels, before encoder/decoder overhead.
+MAX_ANIMATED_PIXELS = 16 * 1024 * 1024
+MAX_FRAME_PIXELS = 8_000_000
 
 
 def normalize_raster(
@@ -32,15 +35,25 @@ def _normalize_animated(content: bytes, image_format: str, size: tuple[int, int]
     formats = [image_format]
     try:
         with Image.open(BytesIO(content), formats=formats) as source:
-            n_frames = getattr(source, "n_frames", 1)
-            if n_frames <= 1:
-                return None
-            if source.width * source.height > 8_000_000 or n_frames > MAX_ANIMATED_FRAMES:
+            if source.width * source.height > MAX_FRAME_PIXELS:
                 raise ValueError("invalid image")
+            # GIF n_frames can scan the entire stream. Stop at the first over-budget frame.
+            if not getattr(source, "is_animated", False):
+                return None
+            if image_format != "GIF" and (
+                source.n_frames > MAX_ANIMATED_FRAMES
+                or source.width * source.height * source.n_frames > MAX_ANIMATED_PIXELS
+            ):
+                raise ValueError("invalid image")
+            remaining = MAX_ANIMATED_PIXELS
             loop = int(source.info.get("loop", 0) or 0)
             frames: list[Image.Image] = []
             durations: list[int] = []
             for frame in ImageSequence.Iterator(source):
+                pixels = frame.width * frame.height
+                remaining -= pixels
+                if pixels > MAX_FRAME_PIXELS or remaining < 0 or len(frames) >= MAX_ANIMATED_FRAMES:
+                    raise ValueError("invalid image")
                 durations.append(max(int(frame.info.get("duration", 100) or 100), 20))
                 rgba = frame.convert("RGBA")
                 rgba.thumbnail(size)
@@ -66,7 +79,9 @@ def decode_raster(content: bytes, image_format: str, size: tuple[int, int]) -> I
     formats = [image_format]
     try:
         with Image.open(BytesIO(content), formats=formats) as source:
-            if source.width * source.height > 8_000_000 or getattr(source, "n_frames", 1) != 1:
+            if source.width * source.height > MAX_FRAME_PIXELS or getattr(
+                source, "is_animated", False
+            ):
                 raise ValueError("invalid image")
             source.verify()
         with Image.open(BytesIO(content), formats=formats) as source:

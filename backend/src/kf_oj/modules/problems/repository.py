@@ -60,7 +60,7 @@ async def public_version(
             Problem.enabled.is_(True),
             Problem.visibility.in_(("public", "contest_only"))
             if contest
-            else readable_visibility(account_id, version_id),
+            else readable_visibility(None if admission else account_id, version_id),
         )
     )
     if admission:

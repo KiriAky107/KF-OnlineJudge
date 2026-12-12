@@ -46,15 +46,15 @@ async def serve(settings: Settings, *, check: bool, once: bool) -> None:
         await verify_role(engine)
         sessions = build_session_factory(engine)
         assistant_api = AssistantApi(sessions, settings)
-        if (
-            not check
-            and settings.artifact_root is not None
-            and settings.learning_review_mcp_enabled
-        ):
-            store = ArtifactStore(settings.artifact_root)
+        if settings.learning_review_mcp_enabled:
+            root = settings.learning_review_source_root
+            if root is None or not root.is_dir() or root == settings.artifact_root:
+                raise ValueError("learning reviews require a separate source-only directory")
+            if not check:
+                store = ArtifactStore(root)
 
         async def read_source(reference):
-            return await asyncio.to_thread(store.read, reference)
+            return await asyncio.to_thread(store.read_snapshot, reference)
 
         worker = LearningWorker(
             sessions,

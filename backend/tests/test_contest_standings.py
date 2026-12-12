@@ -1,0 +1,29 @@
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+from uuid import uuid4
+
+from kf_oj.contracts.judging import Verdict
+from kf_oj.modules.contests.models import ScheduledContest
+from kf_oj.modules.contests.standings import Board
+from kf_oj.modules.submissions.public import ContestAttempt
+
+
+def test_frozen_attempt_count_is_independent_of_first_acceptance():
+    owner, version = uuid4(), uuid4()
+    start = datetime(2026, 1, 1, tzinfo=UTC)
+    cutoff = start + timedelta(minutes=30)
+    contest = ScheduledContest(format="acm", participation_mode="individual", starts_at=start)
+    accepted = ContestAttempt(owner, version, cutoff, Verdict.ACCEPTED, False, None, False)
+    pending = replace(
+        accepted, created_at=cutoff + timedelta(minutes=1), verdict=None, pending=True
+    )
+
+    def project(first):
+        return Board.project(contest, (version,), {owner: "entrant"}, (first, pending), cutoff)
+
+    board = project(accepted)
+    assert board.snapshot() == project(replace(accepted, verdict=Verdict.WRONG_ANSWER)).snapshot()
+    assert board.snapshot().rows[0].cells[0].pending == 2
+    revealed = board.resolve().events[0].row.cells[0]
+    assert revealed.solved and revealed.first_blood
+    assert (revealed.attempts, revealed.pending, revealed.penalty_minutes) == (1, 0, 30)

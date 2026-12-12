@@ -36,6 +36,7 @@ def snapshot(paths: dict[str, Path]) -> dict:
             "schema_version": 1,
             "database": {
                 "api": database("api.env"),
+                "outbox": database("outbox.env"),
                 "coordinator": coordinator.get("database_url"),
                 "import": database("import.env"),
                 "identity": database("identity.env", "KF_OJ_IDENTITY_OPERATOR_DATABASE_URL"),

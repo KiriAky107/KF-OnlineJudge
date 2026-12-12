@@ -81,11 +81,17 @@ const id = props.versionId ?? String(route.params.id)
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const problem = ref<components['schemas']['ProblemDetail'] | null>(null)
 const interactive = computed(() => problem.value?.judge_mode === 'interactive')
-const { language, code, state, save, restoreTemplate } = useCodeDraft(id, (editorLanguage) => {
-  const wire = languageCapability(problem.value, editorLanguage)?.wire
-  return wire ? problem.value?.code_templates?.[wire] : undefined
-})
 const session = useSession()
+const draftOwner = () => session.user.value?.id
+const draftVersion = () => problem.value?.version_id
+const { language, code, state, save, restoreTemplate } = useCodeDraft(
+  draftOwner,
+  draftVersion,
+  (editorLanguage) => {
+    const wire = languageCapability(problem.value, editorLanguage)?.wire
+    return wire ? problem.value?.code_templates?.[wire] : undefined
+  },
+)
 const { blocked: contestBlocked, checking: contestChecking } = useContestAgentAccess()
 const assistantAvailable = computed(() => !contestBlocked.value && !contestChecking.value)
 const contestKey = props.contestKey
@@ -183,7 +189,7 @@ const intents = new Map<string, ReturnType<typeof submissionIntent>>()
 const availableLanguages = computed(() =>
   (problem.value?.languages ?? []).map((id) => editorLanguages[id]),
 )
-watch(availableLanguages, (choices) => {
+watch([availableLanguages, draftOwner], ([choices]) => {
   if (choices[0] && !choices.some((choice) => choice === language.value))
     language.value = choices[0]
 })
@@ -264,14 +270,15 @@ function shortcut(event: KeyboardEvent) {
   if (!event.repeat) void submit()
 }
 const runLimits = computed(() => capability.value?.runLimits)
-const draftText = computed(
-  () =>
-    ({
-      initial: t('本地草稿'),
-      saved: t('草稿已保存'),
-      changed: t('正在保存…'),
-      unavailable: t('浏览器无法保存草稿'),
-    })[state.value],
+const draftText = computed(() =>
+  !session.user.value
+    ? t('访客代码仅在当前页面保留')
+    : {
+        initial: t('本地草稿'),
+        saved: t('草稿已保存'),
+        changed: t('正在保存…'),
+        unavailable: t('浏览器无法保存草稿'),
+      }[state.value],
 )
 async function load() {
   loading.value = true
@@ -437,7 +444,7 @@ async function submit() {
     const authenticated = await session.refresh()
     if (!alive) return
     const owner = session.user.value?.id
-    if (clickedOwner && owner && clickedOwner !== owner) return
+    if (owner && clickedOwner !== owner) return
     if (!authenticated || !owner) {
       await router.push({ path: '/login', query: { next: route.fullPath } })
       return
@@ -694,6 +701,7 @@ onBeforeUnmount(() => {
         </div>
         <div class="editor-area">
           <CodeEditor
+            :key="(session.user.value?.id ?? 'guest') + ':' + problem.version_id"
             v-model="code"
             :language="language"
             :theme="theme"
@@ -759,7 +767,9 @@ onBeforeUnmount(() => {
               submissionNotice
             }}</span>
           </div>
-          <el-button size="small" :icon="Checked" @click="save">{{ t('保存草稿') }}</el-button>
+          <el-button v-if="session.user.value" size="small" :icon="Checked" @click="save">{{
+            t('保存草稿')
+          }}</el-button>
           <el-button size="small" :icon="VideoPlay" @click="dock?.open('selftest', true)">{{
             t('在线自测')
           }}</el-button>

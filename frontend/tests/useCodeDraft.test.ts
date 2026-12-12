@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
-import { effectScope, nextTick } from 'vue'
-import { codeTemplates, useCodeDraft, type Language } from '../src/composables/useCodeDraft.ts'
+import { effectScope, nextTick, ref } from 'vue'
+import {
+  clearCodeDrafts,
+  codeTemplates,
+  useCodeDraft,
+  type Language,
+} from '../src/composables/useCodeDraft.ts'
 
 type SavedDraft = { version: number; language: Language; drafts: Record<Language, string> }
 
@@ -12,6 +17,15 @@ function browser(t: TestContext) {
   })
   const storage = {
     items: new Map<string, string>(),
+    get length() {
+      return this.items.size
+    },
+    key(index: number) {
+      return [...this.items.keys()][index] ?? null
+    },
+    removeItem(key: string) {
+      this.items.delete(key)
+    },
     writes: 0,
     failWrites: false,
     getItem(key: string) {
@@ -23,7 +37,11 @@ function browser(t: TestContext) {
       this.items.set(key, value)
     },
   }
-  const globals = { window: page, document, localStorage: storage }
+  const owner = ref<string | undefined>('alice')
+  const legacy = Object.assign(Object.create(storage) as typeof storage, {
+    items: new Map<string, string>(),
+  })
+  const globals = { window: page, document, localStorage: legacy, sessionStorage: storage }
   const descriptors = Object.keys(globals).map(
     (name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const,
   )
@@ -42,14 +60,24 @@ function browser(t: TestContext) {
   return {
     page,
     document,
+    owner,
+    legacy,
     storage,
     open(problemId = '1001') {
       const scope = effectScope()
       scopes.push(scope)
-      return { scope, ...scope.run(() => useCodeDraft(problemId))! }
+      return {
+        scope,
+        ...scope.run(() =>
+          useCodeDraft(
+            () => owner.value,
+            () => problemId,
+          ),
+        )!,
+      }
     },
     read(problemId = '1001'): SavedDraft | null {
-      return JSON.parse(storage.getItem('kf-oj:code-draft:' + problemId) ?? 'null')
+      return JSON.parse(storage.getItem('kf-oj:code-draft:alice:' + problemId) ?? 'null')
     },
   }
 }
@@ -166,7 +194,7 @@ test('a failed lifecycle save reports unavailable storage without throwing', (t)
 test('old Python/Rust drafts survive adding C17; C and C++ retain separate contents', (t) => {
   const env = browser(t)
   env.storage.items.set(
-    'kf-oj:code-draft:1001',
+    'kf-oj:code-draft:alice:1001',
     JSON.stringify({
       version: 1,
       language: 'rust',
@@ -189,7 +217,7 @@ test('old Python/Rust drafts survive adding C17; C and C++ retain separate conte
 test('old drafts acquire Java without replacing their contents; four languages survive reload and version changes', (t) => {
   const env = browser(t)
   env.storage.items.set(
-    'kf-oj:code-draft:version-a',
+    'kf-oj:code-draft:alice:version-a',
     JSON.stringify({
       version: 1,
       language: 'python',
@@ -225,4 +253,29 @@ test('old drafts acquire Java without replacing their contents; four languages s
   other.save()
   assert.equal(env.read('version-a')?.drafts.java, '// Java draft')
   assert.equal(env.read('version-b')?.drafts.java, '// other version Java')
+})
+
+test('identity changes discard pending edits and never restore unowned or logged-out code', (t) => {
+  const env = browser(t)
+  env.legacy.items.set(
+    'kf-oj:code-draft:1001',
+    JSON.stringify({ version: 2, drafts: { cpp: 'legacy' } }),
+  )
+  const draft = env.open()
+  assert.equal(draft.code.value, codeTemplates.value.cpp)
+  assert.equal(env.legacy.items.size, 0)
+  draft.code.value = 'private'
+  draft.save()
+  draft.code.value = 'pending'
+  env.owner.value = 'bob'
+  assert.equal(draft.code.value, codeTemplates.value.cpp)
+  t.mock.timers.tick(400)
+  assert.equal(env.storage.writes, 1)
+  env.owner.value = undefined
+  clearCodeDrafts()
+  draft.code.value = 'guest'
+  env.page.dispatchEvent(new Event('pagehide'))
+  env.owner.value = 'alice'
+  assert.equal(draft.code.value, codeTemplates.value.cpp)
+  assert.equal(env.storage.items.size, 0)
 })

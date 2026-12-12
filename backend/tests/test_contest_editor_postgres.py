@@ -4,12 +4,16 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import httpx
+import pytest
 from conftest import connect
 from test_maintenance_authority import set_administrator
 from test_submission_create import setup_app
 
+from kf_oj.contracts.self_tests import CreateSelfTest
+from kf_oj.contracts.submissions import CreateSubmission
 from kf_oj.infra.clangd_completion import SemanticCandidate
 from kf_oj.modules.contests import captcha
+from kf_oj.modules.contests.public import ContestAccessDenied
 
 ORIGIN = "http://localhost:5173"
 POLICY = "/api/v1/admin/contest-schedules/editor-cup/editor-policy"
@@ -58,10 +62,11 @@ def test_editor_policy_controls_registered_accounts_and_assigned_versions(
                     )
                     assert response.status_code == 200
                     http.headers["x-csrf-token"] = response.json()["csrf_token"]
+                    return identity
 
                 async with client() as admin, client() as entrant, client() as practice:
                     await login(admin, "editor_admin", admin=True)
-                    await login(entrant, "editor_entrant")
+                    owner = await login(entrant, "editor_entrant")
                     await login(practice, "editor_practice")
                     version = await app.state.problems.import_directory(tmp_path / "import")
                     editor = f"/api/v1/problems/versions/{version}/editor-completion"
@@ -158,6 +163,36 @@ def test_editor_policy_controls_registered_accounts_and_assigned_versions(
                     ] == "push_back"
                     assert len(calls) == 2
                     assert calls[0][-1] != calls[1][-1]
+
+                    # Both admission paths must resolve an omitted key after the contest.
+                    await operator.execute("UPDATE problems SET visibility='contest_only'")
+                    await operator.execute(
+                        "UPDATE scheduled_contests SET ends_at=$1, allow_upsolving=false "
+                        "WHERE key='editor-cup'",
+                        now,
+                    )
+                    fields = dict(
+                        problem_version_id=version,
+                        language="c17",
+                        source="synthetic",
+                        idempotency_key=uuid4(),
+                    )
+                    submission = CreateSubmission(**fields)
+                    trial = CreateSelfTest(**fields, stdin="")
+                    with pytest.raises(ContestAccessDenied, match="contest_upsolving_disabled"):
+                        await app.state.submissions.create(owner, submission)
+                    with pytest.raises(ContestAccessDenied, match="contest_upsolving_disabled"):
+                        await app.state.self_tests.create(owner, trial)
+                    await operator.execute(
+                        "UPDATE scheduled_contests SET allow_upsolving=true WHERE key='editor-cup'"
+                    )
+                    receipt = await app.state.submissions.create(owner, submission)
+                    assert receipt.contest_key == "editor-cup" and receipt.upsolving
+                    await app.state.self_tests.create(owner, trial)
+                    assert (
+                        await operator.fetchval("SELECT contest_key FROM self_tests")
+                        == "editor-cup"
+                    )
         finally:
             await operator.close()
 

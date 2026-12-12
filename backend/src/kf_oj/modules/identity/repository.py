@@ -8,6 +8,17 @@ from kf_oj.modules.identity.models import Account, LoginThrottle, Session
 from kf_oj.modules.identity.public import LoginThrottled
 
 
+async def check_login_budget(session: AsyncSession, bucket: str) -> None:
+    if await session.scalar(
+        select(LoginThrottle.bucket_hash).where(
+            LoginThrottle.bucket_hash == bucket,
+            LoginThrottle.reset_at > func.now(),
+            LoginThrottle.attempts >= 10,
+        )
+    ):
+        raise LoginThrottled("login request budget exhausted")
+
+
 async def consume_login_budget(
     session: AsyncSession, bucket: str, now: datetime, reset_at: datetime
 ) -> None:

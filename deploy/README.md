@@ -59,6 +59,14 @@ sudo deploy/install-platform.sh --domain oj.example.com --caddy --admin site_adm
 重复执行沿用原密钥。会话使用每次登录独立生成的随机令牌。备份时单独保管
 `.env.prod`，恢复已加密的模型、SMTP 和批量账号设置需要原 Fernet 密钥。
 
+升级已有部署时重新运行安装脚本，以生成独立的 `KF_OUTBOX_DB_PASSWORD` 并授予发布和重判所需的权限。
+离线部署的数据库连接配置也需单独提供 `database.outbox`，用户名为 `kf_outbox`。
+
+学习 Worker 默认不挂载文件。启用代码审阅时，仅将已授权的源码副本按摘要命名，
+放入独立目录（UID 10001，目录 0700，文件 0600），以只读方式挂载到学习容器。
+将 `KF_OJ_LEARNING_REVIEW_SOURCE_ROOT` 指向该挂载点并设置 `KF_OJ_LEARNING_REVIEW_MCP_ENABLED=true`。
+授权结束后移除相应副本。不得挂载题库、导入暂存区或完整制品库。
+
 启用 Caddy 时开放 TCP 80/443 和 UDP 443。使用外部反代时，将公开站点指向
 `127.0.0.1:18880`，沿用 [Caddy 模板](Caddyfile.prod.example) 的上传和 SSE 设置。
 由可信反代覆盖 `X-KF-Client-IP`。Worker 使用各自的受信 HTTPS origin，

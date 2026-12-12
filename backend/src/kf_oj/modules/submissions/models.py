@@ -112,6 +112,7 @@ class SelfTest(CreatedAt, Base):
     problem_version_id: Mapped[UUID]
     language: Mapped[str] = mapped_column(String(16))
     source_digest: Mapped[str] = mapped_column(String(64))
+    contest_key: Mapped[str | None] = mapped_column(ForeignKey("scheduled_contests.key"))
     stdin_digest: Mapped[str] = mapped_column(String(64))
     stdin_bytes: Mapped[int] = mapped_column(BigInteger)
     interaction_transcript: Mapped[list[dict] | None] = mapped_column(JSONB(none_as_null=True))

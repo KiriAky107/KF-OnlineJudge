@@ -31,6 +31,7 @@ class Settings(BaseSettings):
         default=(), max_length=128
     )
     learning_review_mcp_enabled: bool = False
+    learning_review_source_root: Path | None = None
     learning_model_base_url: str | None = None
     learning_model_name: str | None = Field(default=None, min_length=1, max_length=96)
     learning_model_api_key: SecretStr | None = None

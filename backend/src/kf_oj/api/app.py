@@ -134,7 +134,9 @@ def create_app(
 
                 app.state.judge_ready = judge_ready or consumer_ready
                 app.state.practice_statistics = PracticeStatistics(app.state.sessions, redis=redis)
-                app.state.community = CommunityService(app.state.sessions, app.state.identity)
+                app.state.community = CommunityService(
+                    app.state.sessions, app.state.identity, redis
+                )
                 app.state.notification_inbox = NotificationInbox(app.state.sessions)
                 app.state.teams = TeamService(app.state.sessions, app.state.identity)
                 app.state.submission_performance = SubmissionPerformanceQueries(app.state.sessions)

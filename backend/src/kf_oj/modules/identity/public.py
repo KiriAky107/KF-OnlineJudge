@@ -67,7 +67,9 @@ class ReservedMaintenancePort(Protocol):
 
 
 class LoginThrottled(ValueError):
-    pass
+    def __init__(self, message: str, *, retry_after: int = 900):
+        super().__init__(message)
+        self.retry_after = retry_after
 
 
 class ActiveSessionPort(Protocol):

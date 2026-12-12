@@ -1,15 +1,34 @@
-import { readonly, ref } from 'vue'
+import { readonly, ref, watch } from 'vue'
+import { clearCodeDrafts } from './useCodeDraft'
 import { advanceAuthorization, api, onUnauthorized } from '../api/client'
 import { ApiError, assertResponse, csrfHeaders, unwrap } from '../api/transport'
 import type { components } from '../api/generated/schema'
 
 const user = ref<components['schemas']['CurrentUser'] | null>(null)
+watch(
+  () => user.value?.id,
+  (owner, previous) => {
+    if (previous && owner !== previous) clearCodeDrafts()
+  },
+  { flush: 'sync' },
+)
 let generation = 0
 let pending: Promise<boolean> | undefined
-onUnauthorized(() => {
+function invalidate() {
   advanceAuthorization()
   generation++
   user.value = null
+}
+onUnauthorized(invalidate)
+
+// Session cookies are shared by tabs. Invalidate stale editors immediately.
+const changes =
+  typeof window !== 'undefined' && window.BroadcastChannel
+    ? new BroadcastChannel('kf-oj:session')
+    : null
+changes?.addEventListener('message', () => {
+  invalidate()
+  clearCodeDrafts()
 })
 
 async function refresh() {
@@ -35,7 +54,10 @@ async function login(username: string, password: string) {
   const current = ++generation
   user.value = null
   const data = unwrap(await api.POST('/api/v1/auth/login', { body: { username, password } }))
-  if (current === generation) user.value = data.user
+  if (current === generation) {
+    user.value = data.user
+    changes?.postMessage('login')
+  }
 }
 
 async function setNickname(nickname: string | null) {
@@ -53,8 +75,9 @@ async function logout() {
   advanceAuthorization()
   const response = await api.POST('/api/v1/auth/logout', { headers: csrfHeaders() })
   if (response.response.status !== 401) assertResponse(response)
-  generation++
-  user.value = null
+  invalidate()
+  clearCodeDrafts()
+  changes?.postMessage('logout')
 }
 
 export function useSession() {

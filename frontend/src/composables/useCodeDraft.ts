@@ -18,44 +18,76 @@ export const codeTemplates = computed<Record<Language, string>>(() => {
     rust: `use std::io::{self, Read};\n\nfn main() {\n    let mut input = String::new();\n    io::stdin().read_to_string(&mut input).unwrap();\n    // ${comment}\n}\n`,
   }
 })
+const prefix = 'kf-oj:code-draft:'
+
+function removeDrafts(storage: Storage) {
+  for (let i = storage.length - 1; i >= 0; i--) {
+    const key = storage.key(i)
+    if (key?.startsWith(prefix)) storage.removeItem(key)
+  }
+}
+
+function clearLegacyDrafts() {
+  // Problem-only keys have no verifiable owner.
+  try {
+    removeDrafts(localStorage)
+  } catch {
+    // Storage may be disabled.
+  }
+}
+
+export function clearCodeDrafts() {
+  clearLegacyDrafts()
+  try {
+    removeDrafts(sessionStorage)
+  } catch {
+    // The reactive editor still resets when the session changes.
+  }
+}
+
 export function useCodeDraft(
-  problemId: string,
+  accountId: () => string | undefined,
+  versionId: () => string | undefined,
   problemTemplate: (language: Language) => string | undefined = () => undefined,
 ) {
-  const key = 'kf-oj:code-draft:' + problemId
+  clearLegacyDrafts()
+  let key: string | undefined
   const language = ref<Language>('cpp')
   const drafts = ref<Partial<Record<Language, string>>>({})
   const state = ref<'initial' | 'saved' | 'changed' | 'unavailable'>('initial')
   let timer: ReturnType<typeof setTimeout> | undefined
-  try {
-    const raw = localStorage.getItem(key)
-    if (raw) {
-      const saved: unknown = JSON.parse(raw)
-      if (
-        saved &&
-        typeof saved === 'object' &&
-        'version' in saved &&
-        (saved.version === 1 || saved.version === 2) &&
-        'drafts' in saved &&
-        saved.drafts &&
-        typeof saved.drafts === 'object'
-      ) {
-        const storedDrafts = saved.drafts as Record<string, unknown>
-        for (const lang of Object.keys(codeTemplates.value) as Language[]) {
-          const value = storedDrafts[lang]
-          if (
-            typeof value === 'string' &&
-            (saved.version === 2 || value !== codeTemplates.value[lang])
-          )
-            drafts.value[lang] = value
+  function load() {
+    if (!key) return
+    try {
+      const raw = sessionStorage.getItem(key)
+      if (raw) {
+        const saved: unknown = JSON.parse(raw)
+        if (
+          saved &&
+          typeof saved === 'object' &&
+          'version' in saved &&
+          (saved.version === 1 || saved.version === 2) &&
+          'drafts' in saved &&
+          saved.drafts &&
+          typeof saved.drafts === 'object'
+        ) {
+          const storedDrafts = saved.drafts as Record<string, unknown>
+          for (const lang of Object.keys(codeTemplates.value) as Language[]) {
+            const value = storedDrafts[lang]
+            if (
+              typeof value === 'string' &&
+              (saved.version === 2 || value !== codeTemplates.value[lang])
+            )
+              drafts.value[lang] = value
+          }
+          if ('language' in saved && Object.hasOwn(codeTemplates.value, String(saved.language)))
+            language.value = saved.language as Language
+          state.value = 'saved'
         }
-        if ('language' in saved && Object.hasOwn(codeTemplates.value, String(saved.language)))
-          language.value = saved.language as Language
-        state.value = 'saved'
       }
+    } catch {
+      state.value = 'unavailable'
     }
-  } catch {
-    state.value = 'unavailable'
   }
   const code = computed({
     get: () =>
@@ -68,8 +100,12 @@ export function useCodeDraft(
   })
   function save() {
     clearTimeout(timer)
+    if (!key) {
+      state.value = 'unavailable'
+      return
+    }
     try {
-      localStorage.setItem(
+      sessionStorage.setItem(
         key,
         JSON.stringify({
           version: 2,
@@ -82,9 +118,26 @@ export function useCodeDraft(
       state.value = 'unavailable'
     }
   }
+  let resetting = false
+  watch(
+    [accountId, versionId],
+    ([owner, version], [previousOwner]) => {
+      if (owner === previousOwner) flushPendingDraft()
+      clearTimeout(timer)
+      resetting = true
+      key = owner && version ? prefix + owner + ':' + version : undefined
+      drafts.value = {}
+      language.value = 'cpp'
+      state.value = 'initial'
+      load()
+      resetting = false
+    },
+    { immediate: true, flush: 'sync' },
+  )
   watch(
     [drafts, language],
     () => {
+      if (resetting) return
       state.value = 'changed'
       clearTimeout(timer)
       timer = setTimeout(save, 400)

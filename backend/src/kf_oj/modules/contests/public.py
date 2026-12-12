@@ -17,6 +17,7 @@ from kf_oj.modules.contests.models import (
     ScheduledContest,
 )
 from kf_oj.modules.identity.public import Principal
+from kf_oj.modules.problems.public import contest_only_version
 
 
 class AgentUnavailableDuringContest(RuntimeError):
@@ -90,7 +91,9 @@ def contest_problem_access(account_id, version_id):
         _registered_contests(account_id)
         .join(ContestEditorProblem, ContestEditorProblem.contest_key == ScheduledContest.key)
         .where(
-            ContestEditorProblem.version_id == version_id, ScheduledContest.starts_at <= func.now()
+            ContestEditorProblem.version_id == version_id,
+            ScheduledContest.starts_at <= func.now(),
+            or_(ScheduledContest.ends_at > func.now(), ScheduledContest.allow_upsolving),
         )
         .exists()
     )
@@ -205,28 +208,29 @@ async def submission_contest(
         .with_for_update(read=True, of=ScheduledContest)
     )
     if key is None:
+        # Prefer a running registration. Ended registrations only authorize
+        # contest-only versions, never ordinary practice on a public problem.
         matches = (
             await db.scalars(
                 query.where(
                     ScheduledContest.key.in_(_registered_contests(principal.account_id)),
                     ScheduledContest.starts_at <= now,
-                    ScheduledContest.ends_at > now,
-                ).limit(2)
+                    or_(ScheduledContest.ends_at > now, contest_only_version(version_id)),
+                )
+                .order_by(ScheduledContest.ends_at.desc())
+                .limit(2)
             )
         ).all()
-        for contest in matches:
-            require_contest_ip(contest, principal, client_ip, now)
-        if len(matches) > 1:
-            raise ContestAccessDenied("contest_context_required")
         if not matches:
             return None, False, None
         contest = matches[0]
-        entrant = await db.get(ContestEntrant, (principal.account_id, contest.key))
-        return contest.key, False, entrant.team_id
-
-    contest = await db.scalar(query.where(ScheduledContest.key == key))
-    if contest is None:
-        raise ContestAccessDenied("contest_problem_unavailable")
+        if len(matches) > 1 and (contest.ends_at <= now or matches[1].ends_at > now):
+            raise ContestAccessDenied("contest_context_required")
+        key = contest.key
+    else:
+        contest = await db.scalar(query.where(ScheduledContest.key == key))
+        if contest is None:
+            raise ContestAccessDenied("contest_problem_unavailable")
     require_contest_ip(contest, principal, client_ip, now)
     if now < contest.starts_at:
         raise ContestAccessDenied("contest_has_not_started")

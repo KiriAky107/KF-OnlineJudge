@@ -110,7 +110,7 @@ class IdentityService:
 
     def _available_hash_slot(self) -> asyncio.Semaphore:
         if self._hash_slots.locked():
-            raise LoginThrottled("password verification capacity exhausted")
+            raise LoginThrottled("password verification capacity exhausted", retry_after=1)
         return self._hash_slots
 
     async def create_account(
@@ -569,26 +569,27 @@ class IdentityService:
         validate_account(username, password)
         if not peer or len(peer) > 128:
             raise AuthenticationFailed("invalid login context")
-        if self.redis is not None and await self.redis.retry_after(
-            "login", peer, limit=10, seconds=900
-        ):
-            raise LoginThrottled("login request budget exhausted")
+        if self.redis is not None:
+            delay = await self.redis.retry_after("login-network", peer, limit=600, seconds=60)
+            if delay:
+                raise LoginThrottled("login network budget exhausted", retry_after=delay)
         async with self._available_hash_slot():
-            async with self.sessions.begin() as session:
-                now = await session.scalar(select(func.now()))
-                assert now is not None
-                await repository.prune_throttles(session, now)
-                # Direct peer only; caller must never substitute forwarded client headers.
-                bucket = hashlib.sha256(peer.encode("utf-8")).hexdigest()
-                await repository.check_throttle_capacity(session, bucket)
-                await repository.consume_login_budget(
-                    session, bucket, now, now + timedelta(minutes=15)
-                )
+            # Canonical usernames share one failure budget across all direct peers.
+            bucket = hashlib.sha256(f"login:{username}".encode()).hexdigest()
             async with self.sessions() as session:
+                await repository.check_login_budget(session, bucket)
                 account = await repository.account_by_username(session, username)
                 hashed = account.password_hash if account is not None else self._dummy_hash
             correct = await asyncio.to_thread(verify_password, hashed, password)
             if not correct or account is None or not account.enabled:
+                # Commit failures independently. The locked upsert also checks concurrent failures.
+                async with self.sessions.begin() as session:
+                    now = await session.scalar(select(func.now()))
+                    await repository.prune_throttles(session, now)
+                    await repository.check_throttle_capacity(session, bucket)
+                    await repository.consume_login_budget(
+                        session, bucket, now, now + timedelta(minutes=15)
+                    )
                 raise AuthenticationFailed("invalid credentials")
             async with self.sessions.begin() as session:
                 # Serialize with disabling the account and concurrent logins before issuing.

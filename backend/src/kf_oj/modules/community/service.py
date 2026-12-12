@@ -33,6 +33,7 @@ from kf_oj.contracts.site import (
     SiteNotice,
 )
 from kf_oj.infra.raster import normalize_raster
+from kf_oj.infra.redis import RedisServices
 from kf_oj.modules.contests.public import has_active_participation
 from kf_oj.modules.identity.public import AdministrationPort, Principal
 from kf_oj.modules.notifications.public import record_discussion_notification
@@ -140,7 +141,14 @@ def _needs_edit(current: int, requested: int, unchanged: bool, error: str) -> bo
 
 
 class CommunityService:
-    def __init__(self, sessions: async_sessionmaker[AsyncSession], identity: AdministrationPort):
+    def __init__(
+        self,
+        sessions: async_sessionmaker[AsyncSession],
+        identity: AdministrationPort,
+        redis: RedisServices,
+    ):
+        self.redis = redis
+        self._image_slots = asyncio.Semaphore(2)
         self.sessions = sessions
         self.identity = identity
 
@@ -260,17 +268,29 @@ class CommunityService:
     ) -> str:
         async with self._discussion_session(principal.account_id) as db:
             await self._require_posting(db, principal)
-            await _lock_author(db, principal.account_id)
-            await _check_rate(
-                db, DiscussionImage, principal.account_id, 5, "discussion_image_rate_limited"
+        if (
+            await self.redis.retry_after(
+                "discussion-image", str(principal.account_id), limit=5, seconds=60
             )
-            try:
-                data = await asyncio.to_thread(
-                    normalize_raster, content, media_type, (1920, 1920), allow_animated=True
-                )
-            except ValueError as exc:
-                raise InvalidDiscussionImage("invalid_discussion_image") from exc
-            digest = sha256(data).hexdigest()
+            or self._image_slots.locked()
+        ):
+            raise CommunityRateLimited("discussion_image_rate_limited")
+        # A cancelled request cannot stop a running decoder. Return the slot only
+        # when the actual conversion finishes, even if its caller has gone away.
+        await self._image_slots.acquire()
+        conversion = asyncio.create_task(
+            asyncio.to_thread(
+                normalize_raster, content, media_type, (1920, 1920), allow_animated=True
+            )
+        )
+        conversion.add_done_callback(lambda _: self._image_slots.release())
+        try:
+            data = await asyncio.shield(conversion)
+        except ValueError as exc:
+            raise InvalidDiscussionImage("invalid_discussion_image") from exc
+        digest = sha256(data).hexdigest()
+        async with self._discussion_session(principal.account_id) as db:
+            await self._require_posting(db, principal)
             await db.execute(
                 insert(DiscussionImage)
                 .values(digest=digest, author_id=principal.account_id, data=data)

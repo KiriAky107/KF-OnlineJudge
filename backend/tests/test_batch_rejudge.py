@@ -7,6 +7,7 @@ from uuid import uuid4
 
 import pytest
 from conftest import connect, ready_consumer
+from sqlalchemy import event
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from test_maintenance_authority import set_administrator
 from test_problems import import_fixture, platform_role
@@ -35,6 +36,17 @@ def test_batch_rejudge_filters_dispatches_without_duplicates_and_cancels_remaind
         identity = IdentityService(sessions, lifetime_seconds=3600)
         submissions = SubmissionService(sessions, problems, artifacts, policy, ready_consumer)
         rejudge = RejudgeService(sessions, problems, policy, identity)
+        dispatcher_engine = create_async_engine(postgres_url)
+
+        @event.listens_for(dispatcher_engine.sync_engine, "connect")
+        def restrict_dispatch(connection, _):
+            cursor = connection.cursor()
+            cursor.execute("SET ROLE kf_oj_outbox")
+            cursor.close()
+
+        dispatcher = RejudgeService(
+            async_sessionmaker(dispatcher_engine, expire_on_commit=False), problems, policy
+        )
         db = await connect(postgres_url)
 
         async def finish(evaluation_id, verdict):
@@ -100,7 +112,7 @@ def test_batch_rejudge_filters_dispatches_without_duplicates_and_cancels_remaind
                 ),
             )
 
-            await rejudge.dispatch()
+            await dispatcher.dispatch()
             running = await rejudge.detail(actor, created.id)
             assert (running.status, running.enqueued_count, running.completed_count) == (
                 "running",
@@ -109,7 +121,7 @@ def test_batch_rejudge_filters_dispatches_without_duplicates_and_cancels_remaind
             )
             with pytest.raises(RejudgeConflict, match="not terminal"):
                 await rejudge.single(actor, first, QueueSubmissionRejudge(operation_id=uuid4()))
-            await rejudge.dispatch()
+            await dispatcher.dispatch()
             skipped = await rejudge.detail(actor, overlapping.id)
             assert (skipped.status, skipped.enqueued_count, skipped.skipped_count) == (
                 "completed",
@@ -123,7 +135,7 @@ def test_batch_rejudge_filters_dispatches_without_duplicates_and_cancels_remaind
                 "SELECT id FROM evaluations WHERE submission_id=$1 AND is_current", first
             )
             await finish(evaluation, "accepted")
-            await rejudge.dispatch()
+            await dispatcher.dispatch()
             final = await rejudge.detail(actor, created.id)
             assert (final.status, final.enqueued_count, final.completed_count) == (
                 "cancelled",
@@ -139,6 +151,7 @@ def test_batch_rejudge_filters_dispatches_without_duplicates_and_cancels_remaind
             )
         finally:
             await db.close()
+            await dispatcher_engine.dispose()
             await engine.dispose()
             artifacts.store.close()
 

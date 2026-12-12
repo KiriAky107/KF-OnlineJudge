@@ -189,9 +189,9 @@ async def login(
             body.password.get_secret_value(),
             peer=direct_peer(request),
         )
-    except LoginThrottled:
+    except LoginThrottled as error:
         raise HTTPException(
-            429, "login temporarily limited", headers={"Retry-After": "900"}
+            429, "login temporarily limited", headers={"Retry-After": str(error.retry_after)}
         ) from None
     except (AuthenticationFailed, ValueError):
         raise HTTPException(401, "invalid credentials") from None

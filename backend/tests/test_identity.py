@@ -20,6 +20,7 @@ from kf_oj.api.app import create_app
 from kf_oj.contracts.availability import AvailabilityRecord
 from kf_oj.contracts.identity import MIN_PASSWORD_LENGTH, LoginRequest
 from kf_oj.core.settings import Settings
+from kf_oj.infra.redis import RedisServices
 from kf_oj.modules.identity.models import Account, Session
 from kf_oj.modules.identity.passwords import hash_password, verify_password
 from kf_oj.modules.identity.public import AuthenticationFailed, LoginThrottled
@@ -151,12 +152,12 @@ def test_real_login_session_revocation_expiry_and_throttle(postgres_url):
                 await identity.login("fixture_user", password, peer="disable-peer")
             with pytest.raises(asyncpg.NoDataFoundError):
                 await disable_as_operator(postgres_url, "unknown_user")
-            # Exactly ten real failed attempts consume the same persistent peer budget.
+            # The failure budget follows the username even when the peer changes.
             for _ in range(10):
                 with pytest.raises(AuthenticationFailed):
-                    await identity.login("absent_user", password, peer="limited-peer")
+                    await identity.login("limited_user", password, peer=uuid4().hex)
             with pytest.raises(LoginThrottled):
-                await identity.login("absent_user", password, peer="limited-peer")
+                await identity.login("limited_user", password, peer=uuid4().hex)
             async with sessions() as session:
                 account = await session.scalar(select(Account))
                 assert password != account.password_hash and password not in account.password_hash
@@ -252,14 +253,14 @@ def test_real_concurrent_logins_keep_bounded_active_sessions(postgres_url):
         engine = create_async_engine(postgres_url)
         restrict_platform_role(engine)
         sessions = async_sessionmaker(engine, expire_on_commit=False)
-        identity = IdentityService(sessions)
+        identity = IdentityService(sessions, redis=RedisServices(Settings(_env_file=None)))
         password = secrets.token_hex(16)
         try:
             await identity.create_account("fixture_user", password)
-            # Independent peer budgets exercise session bounds without exhausting login retries.
+            # Successful logins behind one NAT must not exhaust the failure budget.
             issued = []
             for _ in range(12):
-                issued.append(await identity.login("fixture_user", password, peer=uuid4().hex))
+                issued.append(await identity.login("fixture_user", password, peer="shared-campus"))
             with pytest.raises(AuthenticationFailed):
                 await identity.authenticate(issued[0].token)
             results = await asyncio.gather(

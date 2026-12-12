@@ -27,7 +27,7 @@ onMounted(logout)
   <div class="panel" style="max-width: 650px; margin: 50px auto">
     <EmptyState
       :title="done ? t('已退出登录') : failed ? t('退出登录失败') : t('正在退出登录')"
-      :description="t('当前浏览器的题目草稿已保留。')"
+      :description="done ? t('本次会话的代码草稿已清除。') : ''"
     >
       <el-button v-if="failed" :loading="busy" @click="logout">{{ t('重试退出') }}</el-button>
       <RouterLink to="/login"

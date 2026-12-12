@@ -209,7 +209,7 @@ def contract(path: Path) -> dict:
     expected_services = {
         "api": "platform",
         "coordinator": "coordinator",
-        "outbox": "platform",
+        "outbox": "outbox",
         "problem-import": "problem_import",
         "worker": "none",
         "sandbox-factory": "none",

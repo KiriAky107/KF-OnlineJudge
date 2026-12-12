@@ -301,6 +301,7 @@ def installed_endpoints(selected: dict) -> dict:
             "schema_version": 1,
             "database": {
                 "api": db("api.env"),
+                "outbox": db("outbox.env"),
                 "coordinator": cfg("coordinator.json")["database_url"],
                 "import": db("import.env"),
                 "migration": db("migration.env"),

@@ -5,7 +5,7 @@ from datetime import timedelta
 from uuid import uuid4
 
 from sqlalchemy import and_, exists, func, insert, literal, or_, select, update
-from sqlalchemy.orm import aliased
+from sqlalchemy.orm import aliased, load_only
 
 from kf_oj.contracts.judging import ArtifactReference, Verdict
 from kf_oj.contracts.judging_v2 import Language, admit_manifest
@@ -402,7 +402,9 @@ class RejudgeService:
                 max_attempts=1 if job.trigger == "auto_system_error" else 3,
             )
         )
-        session.add(Outbox(id=uuid4(), evaluation_id=evaluation_id))
+        await session.execute(
+            Outbox.__table__.insert().values(id=uuid4(), evaluation_id=evaluation_id)
+        )
         target.evaluation_id = evaluation_id
         job.enqueued_count += 1
         _advance(job)
@@ -487,6 +489,16 @@ class RejudgeService:
                 return
             targets = (
                 select(RejudgeTarget, Submission, Evaluation)
+                .options(
+                    load_only(
+                        Submission.id,
+                        Submission.account_id,
+                        Submission.language,
+                        Submission.source_digest,
+                        Submission.contest_key,
+                    ),
+                    load_only(Evaluation.id, Evaluation.problem_version_id),
+                )
                 .join(Submission, Submission.id == RejudgeTarget.submission_id)
                 .join(Evaluation, _CURRENT)
                 .where(_WAITING)
@@ -501,7 +513,8 @@ class RejudgeService:
                 .where(
                     _DISPATCHABLE,
                     RejudgeJob.dispatch_after <= func.clock_timestamp(),
-                    targets.where(RejudgeTarget.job_id == RejudgeJob.id, eligible)
+                    targets.with_only_columns(RejudgeTarget.job_id, maintain_column_froms=True)
+                    .where(RejudgeTarget.job_id == RejudgeJob.id, eligible)
                     .correlate(RejudgeJob)
                     .exists(),
                 )

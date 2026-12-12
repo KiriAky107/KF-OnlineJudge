@@ -255,6 +255,7 @@ class SelfTestService:
             )
             admit_manifest(self.admission, manifest, 1)
             submission = SelfTest(
+                contest_key=contest_key,
                 id=submission_id,
                 account_id=principal.account_id,
                 problem_id=version.problem_id,

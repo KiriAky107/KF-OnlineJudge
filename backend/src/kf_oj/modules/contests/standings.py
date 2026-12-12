@@ -187,7 +187,8 @@ class Board:
             target[key].append(submission)
             if contest.format == "acm" and submission.verdict == Verdict.ACCEPTED:
                 first_bloods.setdefault(submission.version_id, submission)
-                solved.add(key)
+                if target is cells:
+                    solved.add(key)
         return cls(
             contest,
             versions,
@@ -295,7 +296,10 @@ class Board:
             # Reveal the selected team's earliest still-hidden submission first.
             version = min(candidates, key=lambda v: self.hidden[entrant, v][0].created_at)
             key = entrant, version
-            self.cells[key].extend(self.hidden.pop(key))
+            for submission in self.hidden.pop(key):
+                self.cells[key].append(submission)
+                if self.contest.format == "acm" and submission.verdict == Verdict.ACCEPTED:
+                    break
             projected[entrant] = self.row(entrant)
             rows = tuple(self.rank(projected))
             new_position, revealed = next(

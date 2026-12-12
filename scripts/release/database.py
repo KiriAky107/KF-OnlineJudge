@@ -11,6 +11,7 @@ from .policy import DeliveryError, fields, read_json
 
 GROUPS = (
     "kf_oj_platform",
+    "kf_oj_outbox",
     "kf_oj_coordinator",
     "kf_oj_problem_import",
     "kf_oj_identity_operator",
@@ -19,6 +20,7 @@ GROUPS = (
 )
 MEMBERSHIP = {
     "kf_platform": "kf_oj_platform",
+    "kf_outbox": "kf_oj_outbox",
     "kf_coordinator": "kf_oj_coordinator",
     "kf_problem_import": "kf_oj_problem_import",
     "kf_identity_operator": "kf_oj_identity_operator",

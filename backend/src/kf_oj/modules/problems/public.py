@@ -422,6 +422,19 @@ def public_version_titles(*, version_id: UUID | None = None, lock: bool = False)
     return query
 
 
+def contest_only_version(version_id: UUID):
+    from sqlalchemy import select
+
+    from .models import Problem, ProblemVersion
+
+    return (
+        select(ProblemVersion.id)
+        .join(Problem, Problem.id == ProblemVersion.problem_id)
+        .where(ProblemVersion.id == version_id, Problem.visibility == "contest_only")
+        .exists()
+    )
+
+
 def submission_version_labels(*, include_nonpublic: bool):
     """Select labels for submission history and indicate whether the public detail is readable."""
     from sqlalchemy import select

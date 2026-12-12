@@ -15,6 +15,7 @@ from .policy import DeliveryError, canonical, digest, fields, read_json, sha256
 
 PROFILES = {
     "api": "kf_platform",
+    "outbox": "kf_outbox",
     "coordinator": "kf_coordinator",
     "import": "kf_problem_import",
     "identity": "kf_identity_operator",
@@ -290,7 +291,7 @@ def compose(
         "outbox.env": environmental(
             {
                 **common,
-                "KF_OJ_DATABASE_URL": backend_url("api"),
+                "KF_OJ_DATABASE_URL": backend_url("outbox"),
                 "KF_OJ_AMQP_URL": endpoints["amqp"]["outbox"],
                 "KF_OJ_JUDGE_ADMISSION": canonical(admission).decode().strip(),
             }
@@ -485,6 +486,7 @@ def validate_contents(paths: dict[str, Path], payload: Path, data: dict, *, atte
             "schema_version": 1,
             "database": {
                 "api": database_url("api.env"),
+                "outbox": database_url("outbox.env"),
                 "coordinator": coordinator.get("database_url"),
                 "import": database_url("import.env"),
                 "migration": database_url("migration.env"),

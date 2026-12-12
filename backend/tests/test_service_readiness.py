@@ -104,7 +104,7 @@ def test_outbox_notifies_only_after_database_authority_and_context_close(monkeyp
             "disposed",
         ]
     else:
-        with pytest.raises(ValueError, match="dedicated platform database role required"):
+        with pytest.raises(ValueError, match="dedicated outbox database role required"):
             asyncio.run(publisher.run(settings, stop))
         assert trace == ["connected", "authority", "connection-closed", "disposed"]
 

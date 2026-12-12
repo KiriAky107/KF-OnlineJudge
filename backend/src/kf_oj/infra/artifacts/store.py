@@ -164,6 +164,10 @@ class ArtifactStore:
         except OSError:
             raise ArtifactError("artifact unavailable") from None
 
+    def read_snapshot(self, reference: ArtifactReference) -> bytes:
+        """Read a verified immutable copy without creating a lock on a read-only mount."""
+        return self._read(reference)
+
     def read(self, reference: ArtifactReference) -> bytes:
         with self.exclusive():
             return self._read(reference)
