@@ -118,18 +118,37 @@ docker build -f deploy/Dockerfile.judge-node -t kf-judge-node:prod .
 ### 备份与巡检
 
 将 `deploy/ops/*.sh` 安装为 `/opt/kf/deploy/ops/` 下的可执行文件，
-将四个 unit 安装到 `/etc/systemd/system/`。可在 root 私有的
+将三个 service 和三个 timer 安装到 `/etc/systemd/system/`。可在 root 私有的
 `/etc/kf-ops.env` 中设置容器、数据库、目录、保留天数、巡检 URL 和 Webhook。
 默认使用生产 Compose 的容器名、`/opt/kf/catalog-state` 与
 `/var/backups/kf-onlinejudge`，每日 03:30 备份，每五分钟巡检一次。
 
 ```bash
 sudo systemctl daemon-reload
-sudo systemctl enable --now kf-backup.timer kf-healthcheck.timer
 sudo systemctl start kf-backup.service
+sudo systemctl enable --now kf-backup.timer kf-healthcheck.timer kf-artifacts.timer
 ```
 
-备份包含 PostgreSQL 自定义格式 dump 和排除导入暂存的题库归档。
+备份脚本用 `pg_restore` 完整读取自定义格式 dump，用 `tar` 检查题库归档，
+排除导入暂存和可重建的工件锁文件。两项通过后原子发布目录，再清理超过
+`KF_RETENTION_DAYS`（默认 7 天）的旧备份。磁盘需额外容纳一份新备份。
+巡检根据完整目录中的 `.verified` 报告 `backup_age_seconds`，缺失或超过
+`KF_BACKUP_MAX_AGE_SECONDS`（默认 36 小时）时告警。升级后先成功备份一次。
 恢复演练在独立的临时数据库和目录中进行，用 `pg_restore` 检查表与行数，
 用 `tar -tzf` 检查归档并核对工件，验收后清理临时库和文件。
 巡检按数据库最近五分钟的死信时间戳告警，可在 journal 中查看 JSON 回执。
+
+### 工件容量与回收
+
+在 `deploy/.env.prod` 设置 `KF_OJ_ARTIFACT_MAX_FILES`（默认 32768，上限 65536）
+和 `KF_OJ_ARTIFACT_MAX_BYTES`（默认 8589934592，即 8 GiB，上限 16 GiB），
+重新运行安装脚本生效。巡检通过 `KF_API_CONTAINER`（默认 `kf-oj-prod-api-1`）
+内的 `kf-artifacts --usage` 读取文件数、字节数、实际配额和工件分区使用率。
+任一达到 80% 时告警。写入和删除增量记账，目录变化或计数损坏时重新统计，
+正常巡检或写入每小时核对一次。
+
+`kf-artifacts.timer` 每小时分批检查超过 24 小时的工件，各批最多检查
+100 个元数据和 100 个磁盘摘要，保留业务引用，清理孤立文件和过期暂存。
+游标保存在备份目录，回收与备份互斥。源码、题目和自测输入共用配额，
+仍有引用的历史提交不会自动过期。按两项配额各自的剩余量除以每日净增量，
+取较短的可用天数安排扩容，同时预留导题和备份空间。

@@ -1,0 +1,10 @@
+[Unit]
+Description=Collect a bounded batch of old unreferenced KF artifacts
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/kf-ops.env
+ExecStart=/opt/kf/deploy/ops/collect-artifacts.sh
+UMask=0077

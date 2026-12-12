@@ -234,6 +234,7 @@ def summary(
         evaluation_id=evaluation.id,
         problem_version_id=evaluation.problem_version_id,
         submitted_problem_version_id=submission.problem_version_id,
+        result_hidden=hidden,
         language=submission.language,
         state="queued" if hidden else evaluation.state,
         created_at=submission.created_at,

@@ -3928,13 +3928,13 @@
           "state",
           "created_at",
           "submitted_problem_version_id",
+          "result_hidden",
           "updated_at",
           "attempts",
           "verdict",
           "failure_code",
           "score",
-          "cases",
-          "result_hidden"
+          "cases"
         ],
         "title": "ContestSubmission",
         "type": "object"
@@ -16958,6 +16958,10 @@
               }
             ]
           },
+          "result_hidden": {
+            "title": "Result Hidden",
+            "type": "boolean"
+          },
           "state": {
             "enum": [
               "queued",
@@ -17034,6 +17038,7 @@
           "state",
           "created_at",
           "submitted_problem_version_id",
+          "result_hidden",
           "updated_at",
           "attempts",
           "verdict",
@@ -17204,6 +17209,10 @@
             "title": "Problem Version Id",
             "type": "string"
           },
+          "result_hidden": {
+            "title": "Result Hidden",
+            "type": "boolean"
+          },
           "state": {
             "enum": [
               "queued",
@@ -17280,6 +17289,7 @@
           "state",
           "created_at",
           "submitted_problem_version_id",
+          "result_hidden",
           "updated_at",
           "attempts",
           "verdict",
@@ -17674,6 +17684,10 @@
             "title": "Problem Version Id",
             "type": "string"
           },
+          "result_hidden": {
+            "title": "Result Hidden",
+            "type": "boolean"
+          },
           "state": {
             "enum": [
               "queued",
@@ -17750,6 +17764,7 @@
           "state",
           "created_at",
           "submitted_problem_version_id",
+          "result_hidden",
           "updated_at",
           "attempts",
           "verdict",

@@ -10036,6 +10036,8 @@ export interface components {
              */
             problem_version_id: string;
             result: components["schemas"]["PublicJudgement"] | null;
+            /** Result Hidden */
+            result_hidden: boolean;
             /**
              * State
              * @enum {string}
@@ -10129,6 +10131,8 @@ export interface components {
              * Format: uuid
              */
             problem_version_id: string;
+            /** Result Hidden */
+            result_hidden: boolean;
             /**
              * State
              * @enum {string}
@@ -10301,6 +10305,8 @@ export interface components {
              * Format: uuid
              */
             problem_version_id: string;
+            /** Result Hidden */
+            result_hidden: boolean;
             /**
              * State
              * @enum {string}

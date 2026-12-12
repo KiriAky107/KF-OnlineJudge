@@ -5,16 +5,24 @@ import hashlib
 import os
 import re
 import stat
+import struct
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
+from heapq import nsmallest
 from pathlib import Path
 from uuid import uuid4
+from zlib import crc32
 
 from kf_oj.contracts.judging import MAX_PACKAGE_BYTES, ArtifactReference
 
 DIGEST = re.compile(r"[0-9a-f]{64}\Z")
 TEMP = re.compile(r"\.tmp-[0-9a-f]{32}\Z")
+
+# A disposable, checksummed cache in the existing lock file, shared by all writers.
+# Directory change time, last full scan (seconds), files, bytes.
+_USAGE = struct.Struct("!QQQQ")
+_RECONCILE_SECONDS = 3600
 
 
 class ArtifactError(ValueError):
@@ -44,7 +52,7 @@ class ArtifactStore:
             self._closed = True
 
     @contextmanager
-    def exclusive(self) -> Iterator[None]:
+    def exclusive(self) -> Iterator[int]:
         # Open a different description for every operation: flock also serializes threads.
         descriptor = os.open(
             ".lock",
@@ -63,7 +71,7 @@ class ArtifactStore:
                     if time.monotonic() >= deadline:
                         raise ArtifactError("storage lock deadline exceeded") from None
                     time.sleep(0.01)
-            yield
+            yield descriptor
         finally:
             os.close(descriptor)
 
@@ -77,8 +85,7 @@ class ArtifactStore:
         ):
             raise ArtifactError("invalid storage entry")
 
-    def _entries(self) -> list[tuple[str, os.stat_result]]:
-        entries = []
+    def _entries(self) -> Iterator[tuple[str, os.stat_result]]:
         with os.scandir(self._directory) as directory:
             for entry in directory:
                 if entry.name == ".lock":
@@ -87,10 +94,89 @@ class ArtifactStore:
                     raise ArtifactError("unexpected storage entry")
                 info = entry.stat(follow_symlinks=False)
                 self._regular(info)
-                entries.append((entry.name, info))
-                if len(entries) > self.max_files:
-                    raise ArtifactError("storage file capacity exceeded")
-        return entries
+                yield entry.name, info
+
+    def _record(self, lock: int, scanned: int, files: int, size: int) -> None:
+        data = _USAGE.pack(os.fstat(self._directory).st_ctime_ns, scanned, files, size)
+        record = data + crc32(data).to_bytes(4)
+        if os.pwrite(lock, record, 0) != len(record):
+            raise ArtifactError("incomplete storage accounting")
+
+    def _usage(self, lock: int) -> tuple[int, int, int]:
+        # A missing/torn record, interrupted mutation or out-of-band directory
+        # change requires a recount. In-place size drift is reconciled hourly.
+        now = int(time.time())
+        raw = os.pread(lock, _USAGE.size + 4, 0)
+        data = raw[:-4]
+        if len(data) == _USAGE.size and raw[-4:] == crc32(data).to_bytes(4):
+            changed, scanned, files, size = _USAGE.unpack(data)
+            if (
+                changed == os.fstat(self._directory).st_ctime_ns
+                and 0 <= now - scanned < _RECONCILE_SECONDS
+            ):
+                return scanned, files, size
+        files = size = 0
+        for _, info in self._entries():
+            files += 1
+            size += info.st_size
+        self._record(lock, now, files, size)
+        return now, files, size
+
+    def usage(self) -> dict[str, int]:
+        with self.exclusive() as lock:
+            _, files, size = self._usage(lock)
+            disk = os.fstatvfs(self._directory)
+            used = disk.f_blocks - disk.f_bfree
+            return {
+                "files": files,
+                "bytes": size,
+                "max_files": self.max_files,
+                "max_bytes": self.max_bytes,
+                "disk_percent": 100 * used // max(1, used + disk.f_bavail),
+            }
+
+    @contextmanager
+    def _publish(self, reference: ArtifactReference):
+        """Yield a staging file, or None for a digest the caller must verify."""
+        with self.exclusive() as lock:
+            scanned, files, size = self._usage(lock)
+            try:
+                info = os.stat(reference.digest, dir_fd=self._directory, follow_symlinks=False)
+            except FileNotFoundError:
+                pass
+            else:
+                self._regular(info)
+                yield None
+                return
+            if files >= self.max_files or size + reference.bytes > self.max_bytes:
+                raise ArtifactError("storage capacity exhausted")
+            # Invalidate before mutation even on filesystems with coarse timestamps.
+            os.ftruncate(lock, 0)
+            temporary = ".tmp-" + uuid4().hex
+            descriptor = os.open(
+                temporary,
+                os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
+                0o600,
+                dir_fd=self._directory,
+            )
+            try:
+                with os.fdopen(descriptor, "wb") as output:
+                    yield output
+                    output.flush()
+                    os.fsync(output.fileno())
+                os.rename(
+                    temporary,
+                    reference.digest,
+                    src_dir_fd=self._directory,
+                    dst_dir_fd=self._directory,
+                )
+                os.fsync(self._directory)
+                self._record(lock, scanned, files + 1, size + reference.bytes)
+            finally:
+                try:
+                    os.unlink(temporary, dir_fd=self._directory)
+                except FileNotFoundError:
+                    pass
 
     @staticmethod
     def reference(data: bytes) -> ArtifactReference:
@@ -102,40 +188,11 @@ class ArtifactStore:
         reference = self.reference(data)
         if expected is not None and reference != expected:
             raise ArtifactError("artifact digest or length mismatch")
-        with self.exclusive():
-            entries = self._entries()
-            if any(name == reference.digest for name, _ in entries):
+        with self._publish(reference) as output:
+            if output is None:
                 self._read(reference)
-                return reference
-            if len(entries) + 1 > self.max_files or (
-                sum(info.st_size for _, info in entries) + len(data) > self.max_bytes
-            ):
-                raise ArtifactError("storage capacity exhausted")
-            temporary = ".tmp-" + uuid4().hex
-            descriptor = os.open(
-                temporary,
-                os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
-                0o600,
-                dir_fd=self._directory,
-            )
-            try:
-                with os.fdopen(descriptor, "wb") as output:
-                    output.write(data)
-                    output.flush()
-                    os.fsync(output.fileno())
-                # Locking covers every mutation. Never replace or repair an existing digest.
-                os.rename(
-                    temporary,
-                    reference.digest,
-                    src_dir_fd=self._directory,
-                    dst_dir_fd=self._directory,
-                )
-                os.fsync(self._directory)
-            finally:
-                try:
-                    os.unlink(temporary, dir_fd=self._directory)
-                except FileNotFoundError:
-                    pass
+            else:
+                output.write(data)
         return reference
 
     def _read(self, reference: ArtifactReference) -> bytes:
@@ -228,6 +285,7 @@ class ArtifactStore:
 
     def put_file(self, source: int, expected: ArtifactReference) -> ArtifactReference:
         """Adopt a validated private FD without buffering a hidden testcase in memory."""
+        ArtifactReference(digest=expected.digest, bytes=expected.bytes)
         before = os.fstat(source)
         self._regular(before)
         if before.st_size != expected.bytes:
@@ -260,9 +318,8 @@ class ArtifactStore:
             if digest.hexdigest() != expected.digest:
                 raise ArtifactError("artifact digest or length mismatch")
 
-        with self.exclusive():
-            entries = self._entries()
-            if any(name == expected.digest for name, _ in entries):
+        with self._publish(expected) as output:
+            if output is None:
                 existing = os.open(
                     expected.digest,
                     os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC,
@@ -277,74 +334,59 @@ class ArtifactStore:
                 finally:
                     os.close(existing)
             else:
-                if (
-                    len(entries) + 1 > self.max_files
-                    or sum(s.st_size for _, s in entries) + expected.bytes > self.max_bytes
-                ):
-                    raise ArtifactError("storage capacity exhausted")
-                temporary = ".tmp-" + uuid4().hex
-                descriptor = os.open(
-                    temporary,
-                    os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
-                    0o600,
-                    dir_fd=self._directory,
-                )
-                try:
-                    with os.fdopen(descriptor, "wb") as out:
-                        stream(source, output=out)
-                        out.flush()
-                        os.fsync(out.fileno())
-                    unchanged(source, before)
-                    os.rename(
-                        temporary,
-                        expected.digest,
-                        src_dir_fd=self._directory,
-                        dst_dir_fd=self._directory,
-                    )
-                    os.fsync(self._directory)
-                finally:
-                    try:
-                        os.unlink(temporary, dir_fd=self._directory)
-                    except FileNotFoundError:
-                        pass
+                stream(source, output=output)
+                unchanged(source, before)
         unchanged(source, before)
         return expected
 
     def remove(self, digest: str) -> None:
         if not DIGEST.fullmatch(digest):
             raise ArtifactError("invalid artifact identifier")
-        with self.exclusive():
+        with self.exclusive() as lock:
+            scanned, files, size = self._usage(lock)
             try:
                 info = os.stat(digest, dir_fd=self._directory, follow_symlinks=False)
                 self._regular(info)
+                os.ftruncate(lock, 0)
                 os.unlink(digest, dir_fd=self._directory)
                 os.fsync(self._directory)
+                if files and size >= info.st_size:
+                    self._record(lock, scanned, files - 1, size - info.st_size)
             except FileNotFoundError:
                 pass
 
-    def old_digests(self, *, min_age_seconds: int, limit: int) -> tuple[str, ...]:
+    def old_digests(
+        self, *, min_age_seconds: int, limit: int, after: str | None = None
+    ) -> tuple[str, ...]:
         if not 3600 <= min_age_seconds or not 1 <= limit <= 100:
             raise ArtifactError("invalid collection budget")
         with self.exclusive():
             cutoff = time.time() - min_age_seconds
-            return tuple(
+            candidates = (
                 name
                 for name, info in self._entries()
-                if DIGEST.fullmatch(name) and info.st_mtime < cutoff
-            )[:limit]
+                if DIGEST.fullmatch(name) and info.st_mtime < cutoff and (not after or name > after)
+            )
+            return tuple(nsmallest(limit, candidates))
 
     def clean_temporary(self, *, min_age_seconds: int = 86400, limit: int = 100) -> int:
         if min_age_seconds < 3600 or not 1 <= limit <= 100:
             raise ArtifactError("invalid collection budget")
-        with self.exclusive():
-            cutoff = time.time() - min_age_seconds
-            names = [
-                name
-                for name, info in self._entries()
-                if TEMP.fullmatch(name) and info.st_mtime < cutoff
-            ][:limit]
-            for name in names:
-                os.unlink(name, dir_fd=self._directory)
+        with self.exclusive() as lock:
+            now = time.time()
+            cutoff = now - min_age_seconds
+            names = []
+            files = size = 0
+            for name, info in self._entries():
+                if len(names) < limit and TEMP.fullmatch(name) and info.st_mtime < cutoff:
+                    names.append(name)
+                else:
+                    files += 1
+                    size += info.st_size
             if names:
+                os.ftruncate(lock, 0)
+                for name in names:
+                    os.unlink(name, dir_fd=self._directory)
                 os.fsync(self._directory)
+            self._record(lock, int(now), files, size)
             return len(names)

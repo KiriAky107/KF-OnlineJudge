@@ -1,6 +1,7 @@
 import asyncio
 import hashlib
 import os
+from contextlib import closing
 from uuid import uuid4
 
 import pytest
@@ -34,6 +35,35 @@ def test_immutable_store_digest_capacity_and_recovery(tmp_path):
         assert (root / first.digest).read_bytes() == b"xyz"
     finally:
         store.close()
+
+
+def test_shared_quota_tracks_streams_and_recovers_after_interruption(tmp_path):
+    root = tmp_path / "artifacts"
+    source = tmp_path / "source"
+    source.write_bytes(b"abcd")
+    source.chmod(0o600)
+    with (
+        closing(ArtifactStore(root, max_bytes=6)) as first,
+        closing(ArtifactStore(root, max_bytes=6)) as second,
+        source.open("rb") as stream,
+    ):
+        ref = first.put_file(stream.fileno(), first.reference(b"abcd"))
+        assert second.put(b"abcd") == ref
+        assert second.usage()["bytes"] == 4
+        second.remove(ref.digest)
+        first.put(b"12")
+        # Simulate a torn cache and an abandoned staging file.
+        (root / ".lock").write_bytes(b"partial")
+        temporary = root / (".tmp-" + uuid4().hex)
+        temporary.write_bytes(b"xyz")
+        temporary.chmod(0o600)
+        os.utime(temporary, (0, 0))
+        assert second.usage()["files"] == 2
+        with pytest.raises(ArtifactError, match="capacity"):
+            first.put_file(stream.fileno(), ref)
+        assert second.clean_temporary() == 1
+        first.put_file(stream.fileno(), ref)
+        assert second.usage()["bytes"] == 6
 
 
 @pytest.mark.parametrize("attack", ["symlink", "hardlink", "fifo", "traversal"])
@@ -126,14 +156,14 @@ def test_real_metadata_rollback_reference_fencing_and_collection(postgres_url, t
                 assert await s.get(Artifact, ref.digest) is None
             assert store.read(ref) == b"rolled back"  # Durable orphan, never dangling DB reference.
             os.utime(tmp_path / "bytes" / ref.digest, (0, 0))
-            assert await artifacts.collect_orphans(sessions) == 1
+            assert await artifacts.collect_orphans(sessions) == (1, None)
             with pytest.raises(ArtifactError):
                 store.read(ref)
             async with sessions.begin() as s:
                 await s.execute(text("SET LOCAL ROLE kf_oj_platform"))
                 ref = await artifacts.put(s, b"durable unreferenced")
             os.utime(tmp_path / "bytes" / ref.digest, (0, 0))
-            assert await artifacts.collect_orphans(sessions) == 0
+            assert await artifacts.collect_orphans(sessions) == (0, None)
             async with sessions.begin() as s:
                 await artifacts.mark_deleting(s, ref.digest)
             with pytest.raises(ArtifactError):

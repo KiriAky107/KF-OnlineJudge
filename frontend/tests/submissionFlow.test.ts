@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import createClient from 'openapi-fetch'
 import type { paths } from '../src/api/generated/schema'
 import { submissionIntent } from '../src/api/submissionIntent.ts'
-import { boundedPoll } from '../src/api/polling.ts'
+import { boundedPoll, stopSubmissionPolling } from '../src/api/polling.ts'
 import {
   ApiError,
   RequestTimeoutError,
@@ -146,6 +146,28 @@ test('unavailable intent storage or oversized UTF-8 source fails before POST', a
     submissionIntent(memory(), 'a').submit({ ...input, source: 'é'.repeat(131073) }, send),
   )
   assert.equal(calls, 0)
+})
+
+test('a concealed queue stops submission polling while a visible queue stays active', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const seen: boolean[] = []
+  const poll = boundedPoll({
+    load: async () => ({ state: 'queued', result_hidden: seen.length > 0 }),
+    terminal: stopSubmissionPolling,
+    result: (value) => seen.push(value.result_hidden),
+    error: () => assert.fail('unexpected polling error'),
+    exhausted: () => assert.fail('concealed result must stop before exhaustion'),
+    interval: 10,
+    maxRequests: 2,
+  })
+  poll.start()
+  await flush()
+  t.mock.timers.tick(10)
+  await flush()
+  t.mock.timers.tick(10)
+  await flush()
+  assert.deepEqual(seen, [false, true])
+  poll.dispose()
 })
 
 test('terminal response stops polling; failure stops until manual retry; requests and time are bounded', async (t) => {

@@ -111,13 +111,18 @@ class ArtifactRepository:
         return marked, names[-1] if len(names) == limit else None
 
     async def collect_orphans(
-        self, sessions: async_sessionmaker, *, min_age_seconds: int = 86400, limit: int = 100
-    ) -> int:
+        self,
+        sessions: async_sessionmaker,
+        *,
+        min_age_seconds: int = 86400,
+        limit: int = 100,
+        after: str | None = None,
+    ) -> tuple[int, str | None]:
         # Only filesystem orphans are collected here. Referenced metadata is never deleted.
         # A durable row cannot become an orphan while another transaction publishes it:
         # every writer and collector holds the same transaction-scoped digest lock.
         names = await asyncio.to_thread(
-            self.store.old_digests, min_age_seconds=min_age_seconds, limit=limit
+            self.store.old_digests, min_age_seconds=min_age_seconds, limit=limit, after=after
         )
         collected = 0
         for digest in names:
@@ -129,7 +134,7 @@ class ArtifactRepository:
         await asyncio.to_thread(
             self.store.clean_temporary, min_age_seconds=min_age_seconds, limit=limit
         )
-        return collected
+        return collected, names[-1] if len(names) == limit else None
 
     async def mark_deleting(self, session: AsyncSession, digest: str) -> bool:
         # FK(digest, 'ready') on every business reference rejects this transition if referenced.

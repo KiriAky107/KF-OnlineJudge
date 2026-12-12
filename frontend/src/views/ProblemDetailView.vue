@@ -37,7 +37,7 @@ import { api } from '../api/client'
 import { discussionImageSrc, problemDiscussions } from '../api/community'
 import { ApiError, csrfHeaders, errorText, unwrap } from '../api/transport'
 import { submissionIntent, type SubmissionInput } from '../api/submissionIntent'
-import { activeJudgementPolling, boundedPoll } from '../api/polling'
+import { activeJudgementPolling, boundedPoll, stopSubmissionPolling } from '../api/polling'
 import type { components } from '../api/generated/schema'
 import { useSession } from '../composables/useSession'
 import { useContestAgentAccess } from '../composables/useContestAgentAccess'
@@ -172,11 +172,12 @@ const error = useFeedback()
 const judgeReady = ref<boolean>()
 const busy = ref(false)
 type Submission = components['schemas']['SubmissionDetail']
-type RecentSubmission = Pick<Submission, 'submission_id' | 'state' | 'language' | 'verdict'>
+type RecentSubmission = Pick<
+  Submission,
+  'submission_id' | 'state' | 'language' | 'verdict' | 'result_hidden'
+>
 const recentSubmission = ref<RecentSubmission | null>(null)
 const solved = ref(false)
-const submissionFinished = (value: RecentSubmission) =>
-  ['finished', 'failed', 'cancelled'].includes(value.state)
 const followingSubmission = ref(false)
 const submissionNotice = useFeedback()
 let submissionPoll: ReturnType<typeof boundedPoll<Submission>> | undefined
@@ -372,7 +373,7 @@ async function restoreSubmissionStatus(versionId: string) {
     solved.value ||= status.solved
     if (status.latest && !recentSubmission.value) {
       recentSubmission.value = status.latest
-      if (!submissionFinished(status.latest)) followSubmission(status.latest.submission_id)
+      if (!stopSubmissionPolling(status.latest)) followSubmission(status.latest.submission_id)
     }
   } catch (cause) {
     if (!controller.signal.aborted && !recentSubmission.value) {
@@ -393,11 +394,11 @@ function followSubmission(submissionId: string) {
           signal,
         }),
       ),
-    terminal: submissionFinished,
+    terminal: stopSubmissionPolling,
     result: (value) => {
       recentSubmission.value = value
       solved.value ||= value.state === 'finished' && value.verdict === 'accepted'
-      followingSubmission.value = !submissionFinished(value)
+      followingSubmission.value = !stopSubmissionPolling(value)
     },
     error: (cause) => {
       followingSubmission.value = false
@@ -471,6 +472,7 @@ async function submit() {
         submission_id: submissionId,
         language: input.language,
         state: 'queued',
+        result_hidden: false,
         verdict: null,
       }
       followSubmission(submissionId)
@@ -731,6 +733,7 @@ onBeforeUnmount(() => {
                 @click="selectSubmission(recentSubmission.submission_id)"
               >
                 <JudgementStatus
+                  :result-hidden="recentSubmission.result_hidden"
                   :state="recentSubmission.state"
                   :verdict="recentSubmission.verdict"
                   :language="recentSubmission.language"

@@ -20,6 +20,8 @@ x-platform-env: &platform-env
   KF_OJ_DATABASE_URL: postgresql+asyncpg://kf_platform:${KF_PLATFORM_DB_PASSWORD:?run install-platform.sh}@postgres/kf_onlinejudge
   KF_OJ_REDIS_URL: redis://:${KF_REDIS_PASSWORD:?run install-platform.sh}@redis:6379/0
   KF_OJ_ARTIFACT_ROOT: /opt/kf/catalog-state/artifacts
+  KF_OJ_ARTIFACT_MAX_FILES: ${KF_OJ_ARTIFACT_MAX_FILES:-32768}
+  KF_OJ_ARTIFACT_MAX_BYTES: ${KF_OJ_ARTIFACT_MAX_BYTES:-8589934592}
   KF_OJ_IMPORT_STAGING_ROOT: /opt/kf/catalog-state/import-staging
   KF_OJ_JUDGE_ADMISSION: ${KF_JUDGE_ADMISSION:?run install-platform.sh}
 

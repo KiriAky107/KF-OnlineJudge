@@ -135,7 +135,6 @@ async def page(session, key, principal, after, limit, *, scoring, hidden):
                 **item.model_dump(),
                 score=sum(c.points for c in cases) if cases is not None else None,
                 cases=tuple(cases) if cases is not None else None,
-                result_hidden=concealed,
             )
         )
     return ContestSubmissionPage(

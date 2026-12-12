@@ -322,7 +322,6 @@ class ContestCaseResult(PublicCaseResult):
 class ContestSubmission(SubmissionSummary):
     score: int | float | None
     cases: tuple[ContestCaseResult, ...] | None
-    result_hidden: bool
 
 
 class ContestSubmissionPage(WireModel):

@@ -10,6 +10,7 @@ const props = defineProps<{
   verdict: string | null
   language?: WireLanguage
   plain?: boolean
+  resultHidden?: boolean
 }>()
 const states: Record<string, Message> = {
   queued: '排队中',
@@ -58,7 +59,9 @@ const title = computed(() => {
 })
 </script>
 <template>
+  <span v-if="resultHidden" class="verdict judgement-tag">{{ t('结果已隐藏') }}</span>
   <span
+    v-else
     class="verdict judgement-tag"
     lang="en"
     :title="title"

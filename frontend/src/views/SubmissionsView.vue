@@ -168,6 +168,7 @@ onBeforeUnmount(() => {
         min-width="130"
         ><template #default="{ row }"
           ><JudgementStatus
+            :result-hidden="row.result_hidden"
             :state="row.state"
             :verdict="row.verdict"
             :language="row.language" /></template></el-table-column

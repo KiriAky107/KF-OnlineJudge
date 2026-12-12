@@ -10,7 +10,7 @@ import { api } from '../api/client'
 import { judgingFailure } from '../lib/judgingFailures'
 import { csrfHeaders, errorText, unwrap } from '../api/transport'
 import { useSession } from '../composables/useSession'
-import { activeJudgementPolling, boundedPoll } from '../api/polling'
+import { activeJudgementPolling, boundedPoll, stopSubmissionPolling } from '../api/polling'
 import type { components } from '../api/generated/schema'
 import PanelCard from './PanelCard.vue'
 import JudgementStatus from './JudgementStatus.vue'
@@ -112,7 +112,7 @@ function reset() {
           signal,
         }),
       ),
-    terminal: (s) => ['finished', 'failed', 'cancelled'].includes(s.state),
+    terminal: stopSubmissionPolling,
     result: (s) => {
       if (current === generation) {
         const firstResult = !submission.value
@@ -226,6 +226,7 @@ onBeforeUnmount(() => {
               <JudgementStatus
                 role="status"
                 plain
+                :result-hidden="submission.result_hidden"
                 :state="submission.state"
                 :verdict="submission.verdict"
                 :language="submission.language"
@@ -238,7 +239,7 @@ onBeforeUnmount(() => {
           <div class="submission-actions">
             <el-button size="small" @click="refresh">{{ t('刷新状态') }}</el-button>
             <el-button
-              v-if="submission.owned && !evaluationId && !terminal"
+              v-if="submission.owned && !evaluationId && !terminal && !submission.result_hidden"
               size="small"
               :loading="cancelling"
               @click="cancel"

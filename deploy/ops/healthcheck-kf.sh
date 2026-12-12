@@ -6,6 +6,8 @@ base=${base%/}
 pg_container=${KF_PG_CONTAINER:-kf-oj-prod-postgres-1}
 pg_user=${KF_PG_USER:-postgres}
 pg_db=${KF_PG_DB:-kf_onlinejudge}
+backup=${KF_BACKUP_DIR:-/var/backups/kf-onlinejudge}
+max_age=${KF_BACKUP_MAX_AGE_SECONDS:-129600}
 curl_args=(--silent --fail --connect-timeout 3 --max-time 8)
 
 status=ok
@@ -14,6 +16,8 @@ ready=false
 online=null
 letters=null
 disk=null
+artifacts=null
+backup_age=null
 
 check_json() {
     curl "${curl_args[@]}" -- "$base$1" | jq -es "length == 1 and (.[0] | $2)" >/dev/null
@@ -56,8 +60,36 @@ else
     status=failed
 fi
 
-printf -v summary '{"status":"%s","healthz":%s,"submissions_ready":%s,"online_judge_nodes":%s,"dead_letters_last_5m":%s,"root_disk_percent":%s}' \
-    "$status" "$health" "$ready" "$online" "$letters" "$disk"
+# Read the API container's effective quotas, including Compose overrides.
+if usage=$(timeout 15s docker exec "${KF_API_CONTAINER:-kf-oj-prod-api-1}" kf-artifacts --usage |
+    jq -ces 'select(length == 1) | .[0] |
+        select([.files, .bytes, .max_files, .max_bytes, .disk_percent] |
+            all(type == "number" and . >= 0))'); then
+    artifacts=$usage
+    jq -e '.files * 5 < .max_files * 4 and .bytes * 5 < .max_bytes * 4 and .disk_percent < 80' \
+        <<< "$usage" >/dev/null || status=failed
+else
+    status=failed
+fi
+
+# The marker travels with the pair in the atomic directory rename.
+latest=0
+for dir in "$backup"/kf-backup-*; do
+    [[ ${dir##*/} =~ ^kf-backup-[0-9]{8}T[0-9]{6}Z\.[a-zA-Z0-9]{6}$ ]] || continue
+    [[ -s $dir/postgres.dump && -s $dir/catalog-state.tar.gz && -f $dir/.verified ]] || continue
+    if stamp=$(stat -c %Y -- "$dir/.verified") && (( stamp > latest )); then
+        latest=$stamp
+    fi
+done
+if (( latest > 0 )) && [[ $max_age =~ ^[1-9][0-9]{0,8}$ ]]; then
+    backup_age=$(( $(date +%s) - latest ))
+    (( backup_age >= 0 && backup_age <= max_age )) || status=failed
+else
+    status=failed
+fi
+
+printf -v summary '{"status":"%s","healthz":%s,"submissions_ready":%s,"online_judge_nodes":%s,"dead_letters_last_5m":%s,"root_disk_percent":%s,"artifacts":%s,"backup_age_seconds":%s}' \
+    "$status" "$health" "$ready" "$online" "$letters" "$disk" "$artifacts" "$backup_age"
 printf '%s\n' "$summary"
 if [[ $status == failed ]]; then
     if [[ -n ${KF_ALERT_WEBHOOK_URL:-} ]] && ! curl "${curl_args[@]}" \

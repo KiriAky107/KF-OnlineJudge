@@ -105,7 +105,12 @@ onBeforeUnmount(() => {
           :data-submission-id="item.submission_id"
           @click="emit('select', item.submission_id)"
         >
-          <JudgementStatus :state="item.state" :verdict="item.verdict" :language="item.language" />
+          <JudgementStatus
+            :result-hidden="item.result_hidden"
+            :state="item.state"
+            :verdict="item.verdict"
+            :language="item.language"
+          />
           <span>{{ item.language }}</span
           ><time :datetime="item.created_at">{{ displayTime(item.created_at) }}</time
           ><span class="submission-row-action">{{ t('查看详情 →') }}</span>
