@@ -4,8 +4,8 @@ set +x
 umask 077
 
 usage() {
-    echo 'Usage: install-judge-node.sh --image IMAGE --node-id UUID --node-token TOKEN --platform-url HTTPS_ORIGIN --coordinator-url HTTPS_ORIGIN [--amqp-url AMQPS_URL] [--tls-ca-file PEM] [--enable-spj]'
-    echo 'Inputs can also be supplied as KF_JUDGE_IMAGE, KF_NODE_ID, KF_NODE_TOKEN, KF_PLATFORM_URL, KF_COORDINATOR_URL, KF_AMQP_URL and KF_TLS_CA_FILE.'
+    echo 'Usage: install-judge-node.sh --image IMAGE --node-id UUID --node-token TOKEN --platform-url HTTPS_ORIGIN --coordinator-url HTTPS_ORIGIN [--amqp-url AMQPS_URL] [--tls-ca-file PEM] [--enable-spj] [--node-tags TAG,TAG,...]'
+    echo 'Inputs can also be supplied as KF_JUDGE_IMAGE, KF_NODE_ID, KF_NODE_TOKEN, KF_PLATFORM_URL, KF_COORDINATOR_URL, KF_AMQP_URL, KF_TLS_CA_FILE and KF_NODE_TAGS.'
 }
 image=${KF_JUDGE_IMAGE:-}
 node_id=${KF_NODE_ID:-}
@@ -14,12 +14,14 @@ platform_url=${KF_PLATFORM_URL:-}
 coordinator_url=${KF_COORDINATOR_URL:-}
 amqp_url=${KF_AMQP_URL:-}
 tls_ca=${KF_TLS_CA_FILE:-}
+node_tags=${KF_NODE_TAGS:-}
 spj=false
 while (($#)); do
     case $1 in
-        --image|--node-id|--node-token|--platform-url|--coordinator-url|--amqp-url|--tls-ca-file)
+        --image|--node-id|--node-token|--platform-url|--coordinator-url|--amqp-url|--tls-ca-file|--node-tags)
             (($# >= 2)) || { usage >&2; exit 2; }
             case $1 in
+                --node-tags) node_tags=$2 ;;
                 --image) image=$2 ;;
                 --node-id) node_id=$2 ;;
                 --node-token) node_token=$2 ;;
@@ -41,6 +43,12 @@ require_maintained_worker() {
     help=$("$1/bin/kf-worker" serve --help) && [[ $help == *--maintained-factory* ]] ||
         die 'The judge image must support managed factory renewal'
 }
+
+tags=$(jq -cen --arg tags "$node_tags" '
+    $tags | split(",")
+    | select(length <= 16 and length == (unique | length)
+             and all(.[]; test("^[a-z0-9][a-z0-9_-]{0,31}$") and (contains("\n") | not)))
+') || die 'Supply up to 16 distinct comma-separated node tags using lowercase letters, digits, _ and -'
 
 if ((EUID != 0)) || [[ $(uname -m) != x86_64 || $(stat -fc %T /sys/fs/cgroup) != cgroup2fs || ! -d /run/systemd/system ]]; then
     die 'Install on an x86-64 Linux systemd host with unified cgroup v2, as root'
@@ -136,13 +144,14 @@ jq -e --slurpfile lock "$lock" --argjson spj "$spj" '
 ' "$source_dir/sandbox.managed.runtime.example.json" > "$tmp/runtime.json"
 # Read credentials on stdin instead of passing them as jq command-line arguments.
 printf '%s\n' "$node_token" "$amqp_url" | jq -nR \
-    --arg node_id "$node_id" --arg platform_url "$platform_url" \
+    --argjson tags "$tags" --arg node_id "$node_id" --arg platform_url "$platform_url" \
     --arg coordinator_url "$coordinator_url" --arg tls_ca_file "$tls_ca" \
     --slurpfile admission "$tmp/admission.json" '
     {node_id: $node_id, node_token: input, platform_url: $platform_url,
      coordinator_url: $coordinator_url, amqp_url: input,
      socket: "/var/lib/kf-judge/factory/control.sock", staging: "/var/lib/kf-judge/worker",
      admission: $admission[0], control_timeout_ms: 5000}
+    | if $tags == [] then . else .node_tags = $tags end
     | if $tls_ca_file == "" then . else .tls_ca_file = $tls_ca_file end
 ' > "$tmp/worker.json"
 

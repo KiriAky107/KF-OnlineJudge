@@ -778,6 +778,23 @@ impl JobManifest {
         self.input_file.as_deref().zip(self.output_file.as_deref())
     }
 
+    pub fn validate_run_stage(&self, program: impl Iterator<Item = u64>) -> Validation {
+        let input = if self.judge_mode == JudgeMode::Interactive {
+            0
+        } else {
+            self.cases
+                .iter()
+                .map(|case| case.input.bytes)
+                .max()
+                .unwrap_or(0)
+        };
+        self.run_limits.validate_stage(
+            program
+                .chain([input])
+                .chain(self.user_extra_files.values().map(|data| data.len() as u64)),
+        )
+    }
+
     pub fn package_bytes(&self) -> u64 {
         self.source.bytes
             + (extra_files_bytes(&self.user_extra_files)
@@ -839,6 +856,46 @@ impl JobManifest {
         bounded(self.job_wall_time_us, 1000, v1::MAX_JOB_WALL_US)?;
         if self.cases.is_empty() || self.cases.len() > v1::MAX_CASES {
             return Err("testcase count outside policy");
+        }
+        self.compile_limits.validate_stage(
+            std::iter::once(self.source.bytes)
+                .chain(self.user_extra_files.values().map(|data| data.len() as u64)),
+        )?;
+        // Reserve one executable at admission. Check the actual class set after preparation.
+        let program = if self.language == Language::Python313 {
+            self.source.bytes
+        } else {
+            self.compile_limits
+                .file_bytes
+                .min(self.run_limits.file_bytes)
+        };
+        self.validate_run_stage(std::iter::once(program))?;
+        if let Some(checker) = &self.checker {
+            let extras = self
+                .judge_extra_files
+                .values()
+                .map(|data| data.len() as u64);
+            checker.compile_limits.validate_stage(
+                [checker.source.bytes, v1::MAX_SOURCE_BYTES]
+                    .into_iter()
+                    .chain(extras.clone()),
+            )?;
+            let binary = checker
+                .compile_limits
+                .file_bytes
+                .min(checker.run_limits.file_bytes);
+            let output = if self.judge_mode == JudgeMode::Interactive {
+                0
+            } else {
+                self.run_limits.stdout_bytes
+            };
+            for case in &self.cases {
+                checker.run_limits.validate_stage(
+                    [binary, case.input.bytes, case.expected.bytes, output]
+                        .into_iter()
+                        .chain(extras.clone()),
+                )?;
+            }
         }
         let mut seen = std::collections::HashSet::new();
         for c in &self.cases {

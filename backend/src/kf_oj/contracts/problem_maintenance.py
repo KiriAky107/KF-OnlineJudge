@@ -36,6 +36,15 @@ AuditAction = Literal[
 
 
 Visibility = Literal["public", "hidden", "contest_only"]
+
+
+class CheckerPolicy(WireModel):
+    max_time_ms: v2.CheckerTime
+    max_memory_mb: v2.CheckerMemory
+    default_time_ms: v2.CheckerTime
+    default_memory_mb: v2.CheckerMemory
+
+
 LanguageSelection = Annotated[tuple[Language, ...], Field(min_length=1, max_length=4)]
 TEST_FILE_BYTES = 1024**2
 TEST_UPLOAD_BYTES = 8 * 1024**2

@@ -2,7 +2,16 @@
 
 from enum import StrEnum
 
-from kf_oj.contracts.judging import LeaseBinding
+from kf_oj.contracts.judging import FailureCode, LeaseBinding
+
+RETRYABLE_FAILURES = (
+    FailureCode.ARTIFACT_UNAVAILABLE,
+    FailureCode.SANDBOX_UNAVAILABLE,
+    FailureCode.LEASE_LOST,
+    FailureCode.CONTROL_PLANE_UNAVAILABLE,
+    FailureCode.WORKER_SHUTDOWN,
+    FailureCode.CLEANUP_FAILED,
+)
 
 
 class EvaluationState(StrEnum):

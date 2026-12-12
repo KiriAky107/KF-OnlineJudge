@@ -38,7 +38,8 @@ pub enum PairEnd {
     Contestant,
     Interactor,
     Idle,
-    TrafficLimit,
+    ContestantTrafficLimit,
+    InteractorTrafficLimit,
     Cancelled,
 }
 
@@ -98,9 +99,10 @@ struct Direction {
     start: usize,
     end: usize,
     bytes: u64,
+    limit: u64,
 }
 impl Direction {
-    fn new(source: OwnedFd, destination: OwnedFd) -> io::Result<Self> {
+    fn new(source: OwnedFd, destination: OwnedFd, stdout_bytes: u64) -> io::Result<Self> {
         for fd in [&source, &destination] {
             rustix::fs::fcntl_setfl(fd, OFlags::NONBLOCK)?;
         }
@@ -111,6 +113,7 @@ impl Direction {
             start: 0,
             end: 0,
             bytes: 0,
+            limit: stdout_bytes.min(DIRECTION_LIMIT),
         })
     }
 
@@ -122,7 +125,7 @@ impl Direction {
             let count = self
                 .buffer
                 .len()
-                .min((DIRECTION_LIMIT + 1 - self.bytes) as usize);
+                .min((self.limit + 1 - self.bytes) as usize);
             match rustix::io::read(source, &mut self.buffer[..count]) {
                 Ok(0) => {
                     self.source = None;
@@ -138,7 +141,7 @@ impl Direction {
                 Err(error) => return Err(error.into()),
             }
         }
-        if self.bytes <= DIRECTION_LIMIT && self.start < self.end {
+        if self.bytes <= self.limit && self.start < self.end {
             if let Some(destination) = &self.destination {
                 match write_without_sigpipe(destination, &self.buffer[self.start..self.end]) {
                     Ok(n) => {
@@ -183,11 +186,11 @@ fn relay(
     loop {
         let a = directions[0].pump(transcript.as_deref_mut().map(|tap| (tap, UserToInteractor)))?;
         let b = directions[1].pump(transcript.as_deref_mut().map(|tap| (tap, InteractorToUser)))?;
-        if directions
-            .iter()
-            .any(|direction| direction.bytes > DIRECTION_LIMIT)
-        {
-            return Ok(PairEnd::TrafficLimit);
+        if directions[1].bytes > directions[1].limit {
+            return Ok(PairEnd::InteractorTrafficLimit);
+        }
+        if directions[0].bytes > directions[0].limit {
+            return Ok(PairEnd::ContestantTrafficLimit);
         }
         let now = Instant::now();
         if a || b {
@@ -266,8 +269,8 @@ impl FactoryClient {
         let (judge_input, to_judge) = pipe_with(PipeFlags::CLOEXEC)?;
         let (from_judge, judge_output) = pipe_with(PipeFlags::CLOEXEC)?;
         let directions = [
-            Direction::new(from_user, to_judge)?,
-            Direction::new(from_judge, to_user)?,
+            Direction::new(from_user, to_judge, contestant.0.limits.stdout_bytes)?,
+            Direction::new(from_judge, to_user, interactor.0.limits.stdout_bytes)?,
         ];
         let (sender, states) = mpsc::channel();
         let stop = [AtomicBool::new(false), AtomicBool::new(false)];
@@ -385,7 +388,7 @@ mod tests {
         let direction = || -> io::Result<_> {
             let (source, writer) = pipe_with(PipeFlags::CLOEXEC)?;
             let (reader, destination) = pipe_with(PipeFlags::CLOEXEC)?;
-            Ok((Direction::new(source, destination)?, writer, reader))
+            Ok((Direction::new(source, destination, 4)?, writer, reader))
         };
         let (mut to_user, interactor, user_input) = direction()?;
         let (mut to_judge, user, judge_input) = direction()?;
@@ -403,6 +406,12 @@ mod tests {
         assert_eq!(&received, b" 10\n");
         assert_eq!(rustix::io::read(&judge_input, &mut received)?, 4);
         assert_eq!(&received, b"! 7\n");
+
+        rustix::io::write(&interactor, b"x")?;
+        to_user.pump(Some((&mut transcript, InteractorToUser)))?;
+        assert!(to_user.bytes > to_user.limit);
+        assert_eq!(to_judge.bytes, to_judge.limit);
+        assert_eq!(transcript.turns.len(), 2);
 
         // Invalid UTF-8 expands to replacement characters and consumes the decoded byte budget.
         let bytes = [0xff; MAX_TRANSCRIPT_BYTES];

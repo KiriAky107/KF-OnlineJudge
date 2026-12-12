@@ -8,6 +8,17 @@ from kf_oj.modules.contests.standings import Board
 from kf_oj.modules.submissions.public import ContestAttempt
 
 
+def test_partial_checker_score_stays_below_full_points():
+    owner, version = uuid4(), uuid4()
+    start = datetime(2026, 1, 1, tzinfo=UTC)
+    contest = ScheduledContest(format="oi", oi_scoring_mode="best", starts_at=start)
+    attempt = ContestAttempt(owner, version, start, Verdict.WRONG_ANSWER, False, 0.99999, False)
+    board = Board.project(contest, (version,), {owner: "entrant"}, (attempt,))
+    row = board.row(owner)[1]
+    assert row.score == row.cells[0].score == 0.99999
+    assert row.cells[0].verdict == Verdict.WRONG_ANSWER
+
+
 def test_frozen_attempt_count_is_independent_of_first_acceptance():
     owner, version = uuid4(), uuid4()
     start = datetime(2026, 1, 1, tzinfo=UTC)

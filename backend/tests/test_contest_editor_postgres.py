@@ -95,6 +95,15 @@ def test_editor_policy_controls_registered_accounts_and_assigned_versions(
                     assert (await entrant.put(POLICY, json=policy)).status_code == 403
                     unknown = policy | {"version_ids": [str(uuid4())]}
                     assert (await admin.put(POLICY, json=unknown)).status_code == 409
+                    assert (await admin.put(POLICY, json=policy)).status_code == 409
+                    await operator.execute(
+                        """INSERT INTO judge_nodes
+                        (node_id,display_name,token_hash,max_concurrency,status,last_heartbeat_at,
+                         supported_languages,capabilities)
+                        VALUES($1,'contest node',repeat('a',64),1,'online',clock_timestamp(),
+                               '["c17","cpp20"]','{"tags":["contest-east"],"ready":true}')""",
+                        uuid4(),
+                    )
                     saved = await admin.put(POLICY, json=policy)
                     assert saved.status_code == 200, saved.text
                     defaults = {

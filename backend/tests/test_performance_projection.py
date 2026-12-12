@@ -5,6 +5,7 @@ No user program runs here. Privilege/tamper/fault acceptance runs in the VM.
 
 import asyncio
 import subprocess
+from uuid import uuid4
 
 from test_coordinator import (
     ROOT,
@@ -73,6 +74,56 @@ def test_final_projection_atomic_idempotent_and_bound(postgres_url, tmp_path, mo
                 assert backfill.stdout.strip() == "trusted performance rows created: 0"
             assert groups[0] == groups[1] and groups[2] != groups[0]
             assert await c.fetchval("SELECT count(*) FROM evaluation_performance") == 3
+            # One source, two accepted evaluations in different comparison groups.
+            app = client.fixture_app
+            replacement = await app.state.problems.import_directory(tmp_path / "import")
+            async with c.transaction():
+                await c.execute(
+                    "UPDATE evaluations SET is_current=false WHERE id=$1", created.evaluation_id
+                )
+                retry = created.model_copy(update={"evaluation_id": uuid4()})
+                await c.execute(
+                    """INSERT INTO evaluations
+                       (id,submission_id,problem_version_id,rejudge_operation_id)
+                       VALUES($1,$2,$3,$4)""",
+                    retry.evaluation_id,
+                    created.submission_id,
+                    replacement,
+                    uuid4(),
+                )
+                await c.execute(
+                    "INSERT INTO outbox(id,evaluation_id) VALUES($1,$2)",
+                    uuid4(),
+                    retry.evaluation_id,
+                )
+            grant = await claim(client, retry, worker)
+            await stages(client, worker, grant)
+            result = await client.post(
+                "/internal/report",
+                json=synthetic_report(grant, await manifest(c, grant)),
+                headers=worker_headers(worker, grant),
+            )
+            assert result.status_code == 204, result.text
+            assert (
+                await c.fetchval(
+                    "SELECT count(*) FROM evaluation_performance WHERE submission_id=$1",
+                    created.submission_id,
+                )
+                == 2
+            )
+            owner = client.fixture_account
+            status = await app.state.submission_queries.problem_status(owner, replacement)
+            assert status.solved and status.latest.problem_version_id == replacement
+            assert status.latest.submitted_problem_version_id == client.fixture_version
+            original = await app.state.submission_queries.problem_status(
+                owner, client.fixture_version
+            )
+            assert original.latest.submission_id != created.submission_id
+            performance = await app.state.submission_performance.detail(
+                owner, created.submission_id
+            )
+            assert performance.problem_version_id == replacement
+            assert performance.comparison_group != groups[-1]
             # Read grants rather than attempting denied writes on this host.
             grants = await c.fetchrow(
                 "SELECT has_table_privilege('kf_oj_platform','evaluation_performance','SELECT') "

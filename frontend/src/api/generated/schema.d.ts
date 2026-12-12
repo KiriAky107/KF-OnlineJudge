@@ -581,6 +581,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/problem-checker-policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Spj Policy */
+        get: operations["spj_policy_api_v1_admin_problem_checker_policy_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/problem-difficulty-levels/{key}": {
         parameters: {
             query?: never;
@@ -4565,6 +4582,17 @@ export interface components {
             /** Score */
             score: number;
         };
+        /** CheckerPolicy */
+        CheckerPolicy: {
+            /** Default Memory Mb */
+            default_memory_mb: number;
+            /** Default Time Ms */
+            default_time_ms: number;
+            /** Max Memory Mb */
+            max_memory_mb: number;
+            /** Max Time Ms */
+            max_time_ms: number;
+        };
         /** CodeBoundaryChange */
         CodeBoundaryChange: {
             /** After Line */
@@ -5293,6 +5321,11 @@ export interface components {
              * Format: uuid
              */
             submission_id: string;
+            /**
+             * Submitted Problem Version Id
+             * Format: uuid
+             */
+            submitted_problem_version_id: string;
             /** Submitter */
             submitter?: string | null;
             /** Team Id */
@@ -10013,6 +10046,11 @@ export interface components {
              * Format: uuid
              */
             submission_id: string;
+            /**
+             * Submitted Problem Version Id
+             * Format: uuid
+             */
+            submitted_problem_version_id: string;
             /** Submitter */
             submitter?: string | null;
             /** Team Id */
@@ -10101,6 +10139,11 @@ export interface components {
              * Format: uuid
              */
             submission_id: string;
+            /**
+             * Submitted Problem Version Id
+             * Format: uuid
+             */
+            submitted_problem_version_id: string;
             /** Submitter */
             submitter?: string | null;
             /** Team Id */
@@ -10268,6 +10311,11 @@ export interface components {
              * Format: uuid
              */
             submission_id: string;
+            /**
+             * Submitted Problem Version Id
+             * Format: uuid
+             */
+            submitted_problem_version_id: string;
             /** Submitter */
             submitter?: string | null;
             /** Team Id */
@@ -12698,6 +12746,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AdminOverview"];
+                };
+            };
+        };
+    };
+    spj_policy_api_v1_admin_problem_checker_policy_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckerPolicy"] | null;
                 };
             };
         };

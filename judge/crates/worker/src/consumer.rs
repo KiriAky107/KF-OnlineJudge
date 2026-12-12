@@ -440,7 +440,8 @@ impl Remote {
                 return Err(error());
             }
         }
-        Ok(clean)
+        // A full page may have hidden more revoked attempts.
+        Ok(clean && self.pending(false)?.is_empty())
     }
 }
 #[derive(Deserialize)]
@@ -1158,18 +1159,19 @@ fn managed_slot(
     let running = AtomicBool::new(false);
     while !stop.load(Ordering::Acquire) {
         let result = (|| -> io::Result<bool> {
-            if !managed.can_claim(drain) || !remote.factory_available(config, false) {
-                return Ok(false);
-            }
             let mut next = managed.next_claim.lock().map_err(|_| error())?;
             if next.is_some_and(|deadline| deadline > Instant::now()) {
                 return Ok(false);
             }
             *next = Some(Instant::now() + Duration::from_secs(1));
-            let admitted = reconcile_idle(config, remote, gate, true)?;
+            // Serialize cleanup with claims, including while draining. Never
+            // advertise consumer readiness until all revoked work is cleared.
+            let ready = managed.can_claim(drain) && remote.factory_available(config, false);
+            if !reconcile_idle(config, remote, gate, ready)? || !ready {
+                return Ok(false);
+            }
             let active = gate.read().map_err(|_| error())?;
-            if !admitted
-                || stop.load(Ordering::Acquire)
+            if stop.load(Ordering::Acquire)
                 || !managed.can_claim(drain)
                 || !remote.factory_available(config, true)
             {

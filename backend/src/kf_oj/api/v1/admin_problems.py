@@ -29,6 +29,7 @@ from kf_oj.contracts.problem_learning import LearningMetadataUpdate, LearningMet
 from kf_oj.contracts.problem_maintenance import (
     AuditAction,
     ChangeProblemAvailability,
+    CheckerPolicy,
     CreateProblem,
     MaintainedProblem,
     MaintainedProblemPage,
@@ -86,6 +87,13 @@ async def update_difficulty_level(
     principal: Annotated[Principal, Depends(administrator_writer)],
 ):
     return await operation(service(request).put_difficulty_level(principal, key, body))
+
+
+@router.get("/problem-checker-policy", response_model=CheckerPolicy | None)
+async def spj_policy(
+    request: Request, principal: Annotated[Principal, Depends(maintenance_reader)]
+):
+    return service(request).spj_policy()
 
 
 @router.get("/problems", response_model=MaintainedProblemPage)

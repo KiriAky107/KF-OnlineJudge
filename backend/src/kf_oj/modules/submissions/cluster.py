@@ -64,6 +64,35 @@ def _status(node, now):
     return "offline" if node.status != "disabled" and not _fresh(node, now) else node.status
 
 
+async def group_available(session, group, requirements):
+    nodes = (
+        await session.scalars(
+            select(JudgeNode).where(
+                JudgeNode.deleted_at.is_(None),
+                JudgeNode.status == "online",
+                ~JudgeNode.drain_requested,
+                JudgeNode.last_heartbeat_at
+                > func.clock_timestamp() - timedelta(seconds=HEARTBEAT_TTL),
+                JudgeNode.capabilities.contains({"tags": [group], "ready": True}),
+            )
+        )
+    ).all()
+    # Busy slots still count as configured capacity. Different nodes in the
+    # group may cover different languages, but each route must be complete.
+    return bool(nodes) and all(
+        any(
+            language in node.supported_languages
+            and schema in node.capabilities.get("manifest_versions", (1, 2))
+            and (mode != "spj" or node.supports_spj)
+            and (mode != "interactive" or node.supports_interactive)
+            and (io == "stdio" or node.capabilities.get("file_io"))
+            for node in nodes
+        )
+        for languages, schema, mode, io in requirements
+        for language in languages
+    )
+
+
 async def create_node(session, body: CreateJudgeNode):
     node = JudgeNode(node_id=uuid4(), **body.model_dump())
     result = _issue(node)

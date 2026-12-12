@@ -209,6 +209,23 @@ class JudgingVersion:
         )
 
 
+async def contest_judging_requirements(session, version_ids):
+    from sqlalchemy import select
+
+    from .models import ProblemVersion
+
+    return (
+        await session.execute(
+            select(
+                ProblemVersion.languages,
+                ProblemVersion.judging_schema_version,
+                ProblemVersion.judge_mode,
+                ProblemVersion.io_mode,
+            ).where(ProblemVersion.id.in_(version_ids))
+        )
+    ).all()
+
+
 async def rejudge_version_revision(session, version_id: UUID) -> int:
     from sqlalchemy import select
 

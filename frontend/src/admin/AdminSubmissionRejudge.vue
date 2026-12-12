@@ -505,7 +505,7 @@ function progress(job: Job) {
               @change="saveSettings"
             />
           </div>
-          <p>{{ t('开启后，每条提交遇到系统错误时最多自动重评一次。') }}</p>
+          <p>{{ t('开启后，临时系统错误耗尽重试次数时，每条提交最多自动重评一次。') }}</p>
           <p v-if="settings?.updated_at">
             <small>{{ t('最近更新于 {0}', displayTime(settings.updated_at)) }}</small>
           </p>

@@ -607,17 +607,7 @@ impl Repository {
             .get::<_, i32>("max_attempts")
             .min(self.max_attempts() as i32);
         (attempts < maximum
-            && matches!(
-                failure,
-                Some(
-                    "artifact_unavailable"
-                        | "sandbox_unavailable"
-                        | "lease_lost"
-                        | "control_plane_unavailable"
-                        | "worker_shutdown"
-                        | "cleanup_failed"
-                )
-            ))
+            && failure.is_some_and(|code| kf_contracts::state::RETRYABLE_FAILURES.contains(&code)))
         .then(|| 2_i64.pow(attempts as u32))
     }
 
@@ -728,7 +718,26 @@ impl Repository {
         let vid = m.problem_version_id().as_uuid();
         for (position, c) in fields.cases.iter().enumerate().filter(|_| !m.self_test()) {
             let verdict = serde_json::to_value(c.verdict).map_err(invalid)?;
-            t.execute("INSERT INTO case_results(attempt_id,case_id,evaluation_id,problem_version_id,position,verdict,cpu_time_us,memory_peak_bytes,checker_message,partial_score_ratio) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::float8::numeric)",&[&b.attempt_id.as_uuid(),&c.case_id.as_uuid(),&b.evaluation_id.as_uuid(),&vid,&(position as i32),&verdict.as_str().ok_or(Error::Invalid)?,&c.cpu_time_us.map(|v|v as i64),&c.memory_peak_bytes.map(|v|v as i64),&c.checker_message,&c.score_ratio]).await?;
+            // Avoid float8 -> numeric rounding. Use the same decimal token as the report.
+            let ratio = c.score_ratio.map(|score| json!(score).to_string());
+            t.execute(
+                "INSERT INTO case_results(attempt_id,case_id,evaluation_id,problem_version_id,
+                 position,verdict,cpu_time_us,memory_peak_bytes,checker_message,partial_score_ratio)
+                 VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::text::numeric)",
+                &[
+                    &b.attempt_id.as_uuid(),
+                    &c.case_id.as_uuid(),
+                    &b.evaluation_id.as_uuid(),
+                    &vid,
+                    &(position as i32),
+                    &verdict.as_str().ok_or(Error::Invalid)?,
+                    &c.cpu_time_us.map(|v| v as i64),
+                    &c.memory_peak_bytes.map(|v| v as i64),
+                    &c.checker_message,
+                    &ratio,
+                ],
+            )
+            .await?;
         }
         t.execute(
             "UPDATE judge_attempts SET report=$2,report_digest=$3 WHERE id=$1",

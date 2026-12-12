@@ -156,7 +156,7 @@ class SubmissionPerformanceQueries:
                         raise ValueError("stored measurement out of range")
                     base = dict(
                         submission_id=submission.id,
-                        problem_version_id=submission.problem_version_id,
+                        problem_version_id=evaluation.problem_version_id,
                         language=submission.language,
                         as_of=as_of,
                         comparison_group=None

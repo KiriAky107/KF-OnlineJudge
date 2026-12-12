@@ -31,6 +31,8 @@ from kf_oj.modules.operations.public import MaintenanceAuditPort
 from kf_oj.modules.problems import repository
 from kf_oj.modules.problems.authoring import (
     author_cases,
+    checker_capability,
+    checker_policy,
     configure_judging,
     configure_languages,
     configure_run_limits,
@@ -113,6 +115,9 @@ class ProblemMaintenance:
         self.sessions, self.identity, self.audit = sessions, identity, audit
         self.artifacts, self.policy = artifacts, policy
         self._publishing = asyncio.Semaphore(2)
+
+    def spj_policy(self):
+        return checker_policy(checker_capability(self.policy, v2.JudgeMode.SPJ))
 
     @asynccontextmanager
     async def transaction(self, principal):

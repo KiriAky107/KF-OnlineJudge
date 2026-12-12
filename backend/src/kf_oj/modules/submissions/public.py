@@ -17,6 +17,17 @@ from kf_oj.contracts.submission_evidence import SubmissionCodeEvidence, Submissi
 from kf_oj.contracts.submissions import SubmissionActivity
 
 
+async def judge_group_available(session, group: str, version_ids) -> bool:
+    from kf_oj.modules.problems.public import contest_judging_requirements
+
+    from .cluster import group_available
+
+    requirements = await contest_judging_requirements(session, version_ids)
+    return len(requirements) == len(version_ids) and await group_available(
+        session, group, requirements
+    )
+
+
 class CancelUnavailable(ValueError):
     pass
 

@@ -7,6 +7,7 @@ from jsonschema import Draft202012Validator, FormatChecker
 from pydantic import ValidationError
 
 from kf_oj.contracts.judge_state import (
+    RETRYABLE_FAILURES,
     EvaluationState,
     require_current_lease,
     require_transition,
@@ -57,6 +58,9 @@ def fixture(name: str, model):
 
 
 def test_every_state_transition_matches_shared_table() -> None:
+    assert list(RETRYABLE_FAILURES) == json.loads(
+        (FIXTURES / "judge-state.retryable.json").read_text()
+    )
     transitions = json.loads((FIXTURES / "judge-state.transitions.json").read_text())
     assert set(transitions) == {s.value for s in EvaluationState}
     for current in EvaluationState:

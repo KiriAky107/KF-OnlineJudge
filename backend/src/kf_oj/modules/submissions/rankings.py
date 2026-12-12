@@ -27,17 +27,15 @@ def _public_practice(*columns):
     return (
         select(*columns)
         .select_from(Submission)
-        .join(versions, versions.c.id == Submission.problem_version_id)
-        .outerjoin(
-            Evaluation, and_(Evaluation.submission_id == Submission.id, Evaluation.is_current)
-        )
+        .join(Evaluation, and_(Evaluation.submission_id == Submission.id, Evaluation.is_current))
+        .join(versions, versions.c.id == Evaluation.problem_version_id)
     )
 
 
 def _public_oi_totals():
     versions = public_version_titles().subquery()
     submissions = eligible_oi_scores(
-        oi_submission_scores().join(versions, versions.c.id == Submission.problem_version_id)
+        oi_submission_scores().join(versions, versions.c.id == Evaluation.problem_version_id)
     )
     best = (
         select(submissions.c.account_id, func.max(submissions.c.points).label("points"))

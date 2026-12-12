@@ -59,7 +59,7 @@ const memory = ref<number | ''>('')
 const ioMode = ref<NonNullable<components['schemas']['ReviseProblem']['io_mode']>>('stdio')
 const inputFile = ref('')
 const extras = ref(createProblemExtras())
-const checker = ref<CheckerSettings>({ mode: 'standard', source: '', time: 5000, memory: 256 })
+const checker = ref<CheckerSettings>({ mode: 'standard', source: '', time: '', memory: '' })
 const outputFile = ref('')
 const draftGeneration = ref(0)
 const autoRejudge =
@@ -122,8 +122,8 @@ async function load() {
     checker.value = {
       mode: value.detail.judge_mode ?? 'standard',
       source: value.checker_source ?? '',
-      time: value.checker_time_limit_ms ?? 5000,
-      memory: value.checker_memory_limit_mb ?? 256,
+      time: value.checker_time_limit_ms ?? '',
+      memory: value.checker_memory_limit_mb ?? '',
     }
     extras.value = createProblemExtras(
       value.judge_case_mode,

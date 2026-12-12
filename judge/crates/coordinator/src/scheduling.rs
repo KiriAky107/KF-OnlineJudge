@@ -49,7 +49,7 @@ pub async fn candidates(
          LEFT JOIN submissions s ON s.id=e.submission_id
          LEFT JOIN self_tests st ON st.id=e.self_test_id
          LEFT JOIN owners ON owners.owner=COALESCE(s.account_id,st.account_id)
-         LEFT JOIN reserved affinity ON affinity.key=s.contest_key AND e.priority=7
+         LEFT JOIN reserved affinity ON affinity.key=COALESCE(s.contest_key,st.contest_key)
          CROSS JOIN pressure p
          WHERE e.state='queued' AND e.not_before<=statement_timestamp()
            AND ($10::uuid IS NULL OR e.id=$10)

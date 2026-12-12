@@ -7,6 +7,7 @@ from uuid import uuid4
 from sqlalchemy import and_, exists, func, insert, literal, or_, select, update
 from sqlalchemy.orm import aliased, load_only
 
+from kf_oj.contracts.judge_state import RETRYABLE_FAILURES
 from kf_oj.contracts.judging import ArtifactReference, Verdict
 from kf_oj.contracts.judging_v2 import Language, admit_manifest
 from kf_oj.contracts.rejudge import (
@@ -439,9 +440,10 @@ class RejudgeService:
                 .where(
                     Evaluation.submission_id.is_not(None),
                     Evaluation.is_current,
-                    Evaluation.state.in_(TERMINAL),
+                    Evaluation.state == "failed",
                     Evaluation.verdict == Verdict.SYSTEM_ERROR,
-                    Evaluation.dead_lettered_at.is_(None),
+                    # Dead-lettering exhausts this evaluation, not the submission.
+                    Evaluation.failure_code.in_(RETRYABLE_FAILURES),
                     Evaluation.updated_at >= setting.updated_at,
                     Evaluation.updated_at <= now - SYSTEM_ERROR_DELAY,
                     ~exists().where(compensated.system_submission_id == Evaluation.submission_id),

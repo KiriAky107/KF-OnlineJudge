@@ -71,7 +71,7 @@ async def attempts(session, key, starts_at, ends_at, *, scoring, account_id=None
     rows = await session.execute(
         ordered.with_only_columns(
             Submission.account_id,
-            Submission.problem_version_id,
+            Evaluation.problem_version_id,
             Submission.created_at,
             case((VERIFIED_RESULT, Evaluation.verdict)),
             Evaluation.state.in_(PENDING),
@@ -133,7 +133,7 @@ async def page(session, key, principal, after, limit, *, scoring, hidden):
         items.append(
             ContestSubmission(
                 **item.model_dump(),
-                score=round(sum(c.points for c in cases), 4) if cases is not None else None,
+                score=sum(c.points for c in cases) if cases is not None else None,
                 cases=tuple(cases) if cases is not None else None,
                 result_hidden=concealed,
             )

@@ -305,6 +305,16 @@ impl RunLimits {
         }
         Ok(())
     }
+    pub fn validate_stage(&self, sizes: impl IntoIterator<Item = u64>) -> Validation {
+        let mut remaining = self.workdir_bytes.min(MAX_PACKAGE_BYTES);
+        for size in sizes {
+            if size > self.file_bytes || size > remaining {
+                return Err("staged artifacts exceed file or workdir budget");
+            }
+            remaining -= size;
+        }
+        Ok(())
+    }
     pub fn fits(&self, ceiling: &Self) -> bool {
         self.cpu_time_us <= ceiling.cpu_time_us
             && self.wall_time_us <= ceiling.wall_time_us
@@ -420,12 +430,18 @@ impl JobManifest {
         if self.cases.is_empty() || self.cases.len() > MAX_CASES {
             return Err("testcase count outside policy");
         }
+        self.compile_limits.validate_stage([self.source.bytes])?;
+        let program = self
+            .compile_limits
+            .file_bytes
+            .min(self.run_limits.file_bytes);
         let mut seen = std::collections::HashSet::new();
         for c in &self.cases {
             c.validate()?;
             if !seen.insert(c.case_id) {
                 return Err("duplicate testcase identifiers");
             }
+            self.run_limits.validate_stage([program, c.input.bytes])?;
             if c.expected.bytes > self.run_limits.stdout_bytes {
                 return Err("expected output exceeds output budget");
             }

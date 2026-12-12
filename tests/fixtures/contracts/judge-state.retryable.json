@@ -1,0 +1,8 @@
+[
+  "artifact_unavailable",
+  "sandbox_unavailable",
+  "lease_lost",
+  "control_plane_unavailable",
+  "worker_shutdown",
+  "cleanup_failed"
+]

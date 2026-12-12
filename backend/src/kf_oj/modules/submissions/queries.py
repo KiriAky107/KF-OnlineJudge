@@ -96,7 +96,7 @@ def oi_submission_scores():
                 partition_by=(
                     Submission.account_id,
                     Submission.contest_key,
-                    Submission.problem_version_id,
+                    Evaluation.problem_version_id,
                 ),
                 order_by=(Submission.created_at.desc(), Submission.id.desc()),
             )
@@ -144,7 +144,7 @@ async def _oi_score(
         Evaluation.updated_at <= as_of,
     )
     if public_versions is not None:
-        scores = scores.join(public_versions, public_versions.c.id == Submission.problem_version_id)
+        scores = scores.join(public_versions, public_versions.c.id == Evaluation.problem_version_id)
     submissions = eligible_oi_scores(scores)
     best = (
         select(func.max(submissions.c.points).label("points"))
@@ -232,7 +232,8 @@ def summary(
         submitter=submitter,
         submission_id=submission.id,
         evaluation_id=evaluation.id,
-        problem_version_id=submission.problem_version_id,
+        problem_version_id=evaluation.problem_version_id,
+        submitted_problem_version_id=submission.problem_version_id,
         language=submission.language,
         state="queued" if hidden else evaluation.state,
         created_at=submission.created_at,
@@ -259,7 +260,7 @@ async def profile_submissions(session, owner_id: UUID, *, is_owner: bool):
         )
         .select_from(Submission)
         .join(Evaluation, Evaluation.submission_id == Submission.id)
-        .join(labels, labels.c.id == Submission.problem_version_id, isouter=is_owner)
+        .join(labels, labels.c.id == Evaluation.problem_version_id, isouter=is_owner)
         .where(
             Submission.account_id == owner_id,
             Evaluation.is_current,
@@ -284,7 +285,7 @@ async def profile_achievements(session, owner_id: UUID, *, is_owner: bool):
         )
     )
     if not is_owner:
-        acceptance = acceptance.join(labels, labels.c.id == Submission.problem_version_id)
+        acceptance = acceptance.join(labels, labels.c.id == Evaluation.problem_version_id)
     if await session.scalar(select(acceptance.exists())):
         return (ProfileAchievement(kind="first_acceptance"),)
     return ()
@@ -338,7 +339,7 @@ class SubmissionQueries:
                 labels.c.available,
             )
             .join(Evaluation, Evaluation.submission_id == Submission.id)
-            .outerjoin(labels, labels.c.id == Submission.problem_version_id)
+            .outerjoin(labels, labels.c.id == Evaluation.problem_version_id)
             .where(Evaluation.is_current)
             .order_by(Submission.created_at.desc(), Submission.id.desc())
             .limit(limit + 1)
@@ -347,7 +348,7 @@ class SubmissionQueries:
         if not site_wide:
             query = query.where(Submission.account_id == principal.account_id)
         if problem_version_id is not None:
-            query = query.where(Submission.problem_version_id == problem_version_id)
+            query = query.where(Evaluation.problem_version_id == problem_version_id)
         if problem_slug:
             query = query.where(labels.c.slug == problem_slug)
         if language is not None:
@@ -367,7 +368,7 @@ class SubmissionQueries:
             problem_versions = {}
             if include_problem_versions and entries:
                 versions = learning_version_labels()
-                identifiers = {row.Submission.problem_version_id for row in entries}
+                identifiers = {row.Evaluation.problem_version_id for row in entries}
                 version_labels = await session.execute(
                     select(versions.c.id, versions.c.title, versions.c.available).where(
                         versions.c.id.in_(identifiers)
@@ -407,21 +408,26 @@ class SubmissionQueries:
         now = as_of or datetime.now(UTC)
         end = now.astimezone(zone).date()
         start = end - timedelta(days=364)
-        entries = select(
-            Submission.id,
-            Submission.problem_id,
-            Submission.problem_version_id,
-            Submission.created_at,
-        ).where(
-            Submission.account_id == account_id,
-            Submission.created_at >= datetime.combine(start, time.min, zone),
-            Submission.created_at <= now,
-            ~hidden_result_at(now),
+        entries = (
+            select(
+                Submission.id,
+                Submission.problem_id,
+                Evaluation.problem_version_id,
+                Submission.created_at,
+            )
+            .join(Evaluation, Evaluation.submission_id == Submission.id)
+            .where(
+                Evaluation.is_current,
+                Submission.account_id == account_id,
+                Submission.created_at >= datetime.combine(start, time.min, zone),
+                Submission.created_at <= now,
+                ~hidden_result_at(now),
+            )
         )
         public_versions = None if is_owner else submission_version_labels(include_nonpublic=False)
         if public_versions is not None:
             entries = entries.join(
-                public_versions, public_versions.c.id == Submission.problem_version_id
+                public_versions, public_versions.c.id == Evaluation.problem_version_id
             )
         entries = entries.cte()
         day = cast(func.timezone(zone.key, entries.c.created_at), Date).label("day")
@@ -539,7 +545,7 @@ class SubmissionQueries:
             .join(Evaluation, Evaluation.submission_id == Submission.id)
             .where(
                 Submission.account_id == principal.account_id,
-                Submission.problem_version_id == version_id,
+                Evaluation.problem_version_id == version_id,
                 Evaluation.is_current,
             )
         )
@@ -756,7 +762,7 @@ class SubmissionQueries:
             .limit(1)
         )
         if problem_version_id is not None:
-            query = query.where(Submission.problem_version_id == problem_version_id)
+            query = query.where(Evaluation.problem_version_id == problem_version_id)
         if submission_id is not None:
             query = query.where(Submission.id == submission_id)
         row = (await session.execute(query)).one_or_none()
@@ -778,7 +784,7 @@ class SubmissionQueries:
         )
         return ChatSubmissionSummary(
             submission_id=submission.id,
-            problem_version_id=submission.problem_version_id,
+            problem_version_id=evaluation.problem_version_id,
             language=submission.language,
             state=detail.state,
             verdict=detail.verdict,
@@ -797,7 +803,7 @@ class SubmissionQueries:
         return CodeSubmissionRef(
             submission_id=submission.id,
             evaluation_id=evaluation.id,
-            problem_version_id=submission.problem_version_id,
+            problem_version_id=evaluation.problem_version_id,
             language=submission.language,
         )
 
@@ -863,8 +869,8 @@ def _review_submissions(principal: Principal):
     return (
         select(
             Submission.id.label("submission_id"),
-            Submission.problem_version_id,
-            learning_submission_title(Submission.problem_version_id).label("problem_title"),
+            Evaluation.problem_version_id,
+            learning_submission_title(Evaluation.problem_version_id).label("problem_title"),
             Submission.language,
             Submission.created_at,
             Evaluation.id.label("evaluation_id"),
@@ -888,7 +894,7 @@ async def latest_owned_submissions(session, principal, problem_version_id, limit
         .limit(limit)
     )
     if problem_version_id is not None:
-        query = query.where(Submission.problem_version_id == problem_version_id)
+        query = query.where(Evaluation.problem_version_id == problem_version_id)
     query = query.add_columns(
         func.kf_learning_mcp_submission(principal.account_id, Evaluation.id, False).label(
             "measurements"
@@ -909,9 +915,9 @@ async def owned_submission_review(
 ) -> dict:
     owner = (
         await session.execute(
-            select(Submission.account_id, Submission.problem_version_id).where(
-                Submission.id == submission_id
-            )
+            select(Submission.account_id, Evaluation.problem_version_id)
+            .join(Evaluation, Evaluation.submission_id == Submission.id)
+            .where(Submission.id == submission_id, Evaluation.is_current)
         )
     ).one_or_none()
     if owner is None:
@@ -921,7 +927,10 @@ async def owned_submission_review(
     await authorize(owner.problem_version_id)
     query = (
         _review_submissions(principal)
-        .where(Submission.id == submission_id)
+        .where(
+            Submission.id == submission_id,
+            Evaluation.problem_version_id == owner.problem_version_id,
+        )
         .add_columns(
             func.kf_learning_mcp_submission(principal.account_id, Evaluation.id, True).label(
                 "detail"

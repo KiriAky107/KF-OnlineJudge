@@ -112,7 +112,7 @@ impl AuthorizedJob {
         {
             return Err("program exceeds preparation output budget");
         }
-        Ok(())
+        m.validate_run_stage(program.files.iter().map(|file| file.artifact.bytes))
     }
     pub fn run_spec(
         &self,

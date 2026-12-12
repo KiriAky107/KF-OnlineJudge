@@ -154,8 +154,11 @@ export const enUS = {
   '查看提交样本（{0} 条）': 'View sample submissions ({0})',
   单条提交重评: 'Single submission rejudge',
   系统错误自动补偿: 'Automatic retry on System Error',
-  '开启后，每条提交遇到系统错误时最多自动重评一次。':
-    'Retry each submission at most once after a system error.',
+  '开启后，临时系统错误耗尽重试次数时，每条提交最多自动重评一次。':
+    'Rejudge each submission at most once after retries for a temporary system error are exhausted.',
+  '当前部署不支持此评测模式。': 'This judging mode is unavailable on this deployment.',
+  '时间限制超出判题机允许的范围。': 'Time limit is outside the worker’s allowed range.',
+  '内存限制超出判题机允许的范围。': 'Memory limit is outside the worker’s allowed range.',
   '最近更新于 {0}': 'Last updated {0}',
   重评任务: 'Rejudge jobs',
   '暂无重评任务。': 'No rejudge jobs yet.',

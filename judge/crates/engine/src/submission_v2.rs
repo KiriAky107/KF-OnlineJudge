@@ -29,7 +29,8 @@ pub enum InteractionEnd {
     Contestant,
     Interactor,
     Idle,
-    TrafficLimit,
+    ContestantTrafficLimit,
+    InteractorTrafficLimit,
     Cancelled,
 }
 
@@ -156,7 +157,8 @@ fn interaction_result(interaction: &Interaction, oi: bool) -> (Verdict, Option<S
         _ if matches!(user, InfrastructureFailure) || matches!(judge, InfrastructureFailure) => {
             Verdict::SystemError
         }
-        TrafficLimit => Verdict::OutputLimitExceeded,
+        ContestantTrafficLimit => Verdict::OutputLimitExceeded,
+        InteractorTrafficLimit => Verdict::SystemError,
         Idle => Verdict::TimeLimitExceeded,
         InteractionEnd::Cancelled => Verdict::Cancelled,
         Contestant if interaction.contestant_sigpipe => Verdict::WrongAnswer,
@@ -383,6 +385,9 @@ pub fn judge_submission<P: PreparationPort + RunPort + ExpectedPort + ControlPor
                                     "Interactor rejected the interaction".into()
                                 })
                             }
+                            (InteractionEnd::InteractorTrafficLimit, Verdict::SystemError) => {
+                                Some("Interactor output limit exceeded".into())
+                            }
                             (InteractionEnd::Interactor, Verdict::SystemError)
                                 if failure_code == Some(FailureCode::SandboxUnavailable) =>
                             {
@@ -600,6 +605,9 @@ mod tests {
             checker_result(points, b"points 37.5 private test content\n", true);
         assert_eq!(verdict, Verdict::WrongAnswer);
         assert_eq!(ratio.unwrap().value(), 0.375);
+        let (verdict, _, ratio) = checker_result(points, b"points 0.99999", true);
+        assert_eq!(verdict, Verdict::WrongAnswer);
+        assert_eq!(ratio.unwrap().value(), 0.99999);
         assert_eq!(checker_result(points, b"points 37.5", false).2, None);
         assert_eq!(
             checker_result(points, b"points inf", true).0,
@@ -609,7 +617,7 @@ mod tests {
     #[test]
     fn interactive_verdict_follows_terminal_evidence_without_exposing_transcript() {
         use ExecutionKind::{Cancelled, Exited, MemoryLimit, OutputLimit, Signaled, TimeLimit};
-        use InteractionEnd::{Contestant, Idle, Interactor, TrafficLimit};
+        use InteractionEnd::{Contestant, ContestantTrafficLimit, Idle, Interactor};
         let ok = Exited { code: 0 };
         let wa = Exited { code: 1 };
         let observe = |kind, text: &[u8]| Observation {
@@ -681,7 +689,14 @@ mod tests {
             (
                 Cancelled,
                 Cancelled,
-                TrafficLimit,
+                InteractionEnd::InteractorTrafficLimit,
+                false,
+                Verdict::SystemError,
+            ),
+            (
+                Cancelled,
+                Cancelled,
+                ContestantTrafficLimit,
                 false,
                 Verdict::OutputLimitExceeded,
             ),

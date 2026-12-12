@@ -292,7 +292,8 @@ impl<A: ArtifactPort> RuntimeAttempt<'_, A> {
                     PairEnd::Contestant => InteractionEnd::Contestant,
                     PairEnd::Interactor => InteractionEnd::Interactor,
                     PairEnd::Idle => InteractionEnd::Idle,
-                    PairEnd::TrafficLimit => InteractionEnd::TrafficLimit,
+                    PairEnd::ContestantTrafficLimit => InteractionEnd::ContestantTrafficLimit,
+                    PairEnd::InteractorTrafficLimit => InteractionEnd::InteractorTrafficLimit,
                     PairEnd::Cancelled => InteractionEnd::Cancelled,
                 };
                 Ok(Interaction {

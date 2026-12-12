@@ -149,6 +149,37 @@ def test_batch_rejudge_filters_dispatches_without_duplicates_and_cancels_remaind
                 )
                 == 8
             )
+
+            # Coordinator exhaustion is dead-lettered, including permanent failures.
+            await db.execute(
+                "UPDATE rejudge_settings SET enabled=true,updated_at=now()-interval '1 minute'"
+            )
+            permanent = matching[-1]
+            for receipt, failure in [(old, "sandbox_unavailable"), (permanent, "job_deadline")]:
+                await db.execute(
+                    """UPDATE evaluations SET state='failed',verdict='system_error',
+                       failure_code=$2,dead_lettered_at=now(),updated_at=now()-interval '20 seconds'
+                       WHERE submission_id=$1 AND is_current""",
+                    receipt.submission_id,
+                    failure,
+                )
+            await dispatcher.dispatch()
+            compensated = await db.fetchrow(
+                "SELECT id,max_attempts FROM evaluations WHERE submission_id=$1 AND is_current",
+                old.submission_id,
+            )
+            assert compensated["id"] != old.evaluation_id and compensated["max_attempts"] == 1
+            await db.execute(
+                """UPDATE evaluations SET state='failed',verdict='system_error',
+                   failure_code='lease_lost',dead_lettered_at=now(),
+                   updated_at=now()-interval '20 seconds'
+                   WHERE id=$1""",
+                compensated["id"],
+            )
+            await dispatcher.dispatch()
+            assert await db.fetch(
+                "SELECT system_submission_id FROM rejudge_jobs WHERE trigger='auto_system_error'"
+            ) == [(old.submission_id,)]
         finally:
             await db.close()
             await dispatcher_engine.dispose()

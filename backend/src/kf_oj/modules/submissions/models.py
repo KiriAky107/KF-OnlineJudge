@@ -321,10 +321,6 @@ class EvaluationPerformance(Base):
             ["evaluations.id", "evaluations.problem_version_id"],
         ),
         ForeignKeyConstraint(
-            ["submission_id", "problem_version_id"],
-            ["submissions.id", "submissions.problem_version_id"],
-        ),
-        ForeignKeyConstraint(
             ["attempt_id", "evaluation_id"], ["judge_attempts.id", "judge_attempts.evaluation_id"]
         ),
         CheckConstraint("language IN ('c17','cpp20','python313','java21')", name="language"),
@@ -356,7 +352,7 @@ class EvaluationPerformance(Base):
     )
 
     evaluation_id: Mapped[UUID] = mapped_column(primary_key=True)
-    submission_id: Mapped[UUID] = mapped_column(unique=True)
+    submission_id: Mapped[UUID] = mapped_column(ForeignKey("submissions.id"))
     attempt_id: Mapped[UUID] = mapped_column(unique=True)
     problem_version_id: Mapped[UUID]
     language: Mapped[str] = mapped_column(String(16))
@@ -398,4 +394,4 @@ class CaseResult(Base):
     cpu_time_us: Mapped[int | None] = mapped_column(BigInteger)
     memory_peak_bytes: Mapped[int | None] = mapped_column(BigInteger)
     checker_message: Mapped[str | None] = mapped_column(String(256))
-    partial_score_ratio: Mapped[Decimal | None] = mapped_column(Numeric(5, 4))
+    partial_score_ratio: Mapped[Decimal | None] = mapped_column(Numeric())

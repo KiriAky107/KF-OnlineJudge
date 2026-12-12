@@ -235,7 +235,7 @@ class Board:
                 penalty_minutes=penalty,
                 score=None,
             )
-        score = None if self.oi_hidden else round(sum(c.score for c in visible), 4)
+        score = None if self.oi_hidden else sum(c.score for c in visible)
         last_score = max(
             (c.score_at for c in cells if c.score_at is not None), default=self.contest.starts_at
         )

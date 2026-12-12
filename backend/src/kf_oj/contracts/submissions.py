@@ -60,6 +60,8 @@ class QueueSubmissionRejudge(WireModel):
 
 
 class SubmissionSummary(SubmissionCreated):
+    # problem_version_id identifies the evaluation, as on submission receipts.
+    submitted_problem_version_id: Identifier
     submitter: str | None = Field(default=None, exclude_if=lambda value: value is None)
     updated_at: datetime
     attempts: int

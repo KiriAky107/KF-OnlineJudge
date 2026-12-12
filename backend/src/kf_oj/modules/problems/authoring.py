@@ -7,6 +7,7 @@ from kf_oj.contracts import judging as v1
 from kf_oj.contracts import judging_v2 as v2
 from kf_oj.contracts.problem_maintenance import (
     TEST_UPLOAD_BYTES,
+    CheckerPolicy,
     ExistingTestCase,
     UploadedTestCase,
 )
@@ -79,6 +80,32 @@ def configure_languages(version, languages, policy):
     )
 
 
+def checker_capability(policy, mode):
+    multi = policy.multi_runtime if isinstance(policy, v2.AdmissionRegistry) else policy
+    if not isinstance(multi, v2.AdmissionPolicy) or mode not in multi.checker_modes:
+        return None
+    return next((cap for cap in multi.capabilities if cap.language == v2.Language.CPP20), None)
+
+
+def checker_policy(cpp) -> CheckerPolicy | None:
+    if cpp is None:
+        return None
+    run = cpp.run_ceiling
+    max_time = min(20_000, run.cpu_time_us // 1000, run.wall_time_us // 2000)
+    max_memory = min(1024, run.memory_bytes // v1.MIB)
+    if max_time < 500 or max_memory < 64:
+        return None
+    compile_limits, run_limits = v2.checker_limits(max_time, max_memory)
+    if not compile_limits.fits(cpp.compile_ceiling) or not run_limits.fits(run):
+        return None
+    return CheckerPolicy(
+        max_time_ms=max_time,
+        max_memory_mb=max_memory,
+        default_time_ms=min(5000, max_time),
+        default_memory_mb=min(256, max_memory),
+    )
+
+
 def configure_judging(version, request, policy, store, blobs):
     version = replace(
         version,
@@ -110,13 +137,9 @@ def configure_judging(version, request, policy, store, blobs):
         return replace(version, judge_mode=mode, checker=None)
     if mode == v2.JudgeMode.INTERACTIVE and version.io_mode != "stdio":
         raise TestDataError("Interactive judging requires standard IO.")
-    multi = policy.multi_runtime if isinstance(policy, v2.AdmissionRegistry) else policy
-    cpp = (
-        next((cap for cap in multi.capabilities if cap.language == v2.Language.CPP20), None)
-        if isinstance(multi, v2.AdmissionPolicy)
-        else None
-    )
-    if cpp is None or mode not in multi.checker_modes:
+    cpp = checker_capability(policy, mode)
+    limits = checker_policy(cpp)
+    if limits is None:
         raise TestDataError("This judging mode is unavailable in the configured node policy.")
     previous = version.checker
     if request.checker_source is not None:
@@ -133,10 +156,14 @@ def configure_judging(version, request, policy, store, blobs):
         source,
         cpp.toolchain,
         request.checker_time_limit_ms
-        or (previous.run_limits.cpu_time_us // 1000 if previous else 5000),
+        or (previous.run_limits.cpu_time_us // 1000 if previous else limits.default_time_ms),
         request.checker_memory_limit_mb
-        or (previous.run_limits.memory_bytes // v1.MIB if previous else 256),
+        or (previous.run_limits.memory_bytes // v1.MIB if previous else limits.default_memory_mb),
     )
+    if not checker.compile_limits.fits(cpp.compile_ceiling) or not checker.run_limits.fits(
+        cpp.run_ceiling
+    ):
+        raise TestDataError("Checker limits exceed the configured C++20 policy.")
     return replace(version, judge_mode=mode, checker=checker)
 
 

@@ -273,6 +273,17 @@ def test_operator_registry_example_preserves_old_protocol_and_binds_managed_runt
         )
         with pytest.raises(ValueError):
             policy.admit(changed, 1)
+    from kf_oj.modules.problems.authoring import checker_capability, checker_policy
+
+    spj = policy.multi_runtime.model_copy(update={"checker_modes": ("spj",)})
+    cpp = checker_capability(spj, v2.JudgeMode.SPJ)
+    defaults = checker_policy(cpp)
+    assert defaults.default_memory_mb == defaults.max_memory_mb == 128
+    sample = fixture("judge-manifest.valid-spj", v2.JobManifest)
+    checker = v2.checker_configuration(
+        sample.checker.source, cpp.toolchain, defaults.default_time_ms, defaults.default_memory_mb
+    )
+    spj.admit(sample.model_copy(update={"checker": checker, "toolchain": cpp.toolchain}), 1)
     legacy_only = v2.AdmissionRegistry(schema_version=2, legacy=policy.legacy, multi_runtime=None)
     with pytest.raises(ValueError):
         legacy_only.admit(fixture("judge-manifest.valid-java21", v2.JobManifest), 1)

@@ -124,6 +124,10 @@ class RunLimits(WireModel):
             raise ValueError("inconsistent resource limits")
         return self
 
+    def validate_stage(self, *sizes: int) -> None:
+        if max(sizes) > self.file_bytes or sum(sizes) > min(self.workdir_bytes, MAX_PACKAGE_BYTES):
+            raise ValueError("staged artifacts exceed file or workdir budget")
+
     def fits(self, ceiling: "RunLimits") -> bool:
         return all(
             getattr(self, name) <= getattr(ceiling, name) for name in type(self).model_fields
@@ -164,6 +168,12 @@ class JobManifest(WireModel):
         # Count references, including duplicates: this bounds actual staged/read bytes.
         return self.source.bytes + sum(c.input.bytes + c.expected.bytes for c in self.cases)
 
+    def validate_staging(self) -> None:
+        self.compile_limits.validate_stage(self.source.bytes)
+        program = min(self.compile_limits.file_bytes, self.run_limits.file_bytes)
+        for case in self.cases:
+            self.run_limits.validate_stage(program, case.input.bytes)
+
     def expected_byte_limit(self) -> int:
         return self.run_limits.stdout_bytes
 
@@ -181,6 +191,7 @@ class JobManifest(WireModel):
             raise ValueError("duplicate testcase identifiers")
         if self.package_bytes() > MAX_PACKAGE_BYTES:
             raise ValueError("test package outside policy")
+        self.validate_staging()
         if any(c.expected.bytes > self.expected_byte_limit() for c in self.cases):
             raise ValueError("expected output exceeds output budget")
         required_wall = (

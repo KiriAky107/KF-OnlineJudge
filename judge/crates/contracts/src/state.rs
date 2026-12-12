@@ -2,6 +2,15 @@
 use crate::judging::{LeaseBinding, Validation};
 use serde::{Deserialize, Serialize};
 
+pub const RETRYABLE_FAILURES: &[&str] = &[
+    "artifact_unavailable",
+    "sandbox_unavailable",
+    "lease_lost",
+    "control_plane_unavailable",
+    "worker_shutdown",
+    "cleanup_failed",
+];
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum EvaluationState {

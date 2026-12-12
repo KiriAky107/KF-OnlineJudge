@@ -257,6 +257,8 @@ fn typed_compiler_output_checks_individual_files_and_collection_storage() {
     };
     m.compile_limits.stdout_bytes = 32;
     m.compile_limits.stderr_bytes = 32;
+    // Keep the source stageable while isolating the smaller compiler output ceilings.
+    m.source.bytes = 32;
     m.compile_limits.file_bytes = 63;
     m.validate().unwrap();
     assert!(report.validate_program_budget(&manifest).is_err());

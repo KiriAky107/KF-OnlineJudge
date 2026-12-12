@@ -67,6 +67,10 @@ fn shared_judging_examples_match_python() {
 }
 #[test]
 fn every_state_transition_matches_shared_table() {
+    let retryable: Value =
+        serde_json::from_slice(&fs::read(fixtures().join("judge-state.retryable.json")).unwrap())
+            .unwrap();
+    assert_eq!(serde_json::json!(RETRYABLE_FAILURES), retryable);
     let table: Value =
         serde_json::from_slice(&fs::read(fixtures().join("judge-state.transitions.json")).unwrap())
             .unwrap();

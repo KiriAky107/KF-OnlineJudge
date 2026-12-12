@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { t } from '../i18n'
-import { computed, defineAsyncComponent, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, ref, watch, onMounted } from 'vue'
+import { api } from '../api/client'
+import { unwrap } from '../api/transport'
 import {
+  checkerLimitIssue,
   checkerSourceIssue,
   extraFile,
   languageNames,
@@ -22,6 +25,21 @@ const CodeEditor = defineAsyncComponent({
 })
 const { theme } = useSiteTheme()
 const checker = defineModel<CheckerSettings>('checker', { required: true })
+const policy = ref<CheckerSettings['policy']>()
+onMounted(async () => {
+  try {
+    policy.value = unwrap(await api.GET('/api/v1/admin/problem-checker-policy'))
+  } catch {
+    policy.value = null
+  }
+})
+watch([checker, policy], () => {
+  checker.value.policy = policy.value
+  if (policy.value && checker.value.mode === 'standard') {
+    checker.value.time = policy.value.default_time_ms
+    checker.value.memory = policy.value.default_memory_mb
+  }
+})
 const sources = new Map<CheckerSettings['mode'], string>()
 watch(checker, () => sources.clear())
 
@@ -113,8 +131,8 @@ int main(int argc, char* argv[]) {
         {{ t('评测模式') }}
         <select :value="checker.mode" :disabled="disabled" @change="changeMode">
           <option value="standard">{{ t('标准评测') }}</option>
-          <option value="spj">{{ t('特判（SPJ）') }}</option>
-          <option value="interactive">{{ t('交互判题（Interactive）') }}</option>
+          <option value="spj" :disabled="!policy">{{ t('特判（SPJ）') }}</option>
+          <option value="interactive" disabled>{{ t('交互判题（Interactive）') }}</option>
         </select>
       </label>
       <label
@@ -185,6 +203,10 @@ int main(int argc, char* argv[]) {
       {{ t('交互器通过标准 IO 与选手程序通信。') }}
     </p>
     <div v-if="checker.mode !== 'standard'" class="checker-settings">
+      <p v-if="policy" class="admin-muted">
+        500–{{ policy.max_time_ms }} ms · 64–{{ policy.max_memory_mb }} MiB
+      </p>
+      <p v-if="checkerLimitIssue(checker)" role="alert">{{ t(checkerLimitIssue(checker)!) }}</p>
       <div class="checker-toolbar">
         <h3>{{ t('{0} 源码（C++20）', judgeProgram) }}</h3>
         <button
@@ -232,9 +254,9 @@ int main(int argc, char* argv[]) {
             v-model.number="checker.time"
             type="number"
             min="500"
-            max="20000"
+            :max="policy?.max_time_ms"
             step="1"
-            placeholder="5000"
+            :placeholder="String(policy?.default_time_ms ?? '')"
             :disabled="disabled"
           />
         </label>
@@ -244,9 +266,9 @@ int main(int argc, char* argv[]) {
             v-model.number="checker.memory"
             type="number"
             min="64"
-            max="1024"
+            :max="policy?.max_memory_mb"
             step="1"
-            placeholder="256"
+            :placeholder="String(policy?.default_memory_mb ?? '')"
             :disabled="disabled"
           />
         </label>
@@ -273,6 +295,10 @@ int main(int argc, char* argv[]) {
     </fieldset>
     <section v-for="group in fileGroups" :key="group.files" class="extra-group">
       <template v-if="extras[group.enabled]">
+        <p v-if="policy" class="admin-muted">
+          500–{{ policy.max_time_ms }} ms · 64–{{ policy.max_memory_mb }} MiB
+        </p>
+        <p v-if="checkerLimitIssue(checker)" role="alert">{{ t(checkerLimitIssue(checker)!) }}</p>
         <div class="checker-toolbar">
           <h3>{{ group.title() }}</h3>
           <button
@@ -316,6 +342,10 @@ int main(int argc, char* argv[]) {
     </fieldset>
     <template v-for="(name, id) in languageNames" :key="id">
       <div v-if="id in extras.templates" class="checker-settings">
+        <p v-if="policy" class="admin-muted">
+          500–{{ policy.max_time_ms }} ms · 64–{{ policy.max_memory_mb }} MiB
+        </p>
+        <p v-if="checkerLimitIssue(checker)" role="alert">{{ t(checkerLimitIssue(checker)!) }}</p>
         <div class="checker-toolbar">
           <h3>{{ name }}</h3>
         </div>

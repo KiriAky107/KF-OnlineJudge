@@ -67,7 +67,7 @@ from kf_oj.modules.problems.public import (
     problem_detail,
     submission_version_labels,
 )
-from kf_oj.modules.submissions.public import contest_submission_page
+from kf_oj.modules.submissions.public import contest_submission_page, judge_group_available
 from kf_oj.modules.teams.public import TeamPermissionDenied, TeamUnavailable, captained_roster
 
 from .team_entries import contest_teams
@@ -142,6 +142,14 @@ class ContestSchedules:
                 raise ScheduleUnavailable
             versions = await contest_versions(db, key)
             if policy is not None:
+                group = (
+                    policy.judge_node_group
+                    if "judge_node_group" in policy.model_fields_set
+                    else contest.judge_node_group
+                )
+                if group and (group != contest.judge_node_group or policy.version_ids != versions):
+                    if not await judge_group_available(db, group, policy.version_ids):
+                        raise ScheduleConflict("contest_judge_group_unavailable")
                 started = contest.starts_at <= datetime.now(UTC)
                 if policy.version_ids != versions:
                     if started:
@@ -315,6 +323,10 @@ class ContestSchedules:
                 raise ScheduleConflict("contest key is reserved")
             if body.ends_at <= datetime.now(UTC):
                 raise ScheduleConflict("contest has already ended")
+            if body.judge_node_group and not await judge_group_available(
+                db, body.judge_node_group, body.version_ids
+            ):
+                raise ScheduleConflict("contest_judge_group_unavailable")
             values = body.model_dump(
                 exclude={"version_ids", "contest_format", "password", "judge_node_group"}
             )

@@ -2053,6 +2053,43 @@
         "title": "ChangeSkillRating",
         "type": "object"
       },
+      "CheckerPolicy": {
+        "additionalProperties": false,
+        "properties": {
+          "default_memory_mb": {
+            "maximum": 1024.0,
+            "minimum": 64.0,
+            "title": "Default Memory Mb",
+            "type": "integer"
+          },
+          "default_time_ms": {
+            "maximum": 20000.0,
+            "minimum": 500.0,
+            "title": "Default Time Ms",
+            "type": "integer"
+          },
+          "max_memory_mb": {
+            "maximum": 1024.0,
+            "minimum": 64.0,
+            "title": "Max Memory Mb",
+            "type": "integer"
+          },
+          "max_time_ms": {
+            "maximum": 20000.0,
+            "minimum": 500.0,
+            "title": "Max Time Ms",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "max_time_ms",
+          "max_memory_mb",
+          "default_time_ms",
+          "default_memory_mb"
+        ],
+        "title": "CheckerPolicy",
+        "type": "object"
+      },
       "CodeBoundaryChange": {
         "additionalProperties": false,
         "properties": {
@@ -3834,6 +3871,11 @@
             "title": "Submission Id",
             "type": "string"
           },
+          "submitted_problem_version_id": {
+            "format": "uuid",
+            "title": "Submitted Problem Version Id",
+            "type": "string"
+          },
           "submitter": {
             "anyOf": [
               {
@@ -3885,6 +3927,7 @@
           "language",
           "state",
           "created_at",
+          "submitted_problem_version_id",
           "updated_at",
           "attempts",
           "verdict",
@@ -16934,6 +16977,11 @@
             "title": "Submission Id",
             "type": "string"
           },
+          "submitted_problem_version_id": {
+            "format": "uuid",
+            "title": "Submitted Problem Version Id",
+            "type": "string"
+          },
           "submitter": {
             "anyOf": [
               {
@@ -16985,6 +17033,7 @@
           "language",
           "state",
           "created_at",
+          "submitted_problem_version_id",
           "updated_at",
           "attempts",
           "verdict",
@@ -17174,6 +17223,11 @@
             "title": "Submission Id",
             "type": "string"
           },
+          "submitted_problem_version_id": {
+            "format": "uuid",
+            "title": "Submitted Problem Version Id",
+            "type": "string"
+          },
           "submitter": {
             "anyOf": [
               {
@@ -17225,6 +17279,7 @@
           "language",
           "state",
           "created_at",
+          "submitted_problem_version_id",
           "updated_at",
           "attempts",
           "verdict",
@@ -17638,6 +17693,11 @@
             "title": "Submission Id",
             "type": "string"
           },
+          "submitted_problem_version_id": {
+            "format": "uuid",
+            "title": "Submitted Problem Version Id",
+            "type": "string"
+          },
           "submitter": {
             "anyOf": [
               {
@@ -17689,6 +17749,7 @@
           "language",
           "state",
           "created_at",
+          "submitted_problem_version_id",
           "updated_at",
           "attempts",
           "verdict",
@@ -22136,6 +22197,35 @@
         "summary": "Admin Overview",
         "tags": [
           "site"
+        ]
+      }
+    },
+    "/api/v1/admin/problem-checker-policy": {
+      "get": {
+        "operationId": "spj_policy_api_v1_admin_problem_checker_policy_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CheckerPolicy"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Spj Policy Api V1 Admin Problem Checker Policy Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Spj Policy",
+        "tags": [
+          "problem-maintenance"
         ]
       }
     },

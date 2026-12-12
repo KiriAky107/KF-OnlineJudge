@@ -210,6 +210,7 @@ ExtraFiles = Annotated[
 CheckerTime = Annotated[int, Field(strict=True, ge=500, le=20000)]
 CheckerMemory = Annotated[int, Field(strict=True, ge=64, le=1024)]
 CheckerMessage = Annotated[str, Field(strict=True, max_length=256)]
+# Binary64 on the wire, persisted as its round-trip decimal without scale rounding.
 ScoreRatio = Annotated[float, Field(strict=True, ge=0, le=1)]
 
 
@@ -231,11 +232,19 @@ class Checker(v1.WireModel):
 def checker_configuration(
     source: v1.ArtifactReference, toolchain: RuntimeIdentity, time_ms: int, memory_mb: int
 ) -> Checker:
+    compile_limits, run_limits = checker_limits(time_ms, memory_mb)
     return Checker(
         language="cpp20",
         source=source,
         toolchain=toolchain,
-        compile_limits=v1.RunLimits(
+        compile_limits=compile_limits,
+        run_limits=run_limits,
+    )
+
+
+def checker_limits(time_ms: int, memory_mb: int) -> tuple[v1.RunLimits, v1.RunLimits]:
+    return (
+        v1.RunLimits(
             cpu_time_us=15_000_000,
             wall_time_us=20_000_000,
             memory_bytes=512 * v1.MIB,
@@ -247,7 +256,7 @@ def checker_configuration(
             file_bytes=16 * v1.MIB,
             workdir_bytes=64 * v1.MIB,
         ),
-        run_limits=v1.RunLimits(
+        v1.RunLimits(
             cpu_time_us=time_ms * 1000,
             wall_time_us=time_ms * 2000,
             memory_bytes=memory_mb * v1.MIB,
@@ -287,6 +296,35 @@ class JobManifest(v1.JobManifest, ProblemIO):
                 for name, content in files.items()
             )
         )
+
+    def validate_staging(self) -> None:
+        extras = [len(data.encode()) for data in self.user_extra_files.values()]
+        self.compile_limits.validate_stage(self.source.bytes, *extras)
+        # Reserve one executable file. Python stages the source itself.
+        program = (
+            self.source.bytes
+            if self.language == Language.PYTHON313
+            else min(self.compile_limits.file_bytes, self.run_limits.file_bytes)
+        )
+        interactive = self.judge_mode == JudgeMode.INTERACTIVE
+        for case in self.cases:
+            self.run_limits.validate_stage(program, 0 if interactive else case.input.bytes, *extras)
+        if self.checker:
+            checker = self.checker
+            extras = [len(data.encode()) for data in self.judge_extra_files.values()]
+            # Reserve a source-sized slot for the pinned testlib header.
+            checker.compile_limits.validate_stage(
+                checker.source.bytes, v1.MAX_SOURCE_BYTES, *extras
+            )
+            binary = min(checker.compile_limits.file_bytes, checker.run_limits.file_bytes)
+            for case in self.cases:
+                checker.run_limits.validate_stage(
+                    binary,
+                    case.input.bytes,
+                    case.expected.bytes,
+                    0 if interactive else self.run_limits.stdout_bytes,
+                    *extras,
+                )
 
     def expected_byte_limit(self) -> int:
         return self.checker.run_limits.file_bytes if self.checker else super().expected_byte_limit()
