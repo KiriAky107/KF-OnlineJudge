@@ -74,7 +74,7 @@ async def check_owned_queries():
     ]
     assert all(str(principal.account_id) in q for q in sql)
     assert "LIMIT 501" in sql[0]
-    assert "created_at >=" not in sql[1] and str(version) in sql[1]
+    assert "created_at >= greatest(" in sql[1] and str(version) in sql[1]
     assert "created_at >=" in sql[2] and "row_number()" in sql[2]
     assert "judge_attempts" not in "".join(sql)
 

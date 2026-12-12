@@ -291,6 +291,8 @@ def learning_version_labels():
             ProblemVersion.id,
             ProblemVersion.title,
             ProblemLearningMetadata.difficulty,
+            ProblemLearningMetadata.tags,
+            ProblemLearningMetadata.revision.label("metadata_revision"),
             func.coalesce(
                 ProblemLearningMetadata.difficulty_key, ProblemLearningMetadata.difficulty
             ).label("difficulty_key"),

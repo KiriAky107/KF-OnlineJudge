@@ -30,6 +30,11 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 const QUEUE: &str = "kf.judge.evaluations.v2";
+// A job can compile the submission and checker, then use two helpers per case.
+const FACTORY_JOB_REQUESTS: u32 = (2 + 2 * MAX_CASES) as u32;
+const MAINTAINED_JOB_WALL_US: u64 = 180_000_000;
+// Includes claim/manifest transport and time for the final sandbox stage to clean up.
+const FACTORY_JOB_SECONDS: u64 = 240;
 /// Transport projection after strict versioned wire decoding. It never changes
 /// the authorized manifest or its canonical bytes.
 #[derive(Clone)]
@@ -106,11 +111,37 @@ pub struct Config {
     pub admission: NodeAdmission,
     #[serde(default = "default_control_timeout_ms")]
     pub control_timeout_ms: u64,
+    #[serde(skip)]
+    maintained_factory: bool,
 }
 fn default_control_timeout_ms() -> u64 {
     2000
 }
 impl Config {
+    pub fn require_maintained_factory(&mut self) -> io::Result<()> {
+        let wall_us = match &self.admission {
+            NodeAdmission::Legacy(policy) => policy.max_job_wall_time_us,
+            NodeAdmission::Multi(policy) => policy.max_job_wall_time_us,
+            NodeAdmission::Registry(registry) => registry
+                .legacy
+                .iter()
+                .map(|policy| policy.max_job_wall_time_us)
+                .chain(
+                    registry
+                        .multi_runtime
+                        .iter()
+                        .map(|policy| policy.max_job_wall_time_us),
+                )
+                .max()
+                .ok_or_else(error)?,
+        };
+        if self.node_token.is_none() || self.slots() != 1 || wall_us > MAINTAINED_JOB_WALL_US {
+            return Err(error());
+        }
+        self.maintained_factory = true;
+        Ok(())
+    }
+
     pub(crate) fn slots(&self) -> u32 {
         self.max_concurrency
             .unwrap_or_else(|| self.admission.max_concurrent_jobs())
@@ -225,6 +256,12 @@ fn amqp_uri(raw: &str, allow_insecure_http: bool) -> io::Result<lapin::uri::AMQP
     }
     Ok(uri)
 }
+struct FactoryReadiness {
+    checked_at: Instant,
+    available: bool,
+    claim_available: bool,
+}
+
 #[derive(Clone)]
 struct Remote {
     client: Client,
@@ -233,7 +270,7 @@ struct Remote {
     service: String,
     node_id: Option<String>,
     managed: Option<Arc<Managed>>,
-    factory_status: Arc<Mutex<Option<(Instant, bool)>>>,
+    factory_status: Arc<Mutex<Option<FactoryReadiness>>>,
 }
 impl Remote {
     fn new(c: &Config) -> io::Result<Self> {
@@ -326,20 +363,39 @@ impl Remote {
         }
         Ok(b)
     }
-    fn factory_available(&self, socket: &Path) -> bool {
+    fn factory_available(&self, config: &Config, for_claim: bool) -> bool {
         let mut cached = self.factory_status.lock().expect("factory status lock");
-        if let Some((at, ready)) = *cached
-            && at.elapsed() < Duration::from_secs(30)
+        let ttl = if config.maintained_factory {
+            // The factory rate-limits health probes to one per second.
+            Duration::from_millis(1250)
+        } else {
+            Duration::from_secs(30)
+        };
+        if cached
+            .as_ref()
+            .is_none_or(|status| status.checked_at.elapsed() >= ttl)
         {
-            return ready;
-        }
-        let ready = FactoryClient::new(socket.into())
-            .health()
-            .is_ok_and(|health| {
-                health.remaining_requests > 0 && health.remaining_lifetime_seconds > 0
+            let checked_at = Instant::now();
+            let health = FactoryClient::new(config.socket.clone()).health().ok();
+            *cached = Some(FactoryReadiness {
+                checked_at,
+                available: health.as_ref().is_some_and(|health| {
+                    health.remaining_requests > 0 && health.remaining_lifetime_seconds > 0
+                }),
+                claim_available: health.is_some_and(|health| {
+                    health.remaining_requests >= FACTORY_JOB_REQUESTS
+                        && health.remaining_lifetime_seconds >= FACTORY_JOB_SECONDS
+                }),
             });
-        *cached = Some((Instant::now(), ready));
-        ready
+        }
+        let status = cached.as_mut().expect("factory status sampled");
+        if for_claim && config.maintained_factory {
+            // Installed workers have one slot. A second job needs a new sample
+            // even if the first job finished inside this sample's cache window.
+            return status.checked_at.elapsed() < ttl
+                && std::mem::take(&mut status.claim_available);
+        }
+        status.available
     }
     fn pending(&self, ready: bool) -> io::Result<Vec<Pending>> {
         let request = self
@@ -932,7 +988,7 @@ async fn consume(
         // A bounded read wait also reconciles revoked/expired attempts with no message.
         let delivery = match tokio::time::timeout(Duration::from_secs(1), consumer.next()).await {
             Err(_) => {
-                if !reconcile_idle(c, r, gate, r.factory_available(&c.socket))? {
+                if !reconcile_idle(c, r, gate, r.factory_available(c, false))? {
                     return Err(error());
                 }
                 None
@@ -954,7 +1010,7 @@ async fn consume(
         if stop.load(Ordering::Acquire) || drain.load(Ordering::Acquire) {
             break;
         }
-        if !r.factory_available(&c.socket) {
+        if !r.factory_available(c, true) {
             break;
         }
         let grant = r.post("/internal/claim-next", &c.admission, None)?;
@@ -1068,7 +1124,7 @@ fn heartbeat_loop(
     );
     while !done.load(Ordering::Acquire) {
         let draining = stop.load(Ordering::Acquire) || drain.load(Ordering::Acquire);
-        let ready = remote.factory_available(&config.socket);
+        let ready = remote.factory_available(config, false);
         let heartbeat = telemetry.sample(config, managed, ready, draining);
         let response = remote
             .client
@@ -1102,7 +1158,7 @@ fn managed_slot(
     let running = AtomicBool::new(false);
     while !stop.load(Ordering::Acquire) {
         let result = (|| -> io::Result<bool> {
-            if !managed.can_claim(drain) || !remote.factory_available(&config.socket) {
+            if !managed.can_claim(drain) || !remote.factory_available(config, false) {
                 return Ok(false);
             }
             let mut next = managed.next_claim.lock().map_err(|_| error())?;
@@ -1112,7 +1168,11 @@ fn managed_slot(
             *next = Some(Instant::now() + Duration::from_secs(1));
             let admitted = reconcile_idle(config, remote, gate, true)?;
             let active = gate.read().map_err(|_| error())?;
-            if !admitted || stop.load(Ordering::Acquire) || !managed.can_claim(drain) {
+            if !admitted
+                || stop.load(Ordering::Acquire)
+                || !managed.can_claim(drain)
+                || !remote.factory_available(config, true)
+            {
                 return Ok(false);
             }
             let response = remote.post("/internal/claim-next", &config.admission, None)?;
@@ -1154,6 +1214,26 @@ mod tests {
             )).unwrap()
         })
     }
+    #[test]
+    fn maintained_factory_claims_consume_the_observed_reserve_once() {
+        let mut value = config_value();
+        value.as_object_mut().unwrap().remove("service_token");
+        value["node_token"] = serde_json::Value::String("b".repeat(64));
+        let mut config: Config = serde_json::from_value(value).unwrap();
+        config.require_maintained_factory().unwrap();
+        let remote = Remote::new(&config).unwrap();
+        *remote.factory_status.lock().unwrap() = Some(FactoryReadiness {
+            checked_at: Instant::now(),
+            available: true,
+            claim_available: true,
+        });
+
+        assert!(remote.factory_available(&config, false));
+        assert!(remote.factory_available(&config, true));
+        assert!(remote.factory_available(&config, false));
+        assert!(!remote.factory_available(&config, true));
+    }
+
     #[test]
     fn slots_default_to_one_and_accept_bounded_parallelism() {
         let mut value = config_value();

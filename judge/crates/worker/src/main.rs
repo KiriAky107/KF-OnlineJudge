@@ -58,6 +58,8 @@ enum Command {
     Serve {
         #[arg(long)]
         config: PathBuf,
+        #[arg(long)]
+        maintained_factory: bool,
     },
     JudgeSubmission {
         #[arg(long)]
@@ -206,7 +208,10 @@ async fn main() -> ExitCode {
                 }
             }
         }
-        Some(Command::Serve { config }) => {
+        Some(Command::Serve {
+            config,
+            maintained_factory,
+        }) => {
             tracing_subscriber::registry()
                 .with(
                     tracing_subscriber::fmt::layer()
@@ -219,7 +224,12 @@ async fn main() -> ExitCode {
                         ),
                 )
                 .init();
-            let c = match kf_worker::consumer::Config::load(&config) {
+            let c = match kf_worker::consumer::Config::load(&config).and_then(|mut config| {
+                if maintained_factory {
+                    config.require_maintained_factory()?;
+                }
+                Ok(config)
+            }) {
                 Ok(c) => c,
                 Err(_) => {
                     eprintln!("worker configuration refused");

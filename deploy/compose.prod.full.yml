@@ -37,7 +37,11 @@ services:
       - "127.0.0.1:18881:8081"
       - "127.0.0.1:18882:8082"
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz | grep -q '"redis":"connected"'"]
+      test:
+        - CMD-SHELL
+        - >-
+          wget -qO- http://127.0.0.1:8080/healthz |
+          grep -q '"redis":"connected"'
       interval: 5s
       timeout: 4s
       retries: 12

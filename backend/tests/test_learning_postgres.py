@@ -23,6 +23,152 @@ from kf_oj.modules.problems.models import ProblemVersion
 from kf_oj.modules.submissions import public as records
 
 
+def test_learning_endpoints_hide_contest_results_until_visible(postgres_url, tmp_path, monkeypatch):
+    async def run():
+        app, engine, module = await setup_app(postgres_url, tmp_path)
+        monkeypatch.setattr(module, "build_engine", lambda _: engine)
+        operator = create_async_engine(postgres_url)
+        origin = "http://localhost:5173"
+        try:
+            async with (
+                app.router.lifespan_context(app),
+                httpx.AsyncClient(
+                    transport=httpx.ASGITransport(app), base_url=origin, headers={"Origin": origin}
+                ) as browser,
+            ):
+                password = secrets.token_urlsafe(24)
+                actor = await app.state.identity.create_account("contest_learner", password)
+                (
+                    await browser.post(
+                        "/api/v1/auth/login",
+                        json={"username": actor.username, "password": password},
+                    )
+                ).raise_for_status()
+                browser.headers["x-csrf-token"] = browser.cookies["kf_csrf"]
+                version = await app.state.problems.import_directory(tmp_path / "import")
+                plan = (
+                    (
+                        await browser.post(
+                            "/api/v1/trainings", json={"count": 1, "idempotency_key": str(uuid4())}
+                        )
+                    )
+                    .raise_for_status()
+                    .json()
+                )
+                submissions = [
+                    await app.state.submissions.create(
+                        actor,
+                        CreateSubmission(
+                            problem_version_id=version,
+                            language="c17",
+                            idempotency_key=uuid4(),
+                            source="Synthetic receipt fixture; no source is executed.",
+                        ),
+                    )
+                    for _ in range(3)
+                ]
+                visible, oi, frozen = submissions
+                async with operator.begin() as db:
+                    await db.execute(
+                        text("""
+                        INSERT INTO scheduled_contests
+                            (key, title, format, starts_at, ends_at, freeze_minutes)
+                        VALUES
+                            ('ongoing-oi', 'OI', 'oi', now() - interval '1 hour',
+                             now() + interval '30 minutes', 0),
+                            ('frozen-acm', 'ACM', 'acm', now() - interval '1 hour',
+                             now() + interval '15 minutes', 30)
+                    """)
+                    )
+                    await db.execute(
+                        text("""
+                            INSERT INTO contest_editor_problems (contest_key, version_id, position)
+                            VALUES ('ongoing-oi', :version, 0), ('frozen-acm', :version, 0)
+                        """),
+                        {"version": version},
+                    )
+                    for submission in submissions:
+                        await db.execute(
+                            text(
+                                "UPDATE evaluations SET state='finished', verdict=:verdict "
+                                "WHERE id=:id"
+                            ),
+                            {
+                                "verdict": "wrong_answer" if submission == visible else "accepted",
+                                "id": submission.evaluation_id,
+                            },
+                        )
+
+                # Simulate a plan persisted by the old learning projection.
+                saved = (
+                    (
+                        await browser.post(
+                            "/api/v1/trainings", json={"count": 1, "idempotency_key": str(uuid4())}
+                        )
+                    )
+                    .raise_for_status()
+                    .json()
+                )
+                assert saved["items"][0]["previously_accepted"] is True
+                async with operator.begin() as db:
+                    for submission, key in ((oi, "ongoing-oi"), (frozen, "frozen-acm")):
+                        await db.execute(
+                            text("UPDATE submissions SET contest_key=:key WHERE id=:id"),
+                            {"key": key, "id": submission.submission_id},
+                        )
+
+                overview_path = "/api/v1/learning/overview"
+                training_path = f"/api/v1/trainings/{plan['id']}"
+                saved_path = f"/api/v1/trainings/{saved['id']}"
+                overview = (await browser.get(overview_path)).raise_for_status().json()
+                assert overview["verdict_counts"] == {"wrong_answer": 1}
+                assert overview["accepted_version_ids"] == []
+                assert [row["submission_id"] for row in overview["recent"]] == [
+                    str(visible.submission_id)
+                ]
+                detail = (await browser.get(training_path)).raise_for_status().json()
+                item = detail["items"][0]
+                assert item["progress"] == "attempted"
+                assert [row["submission_id"] for row in item["progress_evidence"]] == [
+                    str(visible.submission_id)
+                ]
+                page = (await browser.get("/api/v1/trainings")).raise_for_status().json()
+                assert page["items"][0]["completed_count"] == 0
+                stale = (await browser.get(saved_path)).raise_for_status().json()["items"][0]
+                assert stale["previously_accepted"] is False
+                assert stale["timing"] is None and stale["reasons"] == []
+                recommendations = (
+                    (await browser.post("/api/v1/learning/recommendations", json={"count": 1}))
+                    .raise_for_status()
+                    .json()
+                )
+                assert recommendations["items"][0]["previously_accepted"] is False
+
+                async with operator.begin() as db:
+                    await db.execute(
+                        text("""
+                        UPDATE scheduled_contests SET ends_at=now() - interval '1 second'
+                        WHERE key='ongoing-oi'
+                    """)
+                    )
+                    await db.execute(
+                        text("""
+                        UPDATE scheduled_contests SET unfrozen_at=now() WHERE key='frozen-acm'
+                    """)
+                    )
+                overview = (await browser.get(overview_path)).raise_for_status().json()
+                assert overview["verdict_counts"] == {"wrong_answer": 1, "accepted": 2}
+                assert overview["accepted_version_ids"] == [str(version)]
+                detail = (await browser.get(training_path)).raise_for_status().json()
+                assert detail["items"][0]["progress"] == "completed"
+                restored = (await browser.get(saved_path)).raise_for_status().json()["items"][0]
+                assert restored["previously_accepted"] is True
+        finally:
+            await operator.dispose()
+
+    asyncio.run(run())
+
+
 def test_problem_note_is_private_and_persistent(postgres_url, tmp_path, monkeypatch):
     async def run():
         app, engine, module = await setup_app(postgres_url, tmp_path)
@@ -188,6 +334,8 @@ def test_real_plan_storage_scope_history_and_progress(postgres_url, tmp_path, mo
         admin = create_async_engine(postgres_url)
         try:
             async with app.router.lifespan_context(app):
+                # This fixture records more grades than the production submission budget.
+                monkeypatch.setattr(app.state.submissions, "redis", None)
                 a = await app.state.identity.create_account("learning_a", secrets.token_urlsafe(24))
                 b = await app.state.identity.create_account("learning_b", secrets.token_urlsafe(24))
                 old = await app.state.problems.import_directory(tmp_path / "import")

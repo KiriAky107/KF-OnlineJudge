@@ -1,18 +1,14 @@
 """Resolve configured knowledge prerequisites using the learner's own accepted work."""
 
-from sqlalchemy import text
-
 from kf_oj.contracts.learning import LearningEvidence, TrainingPrerequisite
+from kf_oj.modules.submissions.public import learning_prerequisite_evidence
 
 
 async def accepted_prerequisite_evidence(session, owner_id, candidates, now):
     tags = sorted({tag for candidate in candidates for tag in candidate.prerequisite_tags})
     if not tags:
         return {}
-    rows = await session.execute(
-        text("SELECT * FROM public.kf_learning_prerequisite_evidence(:owner, :tags, :as_of)"),
-        {"owner": owner_id, "tags": tags, "as_of": now},
-    )
+    rows = await learning_prerequisite_evidence(session, owner_id, tags, as_of=now)
     return {
         row.tag: TrainingPrerequisite(
             tag=row.tag,

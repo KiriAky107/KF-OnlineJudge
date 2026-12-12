@@ -50,10 +50,13 @@ async def personal_notes(
         .outerjoin(versions, versions.c.id == LearningPlanItem.version_id)
         .where(LearningPlan.owner_id == owner_id, LearningPlanItem.note != "")
     )
+    if public_only:
+        problem_notes = problem_notes.where(versions.c.available.is_(True))
+        training_notes = training_notes.where(
+            LearningPlan.is_public.is_(True), versions.c.available.is_(True)
+        )
     notes = union_all(problem_notes, training_notes).subquery()
     query = select(notes).order_by(notes.c.source, notes.c.id).limit(limit + 1)
-    if public_only:
-        query = query.where(notes.c.problem_available.is_(True))
     if search:
         query = query.where(notes.c.problem_title.icontains(search, autoescape=True))
     if after is not None:

@@ -5668,7 +5668,7 @@ export interface components {
             public_achievements: boolean;
             /**
              * Public Notes
-             * @default true
+             * @default false
              */
             public_notes: boolean;
             /**
@@ -8144,7 +8144,7 @@ export interface components {
             public_achievements: boolean;
             /**
              * Public Notes
-             * @default true
+             * @default false
              */
             public_notes: boolean;
             /**

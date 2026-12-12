@@ -320,6 +320,30 @@ async def team_training_verdict_totals(
     return await team_verdict_totals(session, cohort, version_ids, as_of=as_of)
 
 
+async def learning_prerequisite_evidence(
+    session, owner_id: UUID, tags: list[str], *, as_of: datetime
+):
+    from .learning_queries import prerequisite_evidence
+
+    return await prerequisite_evidence(session, owner_id, tags, as_of=as_of)
+
+
+async def hidden_training_snapshot_submissions(
+    session,
+    principal,
+    version_ids: set[UUID],
+    evidence_ids: set[UUID],
+    *,
+    created_at: datetime,
+    as_of: datetime,
+) -> dict[UUID, UUID]:
+    from .learning_queries import hidden_snapshot_submissions
+
+    return await hidden_snapshot_submissions(
+        session, principal, version_ids, evidence_ids, created_at=created_at, as_of=as_of
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class TrainingAcceptanceTotals:
     exercises: int = 0
@@ -433,16 +457,6 @@ async def owned_submission_review(
     from .queries import owned_submission_review as read
 
     return await read(session, principal, submission_id, authorize, read_source)
-
-
-async def visible_learning_progress(
-    session, principal, version_ids: set[UUID], *, since: datetime, as_of: datetime
-) -> dict[UUID, LearningProgress]:
-    from .learning_queries import progress
-
-    return await progress(
-        session, principal, version_ids, since=since, as_of=as_of, visible_only=True
-    )
 
 
 async def profile_activity(session, owner_id: UUID, *, is_owner: bool) -> SubmissionActivity:

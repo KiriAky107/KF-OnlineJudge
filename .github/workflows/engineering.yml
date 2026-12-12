@@ -170,6 +170,26 @@ jobs:
         timeout-minutes: 1
         run: make infra-config
 
+      - name: Validate production Compose configuration
+        timeout-minutes: 1
+        env:
+          KF_SITE_DOMAIN: judge.example.invalid
+          KF_POSTGRES_PASSWORD: compose-fixture
+          KF_PLATFORM_DB_PASSWORD: compose-fixture
+          KF_COORDINATOR_DB_PASSWORD: compose-fixture
+          KF_LEARNING_DB_PASSWORD: compose-fixture
+          KF_MIGRATOR_DB_PASSWORD: compose-fixture
+          KF_IDENTITY_DB_PASSWORD: compose-fixture
+          KF_REDIS_PASSWORD: compose-fixture
+          KF_RABBITMQ_PASSWORD: compose-fixture
+          KF_COORDINATOR_TOKEN: compose-fixture
+          KF_BATCH_PASSWORD_KEY: compose-fixture
+          KF_SMTP_ENCRYPTION_KEY: compose-fixture
+          KF_LEARNING_MODEL_ENCRYPTION_KEY: compose-fixture
+        run: |
+          export KF_JUDGE_ADMISSION="$(jq -c '.legacy' deploy/judge.admission.example.json)"
+          docker compose -f deploy/compose.prod.full.yml --profile '*' config --quiet
+
       - name: Collect public contracts and engineering report
         timeout-minutes: 1
         run: |

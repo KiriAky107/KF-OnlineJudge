@@ -23,6 +23,7 @@ from kf_oj.contracts.learning_model import (
     ReviewEvaluationSummary,
 )
 from kf_oj.modules.contests.public import hide_contest_result
+from kf_oj.modules.problems.public import learning_version_labels
 from kf_oj.modules.submissions.models import Evaluation, SelfTestPublicComparison, Submission
 from kf_oj.modules.submissions.public import (
     LearningHistory,
@@ -59,9 +60,39 @@ _REVIEW_CATEGORIES: dict[str, ReviewEvaluationCategory] = {
 }
 
 
+def visible_contest_result(as_of):
+    now = func.now() if as_of is None else as_of
+    return ~hide_contest_result(
+        Submission.contest_key, Submission.created_at, Submission.upsolving, now
+    )
+
+
+async def hidden_snapshot_submissions(
+    session, principal, version_ids, evidence_ids, *, created_at, as_of
+):
+    if not version_ids and not evidence_ids:
+        return {}
+    rows = await session.execute(
+        select(Submission.id, Submission.problem_version_id).where(
+            Submission.account_id == principal.account_id,
+            ~visible_contest_result(as_of),
+            or_(
+                Submission.id.in_(evidence_ids),
+                and_(
+                    Submission.problem_version_id.in_(version_ids),
+                    Submission.created_at <= created_at,
+                ),
+            ),
+        )
+    )
+    return {submission_id: version_id for submission_id, version_id in rows}
+
+
 async def recent_versions(session, principal, *, since, as_of=None):
     query = select(Submission.problem_version_id, Submission.created_at).where(
-        Submission.account_id == principal.account_id, Submission.created_at >= since
+        Submission.account_id == principal.account_id,
+        Submission.created_at >= since,
+        visible_contest_result(as_of),
     )
     if as_of is not None:
         query = query.where(Submission.created_at <= as_of)
@@ -79,7 +110,7 @@ async def recent_versions(session, principal, *, since, as_of=None):
     )
 
 
-def owned(principal, *, initial=True):
+def owned(principal, *, as_of, initial=True):
     query = (
         select(
             Submission.id.label("submission_id"),
@@ -93,7 +124,7 @@ def owned(principal, *, initial=True):
             Evaluation.failure_code,
         )
         .join(Evaluation, Evaluation.submission_id == Submission.id)
-        .where(Submission.account_id == principal.account_id)
+        .where(Submission.account_id == principal.account_id, visible_contest_result(as_of))
     )
     # Learning histories count the original practice attempt once.
     if initial:
@@ -132,7 +163,7 @@ async def records(
         raise ValueError("invalid learning history cutoff")
     if submission_id is not None and anchor_submission_id is not None:
         raise ValueError("choose one submission scope")
-    query = owned(principal).where(Submission.created_at >= since)
+    query = owned(principal, as_of=as_of).where(Submission.created_at >= since)
     if as_of is not None:
         query = query.where(Submission.created_at <= as_of)
         # Do not let an evaluation updated later displace an observed record in the page.
@@ -152,6 +183,7 @@ async def records(
             Submission.id == anchor_submission_id,
             Submission.account_id == principal.account_id,
             Submission.created_at >= since,
+            visible_contest_result(as_of),
         )
         if as_of is not None:
             selected = selected.where(Submission.created_at <= as_of)
@@ -194,6 +226,7 @@ async def accepted(session, principal, version_ids, *, as_of=None):
             Evaluation.state == "finished",
             Evaluation.verdict == "accepted",
             Evaluation.failure_code.is_(None),
+            visible_contest_result(as_of),
         )
         .distinct()
     )
@@ -206,7 +239,7 @@ async def review_evaluation_category(
     session, principal, *, submission_id, evaluation_id, problem_version_id, as_of
 ) -> ReviewEvaluationCategory | None:
     verdict = await session.scalar(
-        owned(principal, initial=False)
+        owned(principal, as_of=as_of, initial=False)
         .with_only_columns(Evaluation.verdict, maintain_column_froms=True)
         .where(
             Submission.id == submission_id,
@@ -236,7 +269,7 @@ async def guided_submission_details(
     )
     row = (
         await session.execute(
-            owned(principal)
+            owned(principal, as_of=as_of)
             .with_only_columns(Submission.language, verdict, maintain_column_froms=True)
             .where(
                 Submission.id == submission_id,
@@ -280,6 +313,7 @@ async def practice(session, principal, version_ids, *, as_of):
             Evaluation.state == "finished",
             Evaluation.verdict.in_(ORDINARY),
             Evaluation.failure_code.is_(None),
+            visible_contest_result(as_of),
         )
         .group_by(Submission.problem_version_id)
     )
@@ -289,7 +323,7 @@ async def practice(session, principal, version_ids, *, as_of):
     }
 
 
-async def progress(session, principal, version_ids, *, since, as_of=None, visible_only=False):
+async def progress(session, principal, version_ids, *, since, as_of=None):
     if since.utcoffset() is None or (as_of is not None and as_of.utcoffset() is None):
         raise ValueError("timezone required")
     if not version_ids:
@@ -319,19 +353,14 @@ async def progress(session, principal, version_ids, *, since, as_of=None, visibl
             Submission.problem_version_id.in_(version_ids),
             Submission.created_at >= since,
             _TRAINING_GRADES,
+            visible_contest_result(as_of),
         )
     )
-    if visible_only:
-        ranked = ranked.where(
-            ~hide_contest_result(
-                Submission.contest_key, Submission.created_at, Submission.upsolving, as_of
-            )
-        )
     if as_of is not None:
         ranked = ranked.where(Submission.created_at <= as_of, Evaluation.updated_at <= as_of)
     ranked = ranked.subquery()
     q = (
-        owned(principal)
+        owned(principal, as_of=as_of)
         .join(ranked, ranked.c.sid == Submission.id)
         .where(ranked.c.rank <= 10)
         .order_by(Submission.problem_version_id, ranked.c.rank)
@@ -381,7 +410,7 @@ async def training_item_activity(session, principal, items, *, as_of):
                 Evaluation.submission_id == Submission.id, Evaluation.rejudge_operation_id.is_(None)
             ),
         )
-        .where(_TRAINING_GRADES, Evaluation.updated_at <= as_of)
+        .where(_TRAINING_GRADES, Evaluation.updated_at <= as_of, visible_contest_result(as_of))
         .group_by(scope.c.item_id)
     )
     return {item_id: accepted for item_id, accepted in await session.execute(query)}
@@ -407,6 +436,7 @@ async def team_verdict_totals(session, cohort, version_ids, *, as_of):
             Evaluation.state == "finished",
             Evaluation.verdict.in_(ORDINARY),
             Evaluation.failure_code.is_(None),
+            visible_contest_result(as_of),
         )
         .ext(distinct_on(Submission.problem_version_id, Submission.account_id))
         .order_by(
@@ -425,6 +455,41 @@ async def team_verdict_totals(session, cohort, version_ids, *, as_of):
     for version, verdict, count in await session.execute(totals):
         grouped.setdefault(version, {})[verdict] = count
     return grouped
+
+
+async def prerequisite_evidence(session, owner_id, tags, *, as_of):
+    versions = learning_version_labels()
+    labels = func.jsonb_array_elements_text(versions.c.tags).column_valued(
+        "tag", joins_implicitly=True
+    )
+    query = (
+        select(
+            labels,
+            Submission.id.label("submission_id"),
+            Evaluation.id.label("evaluation_id"),
+            Submission.problem_id,
+            Submission.problem_version_id,
+            Submission.created_at.label("submitted_at"),
+            versions.c.metadata_revision,
+        )
+        .select_from(Submission)
+        .join(Evaluation, Evaluation.submission_id == Submission.id)
+        .join(versions, versions.c.id == Submission.problem_version_id)
+        .where(
+            Submission.account_id == owner_id,
+            Submission.created_at <= as_of,
+            Evaluation.updated_at <= as_of,
+            Evaluation.state == "finished",
+            Evaluation.verdict == "accepted",
+            Evaluation.failure_code.is_(None),
+            versions.c.available.is_(True),
+            labels.in_(tags),
+            visible_contest_result(as_of),
+        )
+        .ext(distinct_on(labels))
+        .order_by(labels, Submission.created_at.desc(), Submission.id.desc())
+    )
+    return await session.execute(query)
 
 
 async def acceptance_totals(session, cohort) -> dict[str, TrainingAcceptanceTotals]:

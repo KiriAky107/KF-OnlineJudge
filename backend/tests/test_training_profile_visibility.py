@@ -5,7 +5,7 @@ import secrets
 from uuid import uuid4
 
 import httpx
-from conftest import connect
+from conftest import connect, migrate
 from test_problems import import_fixture
 from test_submission_create import setup_app
 
@@ -142,6 +142,21 @@ def test_profile_section_privacy_hides_only_selected_sections(postgres_url, tmp_
                     json={"note": "Practice boundaries"},
                 )
             ).raise_for_status()
+            created = (
+                (
+                    await owner.post(
+                        PRIVATE_PLANS, json={"count": 1, "idempotency_key": str(uuid4())}
+                    )
+                )
+                .raise_for_status()
+                .json()
+            )
+            plan_id, item_id = created["id"], created["items"][0]["id"]
+            (
+                await owner.patch(
+                    f"{PRIVATE_PLANS}/{plan_id}/items/{item_id}", json={"note": "Private plan"}
+                )
+            ).raise_for_status()
             submission = await app.state.submissions.create(
                 actor,
                 CreateSubmission(
@@ -169,9 +184,41 @@ def test_profile_section_privacy_hides_only_selected_sections(postgres_url, tmp_
                 "public_submissions": "recent_submissions",
                 "public_achievements": "achievements",
             }
+            default = (await guest.get(path)).raise_for_status().json()
+            assert default["public_notes"] is False and default["notes"] == []
+            own = (await owner.get(path)).raise_for_status().json()
+            assert [note["note"] for note in own["notes"]] == [
+                "Practice boundaries",
+                "Private plan",
+            ]
+
+            migrate(postgres_url, "downgrade", "0115_training_profile_visibility")
+            conn = await connect(postgres_url)
+            try:
+                await conn.execute(
+                    "UPDATE accounts SET public_notes = TRUE WHERE id=$1", actor.account_id
+                )
+            finally:
+                await conn.close()
+            migrate(postgres_url, "upgrade", "head")
+            migrated = (await guest.get(path)).raise_for_status().json()
+            assert migrated["public_notes"] is False and migrated["notes"] == []
+            assert (await owner.get(path)).raise_for_status().json()["notes"] == own["notes"]
+
+            (await owner.patch(privacy, json={"public_notes": True})).raise_for_status()
+            opted_in = (await guest.get(path)).raise_for_status().json()
+            assert [note["note"] for note in opted_in["notes"]] == ["Practice boundaries"]
+            (
+                await owner.patch(
+                    f"/api/v1/learning/plans/{plan_id}/visibility", json={"is_public": True}
+                )
+            ).raise_for_status()
             public = (await guest.get(path)).raise_for_status().json()
             assert not public["is_owner"]
-            assert public["notes"][0]["note"] == "Practice boundaries"
+            assert [note["note"] for note in public["notes"]] == [
+                "Practice boundaries",
+                "Private plan",
+            ]
             assert public["recent_submissions"][0]["id"] == str(submission.submission_id)
             assert public["achievements"] == [{"kind": "first_acceptance"}]
             closed = set()

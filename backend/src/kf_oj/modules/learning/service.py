@@ -135,6 +135,40 @@ def evidence(record):
     )
 
 
+async def visible_training_snapshots(session, principal, plan, rows, now):
+    snapshots = [RecommendedProblem.model_validate(row.snapshot) for row in rows]
+    hidden = await records.hidden_training_snapshot_submissions(
+        session,
+        principal,
+        {item.problem_version_id for item in snapshots},
+        {record.submission_id for item in snapshots for record in item.evidence}
+        | {proof.evidence.submission_id for item in snapshots for proof in item.prerequisites},
+        created_at=plan.created_at,
+        as_of=now,
+    )
+    if not hidden:
+        return snapshots
+    hidden_versions = set(hidden.values())
+    for index, item in enumerate(snapshots):
+        evidence = tuple(record for record in item.evidence if record.submission_id not in hidden)
+        prerequisites = tuple(
+            proof for proof in item.prerequisites if proof.evidence.submission_id not in hidden
+        )
+        masked_version = item.problem_version_id in hidden_versions
+        if masked_version or evidence != item.evidence or prerequisites != item.prerequisites:
+            # Older snapshots may contain verdict-derived reasons and timing as well as receipts.
+            snapshots[index] = item.model_copy(
+                update={
+                    "evidence": evidence,
+                    "prerequisites": prerequisites,
+                    "reasons": (),
+                    "previously_accepted": item.previously_accepted and not masked_version,
+                    "timing": None if masked_version else item.timing,
+                }
+            )
+    return snapshots
+
+
 async def _lock_training_request(session, owner_id: UUID, request_id: UUID) -> None:
     key = int.from_bytes(
         hashlib.sha256(f"{owner_id}:{request_id}".encode()).digest()[:8],
@@ -822,9 +856,11 @@ class LearningService:
         ).all()
         ids = {r.version_id for r in rows}
         current = await problems.learning_versions(session, ids)
+        now = datetime.now(UTC)
         progress = await records.learning_progress(
-            session, principal, ids, since=plan.created_at, as_of=datetime.now(UTC)
+            session, principal, ids, since=plan.created_at, as_of=now
         )
+        snapshots = await visible_training_snapshots(session, principal, plan, rows, now)
         evaluations = await session.scalars(
             select(TrainingFeedbackRow).where(
                 TrainingFeedbackRow.owner_id == principal.account_id,
@@ -850,13 +886,14 @@ class LearningService:
                 )
             )
         return self._project(
-            plan, rows, current, progress, feedback, published, publication_maximum
+            plan, rows, snapshots, current, progress, feedback, published, publication_maximum
         )
 
     @staticmethod
     def _project(
         plan,
         rows,
+        snapshots,
         current,
         progress,
         feedback=None,
@@ -866,7 +903,7 @@ class LearningService:
         feedback = {} if feedback is None else feedback
         items = tuple(
             TrainingItem(
-                **r.snapshot,
+                **snapshot.model_dump(),
                 id=r.id,
                 position=r.position,
                 note=r.note,
@@ -881,7 +918,7 @@ class LearningService:
                 is_current_version=r.version_id in current
                 and current[r.version_id].is_current_version,
             )
-            for r in rows
+            for r, snapshot in zip(rows, snapshots, strict=True)
         )
         stored = StoredTrainingParameters.model_validate(plan.parameters)
         parameters = stored.selection()

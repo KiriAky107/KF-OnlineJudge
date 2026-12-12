@@ -36,6 +36,11 @@ while (($#)); do
     shift
 done
 die() { echo "$1" >&2; exit 2; }
+require_maintained_worker() {
+    local help
+    help=$("$1/bin/kf-worker" serve --help) && [[ $help == *--maintained-factory* ]] ||
+        die 'The judge image must support managed factory renewal'
+}
 
 if ((EUID != 0)) || [[ $(uname -m) != x86_64 || $(stat -fc %T /sys/fs/cgroup) != cgroup2fs || ! -d /run/systemd/system ]]; then
     die 'Install on an x86-64 Linux systemd host with unified cgroup v2, as root'
@@ -80,6 +85,7 @@ image_id=$(docker image inspect --format '{{.Id}}' -- "$image")
 if [[ -e $payload || -L $payload ]]; then
     [[ ! -L $payload && -f $payload/image-id && $(<"$payload/image-id") == "$image_id" ]] ||
         die 'Existing judge payload differs. Drain the node and use a new installation for replacement'
+    require_maintained_worker "$payload"
 else
     stage=$(mktemp -d /opt/.kf-judge.XXXXXX)
     container=$(docker create -- "$image_id")
@@ -87,6 +93,7 @@ else
     docker rm "$container" >/dev/null
     container=
     test -x "$stage/bin/kf-sandbox" && test -x "$stage/bin/kf-worker"
+    require_maintained_worker "$stage"
     (cd -- "$stage/images" && sha256sum --strict --check SHA256SUMS)
     chmod 0755 "$stage"
     printf '%s\n' "$image_id" > "$stage/image-id"
@@ -172,7 +179,9 @@ MOUNT
 done
 install -m 0644 "$source_dir/release/kfonlinejudge.slice" "$units/kfonlinejudge.slice"
 install -m 0755 "$source_dir/prepare-judge-node.sh" "$payload/bin/prepare-judge-node.sh"
+install -m 0755 "$source_dir/maintain-judge-factory.sh" "$payload/bin/maintain-judge-factory.sh"
 install -m 0644 "$source_dir/kf-sandbox-factory.service" "$units/kf-sandbox-factory.service"
+install -m 0644 "$source_dir"/kf-sandbox-factory-maintenance.{service,timer} "$units/"
 install -d -m 0755 "$units/kf-sandbox-factory.service.d"
 cat > "$tmp/10-judge-node.conf" <<UNIT
 [Unit]
@@ -183,7 +192,7 @@ After=${mount_units[*]}
 Slice=kfonlinejudge.slice
 ExecStartPre=$payload/bin/prepare-judge-node.sh
 ExecStart=
-ExecStart=/usr/bin/env -i PATH=/usr/bin:/bin LC_ALL=C $payload/bin/kf-sandbox factory --config $config/runtime.json --lifetime-seconds 3600
+ExecStart=/usr/bin/env -i PATH=/usr/bin:/bin LC_ALL=C $payload/bin/kf-sandbox factory --config $config/runtime.json --lifetime-seconds 3600 --max-requests 4096
 ExecStartPost=/bin/bash -ec 'for ((attempt=0; attempt<30; attempt++)); do /usr/sbin/runuser -u kf-worker -- /opt/kf-judge/bin/kf-sandbox factory-health --socket /var/lib/kf-judge/factory/control.sock >/dev/null 2>&1 && exit 0; sleep 1; done; exit 1'
 TimeoutStartSec=60
 Restart=always
@@ -203,11 +212,12 @@ Group=kf-worker
 Slice=kfonlinejudge.slice
 UMask=0077
 NoNewPrivileges=yes
+ExecCondition=/usr/bin/test ! -e /var/lib/kf-judge/factory/maintenance-pending
 ExecStartPre=/usr/bin/test -S /var/lib/kf-judge/factory/control.sock
-ExecStart=/opt/kf-judge/bin/kf-worker serve --config /etc/kf-judge/worker.json
+ExecStart=/opt/kf-judge/bin/kf-worker serve --config /etc/kf-judge/worker.json --maintained-factory
 Restart=always
 RestartSec=5s
-TimeoutStopSec=180s
+TimeoutStopSec=270s
 
 [Install]
 WantedBy=multi-user.target
@@ -215,4 +225,5 @@ UNIT
 install -m 0644 "$tmp/kf-worker.service" "$units/kf-worker.service"
 systemctl daemon-reload
 systemctl enable --now kf-sandbox-factory.service kf-worker.service
+systemctl enable --now kf-sandbox-factory-maintenance.timer
 echo 'Judge services started. Confirm ready status and run the isolated acceptance checks for this host.'

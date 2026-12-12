@@ -79,13 +79,13 @@ class ProfilePrivacy(WireModel):
 
 
 class ProfileSectionVisibility(WireModel):
-    public_notes: StrictBool = True
+    public_notes: StrictBool = False
     public_submissions: StrictBool = True
     public_achievements: StrictBool = True
 
 
 class UpdateProfileSectionVisibility(ProfileSectionVisibility):
-    public_notes: StrictBool = Field(default_factory=lambda: True)
+    public_notes: StrictBool = Field(default_factory=lambda: False)
     public_submissions: StrictBool = Field(default_factory=lambda: True)
     public_achievements: StrictBool = Field(default_factory=lambda: True)
 

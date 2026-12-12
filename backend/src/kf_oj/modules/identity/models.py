@@ -67,7 +67,7 @@ class Account(CreatedAt, Base):
     nickname: Mapped[str | None] = mapped_column(String(40))
     signature: Mapped[str | None] = mapped_column(String(160))
     profile_private: Mapped[bool] = mapped_column(Boolean, server_default="false")
-    public_notes: Mapped[bool] = mapped_column(Boolean, server_default="true")
+    public_notes: Mapped[bool] = mapped_column(Boolean, server_default="false")
     public_submissions: Mapped[bool] = mapped_column(Boolean, server_default="true")
     public_achievements: Mapped[bool] = mapped_column(Boolean, server_default="true")
     avatar_id: Mapped[UUID | None] = mapped_column(unique=True)

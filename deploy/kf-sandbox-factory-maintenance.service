@@ -1,0 +1,15 @@
+[Unit]
+Description=Drain and renew the KF sandbox factory
+After=local-fs.target
+
+[Service]
+Type=oneshot
+Slice=kfonlinejudge.slice
+ExecStart=/opt/kf-judge/bin/maintain-judge-factory.sh
+TimeoutStartSec=7min
+MemoryMax=256M
+MemorySwapMax=0
+TasksMax=32
+CPUQuota=50%
+LimitFSIZE=64M
+UMask=0077

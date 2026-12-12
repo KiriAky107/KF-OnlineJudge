@@ -43,7 +43,7 @@ async def _training_progress(db: AsyncSession, principal: Principal, training_id
             raise LookupError
         return None
     items = training.pop("problems")
-    progress = await submissions.visible_learning_progress(
+    progress = await submissions.learning_progress(
         db,
         principal,
         {UUID(item["problem_version_id"]) for item in items},

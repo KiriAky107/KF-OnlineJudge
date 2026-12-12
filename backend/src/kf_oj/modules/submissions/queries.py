@@ -655,6 +655,7 @@ class SubmissionQueries:
                 Submission.account_id == principal.account_id,
                 Submission.created_at.between(since, as_of),
                 Evaluation.rejudge_operation_id.is_(None),
+                ~hidden_result_at(as_of),
             )
             .order_by(Submission.created_at.desc(), Submission.id.desc())
         )
@@ -743,12 +744,13 @@ class SubmissionQueries:
         submission_id: UUID | None,
     ) -> ChatSubmissionSummary | None:
         query = (
-            select(Submission, Evaluation, hidden_result_at(as_of))
+            select(Submission, Evaluation)
             .join(Evaluation, Evaluation.submission_id == Submission.id)
             .where(
                 Submission.account_id == principal.account_id,
                 Submission.created_at <= as_of,
                 Evaluation.is_current,
+                ~hidden_result_at(as_of),
             )
             .order_by(Submission.created_at.desc(), Submission.id.desc())
             .limit(1)
@@ -758,9 +760,9 @@ class SubmissionQueries:
         if submission_id is not None:
             query = query.where(Submission.id == submission_id)
         row = (await session.execute(query)).one_or_none()
-        if row is None or row[2]:
+        if row is None:
             return None
-        submission, evaluation, _ = row
+        submission, evaluation = row
         detail = self._project_detail(submission, evaluation)
         report = detail.result
         try:

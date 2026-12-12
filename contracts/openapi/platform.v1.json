@@ -4957,7 +4957,7 @@
             "type": "boolean"
           },
           "public_notes": {
-            "default": true,
+            "default": false,
             "title": "Public Notes",
             "type": "boolean"
           },
@@ -11793,7 +11793,7 @@
             "type": "boolean"
           },
           "public_notes": {
-            "default": true,
+            "default": false,
             "title": "Public Notes",
             "type": "boolean"
           },
