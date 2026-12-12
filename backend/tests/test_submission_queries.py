@@ -89,6 +89,9 @@ def test_catalog_counts_and_editor_preserve_published_history(postgres_url, tmp_
                 (
                     await client.post("/api/v1/auth/login", json=credentials, headers=origin)
                 ).raise_for_status()
+                solved = await client.get("/api/v1/problems?solve_status=solved")
+                assert solved.raise_for_status().json()["items"][0]["solve_status"] == "solved"
+                assert "no-store" in solved.headers["cache-control"]
                 assert (await client.get(editor_path)).status_code == 403
                 connection = await connect(postgres_url)
                 try:
@@ -143,6 +146,7 @@ def test_catalog_counts_and_editor_preserve_published_history(postgres_url, tmp_
                 (current,) = (
                     (await client.get("/api/v1/problems")).raise_for_status().json()["items"]
                 )
+                assert current["solve_status"] == "unsolved"
                 assert current["title"] == body["title"]
                 assert current["version_id"] == receipt["published_version_id"]
                 assert current["total_submissions"] == 4

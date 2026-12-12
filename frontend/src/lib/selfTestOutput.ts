@@ -59,6 +59,22 @@ export function outputPreview(text: string) {
   return { text: decoder.decode(bytes.subarray(0, end)), truncated: true }
 }
 
+export function firstDifference(expected: string, actual: string) {
+  const left = expected.split(lineBreak)
+  const right = actual.split(lineBreak)
+  const leftEndings = expected.match(lineBreak) ?? []
+  const rightEndings = actual.match(lineBreak) ?? []
+  for (let i = 0; i < left.length; i++) {
+    if (left[i] === right[i] && leftEndings[i] === rightEndings[i]) continue
+    const a = Array.from(left[i]!)
+    const b = Array.from(right[i] ?? '')
+    let column = 0
+    while (column < a.length && a[column] === b[column]) column++
+    return { line: i + 1, column: column + 1 }
+  }
+  return null
+}
+
 type Match = [expected: number, actual: number]
 
 function matchingItems(expected: string[], actual: string[]): Match[] {

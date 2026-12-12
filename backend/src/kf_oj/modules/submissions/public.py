@@ -278,6 +278,12 @@ class CatalogStatistics:
     verdict_counts: dict[Verdict, int]
 
 
+def catalog_progress(principal):
+    from .queries import catalog_progress as progress
+
+    return progress(principal)
+
+
 async def catalog_statistics(
     session, problem_ids: tuple[UUID, ...]
 ) -> dict[UUID, CatalogStatistics]:

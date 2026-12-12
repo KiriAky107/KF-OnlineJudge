@@ -6,7 +6,7 @@ from hmac import compare_digest
 from uuid import UUID, uuid4
 
 from pydantic import SecretStr
-from sqlalchemy import delete, func, select, true
+from sqlalchemy import case, delete, func, or_, select, true
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import async_sessionmaker
 from sqlalchemy.orm import undefer
@@ -21,6 +21,7 @@ from kf_oj.contracts.contests import (
     ContestRegistrationCaptcha,
     ContestRegistrations,
     ContestSchedule,
+    ContestSchedulePage,
     ContestSettings,
     ContestStandings,
     ContestUnfreeze,
@@ -89,6 +90,46 @@ class PrivateStandings(Exception):
     pass
 
 
+def schedule_queries(
+    now, *, page, limit, status=None, search=None, format=None, mode=None, rated=None
+):
+    contest = ScheduledContest
+    filters = []
+    if search:
+        filters.append(
+            or_(
+                contest.key.icontains(search, autoescape=True),
+                contest.title.icontains(search, autoescape=True),
+            )
+        )
+    if format:
+        filters.append(contest.format == format)
+    if mode:
+        filters.append(contest.participation_mode == mode)
+    if rated is not None:
+        filters.append(contest.is_rated == rated)
+
+    upcoming = contest.starts_at > now
+    running = (contest.starts_at <= now) & (contest.ends_at > now)
+    phase, order = {
+        "upcoming": (upcoming, [contest.starts_at]),
+        "running": (running, [contest.ends_at]),
+        "ended": (contest.ends_at <= now, [contest.ends_at.desc()]),
+        "active": (
+            contest.ends_at > now,
+            [case((running, contest.ends_at), else_=contest.starts_at)],
+        ),
+        None: (true(), [contest.starts_at.desc()]),
+    }[status]
+    # Include transitions into the selected phase even when this page is empty.
+    boundary = case((upcoming, contest.starts_at), (running, contest.ends_at))
+    summary = (
+        select(func.count().filter(phase), func.min(boundary)).select_from(contest).where(*filters)
+    )
+    rows = select(contest).where(*filters, phase).order_by(*order, contest.key)
+    return summary, rows.offset((page - 1) * limit).limit(limit)
+
+
 class ContestSchedules:
     def __init__(
         self,
@@ -104,21 +145,22 @@ class ContestSchedules:
         self.password_cipher = SecretCipher(password_key)
 
     async def list(self, status=None) -> tuple[ContestSchedule, ...]:
+        return (await self.page(status=status, limit=100)).items
+
+    async def page(self, *, page=1, limit=20, **filters) -> ContestSchedulePage:
+        now = datetime.now(UTC)
+        summary, rows = schedule_queries(now, page=page, limit=limit, **filters)
         async with self.sessions() as db:
-            query = select(ScheduledContest)
-            now = datetime.now(UTC)
-            if status == "upcoming":
-                query = query.where(ScheduledContest.starts_at > now)
-            elif status == "running":
-                query = query.where(
-                    ScheduledContest.starts_at <= now, ScheduledContest.ends_at > now
-                )
-            elif status == "ended":
-                query = query.where(ScheduledContest.ends_at <= now)
-            rows = await db.scalars(
-                query.order_by(ScheduledContest.starts_at.desc(), ScheduledContest.key).limit(100)
+            total, boundary = (await db.execute(summary)).one()
+            result = await db.scalars(rows)
+            return ContestSchedulePage(
+                items=tuple(
+                    ContestSchedule.model_validate(row, from_attributes=True) for row in result
+                ),
+                total=total,
+                as_of=now,
+                next_change_at=boundary,
             )
-            return tuple(ContestSchedule.model_validate(row, from_attributes=True) for row in rows)
 
     async def detail(self, key: str) -> ContestSchedule:
         async with self.sessions() as db:

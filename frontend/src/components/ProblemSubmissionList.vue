@@ -129,6 +129,18 @@ onBeforeUnmount(() => {
       </li>
     </ol>
     <div class="submission-list-controls">
+      <RouterLink
+        class="text-link"
+        :to="{
+          path: '/submissions',
+          query: {
+            version: problemVersionId,
+            contest: contestKey,
+            language: language || undefined,
+          },
+        }"
+        >{{ t('更多提交记录') }}</RouterLink
+      >
       <el-button :disabled="busy || cursors.length <= 1" @click="previous">{{
         t('上一页')
       }}</el-button>

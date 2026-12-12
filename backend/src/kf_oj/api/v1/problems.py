@@ -1,10 +1,18 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 
+from kf_oj.api.dependencies import optional_principal
 from kf_oj.contracts.difficulty import DifficultyKey, DifficultyLevel
-from kf_oj.contracts.problems import CatalogOverview, ProblemDetail, ProblemDifficulty, ProblemPage
+from kf_oj.contracts.problems import (
+    CatalogOverview,
+    ProblemDetail,
+    ProblemDifficulty,
+    ProblemPage,
+    SolveStatus,
+)
+from kf_oj.modules.identity.public import Principal
 from kf_oj.modules.problems.public import ProblemUnavailable
 from kf_oj.modules.problems.service import ProblemService
 
@@ -21,6 +29,9 @@ def service(request: Request) -> ProblemService:
 @router.get("", response_model=ProblemPage)
 async def list_problems(
     request: Request,
+    response: Response,
+    principal: Annotated[Principal | None, Depends(optional_principal)],
+    solve_status: SolveStatus | None = None,
     after: Annotated[str | None, Query(pattern=r"^[a-z0-9][a-z0-9_-]{0,63}$")] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     search: Annotated[str | None, Query(min_length=1, max_length=80)] = None,
@@ -28,7 +39,12 @@ async def list_problems(
     difficulty_key: DifficultyKey | None = None,
     tag: Annotated[str | None, Query(min_length=1, max_length=40)] = None,
 ) -> ProblemPage:
+    response.headers["Cache-Control"] = "private, no-store"
+    if solve_status and principal is None:
+        raise HTTPException(401, "authentication required")
     return await service(request).list(
+        principal=principal,
+        solve_status=solve_status,
         after=after,
         limit=limit,
         search=search.strip() if search else None,

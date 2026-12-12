@@ -224,6 +224,21 @@ def hidden_for(principal: Principal):
     return false() if principal.is_administrator else hidden_result_at(datetime.now(UTC))
 
 
+def catalog_progress(principal: Principal):
+    """Same version and visibility rules as problem_status, grouped before pagination."""
+    passed = func.count().filter(VERIFIED_ACCEPTANCE, ~hidden_for(principal))
+    return (
+        select(
+            Evaluation.problem_version_id.label("version_id"),
+            case((passed > 0, "solved"), else_="attempted").label("status"),
+        )
+        .join(Submission, Submission.id == Evaluation.submission_id)
+        .where(Submission.account_id == principal.account_id, Evaluation.is_current)
+        .group_by(Evaluation.problem_version_id)
+        .subquery()
+    )
+
+
 def summary(
     submission: Submission, evaluation: Evaluation, submitter: str | None = None, *, hidden=False
 ) -> SubmissionSummary:
@@ -358,17 +373,24 @@ class SubmissionQueries:
         *,
         problem_slug: str | None = None,
         contest_key: str | None = None,
+        verdict: Verdict | None = None,
+        submitted_from: datetime | None = None,
+        submitted_before: datetime | None = None,
+        upsolving: bool | None = None,
         include_problem_versions: bool = False,
         all_accounts: bool = False,
     ) -> SubmissionPage:
         if not 1 <= limit <= 100:
             raise ValueError("invalid history limit")
+        if submitted_from and submitted_before and submitted_from >= submitted_before:
+            raise ValueError("invalid history interval")
+        hidden = hidden_for(principal)
         labels = submission_version_labels(include_nonpublic=principal.is_administrator)
         query = (
             select(
                 Submission,
                 Evaluation,
-                hidden_for(principal),
+                hidden,
                 labels.c.slug,
                 labels.c.title,
                 labels.c.available,
@@ -386,6 +408,20 @@ class SubmissionQueries:
             query = query.where(Evaluation.problem_version_id == problem_version_id)
         if contest_key is not None:
             query = query.where(Submission.contest_key == contest_key)
+        if verdict:
+            query = query.where(
+                ~hidden,
+                Evaluation.state.in_(("finished", "failed", "cancelled")),
+                Evaluation.verdict == verdict,
+            )
+        if submitted_from:
+            query = query.where(Submission.created_at >= submitted_from)
+        if submitted_before:
+            query = query.where(Submission.created_at < submitted_before)
+        if upsolving is not None:
+            query = query.where(
+                Submission.contest_key.is_not(None), Submission.upsolving == upsolving
+            )
         if problem_slug:
             query = query.where(labels.c.slug == problem_slug)
         if language is not None:

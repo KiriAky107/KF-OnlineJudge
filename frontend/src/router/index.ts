@@ -14,6 +14,23 @@ const profileMeta = { title: '个人主页', viewKey: 'profile' } as const
 export const router = createRouter({
   history: createWebHistory(),
   scrollBehavior: (to, from, saved) => {
+    if (saved && saved.top && document.querySelector('[data-list-loading]')) {
+      // Wait for the table to have its rows before the browser clamps the saved offset.
+      return new Promise<typeof saved | false>((resolve) => {
+        const observer = new MutationObserver(() => {
+          if (!document.querySelector('[data-list-loading]') || router.currentRoute.value !== to) {
+            observer.disconnect()
+            resolve(router.currentRoute.value === to ? saved : false)
+          }
+        })
+        observer.observe(document.body, {
+          childList: true,
+          subtree: true,
+          attributes: true,
+          attributeFilter: ['data-list-loading'],
+        })
+      })
+    }
     if (saved) return saved
     if (to.path === from.path && to.hash === from.hash) {
       const keys = new Set([...Object.keys(to.query), ...Object.keys(from.query)])
@@ -225,7 +242,8 @@ router.afterEach((to, from, failure) => {
   if (from.path === '/login' && to.fullPath === from.query.next) return
   discardGuestDraft()
 })
-router.beforeEach(async (to) => {
+router.beforeEach(async (to, from) => {
+  if (to.path === '/submissions' && from.path === to.path && useSession().user.value) return true
   if (to.path === '/about' && to.hash === '#system') return '/about/developers#system'
   const { contest_key: contestKey, ...query } = to.query
   if (to.name === 'problem-workspace' && typeof contestKey === 'string' && contestKey) {

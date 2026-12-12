@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ContestPicker from '../components/ContestPicker.vue'
 import { ElMessageBox } from 'element-plus'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { api } from '../api/client'
@@ -42,7 +43,7 @@ const from = ref('')
 const before = ref('')
 const reason = ref('')
 const problemOptions = ref<Schemas['MaintainedProblem'][]>([])
-const contestOptions = ref<Schemas['ContestSchedule'][]>([])
+
 const searching = ref(false)
 const preview = ref<{ filters: Filters; result: Schemas['RejudgePreview'] }>()
 const submissionId = ref('')
@@ -104,15 +105,6 @@ async function searchProblems(search = '') {
   }
 }
 
-async function loadContests(signal: AbortSignal) {
-  try {
-    const result = unwrap(await api.GET('/api/v1/contests', { signal }))
-    if (!signal.aborted) contestOptions.value = result
-  } catch (cause) {
-    if (!signal.aborted) batchError.value = () => errorText(cause)
-  }
-}
-
 async function loadJobs(anchors = pages.value) {
   const { signal } = request
   const generation = ++listGeneration
@@ -150,7 +142,7 @@ watch(
     if (timer !== undefined) window.clearInterval(timer)
     request = new AbortController()
     preview.value = settings.value = undefined
-    problemOptions.value = contestOptions.value = jobs.value = []
+    problemOptions.value = jobs.value = []
     nextPage.value = null
     pages.value = [undefined]
     problem.value = contest.value = from.value = before.value = reason.value = ''
@@ -163,7 +155,7 @@ watch(
     const { signal } = request
     void loadJobs()
     void loadSettings(signal)
-    void loadContests(signal)
+
     timer = window.setInterval(() => {
       if (!document.hidden && !pageAnchor.value && !cancelling.value) void loadJobs()
     }, 4000)
@@ -394,22 +386,7 @@ function progress(job: Job) {
               </el-select>
             </el-form-item>
             <el-form-item :label="t('比赛')">
-              <el-select
-                v-model="contest"
-                :aria-label="t('比赛')"
-                clearable
-                filterable
-                allow-create
-                :disabled="batchBusy"
-                :placeholder="t('选择比赛或输入比赛编号')"
-              >
-                <el-option
-                  v-for="item in contestOptions"
-                  :key="item.key"
-                  :value="item.key"
-                  :label="item.title + ' · ' + item.key"
-                />
-              </el-select>
+              <ContestPicker v-model="contest" :disabled="batchBusy" />
             </el-form-item>
             <el-form-item class="verdict-filter" :label="t('原判题状态')">
               <el-select

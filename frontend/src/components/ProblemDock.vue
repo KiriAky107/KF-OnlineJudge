@@ -9,9 +9,10 @@ const zones = { left: '左侧', main: '主区', bottom: '下方', assistant: '�
 type Zone = keyof typeof zones
 const tabs = {
   statement: { label: '题面', icon: 'reading', zone: 'left', closable: false },
-  discussions: { label: '讨论 / 题解', icon: 'discussions', zone: 'left', closable: false },
   submissions: { label: '提交记录', icon: 'submissions', zone: 'left', closable: false },
-  notes: { label: '笔记', icon: 'document', zone: 'left', closable: true },
+  solutions: { label: '题解', icon: 'reading', zone: 'left', closable: false },
+  discussions: { label: '讨论', icon: 'discussions', zone: 'left', closable: false },
+  notes: { label: '我的笔记', icon: 'document', zone: 'left', closable: true },
   editor: { label: '代码', icon: 'document', zone: 'main', closable: false },
   result: { label: '提交详情', icon: 'view', zone: 'main', closable: true },
   selftest: { label: '自测', icon: 'monitor', zone: 'bottom', closable: false },
@@ -30,7 +31,9 @@ const targets = (zone: Zone) => id + '-dock-' + zone
 const positions = reactive(
   Object.fromEntries(tabIds.map((key) => [key, tabs[key].zone])) as Record<Tab, Zone>,
 )
-const opened = reactive(new Set<Tab>(['statement', 'discussions', 'submissions', 'editor']))
+const opened = reactive(
+  new Set<Tab>(tabIds.filter((tab) => tabs[tab].zone === 'left' || tab === 'editor')),
+)
 const visited = reactive(new Set<Tab>(['statement', 'editor']))
 const selected = reactive<Record<Zone, Tab | undefined>>({
   left: 'statement',
@@ -441,7 +444,9 @@ defineExpose({ open, isVisible: (tab: Tab) => opened.has(tab) && selected[positi
             role="tabpanel"
             :aria-labelledby="id + '-tab-' + tab"
             :tabindex="
-              ['statement', 'discussions', 'result', 'notes'].includes(tab) ? 0 : undefined
+              ['statement', 'solutions', 'discussions', 'result', 'notes'].includes(tab)
+                ? 0
+                : undefined
             "
           >
             <slot v-if="visited.has(tab)" :name="tab" />
@@ -735,6 +740,7 @@ defineExpose({ open, isVisible: (tab: Tab) => opened.has(tab) && selected[positi
   }
   .dock-tab-content:is(
     [data-dock-tab='statement'],
+    [data-dock-tab='solutions'],
     [data-dock-tab='discussions'],
     [data-dock-tab='result'],
     [data-dock-tab='notes']

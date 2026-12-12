@@ -42,6 +42,13 @@ let scheduleCompletionWarmup: (() => void) | undefined
 ;(
   globalThis as typeof globalThis & { MonacoEnvironment?: { getWorker: () => Worker } }
 ).MonacoEnvironment = { getWorker: () => new EditorWorker() }
+function revealLine(line: number) {
+  if (!editor || !model || line < 1 || line > model.getLineCount()) return
+  editor.revealLineInCenter(line)
+  editor.setPosition({ lineNumber: line, column: 1 })
+  editor.focus()
+}
+defineExpose({ revealLine })
 const ariaLabel = computed(
   () => props.ariaLabel ?? (props.readOnly ? t('提交源码') : t('代码编辑器')),
 )

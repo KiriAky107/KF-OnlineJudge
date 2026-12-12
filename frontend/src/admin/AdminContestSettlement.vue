@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useFeedback } from '../i18n/feedback'
+import { useContestPage } from '../composables/useContestPage'
 import { t } from '../i18n'
 import DisclosureHeading from '../components/DisclosureHeading.vue'
 import { displayTime } from '../lib/presentation'
@@ -14,7 +14,7 @@ import {
 } from '../lib/contest'
 import { api } from '../api/client'
 import type { components } from '../api/generated/schema'
-import { csrfHeaders, errorText, unwrap } from '../api/transport'
+import { csrfHeaders, unwrap } from '../api/transport'
 
 const key = ref('')
 const title = ref('')
@@ -25,31 +25,16 @@ const busy = ref(false)
 const now = useContestClock()
 const activeAction = ref('')
 const status = ref<'' | 'upcoming' | 'running' | 'ended'>('')
-const contests = ref<ContestSchedule[]>([])
-const loading = ref(false),
-  error = useFeedback()
-watch(
-  status,
-  async (value, _, cleanup) => {
-    const req = new AbortController()
-    cleanup(() => req.abort())
-    loading.value = true
-    error.value = ''
-    try {
-      contests.value = unwrap(
-        await api.GET('/api/v1/contests', {
-          params: { query: { status: value || undefined } },
-          signal: req.signal,
-        }),
-      )
-    } catch (cause) {
-      if (!req.signal.aborted) error.value = () => errorText(cause)
-    } finally {
-      if (!req.signal.aborted) loading.value = false
-    }
-  },
-  { immediate: true },
-)
+const page = ref(1)
+const search = ref('')
+watch([status, search], () => {
+  page.value = 1
+})
+const { contests, total, loading, error } = useContestPage(() => ({
+  status: status.value || undefined,
+  search: search.value.trim() || undefined,
+  page: page.value,
+}))
 const controller = new AbortController()
 onBeforeUnmount(() => controller.abort())
 
@@ -149,6 +134,17 @@ async function settle() {
           <option value="running">{{ t('进行中') }}</option>
           <option value="ended">{{ t('已结束') }}</option>
         </select>
+        <input
+          v-model="search"
+          maxlength="120"
+          :placeholder="t('搜索比赛名称或编号')"
+          :aria-label="t('搜索比赛')"
+        />
+        <el-button :disabled="loading || page === 1" @click="page--">{{ t('上一页') }}</el-button>
+        <span>{{ t('第 {0} 页', page) }}</span>
+        <el-button :disabled="loading || page * 20 >= total" @click="page++">{{
+          t('下一页')
+        }}</el-button>
       </div>
       <p v-if="error" role="alert">{{ error }}</p>
       <p v-else-if="loading">{{ t('正在读取赛程…') }}</p>

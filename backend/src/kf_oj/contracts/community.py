@@ -128,6 +128,9 @@ class DiscussionComment(WireModel):
 
 
 class DiscussionPage(WireModel):
+    problem_counts: dict[DiscussionKind, int] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     items: tuple[DiscussionSummary, ...]
     next_offset: int | None
 

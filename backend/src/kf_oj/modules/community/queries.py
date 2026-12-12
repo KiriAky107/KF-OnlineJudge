@@ -100,10 +100,14 @@ async def posts_page(
     author_id: UUID | None = None,
 ) -> DiscussionPage:
     query = _posts()
-    if author_id is not None:
-        query = query.where(Post.author_id == author_id)
+    problem_counts = None
     if problem_version_id is not None:
         query = query.where(Post.problem_version_id == problem_version_id)
+        # Board totals use the same visibility predicate, independent of search and pagination.
+        counts = query.with_only_columns(Post.kind, func.count()).group_by(Post.kind)
+        problem_counts = dict((await db.execute(counts)).all())
+    if author_id is not None:
+        query = query.where(Post.author_id == author_id)
     if kind is not None:
         query = query.where(Post.kind == kind)
     if search:
@@ -117,6 +121,7 @@ async def posts_page(
     )
     rows = (await db.execute(query)).mappings().all()
     return DiscussionPage(
+        problem_counts=problem_counts,
         items=tuple(DiscussionSummary.model_validate(row) for row in rows[:_PAGE_SIZE]),
         next_offset=offset + _PAGE_SIZE if len(rows) > _PAGE_SIZE else None,
     )

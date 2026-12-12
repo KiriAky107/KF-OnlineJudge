@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ElInputNumber } from 'element-plus'
 import { useFeedback } from '../i18n/feedback'
 import { t } from '../i18n'
 import { showActionError } from '../lib/actionError'
@@ -9,10 +10,22 @@ import { csrfHeaders, errorText, unwrap } from '../api/transport'
 import { useSession } from '../composables/useSession'
 import TrainingNoteEditor from './TrainingNoteEditor.vue'
 
-const props = defineProps<{ versionId: string; title: string }>()
+const props = defineProps<{ versionId: string; title: string; submissionId?: string }>()
 const emit = defineEmits<{ saved: [note: string] }>()
 const { user } = useSession()
 const note = ref('')
+const line = ref<number>()
+function linkSubmission() {
+  if (!props.submissionId) return
+  const location =
+    line.value && Number.isInteger(line.value) && line.value > 0
+      ? ' · ' + t('第 {0} 行', line.value)
+      : ''
+  const title = t('提交') + ' ' + props.submissionId.slice(0, 8) + location
+  const href = '/submissions/' + props.submissionId + (location ? '?line=' + line.value : '')
+  const link = `[${title}](${href})`
+  note.value = (note.value ? note.value + '\n\n' : '') + link
+}
 const saved = ref('')
 const loading = ref(false)
 const ready = ref(false)
@@ -74,6 +87,7 @@ watch(
     const controller = new AbortController()
     request = controller
     onCleanup(() => controller.abort())
+    line.value = undefined
     saved.value = note.value = error.value = ''
     loading.value = ready.value = saving.value = false
     if (owner) void load()
@@ -90,6 +104,19 @@ watch(
       {{ error }}
       <el-button v-if="!ready" text size="small" @click="load">{{ t('重试读取') }}</el-button>
     </p>
+    <div v-if="ready && submissionId" class="note-link">
+      <el-input-number
+        v-model="line"
+        size="small"
+        :min="1"
+        :precision="0"
+        :placeholder="t('源码行号')"
+        :aria-label="t('源码行号')"
+      />
+      <el-button size="small" :disabled="saving || note.length > 900" @click="linkSubmission">{{
+        t('关联提交 {0}', submissionId.slice(0, 8))
+      }}</el-button>
+    </div>
     <TrainingNoteEditor
       v-if="ready"
       v-model="note"
@@ -113,6 +140,13 @@ watch(
 .problem-note > :deep(.training-note-editor) {
   flex: 1;
   height: auto;
+}
+.note-link {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0.75rem;
 }
 .note-status {
   margin: 0.75rem 0.85rem;

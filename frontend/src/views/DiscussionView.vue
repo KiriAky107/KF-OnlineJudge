@@ -16,6 +16,7 @@ defineProps<{
   problemCode?: string
   problemTitle?: string
   embedded?: boolean
+  boardKind?: 'solution' | 'discussion'
 }>()
 
 const { user } = useSession()
@@ -35,10 +36,12 @@ onBeforeUnmount(() => api.eject(contestAccess))
     <p role="status">{{ blocked ? t(discussionContestMessage) : t('正在确认参赛状态…') }}</p>
   </template>
   <DiscussionThread v-else-if="id" :id="id" :key="user?.id" />
+  <slot v-else-if="$slots.warning" name="warning" />
   <DiscussionBoard
     v-else
     :key="user?.id"
     :problem="problem"
+    :board-kind="boardKind"
     :problem-code="problemCode"
     :problem-title="problemTitle"
     :embedded="embedded"

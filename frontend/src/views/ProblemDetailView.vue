@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ListReturn from '../components/ListReturn.vue'
 import { assistantPageContext } from '../lib/assistantNavigation'
 import { useFeedback } from '../i18n/feedback'
 import { t } from '../i18n'
@@ -34,7 +35,7 @@ import {
   VideoPlay,
 } from '@element-plus/icons-vue'
 import { api } from '../api/client'
-import { discussionImageSrc, problemDiscussions } from '../api/community'
+import { discussionImageSrc } from '../api/community'
 import { ApiError, csrfHeaders, errorText, unwrap } from '../api/transport'
 import { submissionIntent, type SubmissionInput } from '../api/submissionIntent'
 import { activeJudgementPolling, boundedPoll, stopSubmissionPolling } from '../api/polling'
@@ -106,11 +107,22 @@ const dock = ref<InstanceType<typeof ProblemDock>>()
 watch(
   [dock, () => route.query.panel],
   ([workspace, panel]) => {
-    if ((!props.versionId || contestKey) && panel === 'notes') workspace?.open('notes')
+    if ((!props.versionId || contestKey) && (panel === 'notes' || panel === 'selftest'))
+      workspace?.open(panel, true)
   },
   { flush: 'post' },
 )
+const localSample = ref<number | null>(null)
+function returnToTest() {
+  dock.value?.open('editor')
+  dock.value?.open('selftest', true)
+}
+function fillSample(index: number) {
+  localSample.value = index
+  dock.value?.open('selftest', true)
+}
 const requestedSelfTestSample = computed(() => {
+  if (localSample.value !== null) return localSample.value
   const value = route.query.selfTestSample
   if (
     !problem.value ||
@@ -136,6 +148,10 @@ watch(
   { flush: 'post' },
 )
 function consumeSelfTestSample(index: number) {
+  if (localSample.value !== null) {
+    localSample.value = null
+    return
+  }
   if (requestedSelfTestSample.value !== index) return
   const query = { ...route.query }
   delete query.selfTestSample
@@ -184,6 +200,7 @@ type RecentSubmission = Pick<
   'submission_id' | 'state' | 'language' | 'verdict' | 'result_hidden'
 >
 const recentSubmission = ref<RecentSubmission | null>(null)
+const revealed = ref(false)
 const solved = ref(false)
 const followingSubmission = ref(false)
 const submissionNotice = useFeedback()
@@ -498,6 +515,7 @@ function followSubmission(submissionId: string) {
   submissionPoll.start()
 }
 watch([() => session.user.value?.id, () => problem.value?.version_id], ([owner, versionId]) => {
+  revealed.value = false
   selectedSubmission.value = null
   dock.value?.open('editor')
   statusRequest?.abort()
@@ -600,7 +618,7 @@ onBeforeUnmount(() => {
   >
     <template #toolbar>
       <div class="workspace-identity">
-        <RouterLink v-if="!versionId" class="text-link" to="/problems">{{ t('题库') }}</RouterLink>
+        <ListReturn v-if="!versionId" class="text-link" to="/problems">{{ t('题库') }}</ListReturn>
         <span v-if="!versionId" aria-hidden="true">/</span>
         <span>{{ problem.title }}</span>
       </div>
@@ -668,6 +686,9 @@ onBeforeUnmount(() => {
                   :title="t('复制样例输入')"
                   @click="copySample(item.input)"
                 />
+                <el-button text type="primary" size="small" @click="fillSample(index)">{{
+                  t('一键填入自测')
+                }}</el-button>
               </h2>
               <PreservedText class="sample-block" :text="sample(item.input)" />
             </div>
@@ -702,20 +723,48 @@ onBeforeUnmount(() => {
             </p>
           </template>
           <div class="problem-related-links">
-            <RouterLink to="/submissions" class="text-link">{{ t('查看个人提交记录') }}</RouterLink>
             <RouterLink
-              :to="problemDiscussions(problem.version_id, problem.slug, problem.title)"
+              :to="{
+                path: '/submissions',
+                query: { version: problem.version_id, contest: contestKey },
+              }"
               class="text-link"
-              >{{ t('题目讨论与题解') }}</RouterLink
+              >{{ t('查看个人提交记录') }}</RouterLink
             >
+            <el-button link type="primary" @click="dock?.open('solutions', true)">{{
+              t('题解')
+            }}</el-button>
+            <el-button link type="primary" @click="dock?.open('discussions', true)">{{
+              t('讨论')
+            }}</el-button>
+            <el-button link type="primary" @click="dock?.open('notes', true)">{{
+              t('我的笔记')
+            }}</el-button>
           </div>
         </div>
       </section>
+    </template>
+    <template #solutions>
+      <div class="workbench-detail">
+        <DiscussionView
+          embedded
+          board-kind="solution"
+          :problem="problem.version_id"
+          :problem-code="problem.slug"
+          :problem-title="problem.title"
+        >
+          <template v-if="!solved && !revealed" #warning>
+            <p>{{ t('题解可能包含完整解法。') }}</p>
+            <el-button @click="revealed = true">{{ t('查看题解') }}</el-button>
+          </template>
+        </DiscussionView>
+      </div>
     </template>
     <template #discussions>
       <div class="workbench-detail">
         <DiscussionView
           embedded
+          board-kind="discussion"
           :problem="problem.version_id"
           :problem-code="problem.slug"
           :problem-title="problem.title"
@@ -928,6 +977,7 @@ onBeforeUnmount(() => {
           :submission-id="selectedSubmission"
           :theme="theme"
           embedded
+          @selftest="returnToTest"
         />
         <p v-else>{{ t('从提交记录选择一条查看。') }}</p>
       </div>
@@ -939,7 +989,7 @@ onBeforeUnmount(() => {
         :execution-unavailable="executionUnavailable"
         :source="code"
         :requested-sample="requestedSelfTestSample"
-        :requested-diagnostic="requestedSelfTestDiagnostic"
+        :requested-diagnostic="localSample === null ? requestedSelfTestDiagnostic : undefined"
         :contest-key="contestKey"
         @rejected="observeRejection"
         @accepted="judgeReady = true"
@@ -949,7 +999,11 @@ onBeforeUnmount(() => {
     </template>
     <template #notes>
       <slot name="notes">
-        <ProblemNotePanel :version-id="problem.version_id" :title="problem.title" />
+        <ProblemNotePanel
+          :submission-id="selectedSubmission ?? recentSubmission?.submission_id"
+          :version-id="problem.version_id"
+          :title="problem.title"
+        />
       </slot>
     </template>
     <template #assistant>

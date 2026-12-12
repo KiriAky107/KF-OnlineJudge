@@ -8,6 +8,7 @@ import { computed, ref, watch } from 'vue'
 import { EditPen, Search } from '@element-plus/icons-vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
+  problemDiscussions,
   discussionFilterQuery,
   discussionFilters,
   discussionTagName,
@@ -20,6 +21,7 @@ import type { components } from '../api/generated/schema'
 import { api } from '../api/client'
 import { errorText, unwrap } from '../api/transport'
 import { useDiscussionTags } from '../composables/useDiscussionTags'
+import DiscussionSortButtons from './DiscussionSortButtons.vue'
 import DiscussionBoardFilters from './DiscussionBoardFilters.vue'
 import DiscussionPager from './DiscussionPager.vue'
 import DiscussionProblemLink from './DiscussionProblemLink.vue'
@@ -40,6 +42,7 @@ const props = defineProps<{
   problemCode?: string
   problemTitle?: string
   embedded?: boolean
+  boardKind?: DiscussionKind
 }>()
 const legacyProblemLabel = ref('')
 const problemLabel = computed(() =>
@@ -70,8 +73,10 @@ watch(
   },
   { immediate: true },
 )
-const initial = discussionFilters(props.embedded ? {} : route.query)
-const kind = ref<DiscussionKind | ''>(initial.kind)
+const stateKey = 'board:' + props.problem + ':' + props.boardKind + ':' + (user.value?.id ?? '')
+const prior = props.boardKind ? history.state?.[stateKey] : undefined
+const initial = discussionFilters(props.embedded ? (prior ?? {}) : route.query)
+const kind = ref<DiscussionKind | ''>(props.boardKind ?? initial.kind)
 const sort = ref<DiscussionSort>(initial.sort)
 const tag = ref(initial.tag)
 const mine = ref(initial.mine)
@@ -88,10 +93,21 @@ const {
   error: tagsError,
   find: findTags,
 } = useDiscussionTags()
-const selectedPost = ref<string>()
-const searchInput = ref('')
-const search = ref('')
-const offset = ref(0)
+const selectedPost = ref<string | undefined>(prior?.post)
+const searchInput = ref<string>(prior?.search ?? '')
+const search = ref(searchInput.value)
+const offset = ref<number>(prior?.offset ?? 0)
+if (props.boardKind) {
+  watch([filters, selectedPost, search, offset], ([selected, post, term, start]) => {
+    history.replaceState(
+      {
+        ...history.state,
+        [stateKey]: { ...discussionFilterQuery(selected), post, search: term, offset: start },
+      },
+      '',
+    )
+  })
+}
 const retry = ref(0)
 const result = ref<components['schemas']['DiscussionPage']>()
 const error = useFeedback()
@@ -107,7 +123,7 @@ watch(
   (query) => {
     if (props.embedded || route.path !== '/discussions') return
     const filters = discussionFilters(query)
-    kind.value = filters.kind
+    kind.value = props.boardKind ?? filters.kind
     sort.value = filters.sort
     tag.value = filters.tag
     mine.value = filters.mine
@@ -174,7 +190,7 @@ function filterByPostTag(selectedTag: string) {
 function backToList(filters?: ReturnType<typeof discussionFilters>) {
   selectedPost.value = undefined
   if (filters) {
-    kind.value = filters.kind
+    kind.value = props.boardKind ?? filters.kind
     sort.value = filters.sort
     tag.value = filters.tag
     mine.value = filters.mine
@@ -222,9 +238,30 @@ function backToTag(tag: string) {
               ? t('讨论栏')
               : t('全部帖子')
       "
+      :subtitle="
+        result?.problem_counts
+          ? t(
+              '题解 {0} · 讨论 {1}',
+              result.problem_counts.solution ?? 0,
+              result.problem_counts.discussion ?? 0,
+            )
+          : undefined
+      "
       icon="discussions"
     >
       <template #actions>
+        <RouterLink
+          v-if="boardKind && problem && problemCode && problemTitle"
+          class="text-link"
+          :to="{
+            path: '/discussions',
+            query: {
+              ...problemDiscussions(problem, problemCode, problemTitle).query,
+              ...discussionFilterQuery(filters),
+            },
+          }"
+          >{{ t('在独立页面打开') }}</RouterLink
+        >
         <template v-if="problem && !embedded">
           <RouterLink class="text-link" :to="'/problems/' + problem">{{
             t('返回题目')
@@ -242,7 +279,8 @@ function backToTag(tag: string) {
         <LoginPrompt v-else>{{ t('登录后发帖') }}</LoginPrompt>
       </template>
       <form class="filters" @submit.prevent="search = searchInput.trim()">
-        <DiscussionBoardFilters v-model:kind="kind" v-model:sort="sort" />
+        <DiscussionSortButtons v-if="boardKind" v-model="sort" :label="t('帖子排序')" />
+        <DiscussionBoardFilters v-else v-model:kind="kind" v-model:sort="sort" />
         <el-button
           v-if="user"
           class="my-posts"

@@ -2,12 +2,13 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from pydantic import AwareDatetime
 from sqlalchemy.exc import DBAPIError
 
 from kf_oj.api.admin_dependencies import administrator_reader, administrator_writer
 from kf_oj.api.dependencies import contest_client_ip, current_principal, unsafe_principal
 from kf_oj.api.submission_errors import admission_http_error
-from kf_oj.contracts.judging import MAX_SOURCE_BYTES
+from kf_oj.contracts.judging import MAX_SOURCE_BYTES, Verdict
 from kf_oj.contracts.judging_v2 import Language
 from kf_oj.contracts.rejudge import (
     CreateRejudgeJob,
@@ -204,6 +205,10 @@ async def history(
     contest_key: Annotated[str | None, Query(max_length=80)] = None,
     problem_slug: Annotated[str | None, Query(max_length=64)] = None,
     language: Language | None = None,
+    verdict: Verdict | None = None,
+    submitted_from: AwareDatetime | None = None,
+    submitted_before: AwareDatetime | None = None,
+    upsolving: bool | None = None,
     include_problem_versions: bool = False,
     all_accounts: bool = False,
 ):
@@ -218,6 +223,10 @@ async def history(
             language,
             contest_key=contest_key,
             problem_slug=problem_slug.strip().lower() if problem_slug else None,
+            verdict=verdict,
+            submitted_from=submitted_from,
+            submitted_before=submitted_before,
+            upsolving=upsolving,
             include_problem_versions=include_problem_versions,
             all_accounts=all_accounts,
         )

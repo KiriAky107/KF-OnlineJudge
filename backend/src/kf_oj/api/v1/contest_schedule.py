@@ -17,17 +17,20 @@ from kf_oj.contracts.contests import (
     ContestAgentAccess,
     ContestEditorPolicy,
     ContestEditorProblem,
+    ContestFormat,
     ContestPolicyDetail,
     ContestRegistration,
     ContestRegistrationCaptcha,
     ContestRegistrations,
     ContestResolver,
     ContestSchedule,
+    ContestSchedulePage,
     ContestStandings,
     ContestSubmissionPage,
     ContestUnfreeze,
     DisabledContestAccounts,
     GenerateContestAccounts,
+    ParticipationMode,
     PublishContest,
     UpdateContestEditorPolicy,
 )
@@ -76,6 +79,30 @@ async def contests(
     schedules: Schedules, status: Literal["upcoming", "running", "ended"] | None = None
 ):
     return await schedules.list(status)
+
+
+@router.get("/contest-schedules", response_model=ContestSchedulePage)
+async def contest_schedules(
+    schedules: Schedules,
+    response: Response,
+    status: Literal["upcoming", "running", "ended", "active"] | None = None,
+    search: Annotated[str | None, Query(max_length=120)] = None,
+    format: ContestFormat | None = None,
+    mode: ParticipationMode | None = None,
+    rated: bool | None = None,
+    page: Annotated[int, Query(ge=1, le=1000000)] = 1,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+):
+    response.headers["Cache-Control"] = "no-store"
+    return await schedules.page(
+        status=status,
+        search=search.strip() if search else None,
+        format=format,
+        mode=mode,
+        rated=rated,
+        page=page,
+        limit=limit,
+    )
 
 
 @router.get("/contests/agent-access", response_model=ContestAgentAccess)

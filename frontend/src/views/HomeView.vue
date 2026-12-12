@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { t } from '../i18n'
+import { useContestPage } from '../composables/useContestPage'
 import { useFeedback } from '../i18n/feedback'
 import AccountAvatar from '../components/AccountAvatar.vue'
 import AccountName from '../components/AccountName.vue'
@@ -44,12 +45,11 @@ const overview = useSection(async () =>
   unwrap(await api.GET('/api/v1/problems/overview', { signal })),
 )
 const rankings = useSection(() => getRankings({ order: 'acm', limit: 5 }, signal))
-const upcoming = useSection(async () =>
-  unwrap(await api.GET('/api/v1/contests', { signal }))
-    .filter((contest) => Date.parse(contest.ends_at) > Date.now())
-    .sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at))
-    .slice(0, 3),
-)
+const {
+  contests: upcoming,
+  error: contestError,
+  loading: contestsLoading,
+} = useContestPage(() => ({ status: 'active', limit: 3 }))
 const totals = computed(() =>
   activity.data?.reduce(
     (sum, day) => ({ total: sum.total + day.total, accepted: sum.accepted + day.accepted }),
@@ -199,15 +199,11 @@ function focusNoticeControl(panel: Element) {
       <template #actions
         ><RouterLink to="/contests">{{ t('比赛日历') }} <UiIcon name="arrow" /></RouterLink
       ></template>
-      <p v-if="upcoming.error" role="alert">{{ errorText(upcoming.error) }}</p>
-      <p v-else-if="!upcoming.data" role="status">{{ t('正在读取赛程…') }}</p>
-      <p v-else-if="!upcoming.data.length" class="muted">{{ t('暂无近期比赛') }}</p>
+      <p v-if="contestError" role="alert">{{ contestError }}</p>
+      <p v-else-if="contestsLoading" role="status">{{ t('正在读取赛程…') }}</p>
+      <p v-else-if="!upcoming.length" class="muted">{{ t('暂无近期比赛') }}</p>
       <div v-else class="practice-contests">
-        <RouterLink
-          v-for="contest in upcoming.data"
-          :key="contest.key"
-          :to="'/contests/' + contest.key"
-        >
+        <RouterLink v-for="contest in upcoming" :key="contest.key" :to="'/contests/' + contest.key">
           <span class="tag">{{
             Date.parse(contest.starts_at) <= Date.now() ? t('进行中') : t('即将开始')
           }}</span>

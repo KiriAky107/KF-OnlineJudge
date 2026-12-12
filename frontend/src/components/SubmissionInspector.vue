@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ListReturn from './ListReturn.vue'
 import AccountName from './AccountName.vue'
 import { useFeedback } from '../i18n/feedback'
 import { t } from '../i18n'
@@ -31,6 +32,7 @@ const props = defineProps<{
   embedded?: boolean
   theme?: EditorTheme
 }>()
+const emit = defineEmits<{ selftest: [] }>()
 const choices = savedEditorTheme()
 const { theme: siteTheme } = useSiteTheme()
 const sourceTheme = computed(
@@ -73,6 +75,69 @@ const terminal = computed(
   () => !!submission.value && ['finished', 'failed', 'cancelled'].includes(submission.value.state),
 )
 const cases = computed(() => submission.value?.result?.cases ?? [])
+const firstFailure = computed(() => cases.value.find((row) => row.verdict !== 'accepted'))
+const expanded = ref(false)
+const shownCases = computed(() =>
+  expanded.value || cases.value.length <= 8
+    ? cases.value
+    : firstFailure.value
+      ? [firstFailure.value]
+      : [],
+)
+const editor = ref<InstanceType<typeof CodeEditor>>()
+const sourcePane = ref<HTMLElement>()
+const compilerLine = computed(() => {
+  if (submission.value?.verdict !== 'compilation_error') return undefined
+  const match = submission.value.result?.diagnostics?.match(
+    /(?:[\w.-]+\.(?:c|cpp|cc|java):|File "[^"]+\.py", line )(\d+)/,
+  )
+  const line = Number(match?.[1])
+  return line > 0 && line <= (source.value?.split('\n').length ?? 0) ? line : undefined
+})
+watch(
+  editor,
+  (instance) => {
+    const line = Number(route.query.line)
+    if (!props.embedded && instance && Number.isInteger(line) && line > 0) {
+      sourcePane.value?.scrollIntoView({ block: 'center' })
+      instance.revealLine(line)
+    }
+  },
+  { flush: 'post' },
+)
+function viewSource() {
+  sourcePane.value?.scrollIntoView({ block: 'center' })
+  if (compilerLine.value) editor.value?.revealLine(compilerLine.value)
+}
+const suggestion = computed(() => {
+  switch (submission.value?.verdict) {
+    case 'wrong_answer':
+      return t('用小样例核对边界条件和输出。')
+    case 'presentation_error':
+      return t('检查行尾空格、分隔符和换行。')
+    case 'compilation_error':
+      return t('对照提交时的源码检查编译诊断。')
+    case 'runtime_error':
+      return t('检查越界、除零和递归深度。')
+    case 'time_limit_exceeded':
+      return t('检查循环终止条件和算法复杂度。')
+    case 'memory_limit_exceeded':
+      return t('检查数组大小、递归栈和峰值内存。')
+    case 'output_limit_exceeded':
+      return t('检查输出循环和调试信息。')
+    case 'system_error':
+      return t('刷新任务状态，若仍异常请联系管理员。')
+    default:
+      return ''
+  }
+})
+const selfTestLink = computed(() => {
+  const item = submission.value!
+  const target = item.contest_key
+    ? contestProblemLink(item.submitted_problem_version_id, item.contest_key)
+    : { path: '/problems/' + item.submitted_problem_version_id, query: {} }
+  return { ...target, query: { ...target.query, panel: 'selftest' } }
+})
 const passedCases = computed(() => cases.value.filter((row) => row.verdict === 'accepted').length)
 const sourceHeight = computed(() =>
   Math.min(520, Math.max(144, (source.value?.split('\n').length ?? 1) * 20 + 30)),
@@ -87,6 +152,7 @@ function visibility() {
   poll?.visible(document.visibilityState === 'visible')
 }
 function reset() {
+  expanded.value = false
   const current = ++generation
   request.abort()
   request = new AbortController()
@@ -257,6 +323,51 @@ onBeforeUnmount(() => {
             </RouterLink>
           </div>
         </div>
+        <div v-if="terminal && !submission.result_hidden" class="outcome">
+          <strong v-if="firstFailure"
+            >{{ t('首个异常测试点 {0}', firstFailure.position + 1) }} ·
+            <JudgementStatus state="finished" :verdict="firstFailure.verdict" plain />
+            · CPU {{ cpuTime(firstFailure.cpu_time_us) }} ·
+            {{ memory(firstFailure.memory_peak_bytes) }}
+          </strong>
+          <p v-if="submission.failure_code" role="alert">
+            {{ judgingFailure(submission.failure_code) }}
+          </p>
+          <pre v-if="firstFailure?.checker_message" class="submission-diagnostics">{{
+            firstFailure.checker_message
+          }}</pre>
+          <pre
+            v-if="submission.result?.diagnostics"
+            class="submission-diagnostics"
+            data-testid="compiler-diagnostics"
+            >{{ submission.result.diagnostics }}</pre>
+          <p v-if="submission.result?.diagnostics_truncated">
+            {{ t('{0}诊断已截断。', preparationName(submission.language)) }}
+          </p>
+          <p v-if="suggestion">{{ suggestion }}</p>
+          <div class="submission-actions">
+            <el-button v-if="source !== null" size="small" @click="viewSource">{{
+              compilerLine ? t('查看源码第 {0} 行', compilerLine) : t('查看提交源码')
+            }}</el-button>
+            <template v-if="submission.owned && submission.verdict !== 'accepted'">
+              <el-button v-if="embedded" size="small" type="primary" @click="emit('selftest')">{{
+                t('返回自测')
+              }}</el-button>
+              <RouterLink
+                v-else
+                class="el-button el-button--primary el-button--small"
+                :to="selfTestLink"
+                >{{ t('返回自测') }}</RouterLink
+              >
+              <RouterLink
+                v-if="!evaluationId"
+                class="text-link"
+                :to="assistantPage(route.query, assistantContext, 'submission_review')"
+                >{{ t('诊断这次提交') }}</RouterLink
+              >
+            </template>
+          </div>
+        </div>
         <dl class="submission-facts">
           <div v-if="submission.submitter || (submission.owned && session.user.value)">
             <dt>{{ t('提交账号') }}</dt>
@@ -307,7 +418,7 @@ onBeforeUnmount(() => {
             :to="'/problems/' + submission.problem_version_id"
             >{{ t('评测版本') }}</RouterLink
           >
-          <RouterLink v-if="!embedded" to="/submissions">{{ t('个人提交') }}</RouterLink>
+          <ListReturn v-if="!embedded" to="/submissions">{{ t('个人提交') }}</ListReturn>
           <RouterLink
             v-if="submission.owned && !embedded && !evaluationId"
             :to="assistantPage(route.query, assistantContext)"
@@ -315,7 +426,9 @@ onBeforeUnmount(() => {
             {{ t('针对这次提交答疑') }}
           </RouterLink>
           <RouterLink
-            v-if="submission.owned && !embedded && !evaluationId"
+            v-if="
+              submission.owned && !embedded && !evaluationId && submission.verdict === 'accepted'
+            "
             :to="assistantPage(route.query, assistantContext, 'submission_review')"
           >
             {{ t('复盘这次提交') }}
@@ -323,40 +436,21 @@ onBeforeUnmount(() => {
         </div>
       </section>
 
-      <section
-        v-if="submission.result || (terminal && submission.failure_code)"
-        class="submission-compiler"
-      >
-        <header>
-          <h2>{{ t('编译器返回') }}</h2>
-          <span v-if="submission.result">
-            {{
-              t(
-                '{0}状态：{1}',
-                preparationName(submission.language),
-                compilationLabels[submission.result.compilation_status],
-              )
-            }}
-          </span>
-        </header>
-        <p v-if="submission.failure_code" role="alert">
-          {{ judgingFailure(submission.failure_code) }}
-        </p>
-        <template v-if="submission.result">
-          <pre
-            v-if="submission.result.diagnostics"
-            class="submission-diagnostics"
-            data-testid="compiler-diagnostics"
-            >{{ submission.result.diagnostics }}</pre>
-          <p v-if="submission.result.diagnostics_truncated">
-            {{ t('{0}诊断已截断。', preparationName(submission.language)) }}
-          </p>
-          <p v-if="!submission.result.cleanup_complete" role="alert">
-            {{ t('资源清理未确认，服务保留该任务并隔离容量。') }}
-          </p>
-        </template>
-      </section>
-      <p v-else-if="terminal" class="submission-feedback">{{ t('本次提交没有执行报告。') }}</p>
+      <p v-if="submission.result" class="submission-feedback">
+        {{
+          t(
+            '{0}状态：{1}',
+            preparationName(submission.language),
+            compilationLabels[submission.result.compilation_status],
+          )
+        }}
+        <span v-if="!submission.result.cleanup_complete" role="alert">{{
+          t('资源清理未确认，服务保留该任务并隔离容量。')
+        }}</span>
+      </p>
+      <p v-else-if="terminal && !submission.result_hidden" class="submission-feedback">
+        {{ t('本次提交没有执行报告。') }}
+      </p>
 
       <SubmissionPerformance
         v-if="!evaluationId && terminal && submission.verdict === 'accepted'"
@@ -369,9 +463,14 @@ onBeforeUnmount(() => {
         :title="t('测试点详情')"
         :subtitle="t('已通过 {0} / {1}', passedCases, cases.length)"
       >
-        <ol class="submission-cases" data-testid="submission-cases">
+        <template v-if="cases.length > 8" #actions
+          ><el-button size="small" :aria-expanded="expanded" @click="expanded = !expanded">{{
+            expanded ? t('收起') : t('展开全部测试点')
+          }}</el-button></template
+        >
+        <ol v-if="shownCases.length" class="submission-cases" data-testid="submission-cases">
           <li
-            v-for="row in cases"
+            v-for="row in shownCases"
             :key="row.position"
             class="case-tile"
             :data-verdict="row.verdict"
@@ -427,10 +526,12 @@ onBeforeUnmount(() => {
         />
         <div
           v-if="source !== null"
+          ref="sourcePane"
           class="submission-source-code"
           :style="{ height: sourceHeight + 'px' }"
         >
           <CodeEditor
+            ref="editor"
             :model-value="source"
             :language="editorLanguages[submission.language]"
             :theme="sourceTheme"
@@ -445,6 +546,13 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.outcome {
+  margin-block: 1rem;
+}
+.outcome pre {
+  max-height: 12rem;
+  overflow: auto;
+}
 .submission-layout {
   display: grid;
   gap: 14px;
@@ -535,25 +643,6 @@ onBeforeUnmount(() => {
 }
 .submission-feedback {
   padding: 10px 12px;
-}
-.submission-compiler {
-  padding: 12px 16px;
-  border: 1px solid var(--el-border-color);
-  border-radius: 12px;
-  background: var(--el-bg-color, #fff);
-}
-.submission-compiler header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 5px 14px;
-}
-.submission-compiler h2,
-.submission-compiler header span {
-  font-size: 14px;
-}
-.submission-compiler header span {
-  color: var(--el-text-color-regular);
 }
 .submission-diagnostics {
   padding: 12px 14px;

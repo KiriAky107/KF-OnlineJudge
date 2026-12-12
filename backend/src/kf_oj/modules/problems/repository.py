@@ -109,8 +109,7 @@ def public_catalog():
     )
 
 
-async def list_public(
-    session: AsyncSession,
+def catalog_query(
     after: str | None,
     limit: int,
     *,
@@ -118,8 +117,17 @@ async def list_public(
     difficulty=None,
     difficulty_key=None,
     tag=None,
+    progress=None,
+    solve_status=None,
 ):
     query = public_catalog()
+    if progress is not None:
+        status = func.coalesce(progress.c.status, "unsolved")
+        query = query.outerjoin(progress, progress.c.version_id == ProblemVersion.id).add_columns(
+            status
+        )
+        if solve_status:
+            query = query.where(status == solve_status)
     if after is not None:
         query = query.where(Problem.slug > after)
     if search:
@@ -140,4 +148,4 @@ async def list_public(
         )
     if tag is not None:
         query = query.where(ProblemLearningMetadata.tags.contains([tag]))
-    return list(await session.execute(query.order_by(Problem.slug).limit(limit)))
+    return query.order_by(Problem.slug).limit(limit)

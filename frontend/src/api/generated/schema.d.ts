@@ -1669,6 +1669,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/contest-schedules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Contest Schedules */
+        get: operations["contest_schedules_api_v1_contest_schedules_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/contests": {
         parameters: {
             query?: never;
@@ -4508,6 +4525,8 @@ export interface components {
             revision: number;
             /** Slug */
             slug: string;
+            /** Solve Status */
+            solve_status?: ("solved" | "attempted" | "unsolved") | null;
             /**
              * Tags
              * @default []
@@ -5217,6 +5236,20 @@ export interface components {
             title: string;
             /** Unfrozen At */
             unfrozen_at?: string | null;
+        };
+        /** ContestSchedulePage */
+        ContestSchedulePage: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Items */
+            items: components["schemas"]["ContestSchedule"][];
+            /** Next Change At */
+            next_change_at: string | null;
+            /** Total */
+            total: number;
         };
         /** ContestSettlement */
         ContestSettlement: {
@@ -6048,6 +6081,10 @@ export interface components {
             items: components["schemas"]["DiscussionSummary"][];
             /** Next Offset */
             next_offset: number | null;
+            /** Problem Counts */
+            problem_counts?: {
+                [key: string]: number;
+            } | null;
         };
         /** DiscussionSummary */
         DiscussionSummary: {
@@ -15466,6 +15503,43 @@ export interface operations {
             };
         };
     };
+    contest_schedules_api_v1_contest_schedules_get: {
+        parameters: {
+            query?: {
+                status?: ("upcoming" | "running" | "ended" | "active") | null;
+                search?: string | null;
+                format?: ("acm" | "oi") | null;
+                mode?: ("individual" | "team") | null;
+                rated?: boolean | null;
+                page?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContestSchedulePage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     contests_api_v1_contests_get: {
         parameters: {
             query?: {
@@ -18736,6 +18810,7 @@ export interface operations {
     list_problems_api_v1_problems_get: {
         parameters: {
             query?: {
+                solve_status?: ("solved" | "attempted" | "unsolved") | null;
                 after?: string | null;
                 limit?: number;
                 search?: string | null;
@@ -19220,6 +19295,10 @@ export interface operations {
                 contest_key?: string | null;
                 problem_slug?: string | null;
                 language?: components["schemas"]["Language-Input"] | null;
+                verdict?: components["schemas"]["Verdict"] | null;
+                submitted_from?: string | null;
+                submitted_before?: string | null;
+                upsolving?: boolean | null;
                 include_problem_versions?: boolean;
                 all_accounts?: boolean;
             };

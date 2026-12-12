@@ -158,6 +158,13 @@ class ContestSchedule(ContestScheduleFields):
     unfrozen_at: AwareDatetime | None = None
 
 
+class ContestSchedulePage(WireModel):
+    items: tuple[ContestSchedule, ...]
+    total: int
+    as_of: AwareDatetime
+    next_change_at: AwareDatetime | None
+
+
 class ContestTeam(WireModel):
     id: UUID
     name: str

@@ -26,12 +26,14 @@ from kf_oj.contracts.problems import (
     ProblemDetail,
     ProblemPage,
     PublicSample,
+    SolveStatus,
 )
 from kf_oj.infra.artifacts.models import Artifact
 from kf_oj.infra.artifacts.repository import ArtifactRepository
 from kf_oj.infra.cache_revisions import PublicProjection
 from kf_oj.infra.redis import RedisServices
 from kf_oj.modules.contests.public import next_oi_end
+from kf_oj.modules.identity.public import Principal
 from kf_oj.modules.problems import repository
 from kf_oj.modules.problems.difficulty import difficulty_levels
 from kf_oj.modules.problems.import_format import ImportEnvelope, ProblemImport
@@ -45,7 +47,7 @@ from kf_oj.modules.problems.public import (
     problem_summary,
 )
 from kf_oj.modules.problems.publication import admit_version, publish_version
-from kf_oj.modules.submissions.public import catalog_statistics
+from kf_oj.modules.submissions.public import catalog_progress, catalog_statistics
 
 
 class ProblemService:
@@ -141,20 +143,24 @@ class ProblemService:
         difficulty: str | None = None,
         difficulty_key: str | None = None,
         tag: str | None = None,
+        principal: Principal | None = None,
+        solve_status: SolveStatus | None = None,
     ) -> ProblemPage:
         if not 1 <= limit <= 100:
             raise ValueError("invalid page limit")
 
         async def load(session):
-            rows = await repository.list_public(
-                session,
+            query = repository.catalog_query(
                 after,
                 limit + 1,
                 search=search,
                 difficulty=difficulty,
                 difficulty_key=difficulty_key,
                 tag=tag,
+                progress=catalog_progress(principal) if principal else None,
+                solve_status=solve_status,
             )
+            rows = (await session.execute(query)).all()
             visible = rows[:limit]
             items = await self._catalog_items(session, visible)
             return ProblemPage(
@@ -162,7 +168,7 @@ class ProblemService:
                 next_after=visible[-1][0].slug if len(rows) > limit else None,
             )
 
-        if self.redis is None or not self.redis.configured:
+        if principal is not None or self.redis is None or not self.redis.configured:
             async with self.sessions() as session:
                 return await load(session)
 
@@ -216,22 +222,23 @@ class ProblemService:
             )
 
     async def _catalog_items(self, session, visible):
-        counts = await catalog_statistics(session, tuple(problem.id for problem, _, _ in visible))
+        counts = await catalog_statistics(session, tuple(row[0].id for row in visible))
         levels = await difficulty_levels(
             session,
             {
                 metadata.difficulty_key or metadata.difficulty
-                for _, _, metadata in visible
+                for _, _, metadata, *_ in visible
                 if metadata is not None and metadata.difficulty is not None
             },
         )
         items = []
-        for problem, version, metadata in visible:
+        for problem, version, metadata, *progress in visible:
             stats = counts.get(problem.id)
             verdicts = stats.verdict_counts if stats else {}
             items.append(
                 CatalogProblem(
                     **problem_summary(problem, version).model_dump(),
+                    solve_status=progress[0] if progress else None,
                     difficulty=metadata.difficulty if metadata else None,
                     difficulty_level=levels.get(metadata.difficulty_key or metadata.difficulty)
                     if metadata

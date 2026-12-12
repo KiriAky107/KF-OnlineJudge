@@ -2,7 +2,8 @@
 import { useFeedback } from '../i18n/feedback'
 import { locale, t } from '../i18n'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useListQuery } from '../composables/useListQuery'
+import { useSession } from '../composables/useSession'
 import { difficultyName, difficultyLabels, passRate } from '../lib/presentation'
 import { api } from '../api/client'
 import type { components } from '../api/generated/schema'
@@ -17,18 +18,19 @@ const difficultyOptions = computed(
   () => Object.entries(difficultyLabels.value) as [Difficulty, string][],
 )
 const items = ref<Problem[]>([])
-const search = ref('')
-const difficulty = ref<string>()
+const { user } = useSession()
+const { field, choice, after: current, pageNumber, forward, back } = useListQuery()
+const search = field('search')
+const difficulty = field('difficulty')
+const tag = field('tag')
+const allTags = ref<string[]>([])
+const status = choice('status', ['solved', 'attempted', 'unsolved'] as const)
+const statuses = { unsolved: '未尝试', attempted: '尝试过', solved: '已通过' } as const
+function solveLabel(value: Problem['solve_status']) {
+  return value ? t(statuses[value]) : '—'
+}
 const levels = ref<components['schemas']['DifficultyLevel'][]>([])
 const levelRequest = new AbortController()
-const route = useRoute()
-const router = useRouter()
-const tag = computed({
-  get: () => (typeof route.query.tag === 'string' ? route.query.tag : undefined),
-  set: (value: string | undefined) => {
-    void router.replace({ query: { ...route.query, tag: value } })
-  },
-})
 const showTags = ref(true)
 const pointedVersion = ref<string>()
 const focusedVersion = ref<string>()
@@ -45,8 +47,6 @@ const scoreLevels = computed(() => {
 const error = useFeedback()
 const busy = ref(false)
 const next = ref<string | null>(null)
-const current = ref<string | undefined>()
-const previous = ref<(string | undefined)[]>([])
 let request: AbortController | undefined
 let generation = 0
 
@@ -71,7 +71,7 @@ async function load(after?: string) {
   request = controller
   error.value = ''
   busy.value = true
-  current.value = after
+
   pointedVersion.value = focusedVersion.value = undefined
   try {
     const page = unwrap(
@@ -81,8 +81,9 @@ async function load(after?: string) {
             after,
             limit: 20,
             search: search.value.trim() || undefined,
-            difficulty_key: difficulty.value,
-            tag: tag.value,
+            difficulty_key: difficulty.value || undefined,
+            tag: tag.value || undefined,
+            solve_status: user.value ? status.value : undefined,
           },
         },
         signal: controller.signal,
@@ -102,14 +103,6 @@ async function load(after?: string) {
   }
 }
 
-function forward() {
-  if (!next.value) return
-  previous.value.push(current.value)
-  void load(next.value)
-}
-function back() {
-  void load(previous.value.pop())
-}
 function chooseTag(value: string) {
   tag.value = tag.value === value ? undefined : value
 }
@@ -141,23 +134,29 @@ function leaveCell(row: Problem, _column: unknown, cell: HTMLElement, event: Mou
 }
 
 watch(
-  [search, difficulty, tag],
+  [search, difficulty, tag, status, current, () => user.value?.id],
   ([nextSearch], [lastSearch], cleanup) => {
     request?.abort()
     generation++
-    previous.value = []
-    current.value = undefined
     next.value = null
     items.value = []
     error.value = ''
     busy.value = true
-    const timer = setTimeout(() => void load(), nextSearch === lastSearch ? 0 : 200)
+    const timer = setTimeout(
+      () => void load(current.value),
+      lastSearch === undefined || nextSearch === lastSearch ? 0 : 200,
+    )
     cleanup(() => clearTimeout(timer))
   },
-  { flush: 'sync' },
+  { immediate: true },
 )
 onMounted(() => {
-  void load()
+  void api
+    .GET('/api/v1/problems/overview', { signal: levelRequest.signal })
+    .then(({ data }) => {
+      if (data) allTags.value = Object.keys(data.tag_counts)
+    })
+    .catch(() => {})
   void api
     .GET('/api/v1/problems/difficulty-levels', { signal: levelRequest.signal })
     .then(({ data }) => {
@@ -175,7 +174,12 @@ onBeforeUnmount(() => {
 <template>
   <PageHeading :title="t('题库')" />
   <div class="catalog">
-    <PanelCard class="roomy-panel" :title="t('题目列表')" icon="problems">
+    <PanelCard
+      :data-list-loading="busy || undefined"
+      class="roomy-panel"
+      :title="t('题目列表')"
+      icon="problems"
+    >
       <div class="catalog-search">
         <el-input
           v-model="search"
@@ -184,16 +188,45 @@ onBeforeUnmount(() => {
           :maxlength="80"
           clearable
         />
+        <el-select
+          v-model="tag"
+          style="width: min(14rem, 100%)"
+          filterable
+          clearable
+          :placeholder="t('按标签筛选')"
+          :aria-label="t('按标签筛选')"
+        >
+          <el-option v-for="label in allTags" :key="label" :value="label" :label="label" />
+        </el-select>
         <label class="catalog-tag-toggle"
           ><input v-model="showTags" type="checkbox" />{{ t('显示标签') }}</label
+        >
+      </div>
+      <div v-if="user" class="catalog-filters" role="group" :aria-label="t('个人状态')">
+        <span class="muted">{{ t('个人状态') }}</span>
+        <el-button
+          size="small"
+          :type="!status ? 'primary' : 'default'"
+          :aria-pressed="!status"
+          @click="status = undefined"
+          >{{ t('全部') }}</el-button
+        >
+        <el-button
+          v-for="(label, key) in statuses"
+          :key="key"
+          size="small"
+          :type="status === key ? 'primary' : 'default'"
+          :aria-pressed="status === key"
+          @click="status = key"
+          >{{ t(label) }}</el-button
         >
       </div>
       <div class="catalog-filters" role="group" :aria-label="t('按难度筛选')">
         <span class="muted">{{ t('难度') }}</span>
         <el-button
           size="small"
-          :type="difficulty === undefined ? 'primary' : 'default'"
-          :aria-pressed="difficulty === undefined"
+          :type="!difficulty ? 'primary' : 'default'"
+          :aria-pressed="!difficulty"
           @click="difficulty = undefined"
           >{{ t('全部') }}</el-button
         >
@@ -206,7 +239,6 @@ onBeforeUnmount(() => {
           @click="difficulty = level.key"
           >{{ difficultyName(level) }}</el-button
         >
-        <el-tag v-if="tag" closable @close="tag = undefined">{{ tag }}</el-tag>
       </div>
       <p v-if="error" role="alert">
         {{ error }} <el-button size="small" @click="load(current)">{{ t('重试') }}</el-button>
@@ -219,6 +251,17 @@ onBeforeUnmount(() => {
         @cell-mouse-leave="leaveCell"
         @mouseleave="pointedVersion = undefined"
       >
+        <el-table-column v-if="user" :label="t('个人状态')" width="106">
+          <template #default="{ row }">
+            <el-tag
+              v-if="row.solve_status && row.solve_status !== 'unsolved'"
+              :type="row.solve_status === 'solved' ? 'success' : 'warning'"
+              size="small"
+              >{{ solveLabel(row.solve_status) }}</el-tag
+            >
+            <span v-else class="muted small">{{ solveLabel(row.solve_status) }}</span>
+          </template>
+        </el-table-column>
         <el-table-column prop="slug" :label="t('题号')" min-width="104">
           <template #default="{ row }"
             ><span class="mono muted">{{ row.slug }}</span></template
@@ -304,11 +347,9 @@ onBeforeUnmount(() => {
         </el-table-column>
       </el-table>
       <div class="pagination-row">
-        <span aria-live="polite">{{
-          t('第 {0} 页 · {1} 道题', previous.length + 1, items.length)
-        }}</span>
-        <el-button :disabled="busy || !previous.length" @click="back">{{ t('上一页') }}</el-button>
-        <el-button :disabled="busy || !next" @click="forward">{{ t('下一页') }}</el-button>
+        <span aria-live="polite">{{ t('第 {0} 页 · {1} 道题', pageNumber, items.length) }}</span>
+        <el-button :disabled="busy || !current" @click="back">{{ t('上一页') }}</el-button>
+        <el-button :disabled="busy || !next" @click="forward(next)">{{ t('下一页') }}</el-button>
       </div>
     </PanelCard>
 

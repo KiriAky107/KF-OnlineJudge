@@ -1,17 +1,18 @@
 <script setup lang="ts">
-import { useFeedback } from '../i18n/feedback'
+import { ElCheckbox, ElRadioButton, ElRadioGroup } from 'element-plus'
+import 'element-plus/es/components/checkbox/style/css'
+import { useListQuery } from '../composables/useListQuery'
+import { useContestPage } from '../composables/useContestPage'
 import { t } from '../i18n'
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { api } from '../api/client'
+import { computed } from 'vue'
 import type { components } from '../api/generated/schema'
-import { errorText, unwrap } from '../api/transport'
+
 import PanelCard from '../components/PanelCard.vue'
 import PageHeading from '../components/PageHeading.vue'
 import { displayTime } from '../lib/presentation'
 
 type Contest = components['schemas']['ContestSchedule']
-const contests = ref<Contest[]>([])
-const statuses = ['全部', '进行中', '即将开始', '已结束'] as const
+const statuses = { all: '全部', running: '进行中', upcoming: '即将开始', ended: '已结束' } as const
 const formats = [
   { value: 'all', label: '全部赛制' },
   { value: 'acm', label: 'ACM/ICPC' },
@@ -23,15 +24,20 @@ const modes = [
   { value: 'team', label: '团队赛' },
 ] as const
 
-const status = ref<(typeof statuses)[number]>('全部')
-const formatFilter = ref<(typeof formats)[number]['value']>('all')
-const modeFilter = ref<(typeof modes)[number]['value']>('all')
-const ratedOnly = ref(false)
-const query = ref('')
-const error = useFeedback()
-const loading = ref(true)
-const controller = new AbortController()
-const now = ref(Date.now())
+const { field, flag, choice, go, pageNumber, update } = useListQuery()
+const status = choice('status', ['running', 'upcoming', 'ended'] as const)
+const formatFilter = choice('format', ['acm', 'oi'] as const)
+const modeFilter = choice('mode', ['individual', 'team'] as const)
+const ratedOnly = flag('rated')
+const query = field('search')
+const { contests, total, error, loading, now, refresh } = useContestPage(() => ({
+  status: status.value,
+  format: formatFilter.value,
+  mode: modeFilter.value,
+  rated: ratedOnly.value || undefined,
+  search: query.value.trim() || undefined,
+  page: pageNumber.value,
+}))
 
 function contestStatus(contest: Contest) {
   if (Date.parse(contest.ends_at) <= now.value) return '已结束'
@@ -55,66 +61,53 @@ function registrationLabel(mode: Contest['registration_mode']) {
 }
 
 const items = computed(() => {
-  const needle = query.value.trim().toLowerCase()
-  return contests.value
-    .map((contest) => {
-      const currentStatus = contestStatus(contest)
-      return {
-        ...contest,
-        status: currentStatus,
-        label: t(currentStatus),
-        duration: formatDuration(contest.starts_at, contest.ends_at),
-        accessLabel: registrationLabel(contest.registration_mode),
-      }
-    })
-    .filter((contest) => {
-      if (status.value !== '全部' && contest.status !== status.value) return false
-      if (formatFilter.value !== 'all' && contest.format !== formatFilter.value) return false
-      if (modeFilter.value !== 'all' && contest.participation_mode !== modeFilter.value)
-        return false
-      if (ratedOnly.value && !contest.is_rated) return false
-      if (
-        needle &&
-        !contest.title.toLowerCase().includes(needle) &&
-        !contest.key.toLowerCase().includes(needle)
-      ) {
-        return false
-      }
-      return true
-    })
+  return contests.value.map((contest) => {
+    const currentStatus = contestStatus(contest)
+    return {
+      ...contest,
+      status: currentStatus,
+      label: t(currentStatus),
+      duration: formatDuration(contest.starts_at, contest.ends_at),
+      accessLabel: registrationLabel(contest.registration_mode),
+    }
+  })
 })
-
-onMounted(async () => {
-  try {
-    contests.value = unwrap(await api.GET('/api/v1/contests', { signal: controller.signal }))
-  } catch (cause) {
-    if (!controller.signal.aborted) error.value = () => errorText(cause)
-  } finally {
-    loading.value = false
-  }
-})
-onBeforeUnmount(() => controller.abort())
 </script>
 
 <template>
   <PageHeading :title="t('比赛')" />
-  <PanelCard :title="t('比赛列表')" icon="contests">
+  <PanelCard :data-list-loading="loading || undefined" :title="t('比赛列表')" icon="contests">
     <template #actions>
-      <span class="muted small" aria-live="polite">{{ t('共 {0} 场', items.length) }}</span>
+      <span class="muted small" aria-live="polite">{{ t('共 {0} 场', total) }}</span>
     </template>
     <div class="contest-filters">
       <div class="filter-group">
-        <el-radio-group v-model="status">
-          <el-radio-button v-for="item in statuses" :key="item" :value="item">
+        <el-radio-group
+          :model-value="status ?? 'all'"
+          @update:model-value="
+            (value) => update('status', value === 'all' ? undefined : String(value))
+          "
+        >
+          <el-radio-button v-for="(item, key) in statuses" :key="key" :value="key">
             {{ t(item) }}
           </el-radio-button>
         </el-radio-group>
-        <el-radio-group v-model="formatFilter">
+        <el-radio-group
+          :model-value="formatFilter ?? 'all'"
+          @update:model-value="
+            (value) => update('format', value === 'all' ? undefined : String(value))
+          "
+        >
           <el-radio-button v-for="item in formats" :key="item.value" :value="item.value">
             {{ t(item.label) }}
           </el-radio-button>
         </el-radio-group>
-        <el-radio-group v-model="modeFilter">
+        <el-radio-group
+          :model-value="modeFilter ?? 'all'"
+          @update:model-value="
+            (value) => update('mode', value === 'all' ? undefined : String(value))
+          "
+        >
           <el-radio-button v-for="item in modes" :key="item.value" :value="item.value">
             {{ t(item.label) }}
           </el-radio-button>
@@ -125,13 +118,16 @@ onBeforeUnmount(() => controller.abort())
         <el-input
           v-model="query"
           class="contest-search"
+          :maxlength="120"
           :placeholder="t('搜索比赛名称或编号')"
           :aria-label="t('搜索比赛')"
           clearable
         />
       </div>
     </div>
-    <p v-if="error" role="alert">{{ error }}</p>
+    <p v-if="error" role="alert">
+      {{ error }} <el-button @click="refresh">{{ t('重试') }}</el-button>
+    </p>
     <p v-else-if="loading" role="status">{{ t('正在读取赛程…') }}</p>
     <el-table v-else :data="items" stripe :empty-text="t('没有符合条件的比赛')">
       <el-table-column :label="t('比赛名称')" min-width="280">
@@ -182,6 +178,15 @@ onBeforeUnmount(() => controller.abort())
         </template>
       </el-table-column>
     </el-table>
+    <div class="pagination-row">
+      <span>{{ t('第 {0} 页', pageNumber) }}</span>
+      <el-button :disabled="loading || pageNumber === 1" @click="go(pageNumber - 1)">{{
+        t('上一页')
+      }}</el-button>
+      <el-button :disabled="loading || pageNumber * 20 >= total" @click="go(pageNumber + 1)">{{
+        t('下一页')
+      }}</el-button>
+    </div>
   </PanelCard>
 </template>
 

@@ -32,7 +32,11 @@ class ProblemSummary(WireModel):
 ProblemDifficulty = Literal["easy", "medium", "hard"]
 
 
+SolveStatus = Literal["solved", "attempted", "unsolved"]
+
+
 class CatalogProblem(ProblemSummary):
+    solve_status: SolveStatus | None = Field(default=None, exclude_if=lambda value: value is None)
     difficulty_level: DifficultyLevel | None = Field(
         default=None, exclude_if=lambda value: value is None
     )

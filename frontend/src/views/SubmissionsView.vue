@@ -1,4 +1,9 @@
 <script setup lang="ts">
+import { useListQuery } from '../composables/useListQuery'
+import { editorLanguages, type WireLanguage } from '../composables/judgingLanguage'
+import { languageLabels } from '../composables/useCodeDraft'
+import { verdictLabels } from '../lib/judgementStatus'
+import ContestPicker from '../components/ContestPicker.vue'
 import AccountName from '../components/AccountName.vue'
 import { useFeedback } from '../i18n/feedback'
 import { t } from '../i18n'
@@ -15,24 +20,38 @@ import PanelCard from '../components/PanelCard.vue'
 import JudgementStatus from '../components/JudgementStatus.vue'
 import { displayTime } from '../lib/presentation'
 const page = ref<components['schemas']['SubmissionPage'] | null>(null)
-const current = ref<string | undefined>()
-const previous = ref<(string | undefined)[]>([])
+const { field, flag, choice, after: current, pageNumber, forward, back } = useListQuery()
+const problemSlug = field('problem')
+const version = field('version')
+const language = choice('language', Object.keys(editorLanguages) as WireLanguage[])
+const verdict = choice('verdict', Object.keys(verdictLabels) as (keyof typeof verdictLabels)[])
+const contest = field('contest')
+const stage = choice('stage', ['official', 'upsolving'] as const)
+const from = field('from')
+const to = field('to')
+function day(value: string, next = false) {
+  if (!/^\d{4}-\d\d-\d\d$/.test(value)) return undefined
+  const date = new Date(value + 'T00:00:00')
+  if (!Number.isFinite(date.getTime())) return undefined
+  if (next) date.setDate(date.getDate() + 1)
+  return date.toISOString()
+}
 const error = useFeedback()
 const notice = useFeedback()
 const loadingPage = ref(false)
 const session = useSession()
-const allAccounts = ref(false)
-const slugInput = ref('')
-const problemSlug = ref<string>()
+const allAccounts = flag('all')
 const administrator = computed(() =>
   ['admin', 'super_admin'].includes(session.user.value?.role ?? ''),
 )
 let poll: ReturnType<typeof boundedPoll<components['schemas']['SubmissionPage']>> | undefined
 function load(after?: string) {
   poll?.dispose()
-  if (after !== current.value) page.value = null
-  current.value = after
-  const problem_slug = problemSlug.value
+  if (from.value && to.value && from.value > to.value) {
+    loadingPage.value = false
+    error.value = () => t('结束日期不能早于开始日期。')
+    return
+  }
   loadingPage.value = true
   error.value = ''
   notice.value = ''
@@ -45,7 +64,14 @@ function load(after?: string) {
               after,
               limit: 20,
               all_accounts: administrator.value && allAccounts.value,
-              problem_slug,
+              problem_slug: problemSlug.value.trim() || undefined,
+              problem_version_id: version.value || undefined,
+              language: language.value,
+              verdict: verdict.value,
+              contest_key: contest.value || undefined,
+              submitted_from: day(from.value),
+              submitted_before: day(to.value, true),
+              upsolving: stage.value ? stage.value === 'upsolving' : undefined,
             },
           },
           signal,
@@ -69,42 +95,36 @@ function load(after?: string) {
   visibility()
   poll.start()
 }
-function restartHistory() {
-  page.value = null
-  previous.value = []
-  load()
-}
-function filterByProblem() {
-  problemSlug.value = slugInput.value.trim() || undefined
-  restartHistory()
-}
 function visibility() {
   poll?.visible(document.visibilityState === 'visible')
 }
-function forward() {
-  if (loadingPage.value || !page.value?.next_after) return
-  previous.value.push(current.value)
-  load(page.value.next_after)
-}
-function back() {
-  if (loadingPage.value || !previous.value.length) return
-  load(previous.value.pop())
-}
 watch(
-  () => session.user.value?.id,
-  (owner) => {
+  [
+    () => session.user.value?.id,
+    problemSlug,
+    administrator,
+    allAccounts,
+    current,
+    version,
+    language,
+    verdict,
+    contest,
+    stage,
+    from,
+    to,
+  ],
+  ([owner, slug], [, previousSlug], cleanup) => {
     poll?.dispose()
     page.value = null
-    current.value = undefined
-    previous.value = []
-    allAccounts.value = false
-    slugInput.value = ''
-    problemSlug.value = undefined
-    loadingPage.value = false
-    notice.value = ''
-    if (owner) load()
+    error.value = notice.value = ''
+    loadingPage.value = !!owner
+    if (!owner) return
+    if (previousSlug !== undefined && slug !== previousSlug) {
+      const timer = window.setTimeout(() => load(current.value), 220)
+      cleanup(() => window.clearTimeout(timer))
+    } else load(current.value)
   },
-  { immediate: true, flush: 'sync' },
+  { immediate: true },
 )
 onMounted(() => {
   document.addEventListener('visibilitychange', visibility)
@@ -117,21 +137,49 @@ onBeforeUnmount(() => {
 <template>
   <PageHeading :title="administrator && allAccounts ? t('全站提交') : t('个人提交')" />
   <label v-if="administrator" class="scope-switch"
-    ><el-switch v-model="allAccounts" @change="restartHistory" /> {{ t('查看全站提交') }}</label
+    ><el-switch v-model="allAccounts" /> {{ t('查看全站提交') }}</label
   >
-  <PanelCard :title="t('提交记录')" icon="submissions">
+  <PanelCard
+    :data-list-loading="loadingPage || undefined"
+    :title="t('提交记录')"
+    icon="submissions"
+  >
     <LoginPrompt v-if="!session.user.value">{{ t('登录后查看个人提交') }}</LoginPrompt>
-    <form v-else class="submission-filters" @submit.prevent="filterByProblem">
+    <div v-else class="submission-filters">
       <el-input
-        v-model="slugInput"
+        v-model="problemSlug"
         :aria-label="t('按题号筛选')"
         :placeholder="t('按题号筛选')"
         :maxlength="64"
         clearable
-        @clear="filterByProblem"
       />
-      <el-button native-type="submit">{{ t('搜索') }}</el-button>
-    </form>
+      <el-select v-model="language" clearable :placeholder="t('全部语言')" :aria-label="t('语言')">
+        <el-option
+          v-for="(editor, key) in editorLanguages"
+          :key="key"
+          :value="key"
+          :label="languageLabels[editor]"
+        />
+      </el-select>
+      <el-select
+        v-model="verdict"
+        clearable
+        :placeholder="t('全部结果')"
+        :aria-label="t('评测结果')"
+      >
+        <el-option v-for="(label, key) in verdictLabels" :key="key" :value="key" :label="label" />
+      </el-select>
+      <ContestPicker v-model="contest" />
+      <el-select v-model="stage" clearable :placeholder="t('全部提交')" :aria-label="t('提交类型')">
+        <el-option value="official" :label="t('正式赛')" />
+        <el-option value="upsolving" :label="t('赛后补题')" />
+      </el-select>
+      <label>{{ t('开始日期') }} <input v-model="from" type="date" :max="to" /></label>
+      <label>{{ t('结束日期') }} <input v-model="to" type="date" :min="from" /></label>
+      <el-tag v-if="version" closable :title="version" @close="version = ''">{{
+        t('题目版本：{0}', version.slice(0, 8))
+      }}</el-tag>
+    </div>
     <p v-if="error && session.user.value" role="alert">
       {{ error }} <el-button size="small" @click="load(current)">{{ t('重试') }}</el-button>
     </p>
@@ -145,7 +193,9 @@ onBeforeUnmount(() => {
     >
       <el-table-column :label="t('提交账号')" min-width="130">
         <template #default="{ row }">
-          <AccountName :username="allAccounts ? row.submitter : session.user.value?.username" />
+          <AccountName
+            :username="administrator && allAccounts ? row.submitter : session.user.value?.username"
+          />
         </template>
       </el-table-column>
       <el-table-column :label="t('提交')" width="110"
@@ -188,13 +238,12 @@ onBeforeUnmount(() => {
       >
     </el-table>
     <div class="pagination-row">
+      <span>{{ t('第 {0} 页', pageNumber) }}</span>
       <el-button :disabled="loadingPage || !session.user.value" @click="load(current)">{{
         t('刷新列表')
       }}</el-button
-      ><el-button :disabled="loadingPage || !previous.length" @click="back">{{
-        t('上一页')
-      }}</el-button
-      ><el-button :disabled="loadingPage || !page?.next_after" @click="forward">{{
+      ><el-button :disabled="loadingPage || !current" @click="back">{{ t('上一页') }}</el-button
+      ><el-button :disabled="loadingPage || !page?.next_after" @click="forward(page?.next_after)">{{
         t('下一页')
       }}</el-button>
     </div>
@@ -203,9 +252,26 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .submission-filters {
-  display: flex;
-  gap: 0.5rem;
-  max-width: 24rem;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 0.6rem;
+  align-items: center;
   margin-bottom: 1rem;
+}
+.submission-filters label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--secondary-ink);
+  font-size: 0.875rem;
+}
+.submission-filters input {
+  flex: 1;
+  min-width: 0;
+  background: var(--surface);
+  color: inherit;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0.4rem;
 }
 </style>

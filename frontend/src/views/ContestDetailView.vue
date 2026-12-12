@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ListReturn from '../components/ListReturn.vue'
 import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
@@ -542,7 +543,7 @@ async function unfreeze() {
 
 <template>
   <PageHeading :title="t('比赛详情')">
-    <RouterLink class="el-button" to="/contests">{{ t('返回比赛列表') }}</RouterLink>
+    <ListReturn class="el-button" to="/contests">{{ t('返回比赛列表') }}</ListReturn>
   </PageHeading>
   <p v-if="error" role="alert">{{ error }}</p>
   <p v-else-if="loading" role="status">{{ t('正在读取比赛…') }}</p>

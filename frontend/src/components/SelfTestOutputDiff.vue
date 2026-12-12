@@ -3,9 +3,17 @@ import { computed } from 'vue'
 import { t } from '../i18n'
 import { diffOutput } from '../lib/selfTestOutput'
 
-const props = defineProps<{ expected: string; actual: string; truncated: boolean }>()
+const props = defineProps<{
+  expected: string
+  actual: string
+  truncated: boolean
+  first: { line: number; column: number } | null
+}>()
 const rows = computed(() => diffOutput(props.expected, props.actual))
 const changed = computed(() => rows.value.filter((row) => row.changed).length)
+
+const missing = computed(() => rows.value.filter((row) => !row.actual).length)
+const extra = computed(() => rows.value.filter((row) => !row.expected).length)
 const summary = computed(() => {
   if (props.truncated) {
     return t('可见部分有 {0} 处行差异。', changed.value)
@@ -20,12 +28,24 @@ function alignScroll(event: Event) {
     if (target !== source) target.scrollTop = source.scrollTop
   }
 }
+const lineCounts = computed(() => ({
+  expected: rows.value.length - extra.value,
+  actual: rows.value.length - missing.value,
+}))
 const sides = computed(() => ({ expected: t('预期输出'), actual: t('实际输出') }))
 </script>
 
 <template>
   <section class="output-diff" :aria-label="t('输出对比')">
-    <p class="diff-summary">{{ summary }}</p>
+    <p class="diff-summary">
+      {{ t('精确字节比较') }} · {{ summary }}
+      <strong v-if="first">{{
+        t('首处差异在第 {0} 行，第 {1} 列。', first.line, first.column)
+      }}</strong>
+      <span v-if="!truncated && (extra || missing)">{{
+        t('实际输出多 {0} 行，少 {1} 行。', extra, missing)
+      }}</span>
+    </p>
     <div class="diff-columns">
       <section v-for="(label, side) in sides" :key="side" class="diff-column" :aria-label="label">
         <h4>{{ label }}</h4>
@@ -46,11 +66,20 @@ const sides = computed(() => ({ expected: t('预期输出'), actual: t('实际�
                     'diff-change': segment.changed,
                     'diff-gap': segment.changed && !segment.text,
                   }"
-                  v-text="segment.text" /><span
+                  v-text="
+                    segment.changed
+                      ? segment.text.replaceAll(' ', '·').replaceAll('\t', '⇥')
+                      : segment.text
+                  "
+                /><span
                   v-if="row[side].lineEndingChanged"
-                  class="diff-change diff-gap"
+                  class="diff-change"
                   :title="t('换行格式不同')"
-              /></code>
+                  >↵</span
+                ><span v-else-if="row.changed && row[side].number < lineCounts[side]" class="muted"
+                  >↵</span
+                ></code
+              >
               <code v-else class="line-content"
                 ><span class="diff-change diff-gap" :title="t('此处缺少一行')"
               /></code>
