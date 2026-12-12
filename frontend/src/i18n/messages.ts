@@ -1,5 +1,26 @@
 // Chinese source messages form the zh-CN catalog. Each key has an en-US translation.
 export const enUS = {
+  '正在查看历史版本（第 {0} 版）': 'Viewing a historical version (revision {0})',
+  查看最新版本: 'View latest version',
+  原提交版本: 'Original submission version',
+  '部分成绩已隐藏，请在成绩公开后刷新。':
+    'Some results are hidden. Refresh after they are released.',
+  '官方训练目录没有个人进度。开始练习后，请在「私有/我的」中查看进度。':
+    'Official listings have no personal progress. Once you start a plan, track it under Private / Mine.',
+  无个人进度: 'No personal progress',
+  '保留访客代码？': 'Keep guest code?',
+  '仅在本标签页保留当前语言的代码，登录返回后再确认是否恢复。刷新页面会丢失临时代码。':
+    'Keep the current language’s code in this tab until you sign in. You will be asked before restoring it. Reloading clears it.',
+  保留并登录: 'Keep and sign in',
+  继续编辑: 'Keep editing',
+  '恢复访客代码？': 'Restore guest code?',
+  '恢复后将覆盖账号 {0} 在本题的 {1} 草稿。':
+    'Restoring replaces the {1} draft for this problem in account {0}.',
+  恢复代码: 'Restore code',
+  保留账号草稿: 'Keep account draft',
+  '判题服务暂不可用，无法提交或运行自测。仍可编辑代码。':
+    'Judging and self-tests are unavailable. You can still edit code.',
+  '暂时无法确认判题服务状态。': 'Could not check judge availability.',
   数据与日志: 'Data & logs',
   'Token 统计范围': 'Token usage range',
   '最近 24 小时': 'Last 24 hours',

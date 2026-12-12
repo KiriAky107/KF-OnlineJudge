@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from kf_oj.contracts.judging import MAX_SOURCE_BYTES, ArtifactReference, Verdict
 from kf_oj.contracts.judging_versions import decode_report
 from kf_oj.contracts.learning_model import ChatSubmissionSummary
-from kf_oj.contracts.profiles import ProfileAchievement, ProfileSubmission
+from kf_oj.contracts.profiles import ProfileAchievement, ProfileSolvedProblem, ProfileSubmission
 from kf_oj.contracts.submission_evidence import (
     CodeSubmissionRef,
     SubmissionCodeEvidence,
@@ -253,6 +253,7 @@ async def profile_submissions(session, owner_id: UUID, *, is_owner: bool):
     rows = await session.execute(
         select(
             Submission.id,
+            Evaluation.problem_version_id,
             labels.c.slug.label("problem_slug"),
             labels.c.title.label("problem_title"),
             Evaluation.state,
@@ -271,6 +272,38 @@ async def profile_submissions(session, owner_id: UUID, *, is_owner: bool):
         .limit(10)
     )
     return tuple(ProfileSubmission.model_validate(row) for row in rows.mappings())
+
+
+async def profile_recent_solved(session, owner_id: UUID) -> tuple[ProfileSolvedProblem, ...]:
+    latest = (
+        select(
+            Submission.id, Evaluation.problem_version_id, Submission.language, Submission.created_at
+        )
+        .join(Evaluation, Evaluation.submission_id == Submission.id)
+        .where(
+            Submission.account_id == owner_id,
+            Evaluation.is_current,
+            VERIFIED_ACCEPTANCE,
+            ~hidden_result_at(datetime.now(UTC)),
+        )
+        .ext(distinct_on(Evaluation.problem_version_id))
+        .order_by(Evaluation.problem_version_id, Submission.created_at.desc(), Submission.id.desc())
+        .subquery()
+    )
+    versions = learning_version_labels()
+    rows = await session.execute(
+        select(
+            latest.c.problem_version_id,
+            versions.c.title.label("problem_title"),
+            func.coalesce(versions.c.available, False).label("available"),
+            latest.c.language,
+            latest.c.created_at,
+        )
+        .outerjoin(versions, versions.c.id == latest.c.problem_version_id)
+        .order_by(latest.c.created_at.desc(), latest.c.id.desc())
+        .limit(8)
+    )
+    return tuple(ProfileSolvedProblem.model_validate(row) for row in rows.mappings())
 
 
 async def profile_achievements(session, owner_id: UUID, *, is_owner: bool):
@@ -324,6 +357,7 @@ class SubmissionQueries:
         language: str | None = None,
         *,
         problem_slug: str | None = None,
+        contest_key: str | None = None,
         include_problem_versions: bool = False,
         all_accounts: bool = False,
     ) -> SubmissionPage:
@@ -350,6 +384,8 @@ class SubmissionQueries:
             query = query.where(Submission.account_id == principal.account_id)
         if problem_version_id is not None:
             query = query.where(Evaluation.problem_version_id == problem_version_id)
+        if contest_key is not None:
+            query = query.where(Submission.contest_key == contest_key)
         if problem_slug:
             query = query.where(labels.c.slug == problem_slug)
         if language is not None:
@@ -539,7 +575,7 @@ class SubmissionQueries:
         )
 
     async def problem_status(
-        self, principal: Principal, version_id: UUID
+        self, principal: Principal, version_id: UUID, *, contest_key: str | None = None
     ) -> ProblemSubmissionStatus:
         history = (
             select(Submission, Evaluation)
@@ -550,6 +586,8 @@ class SubmissionQueries:
                 Evaluation.is_current,
             )
         )
+        if contest_key is not None:
+            history = history.where(Submission.contest_key == contest_key)
         solved = (
             history.with_only_columns(Submission.id)
             .where(VERIFIED_ACCEPTANCE, ~hidden_for(principal))

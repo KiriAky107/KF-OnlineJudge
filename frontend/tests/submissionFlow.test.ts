@@ -109,7 +109,11 @@ test('timeout and reload reuse persisted key; double click has one flight; conte
   assert.equal(keys.length, 1)
   respond('real-id')
   assert.equal(await a, 'real-id')
-  assert.equal(await submissionIntent(storage, 'owner-a').submit(input, send), 'real-id')
+  const next = await submissionIntent(storage, 'owner-a').submit(input, async (key) => {
+    assert.notEqual(key, keys[0])
+    return 'new-attempt'
+  })
+  assert.equal(next, 'new-attempt')
   const uncertain = { ...input, source: 'changed synthetic content' }
   await assert.rejects(
     intent.submit(uncertain, async (key) => {
@@ -119,6 +123,10 @@ test('timeout and reload reuse persisted key; double click has one flight; conte
   )
   const failedKey = keys.at(-1)
   assert.notEqual(keys[0], failedKey)
+  await submissionIntent(storage, 'owner-a', 'plan').submit(uncertain, async (key) => {
+    assert.notEqual(key, failedKey)
+    return 'training-attempt'
+  })
   await submissionIntent(storage, 'owner-a').submit(uncertain, async (key) => {
     assert.equal(key, failedKey)
     return 'confirmed-id'

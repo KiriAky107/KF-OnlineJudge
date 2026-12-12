@@ -5,6 +5,7 @@ import { createRouter, createWebHistory } from 'vue-router'
 import { siteName } from '../composables/useSiteBranding'
 import { useSession } from '../composables/useSession'
 import { assistantRouteName } from '../lib/assistantNavigation'
+import { discardGuestDraft } from '../composables/useCodeDraft'
 import { contestProblemLink } from '../lib/contest'
 
 const assistantQueryKeys = new Set(['helpRun', 'trainingRun', 'assistantTab'])
@@ -219,6 +220,11 @@ export const router = createRouter({
   ],
 })
 trackNavigation(router)
+router.afterEach((to, from, failure) => {
+  if (failure || to.path === '/login' || to.path === '/register') return
+  if (from.path === '/login' && to.fullPath === from.query.next) return
+  discardGuestDraft()
+})
 router.beforeEach(async (to) => {
   if (to.path === '/about' && to.hash === '#system') return '/about/developers#system'
   const { contest_key: contestKey, ...query } = to.query

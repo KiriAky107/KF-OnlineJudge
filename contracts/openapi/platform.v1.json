@@ -11045,6 +11045,10 @@
             "title": "Io Mode",
             "type": "string"
           },
+          "is_active_version": {
+            "title": "Is Active Version",
+            "type": "boolean"
+          },
           "judge_mode": {
             "$ref": "#/components/schemas/JudgeMode",
             "default": "standard"
@@ -11135,6 +11139,7 @@
           "revision",
           "title",
           "languages",
+          "is_active_version",
           "statement",
           "samples",
           "run_limits"
@@ -11852,6 +11857,13 @@
             "title": "Public Trainings",
             "type": "array"
           },
+          "recent_solved": {
+            "items": {
+              "$ref": "#/components/schemas/ProfileSolvedProblem"
+            },
+            "title": "Recent Solved",
+            "type": "array"
+          },
           "recent_submissions": {
             "items": {
               "$ref": "#/components/schemas/ProfileSubmission"
@@ -11883,6 +11895,7 @@
           "contest_rating",
           "notes",
           "recent_submissions",
+          "recent_solved",
           "achievements",
           "public_trainings"
         ],
@@ -11922,6 +11935,48 @@
         "title": "ProfilePrivacy",
         "type": "object"
       },
+      "ProfileSolvedProblem": {
+        "additionalProperties": false,
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "language": {
+            "$ref": "#/components/schemas/kf_oj__contracts__judging_v2__Language"
+          },
+          "problem_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem Title"
+          },
+          "problem_version_id": {
+            "format": "uuid",
+            "title": "Problem Version Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "problem_version_id",
+          "problem_title",
+          "available",
+          "language",
+          "created_at"
+        ],
+        "title": "ProfileSolvedProblem",
+        "type": "object"
+      },
       "ProfileSubmission": {
         "additionalProperties": false,
         "properties": {
@@ -11957,6 +12012,11 @@
             ],
             "title": "Problem Title"
           },
+          "problem_version_id": {
+            "format": "uuid",
+            "title": "Problem Version Id",
+            "type": "string"
+          },
           "state": {
             "title": "State",
             "type": "string"
@@ -11975,6 +12035,7 @@
         },
         "required": [
           "id",
+          "problem_version_id",
           "problem_slug",
           "problem_title",
           "state",
@@ -31257,6 +31318,23 @@
           },
           {
             "in": "query",
+            "name": "contest_key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 80,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Contest Key"
+            }
+          },
+          {
+            "in": "query",
             "name": "problem_slug",
             "required": false,
             "schema": {
@@ -31412,6 +31490,23 @@
               "format": "uuid",
               "title": "Problem Version Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "contest_key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 80,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Contest Key"
             }
           }
         ],

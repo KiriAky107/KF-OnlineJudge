@@ -2,6 +2,9 @@ import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { effectScope, nextTick, ref } from 'vue'
 import {
+  bindGuestDraft,
+  keepGuestDraft,
+  takeGuestDraft,
   clearCodeDrafts,
   codeTemplates,
   useCodeDraft,
@@ -253,6 +256,22 @@ test('old drafts acquire Java without replacing their contents; four languages s
   other.save()
   assert.equal(env.read('version-a')?.drafts.java, '// Java draft')
   assert.equal(env.read('version-b')?.drafts.java, '// other version Java')
+})
+
+test('guest handoff is one-shot and restricted to the login account and problem version', (t) => {
+  const env = browser(t)
+  const draft = { version: 'v1', language: 'cpp' as const, code: 'guest' }
+  keepGuestDraft(draft)
+  bindGuestDraft('alice')
+  assert.equal(takeGuestDraft('bob', 'v1'), undefined)
+  keepGuestDraft(draft)
+  bindGuestDraft('alice')
+  assert.equal(takeGuestDraft('alice', 'v2'), undefined)
+  keepGuestDraft(draft)
+  bindGuestDraft('alice')
+  assert.equal(takeGuestDraft('alice', 'v1')?.code, draft.code)
+  assert.equal(takeGuestDraft('alice', 'v1'), undefined)
+  assert.equal(env.storage.writes, 0)
 })
 
 test('identity changes discard pending edits and never restore unowned or logged-out code', (t) => {

@@ -8,7 +8,8 @@ import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch 
 import { useRoute } from 'vue-router'
 import { api } from '../api/client'
 import { judgingFailure } from '../lib/judgingFailures'
-import { csrfHeaders, errorText, unwrap } from '../api/transport'
+import { contestProblemLink } from '../lib/contest'
+import { ApiError, csrfHeaders, errorText, unwrap } from '../api/transport'
 import { useSession } from '../composables/useSession'
 import { activeJudgementPolling, boundedPoll, stopSubmissionPolling } from '../api/polling'
 import type { components } from '../api/generated/schema'
@@ -61,7 +62,7 @@ const assistantContext = computed(() =>
 const error = useFeedback()
 const notice = useFeedback()
 const source = ref<string | null>(null)
-const sourceError = ref('')
+const sourceError = useFeedback()
 const copyStatus = useFeedback()
 const cancelling = ref(false)
 const sourceBusy = ref(false)
@@ -123,13 +124,15 @@ function reset() {
     },
     error: (cause) => {
       if (current === generation) {
+        error.value = () => errorText(cause)
+        if (!(cause instanceof ApiError && [401, 403, 404].includes(cause.status))) return
         submission.value = null
         if (sourceBusy.value) {
           request.abort()
           request = new AbortController()
         }
         source.value = null
-        error.value = () => errorText(cause)
+        sourceError.value = ''
       }
     },
     exhausted: () => {
@@ -182,7 +185,7 @@ async function readSource() {
     )
     if (current === generation && !signal.aborted) source.value = value.source
   } catch (cause) {
-    if (current === generation && !signal.aborted) showActionError(cause)
+    if (current === generation && !signal.aborted) sourceError.value = () => errorText(cause)
   } finally {
     if (current === generation) sourceBusy.value = false
   }
@@ -283,9 +286,27 @@ onBeforeUnmount(() => {
           </div>
         </dl>
         <div class="submission-links">
-          <RouterLink :to="'/problems/' + submission.problem_version_id">{{
-            t('返回题目版本')
-          }}</RouterLink>
+          <RouterLink
+            :to="
+              submission.contest_key
+                ? contestProblemLink(
+                    submission.submitted_problem_version_id,
+                    submission.contest_key,
+                  )
+                : '/problems/' + submission.submitted_problem_version_id
+            "
+          >
+            {{
+              submission.submitted_problem_version_id === submission.problem_version_id
+                ? t('返回题目版本')
+                : t('原提交版本')
+            }}
+          </RouterLink>
+          <RouterLink
+            v-if="submission.submitted_problem_version_id !== submission.problem_version_id"
+            :to="'/problems/' + submission.problem_version_id"
+            >{{ t('评测版本') }}</RouterLink
+          >
           <RouterLink v-if="!embedded" to="/submissions">{{ t('个人提交') }}</RouterLink>
           <RouterLink
             v-if="submission.owned && !embedded && !evaluationId"

@@ -12,7 +12,7 @@ from kf_oj.contracts.learning_model import (
     ChatSubmissionSummary,
     ReviewEvaluationCategory,
 )
-from kf_oj.contracts.profiles import ProfileAchievement, ProfileSubmission
+from kf_oj.contracts.profiles import ProfileAchievement, ProfileSolvedProblem, ProfileSubmission
 from kf_oj.contracts.submission_evidence import SubmissionCodeEvidence, SubmissionSourceExcerpt
 from kf_oj.contracts.submissions import SubmissionActivity
 
@@ -482,6 +482,12 @@ async def profile_submissions(
     from .queries import profile_submissions as read
 
     return await read(session, owner_id, is_owner=is_owner)
+
+
+async def profile_recent_solved(session, owner_id: UUID) -> tuple[ProfileSolvedProblem, ...]:
+    from .queries import profile_recent_solved as read
+
+    return await read(session, owner_id)
 
 
 async def profile_achievements(

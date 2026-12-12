@@ -70,6 +70,7 @@ class PublicLanguageConfiguration(WireModel):
 
 
 class ProblemDetail(ProblemSummary, ProblemIO):
+    is_active_version: bool
     io_mode: IOMode = "stdio"
     judge_mode: JudgeMode = Field(
         default=JudgeMode.STANDARD, exclude_if=lambda v: v == JudgeMode.STANDARD

@@ -114,8 +114,8 @@ async function save() {
           <tr v-for="item in plan.items" :key="item.position">
             <th scope="row">
               <RouterLink
-                v-if="item.slug"
-                :to="{ name: 'problem-workspace', params: { id: item.slug } }"
+                v-if="item.version_id"
+                :to="{ name: 'problem-workspace', params: { id: item.version_id } }"
               >
                 {{ item.title }}
               </RouterLink>

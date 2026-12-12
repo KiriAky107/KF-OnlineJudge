@@ -200,6 +200,16 @@ function reportPanelError(cause: unknown, target: typeof panelError) {
   if (cause instanceof ApiError && cause.reason === 'contest_ip_not_allowed') showActionError(cause)
 }
 
+async function refreshProblemProgress() {
+  const signal = panelSignal
+  try {
+    const rows = unwrap(await api.GET('/api/v1/contests/{key}/editor-problems', { params, signal }))
+    if (!signal.aborted) problems.value = rows
+  } catch (cause) {
+    if (!signal.aborted) showActionError(cause)
+  }
+}
+
 async function loadSubmissions(signal: AbortSignal, after?: string) {
   panelLoading.value = true
   panelError.value = ''
@@ -822,6 +832,7 @@ async function unfreeze() {
                 :key="selectedProblem.version_id"
                 :version-id="selectedProblem.version_id"
                 :contest-key="key"
+                @submission-completed="refreshProblemProgress"
               />
             </template>
             <template v-else>

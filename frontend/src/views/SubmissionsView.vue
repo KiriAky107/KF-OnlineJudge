@@ -7,7 +7,8 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { api } from '../api/client'
 import { ApiError, errorText, unwrap } from '../api/transport'
 import { useSession } from '../composables/useSession'
-import { boundedPoll } from '../api/polling'
+import { contestProblemLink } from '../lib/contest'
+import { boundedPoll, stopSubmissionPolling } from '../api/polling'
 import type { components } from '../api/generated/schema'
 import PageHeading from '../components/PageHeading.vue'
 import PanelCard from '../components/PanelCard.vue'
@@ -50,8 +51,7 @@ function load(after?: string) {
           signal,
         }),
       ),
-    terminal: (value) =>
-      value.items.every((s) => ['finished', 'failed', 'cancelled'].includes(s.state)),
+    terminal: (value) => value.items.every(stopSubmissionPolling),
     result: (value) => {
       page.value = value
       loadingPage.value = false
@@ -132,7 +132,12 @@ onBeforeUnmount(() => {
       />
       <el-button native-type="submit">{{ t('搜索') }}</el-button>
     </form>
-    <p v-if="error && session.user.value" role="alert">{{ error }}</p>
+    <p v-if="error && session.user.value" role="alert">
+      {{ error }} <el-button size="small" @click="load(current)">{{ t('重试') }}</el-button>
+    </p>
+    <p v-if="page?.items.some((item) => item.result_hidden)" class="small muted">
+      {{ t('部分成绩已隐藏，请在成绩公开后刷新。') }}
+    </p>
     <p v-if="notice" role="status">{{ notice }}</p>
     <el-table
       :data="page?.items ?? []"
@@ -153,8 +158,12 @@ onBeforeUnmount(() => {
       <el-table-column :label="t('题目')" min-width="220">
         <template #default="{ row }">
           <RouterLink
-            v-if="row.problem_available"
-            :to="{ name: 'problem-workspace', params: { id: row.problem_version_id } }"
+            v-if="row.problem_available || (row.contest_key && row.problem_title)"
+            :to="
+              row.contest_key
+                ? contestProblemLink(row.submitted_problem_version_id, row.contest_key)
+                : { name: 'problem-workspace', params: { id: row.problem_version_id } }
+            "
             class="text-link"
           >
             {{ row.problem_slug }} · {{ row.problem_title }}

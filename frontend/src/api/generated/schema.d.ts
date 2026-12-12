@@ -7813,6 +7813,8 @@ export interface components {
              * @enum {string}
              */
             io_mode: "stdio" | "file";
+            /** Is Active Version */
+            is_active_version: boolean;
             /** @default standard */
             judge_mode: components["schemas"]["JudgeMode"];
             /**
@@ -8187,6 +8189,8 @@ export interface components {
             public_submissions: boolean;
             /** Public Trainings */
             public_trainings: components["schemas"]["PublicTrainingListing"][];
+            /** Recent Solved */
+            recent_solved: components["schemas"]["ProfileSolvedProblem"][];
             /** Recent Submissions */
             recent_submissions: components["schemas"]["ProfileSubmission"][];
             /** Signature */
@@ -8206,6 +8210,24 @@ export interface components {
             /** Profile Private */
             profile_private: boolean;
         };
+        /** ProfileSolvedProblem */
+        ProfileSolvedProblem: {
+            /** Available */
+            available: boolean;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            language: components["schemas"]["kf_oj__contracts__judging_v2__Language"];
+            /** Problem Title */
+            problem_title: string | null;
+            /**
+             * Problem Version Id
+             * Format: uuid
+             */
+            problem_version_id: string;
+        };
         /** ProfileSubmission */
         ProfileSubmission: {
             /**
@@ -8222,6 +8244,11 @@ export interface components {
             problem_slug: string | null;
             /** Problem Title */
             problem_title: string | null;
+            /**
+             * Problem Version Id
+             * Format: uuid
+             */
+            problem_version_id: string;
             /** State */
             state: string;
             /** Verdict */
@@ -19190,6 +19217,7 @@ export interface operations {
                 after?: string | null;
                 limit?: number;
                 problem_version_id?: string | null;
+                contest_key?: string | null;
                 problem_slug?: string | null;
                 language?: components["schemas"]["Language-Input"] | null;
                 include_problem_versions?: boolean;
@@ -19283,7 +19311,9 @@ export interface operations {
     };
     problem_status_api_v1_submissions_problem_status__problem_version_id__get: {
         parameters: {
-            query?: never;
+            query?: {
+                contest_key?: string | null;
+            };
             header?: never;
             path: {
                 problem_version_id: string;

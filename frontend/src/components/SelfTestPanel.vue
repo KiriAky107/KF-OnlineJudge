@@ -22,6 +22,7 @@ const props = defineProps<{
   problem: components['schemas']['ProblemDetail']
   language: components['schemas']['SubmissionSummary']['language'] | null
   source: string
+  executionUnavailable: boolean
   requestedSample?: number | null
   requestedDiagnostic?: string
   contestKey?: string
@@ -205,8 +206,12 @@ function follow(id: string, current: number) {
   })
   poll.start()
 }
+const disabled = computed(
+  () =>
+    running.value || props.executionUnavailable || !props.language || inputBytes.value > byteLimit,
+)
 async function run() {
-  if (running.value || !props.language || inputBytes.value > byteLimit) return
+  if (disabled.value || !props.language) return
   if (!session.user.value) {
     await router.push({ path: '/login', query: { next: route.fullPath } })
     return
@@ -320,13 +325,16 @@ onBeforeUnmount(() => {
         type="success"
         plain
         :loading="running"
-        :disabled="!language || inputBytes > byteLimit"
+        :disabled="disabled"
         @click="run"
       >
         {{ t('运行自测') }}
       </el-button>
     </header>
 
+    <p v-if="executionUnavailable" role="status">
+      {{ t('判题服务暂不可用，无法提交或运行自测。仍可编辑代码。') }}
+    </p>
     <div v-show="tab === 'input'" class="test-body test-input">
       <div v-if="problem.samples.length" class="sample-actions">
         <el-button

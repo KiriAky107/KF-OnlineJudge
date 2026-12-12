@@ -451,7 +451,7 @@ onBeforeUnmount(clear)
   <template v-else>
     <div
       v-if="training"
-      v-loading="loading"
+      v-loading="loading && !selectedProblem"
       class="training-detail"
       :class="{ 'training-detail--practice': selectedProblem }"
     >
@@ -628,6 +628,7 @@ onBeforeUnmount(clear)
           :key="selectedProblem.problem_version_id"
           :version-id="selectedProblem.problem_version_id"
           :training-id="training.id"
+          @submission-completed="load(true)"
         >
           <template #notes>
             <TrainingNoteEditor

@@ -18,6 +18,29 @@ export const codeTemplates = computed<Record<Language, string>>(() => {
     rust: `use std::io::{self, Read};\n\nfn main() {\n    let mut input = String::new();\n    io::stdin().read_to_string(&mut input).unwrap();\n    // ${comment}\n}\n`,
   }
 })
+// This one-shot handoff stays in this tab's memory, never in browser storage.
+type GuestDraft = { version: string; language: Language; code: string }
+let handoff: (GuestDraft & { owner?: string }) | undefined
+
+export function keepGuestDraft(draft: GuestDraft) {
+  handoff = { ...draft }
+}
+
+export function bindGuestDraft(owner: string) {
+  if (handoff && !handoff.owner) handoff.owner = owner
+  else handoff = undefined
+}
+
+export function takeGuestDraft(owner: string, version: string) {
+  const draft = handoff
+  handoff = undefined
+  return draft?.owner === owner && draft.version === version ? draft : undefined
+}
+
+export function discardGuestDraft() {
+  handoff = undefined
+}
+
 const prefix = 'kf-oj:code-draft:'
 
 function removeDrafts(storage: Storage) {
@@ -37,6 +60,7 @@ function clearLegacyDrafts() {
 }
 
 export function clearCodeDrafts() {
+  discardGuestDraft()
   clearLegacyDrafts()
   try {
     removeDrafts(sessionStorage)
@@ -162,5 +186,8 @@ export function useCodeDraft(
   function restoreTemplate() {
     delete drafts.value[language.value]
   }
-  return { language, code, state, save, restoreTemplate }
+  const edited = computed(
+    () => code.value !== (problemTemplate(language.value) ?? codeTemplates.value[language.value]),
+  )
+  return { language, code, state, save, restoreTemplate, edited }
 }

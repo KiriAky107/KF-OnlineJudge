@@ -1,5 +1,5 @@
 import { readonly, ref, watch } from 'vue'
-import { clearCodeDrafts } from './useCodeDraft'
+import { bindGuestDraft, clearCodeDrafts } from './useCodeDraft'
 import { advanceAuthorization, api, onUnauthorized } from '../api/client'
 import { ApiError, assertResponse, csrfHeaders, unwrap } from '../api/transport'
 import type { components } from '../api/generated/schema'
@@ -55,6 +55,7 @@ async function login(username: string, password: string) {
   user.value = null
   const data = unwrap(await api.POST('/api/v1/auth/login', { body: { username, password } }))
   if (current === generation) {
+    bindGuestDraft(data.user.id)
     user.value = data.user
     changes?.postMessage('login')
   }

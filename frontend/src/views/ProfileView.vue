@@ -46,23 +46,10 @@ const difficultyError = useFeedback()
 const rating = computed(() => profile.value?.contest_rating)
 const resumingTraining = ref(false)
 let resumeRequest: AbortController | undefined
-const limit = 100
+const limit = 8
 const languages = { c17: 'C17', cpp20: 'C++20', python313: 'Python 3.13', java21: 'Java 21' }
 const records = computed(() => page.value?.items ?? [])
-const solved = computed(() => {
-  const recent = new Map<string, components['schemas']['SubmissionSummary']>()
-  for (const record of records.value) {
-    if (
-      record.state === 'finished' &&
-      record.verdict === 'accepted' &&
-      !recent.has(record.problem_version_id)
-    ) {
-      recent.set(record.problem_version_id, record)
-      if (recent.size === 8) break
-    }
-  }
-  return [...recent.values()]
-})
+const solved = computed(() => profile.value?.recent_solved ?? [])
 const submissionCount = computed(() =>
   activity.value?.days.reduce((total, day) => total + day.count, 0),
 )
@@ -443,7 +430,7 @@ watch(
                 <div class="profile-record-main">
                   <RouterLink
                     v-if="row.problem_slug"
-                    :to="{ name: 'problem-workspace', params: { id: row.problem_slug } }"
+                    :to="{ name: 'problem-workspace', params: { id: row.problem_version_id } }"
                     class="text-link"
                   >
                     {{ row.problem_title }}
@@ -469,10 +456,9 @@ watch(
                 {{ t('最近通过') }}
               </RouterLink>
             </nav>
-            <p v-if="error" role="alert">{{ error }}</p>
-            <p v-else-if="!page" role="status">{{ t('正在读取记录…') }}</p>
-            <template v-else-if="showingSolved">
-              <p v-if="!solved.length" class="profile-record-empty muted">
+            <template v-if="showingSolved">
+              <p v-if="!profile && !profileError" role="status">{{ t('正在读取记录…') }}</p>
+              <p v-else-if="profile && !solved.length" class="profile-record-empty muted">
                 {{ t('暂无通过记录') }}
               </p>
               <ul v-else class="profile-record-list" :aria-label="t('最近通过的题目版本')">
@@ -483,17 +469,16 @@ watch(
                 >
                   <div class="profile-record-main">
                     <RouterLink
-                      v-if="versions[row.problem_version_id]?.available"
+                      v-if="row.available"
                       :to="'/problems/' + row.problem_version_id"
                       class="text-link"
                     >
-                      {{ problemTitle(row.problem_version_id) }}
+                      {{ row.problem_title ?? problemTitle(row.problem_version_id) }}
                     </RouterLink>
-                    <span v-else>{{ problemTitle(row.problem_version_id) }}</span>
-                    <small
-                      v-if="versions[row.problem_version_id]?.available === false"
-                      class="muted"
-                    >
+                    <span v-else>{{
+                      row.problem_title ?? problemTitle(row.problem_version_id)
+                    }}</span>
+                    <small v-if="!row.available" class="muted">
                       {{ t('题目暂不可用') }}
                     </small>
                   </div>
@@ -502,6 +487,8 @@ watch(
                 </li>
               </ul>
             </template>
+            <p v-else-if="error" role="alert">{{ error }}</p>
+            <p v-else-if="!page" role="status">{{ t('正在读取记录…') }}</p>
             <template v-else>
               <p v-if="!records.length" class="profile-record-empty muted">{{ t('暂无提交') }}</p>
               <ul v-else class="profile-record-list" :aria-label="t('最近提交')">
@@ -524,6 +511,7 @@ watch(
                   </div>
                   <span class="profile-record-language">{{ languages[row.language] }}</span>
                   <JudgementStatus
+                    :result-hidden="row.result_hidden"
                     :state="row.state"
                     :verdict="row.verdict"
                     :language="row.language"

@@ -11,7 +11,7 @@ import type { components } from '../api/generated/schema'
 import JudgementStatus from './JudgementStatus.vue'
 import { displayTime } from '../lib/presentation'
 
-const props = defineProps<{ problemVersionId: string }>()
+const props = defineProps<{ problemVersionId: string; contestKey?: string; revision: number }>()
 const emit = defineEmits<{ select: [id: string] }>()
 const session = useSession()
 const language = ref<components['schemas']['SubmissionSummary']['language'] | ''>('')
@@ -40,6 +40,7 @@ async function load() {
           query: {
             limit: 20,
             after: cursors.value.at(-1),
+            contest_key: props.contestKey,
             problem_version_id: props.problemVersionId,
             language: language.value || undefined,
           },
@@ -67,7 +68,13 @@ function previous() {
   }
 }
 watch(
-  [() => props.problemVersionId, language, () => session.user.value?.id],
+  [
+    () => props.problemVersionId,
+    () => props.contestKey,
+    () => props.revision,
+    language,
+    () => session.user.value?.id,
+  ],
   () => {
     cursors.value = [undefined]
     void load()

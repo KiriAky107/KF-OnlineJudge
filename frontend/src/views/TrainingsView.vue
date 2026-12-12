@@ -26,36 +26,45 @@ import TrainingTimingSource from '../components/TrainingTimingSource.vue'
 const { user, refresh } = useSession()
 const route = useRoute()
 const router = useRouter()
+const overviewError = useFeedback()
 const overview = ref<components['schemas']['LearningOverview'] | null>(null)
 const page = ref<components['schemas']['TrainingPage'] | null>(null)
 const official = ref<components['schemas']['TrainingPublicationPage'] | null>(null)
 const officialError = useFeedback()
 const officialRequest = new AbortController()
-const search = ref('')
-const sourceFilter = ref<'all' | 'official' | 'mine'>('all')
+function changeFilter(key: 'search' | 'source' | 'progress', value: string) {
+  const query = { ...route.query }
+  if (!value || (key !== 'search' && value === 'all')) delete query[key]
+  else query[key] = value
+  void router.replace({ query, hash: route.hash })
+}
+const search = computed({
+  get: () => (typeof route.query.search === 'string' ? route.query.search : ''),
+  set: (value: string) => changeFilter('search', value),
+})
+const sourceFilter = computed(() => {
+  const value = route.query.source
+  return value === 'official' || value === 'mine' ? value : 'all'
+})
 const sourceFilters = computed(
   () => ({ all: t('全部'), official: t('官方'), mine: t('私有/我的') }) as const,
 )
-const progressFilter = ref<'all' | 'active' | 'completed'>('all')
+const progressFilter = computed(() => {
+  const value = route.query.progress
+  return value === 'active' || value === 'completed' ? value : 'all'
+})
+const showOfficial = computed(() => sourceFilter.value !== 'mine' && progressFilter.value === 'all')
 const progressFilters = computed(
   () => ({ all: t('全部'), active: t('待完成'), completed: t('已完成') }) as const,
-)
-watch(
-  () => route.query.progress,
-  (progress) => {
-    progressFilter.value = progress === 'active' ? 'active' : 'all'
-  },
-  { immediate: true },
 )
 const visiblePlans = computed(() => {
   const name = search.value.trim().toLocaleLowerCase()
   const matches = (plan: { title: string }) => plan.title.toLocaleLowerCase().includes(name)
-  const officialRows =
-    sourceFilter.value === 'mine'
-      ? []
-      : (official.value?.items ?? [])
-          .filter(matches)
-          .map((plan) => ({ source: 'official' as const, plan }))
+  const officialRows = !showOfficial.value
+    ? []
+    : (official.value?.items ?? [])
+        .filter(matches)
+        .map((plan) => ({ source: 'official' as const, plan }))
   const personalRows =
     sourceFilter.value === 'official'
       ? []
@@ -101,6 +110,7 @@ function clear() {
   controller.abort()
   action?.abort()
   controller = new AbortController()
+  overviewError.value = ''
   overview.value = null
   page.value = null
   recommendations.value = null
@@ -113,15 +123,18 @@ async function load() {
   if (!user.value) return
   const { signal } = controller
   loading.value = true
+  void api
+    .GET('/api/v1/learning/overview', { signal })
+    .then(unwrap)
+    .then((stats) => {
+      if (!signal.aborted) overview.value = stats
+    })
+    .catch((cause) => {
+      if (!signal.aborted) overviewError.value = () => errorText(cause)
+    })
   try {
-    const [stats, plans] = await Promise.all([
-      api.GET('/api/v1/learning/overview', { signal }).then(unwrap),
-      api.GET('/api/v1/trainings', { signal }).then(unwrap),
-    ])
-    if (!signal.aborted) {
-      overview.value = stats
-      page.value = plans
-    }
+    const plans = unwrap(await api.GET('/api/v1/trainings', { signal }))
+    if (!signal.aborted) page.value = plans
   } catch (cause) {
     if (!signal.aborted) error.value = () => errorText(cause)
   } finally {
@@ -256,7 +269,7 @@ onBeforeUnmount(() => {
             :key="key"
             type="button"
             :aria-pressed="sourceFilter === key"
-            @click="sourceFilter = key"
+            @click="changeFilter('source', key)"
           >
             {{ label }}
           </button>
@@ -270,14 +283,17 @@ onBeforeUnmount(() => {
             :key="key"
             type="button"
             :aria-pressed="progressFilter === key"
-            @click="progressFilter = key"
+            @click="changeFilter('progress', key)"
           >
             {{ label }}
           </button>
         </div>
       </div>
     </div>
-    <p v-if="officialError && sourceFilter !== 'mine'" class="catalog-empty" role="alert">
+    <p v-if="progressFilter !== 'all' && sourceFilter !== 'mine'" class="small muted">
+      {{ t('官方训练目录没有个人进度。开始练习后，请在「私有/我的」中查看进度。') }}
+    </p>
+    <p v-if="officialError && showOfficial" class="catalog-empty" role="alert">
       {{ officialError }}
     </p>
     <p v-if="error && sourceFilter !== 'official'" class="catalog-empty" role="alert">
@@ -318,7 +334,7 @@ onBeforeUnmount(() => {
                 />
                 <span>{{ plan.completed_count }} / {{ plan.item_count }}</span>
               </div>
-              <span v-else class="muted">—</span>
+              <span v-else class="muted">{{ t('无个人进度') }}</span>
             </td>
             <td>{{ plan.item_count }}</td>
             <td>
@@ -328,19 +344,11 @@ onBeforeUnmount(() => {
         </tbody>
       </table>
     </div>
-    <p
-      v-else-if="!official && !officialError && sourceFilter !== 'mine'"
-      class="catalog-empty"
-      role="status"
-    >
+    <p v-else-if="!official && !officialError && showOfficial" class="catalog-empty" role="status">
       {{ t('正在加载训练集…') }}
     </p>
     <el-empty v-else-if="!loading" :description="t('没有匹配的训练集')" />
-    <p
-      v-if="official?.truncated && sourceFilter !== 'mine'"
-      class="small muted catalog-limit"
-      role="status"
-    >
+    <p v-if="official?.truncated && showOfficial" class="small muted catalog-limit" role="status">
       {{ t('显示最近 50 个官方训练。') }}
     </p>
     <p
@@ -451,7 +459,8 @@ onBeforeUnmount(() => {
               t('刷新')
             }}</el-button></template
           >
-          <template v-if="overview">
+          <p v-if="overviewError" role="alert">{{ overviewError }}</p>
+          <template v-else-if="overview">
             <p class="small muted">
               {{ t('统计范围：') }} {{ displayTime(overview.since) }} {{ t('至') }}
               {{ displayTime(overview.generated_at) }} {{ t('，最多') }} {{ overview.limit }}

@@ -26,10 +26,16 @@ test('problem statements combine Markdown, both LaTeX delimiter styles and raste
   assert.match(result, /<ol>/)
   assert.equal((result.match(/class="katex"/g) ?? []).length, 3)
   assert.match(result, /class="katex-display"/)
-  assert.match(
-    result,
-    /<img src="https:\/\/example\.com\/diagram\.png" alt="流程图" loading="lazy" decoding="async" referrerpolicy="no-referrer"/,
-  )
+  const diagram = result.match(/<img src="https:\/\/example\.com\/diagram\.png"[^>]*>/)?.[0]
+  assert.ok(diagram)
+  for (const attribute of [
+    'alt="流程图"',
+    'loading="lazy"',
+    'decoding="async"',
+    'referrerpolicy="no-referrer"',
+  ]) {
+    assert.ok(diagram.includes(' ' + attribute))
+  }
   assert.match(result, /<img src="data:image\/gif;base64,/)
   assert.match(result, /<table>/)
 })

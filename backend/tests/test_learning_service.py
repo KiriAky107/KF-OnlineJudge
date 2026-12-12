@@ -212,7 +212,11 @@ def test_plan_projection_preserves_snapshot_and_version_progress():
         c, title="新标题", metadata_revision=2, available=False, is_current_version=False
     )
     view = LearningService._project(
-        plan, [row], {c.version_id: current}, {c.version_id: LearningProgress("completed", (ac,))}
+        plan,
+        [row],
+        [recommendation],
+        {c.version_id: current},
+        {c.version_id: LearningProgress("completed", (ac,))},
     )
     assert view.completed_count == 1
     assert view.max_hint_level == "L2"
@@ -221,7 +225,11 @@ def test_plan_projection_preserves_snapshot_and_version_progress():
     assert not view.items[0].available and not view.items[0].is_current_version
     assert view.items[0].progress_evidence[0].submitted_at < NOW - timedelta(days=90)
     other = LearningService._project(
-        plan, [row], {c.version_id: current}, {UUID(int=999): LearningProgress("completed", (ac,))}
+        plan,
+        [row],
+        [recommendation],
+        {c.version_id: current},
+        {UUID(int=999): LearningProgress("completed", (ac,))},
     )
     assert other.completed_count == 0
 

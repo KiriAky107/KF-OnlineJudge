@@ -201,6 +201,7 @@ async def history(
     after: Annotated[str | None, Query(max_length=128)] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     problem_version_id: UUID | None = None,
+    contest_key: Annotated[str | None, Query(max_length=80)] = None,
     problem_slug: Annotated[str | None, Query(max_length=64)] = None,
     language: Language | None = None,
     include_problem_versions: bool = False,
@@ -215,6 +216,7 @@ async def history(
             limit,
             problem_version_id,
             language,
+            contest_key=contest_key,
             problem_slug=problem_slug.strip().lower() if problem_slug else None,
             include_problem_versions=include_problem_versions,
             all_accounts=all_accounts,
@@ -244,8 +246,11 @@ async def problem_status(
     problem_version_id: UUID,
     request: Request,
     principal: Annotated[Principal, Depends(current_principal)],
+    contest_key: Annotated[str | None, Query(max_length=80)] = None,
 ):
-    return await queries(request).problem_status(principal, problem_version_id)
+    return await queries(request).problem_status(
+        principal, problem_version_id, contest_key=contest_key
+    )
 
 
 @router.get("/{submission_id}", response_model=SubmissionDetail)

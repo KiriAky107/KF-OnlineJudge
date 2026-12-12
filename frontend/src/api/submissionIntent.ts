@@ -1,3 +1,4 @@
+import { ApiError } from './transport.ts'
 import { t } from '../i18n/index.ts'
 // No source is stored here. Fingerprints bind an immutable request and owner to a UUID.
 import type { components } from './generated/schema'
@@ -10,7 +11,11 @@ export type SubmissionInput = {
 }
 type Intent = { fingerprint: string; key: string; submissionId?: string }
 
-export function submissionIntent(storage: Pick<Storage, 'getItem' | 'setItem'>, owner: string) {
+export function submissionIntent(
+  storage: Pick<Storage, 'getItem' | 'setItem'>,
+  owner: string,
+  trainingId?: string,
+) {
   const prefix = 'kf-oj:submission-intent:' + owner + ':'
   let pending: Promise<string> | undefined
   return {
@@ -25,13 +30,15 @@ export function submissionIntent(storage: Pick<Storage, 'getItem' | 'setItem'>, 
         const location =
           prefix +
           snapshot.problem_version_id +
-          (snapshot.contest_key ? ':' + snapshot.contest_key : '')
+          (snapshot.contest_key ? ':' + snapshot.contest_key : '') +
+          (trainingId ? ':training:' + trainingId : '')
         let intent: Intent
         try {
           const raw: unknown = JSON.parse(storage.getItem(location) ?? 'null')
           intent =
             raw &&
             typeof raw === 'object' &&
+            !('submissionId' in raw) &&
             'fingerprint' in raw &&
             raw.fingerprint === fingerprint &&
             'key' in raw &&
@@ -43,15 +50,29 @@ export function submissionIntent(storage: Pick<Storage, 'getItem' | 'setItem'>, 
         } catch {
           throw new Error(t('浏览器无法保存提交凭据。请恢复本地存储后重试，草稿仍在编辑器中。'))
         }
-        if (intent.submissionId) return intent.submissionId
-        const id = await send(intent.key)
-        // The key was saved BEFORE the network call. If this write fails a retry still uses it.
-        try {
-          storage.setItem(location, JSON.stringify({ ...intent, submissionId: id }))
-        } catch {
-          /* stable key already persisted */
+        // Only ambiguous delivery may reuse a key. Do not overwrite a newer attempt from another tab.
+        function settle(submissionId: string | null) {
+          try {
+            if (storage.getItem(location) === JSON.stringify(intent))
+              storage.setItem(location, JSON.stringify({ ...intent, submissionId }))
+          } catch {
+            // The pending key is still safe to replay if storage became unavailable.
+          }
         }
-        return id
+        try {
+          const id = await send(intent.key)
+          settle(id)
+          return id
+        } catch (cause) {
+          if (
+            cause instanceof ApiError &&
+            cause.status >= 400 &&
+            cause.status < 500 &&
+            cause.status !== 408
+          )
+            settle(null)
+          throw cause
+        }
       })().finally(() => {
         pending = undefined
       })

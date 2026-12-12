@@ -4,7 +4,8 @@ import { showActionError } from '../lib/actionError'
 import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from 'vue'
 import { api } from '../api/client'
 import { judgingFailure } from '../lib/judgingFailures'
-import { unwrap } from '../api/transport'
+import { useFeedback } from '../i18n/feedback'
+import { errorText, unwrap } from '../api/transport'
 import { useSession } from '../composables/useSession'
 import type { components } from '../api/generated/schema'
 import { defaultReviewCandidate, reviewCandidates, reviewNotice } from '../lib/submissionReview'
@@ -14,6 +15,7 @@ const CodeDiff = defineAsyncComponent(() => import('./SubmissionCodeDiff.vue'))
 const props = defineProps<{ submission: components['schemas']['SubmissionDetail'] }>()
 const session = useSession()
 const opened = ref(false)
+const candidateError = useFeedback()
 const candidates = ref<components['schemas']['SubmissionSummary'][]>([])
 const otherId = ref('')
 const result = ref<components['schemas']['SubmissionComparison'] | null>(null)
@@ -33,6 +35,7 @@ function reset() {
   request.abort()
   request = new AbortController()
   opened.value = false
+  candidateError.value = ''
   candidates.value = []
   otherId.value = ''
   result.value = null
@@ -40,6 +43,7 @@ function reset() {
 }
 async function open() {
   opened.value = true
+  candidateError.value = ''
   busy.value = true
   const current = generation
   try {
@@ -53,7 +57,7 @@ async function open() {
     candidates.value = reviewCandidates(page.items, props.submission)
     otherId.value = defaultReviewCandidate(candidates.value, props.submission)
   } catch (cause) {
-    if (current === generation) showActionError(cause)
+    if (current === generation) candidateError.value = () => errorText(cause)
   } finally {
     if (current === generation) busy.value = false
   }
@@ -94,6 +98,9 @@ onBeforeUnmount(() => {
   <section class="review-section">
     <h2>{{ t('同题提交复盘') }}</h2>
     <el-button v-if="!opened" @click="open">{{ t('选择我的另一条提交') }}</el-button>
+    <p v-else-if="candidateError" role="alert">
+      {{ candidateError }} <el-button size="small" @click="open">{{ t('重试') }}</el-button>
+    </p>
     <template v-else>
       <div class="filters">
         <el-select
@@ -106,7 +113,7 @@ onBeforeUnmount(() => {
             v-for="item in candidates"
             :key="item.submission_id"
             :value="item.submission_id"
-            :label="`${displayTime(item.created_at)} · ${judgementLabel(item.state, item.verdict)} · ${item.language}`"
+            :label="`${displayTime(item.created_at)} · ${item.result_hidden ? t('结果已隐藏') : judgementLabel(item.state, item.verdict)} · ${item.language}`"
           />
         </el-select>
         <el-input

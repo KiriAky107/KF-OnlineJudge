@@ -50,6 +50,7 @@ async def problem_detail(session, version_id: UUID, *, contest: bool = False) ->
 def project_problem_detail(problem, version, difficulty_level=None) -> ProblemDetail:
     return ProblemDetail(
         **problem_summary(problem, version).model_dump(),
+        is_active_version=problem.active_version_id == version.id,
         statement=version.statement,
         source=version.source,
         io_mode=version.io_mode,

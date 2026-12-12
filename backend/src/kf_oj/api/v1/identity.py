@@ -58,6 +58,7 @@ from kf_oj.modules.learning.public import profile_notes, profile_trainings
 from kf_oj.modules.submissions.public import (
     profile_achievements,
     profile_activity,
+    profile_recent_solved,
     profile_submissions,
 )
 
@@ -268,6 +269,7 @@ async def public_profile(
             recent_submissions=await profile_submissions(db, owner_id, is_owner=is_owner)
             if is_owner or profile.public_submissions
             else (),
+            recent_solved=await profile_recent_solved(db, owner_id) if is_owner else (),
             achievements=await profile_achievements(db, owner_id, is_owner=is_owner)
             if is_owner or profile.public_achievements
             else (),

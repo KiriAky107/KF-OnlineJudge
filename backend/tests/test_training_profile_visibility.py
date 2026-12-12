@@ -82,6 +82,20 @@ def test_public_training_preview_and_private_clone(postgres_url, tmp_path, monke
                 assert [item["id"] for item in page["items"]] == [plan_id]
                 assert page["next_offset"] is None
             assert (await guest.get(PUBLIC_PLANS, params={"search": "%"})).json()["items"] == []
+            # Republishing changes the slug target, never the snapshot or its clone.
+            latest = await app.state.problems.import_directory(extra)
+            old = next(
+                item["problem_version_id"]
+                for item in created["items"]
+                if item["slug"] == "second-exercise"
+            )
+            assert (await guest.get(f"/api/v1/problems/versions/{old}")).json()[
+                "is_active_version"
+            ] is False
+            current = (
+                (await guest.get("/api/v1/problems/slug/second-exercise")).raise_for_status().json()
+            )
+            assert current["version_id"] == str(latest) and current["is_active_version"] is True
             preview = (await guest.get(public)).raise_for_status().json()
             assert preview["author_nickname"] == "Greedy Coach"
             assert preview["item_count"] == 2
@@ -247,5 +261,66 @@ def test_profile_section_privacy_hides_only_selected_sections(postgres_url, tmp_
             assert (await guest.get(path)).status_code == 403
             assert (await visitor.get(path)).status_code == 403
             assert (await owner.get(path)).raise_for_status().json() == own
+
+    asyncio.run(run())
+
+
+def test_owner_recent_solved_survives_more_than_a_page_of_failures(
+    postgres_url, tmp_path, monkeypatch
+):
+    async def run():
+        app, engine, module = await setup_app(postgres_url, tmp_path)
+        monkeypatch.setattr(module, "build_engine", lambda _: engine)
+        async with app.router.lifespan_context(app), browser(app) as owner, browser(app) as guest:
+            actor = await login(app, owner, "recent_writer")
+            version = await app.state.problems.import_directory(tmp_path / "import")
+            created = await app.state.submissions.create(
+                actor,
+                CreateSubmission(
+                    problem_version_id=version,
+                    language="c17",
+                    idempotency_key=uuid4(),
+                    source="Synthetic fixture, never executed",
+                ),
+            )
+            conn = await connect(postgres_url)
+            try:
+                await conn.execute(
+                    """UPDATE evaluations SET state='finished', verdict='accepted',
+                       final_report_digest=repeat('a',64), final_report='{}' WHERE id=$1""",
+                    created.evaluation_id,
+                )
+                # A second AC with a different language, followed by 101 newer WAs.
+                await conn.execute(
+                    """WITH copies AS (
+                        INSERT INTO submissions (id, account_id, problem_id, problem_version_id,
+                            language, source_digest, idempotency_key, request_digest, created_at)
+                        SELECT gen_random_uuid(), account_id, problem_id, problem_version_id,
+                            'cpp20', source_digest, gen_random_uuid(), request_digest,
+                            created_at + n * interval '1 microsecond'
+                        FROM submissions CROSS JOIN generate_series(1,102) n WHERE id=$1
+                        RETURNING id, problem_version_id, created_at
+                    )
+                    INSERT INTO evaluations (id, submission_id, problem_version_id, state,
+                        verdict, final_report_digest, final_report)
+                    SELECT gen_random_uuid(), id, problem_version_id, 'finished',
+                        CASE WHEN row_number() OVER (ORDER BY created_at)=1
+                            THEN 'accepted' ELSE 'wrong_answer' END, repeat('b',64), '{}'
+                    FROM copies""",
+                    created.submission_id,
+                )
+            finally:
+                await conn.close()
+            path = "/api/v1/auth/users/recent_writer"
+            profile = (await owner.get(path)).raise_for_status().json()
+            assert all(row["verdict"] == "wrong_answer" for row in profile["recent_submissions"])
+            (solved,) = profile["recent_solved"]
+            assert solved["problem_version_id"] == str(version) and solved["language"] == "cpp20"
+            assert (await guest.get(path)).raise_for_status().json()["recent_solved"] == []
+            status = f"/api/v1/submissions/problem-status/{version}"
+            assert (await owner.get(status, params={"contest_key": "other"})).json() == {
+                "solved": False,
+                "latest": None,
+            }
 
     asyncio.run(run())

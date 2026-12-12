@@ -22,7 +22,7 @@ import {
   ref,
   watch,
 } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   Checked,
@@ -41,7 +41,12 @@ import { activeJudgementPolling, boundedPoll, stopSubmissionPolling } from '../a
 import type { components } from '../api/generated/schema'
 import { useSession } from '../composables/useSession'
 import { useContestAgentAccess } from '../composables/useContestAgentAccess'
-import { useCodeDraft, languageLabels } from '../composables/useCodeDraft'
+import {
+  keepGuestDraft,
+  takeGuestDraft,
+  useCodeDraft,
+  languageLabels,
+} from '../composables/useCodeDraft'
 import { editorLanguages, languageCapability } from '../composables/judgingLanguage'
 import {
   completionHttpError,
@@ -60,6 +65,8 @@ import { useSiteTheme } from '../composables/useSiteTheme'
 import EditorSkeleton from '../components/EditorSkeleton.vue'
 
 const props = defineProps<{ versionId?: string; trainingId?: string; contestKey?: string }>()
+const emit = defineEmits<{ submissionCompleted: [] }>()
+const submissionRevision = ref(0)
 const CodeEditor = defineAsyncComponent({
   loader: () => import('../components/CodeEditor.vue'),
   loadingComponent: EditorSkeleton,
@@ -84,7 +91,7 @@ const interactive = computed(() => problem.value?.judge_mode === 'interactive')
 const session = useSession()
 const draftOwner = () => session.user.value?.id
 const draftVersion = () => problem.value?.version_id
-const { language, code, state, save, restoreTemplate } = useCodeDraft(
+const { language, code, state, save, restoreTemplate, edited } = useCodeDraft(
   draftOwner,
   draftVersion,
   (editorLanguage) => {
@@ -231,18 +238,81 @@ watch(
   },
   { immediate: true },
 )
+onBeforeRouteLeave(async (to, from) => {
+  const version = draftVersion()
+  if (
+    !version ||
+    draftOwner() ||
+    !edited.value ||
+    (to.path !== '/login' && to.path !== '/register')
+  )
+    return
+  if (!to.query.next) return { path: to.path, query: { ...to.query, next: from.fullPath } }
+  if (to.query.next !== from.fullPath) return
+  try {
+    await ElMessageBox.confirm(
+      t('仅在本标签页保留当前语言的代码，登录返回后再确认是否恢复。刷新页面会丢失临时代码。'),
+      t('保留访客代码？'),
+      {
+        confirmButtonText: t('保留并登录'),
+        cancelButtonText: t('继续编辑'),
+      },
+    )
+    if (draftOwner() || draftVersion() !== version) return false
+    keepGuestDraft({ version, language: language.value, code: code.value })
+    return true
+  } catch {
+    return false
+  }
+})
+async function offerGuestDraft(owner: string, version: string) {
+  const draft = takeGuestDraft(owner, version)
+  if (!draft) return
+  try {
+    await ElMessageBox.confirm(
+      t(
+        '恢复后将覆盖账号 {0} 在本题的 {1} 草稿。',
+        session.user.value?.username,
+        languageLabels[draft.language],
+      ),
+      t('恢复访客代码？'),
+      {
+        confirmButtonText: t('恢复代码'),
+        cancelButtonText: t('保留账号草稿'),
+      },
+    )
+    if (!alive || draftOwner() !== owner || draftVersion() !== version) return
+    language.value = draft.language
+    code.value = draft.code
+    save()
+  } catch {
+    // Declining consumes the handoff without touching the account draft.
+  }
+}
+async function copyCode() {
+  try {
+    await navigator.clipboard.writeText(code.value)
+    ElMessage.success(t('已复制源码。'))
+  } catch {
+    ElMessage.info(t('请在源码区域选中并复制。'))
+  }
+}
 const supported = computed(() => capability.value !== null)
 const executionUnavailable = computed(
   () => problem.value?.execution_available === false || judgeReady.value === false,
 )
+const canRun = computed(() => supported.value && !executionUnavailable.value)
+const canSubmit = computed(() => canRun.value && !busy.value && !followingSubmission.value)
+const readinessFailed = ref(false)
 async function refreshReadiness() {
+  readinessFailed.value = false
   try {
     judgeReady.value = unwrap(
       await api.GET('/api/v1/submissions/readiness', { signal: request.signal }),
     )
   } catch (cause) {
     if (alive) {
-      judgeReady.value = undefined
+      readinessFailed.value = true
       ElMessage.error(errorText(cause))
     }
   }
@@ -304,7 +374,14 @@ async function load() {
     )
     if (alive) {
       problem.value = data
-      if (!contestKey && !props.versionId && uuidPattern.test(id) && data.slug) {
+      if (
+        !contestKey &&
+        !props.versionId &&
+        uuidPattern.test(id) &&
+        data.version_id === id.toLowerCase() &&
+        data.is_active_version &&
+        data.slug
+      ) {
         void router.replace({
           path: '/problems/' + encodeURIComponent(data.slug),
           query: route.query,
@@ -365,7 +442,7 @@ async function restoreSubmissionStatus(versionId: string) {
   try {
     const status = unwrap(
       await api.GET('/api/v1/submissions/problem-status/{problem_version_id}', {
-        params: { path: { problem_version_id: versionId } },
+        params: { path: { problem_version_id: versionId }, query: { contest_key: contestKey } },
         signal: controller.signal,
       }),
     )
@@ -397,8 +474,16 @@ function followSubmission(submissionId: string) {
     terminal: stopSubmissionPolling,
     result: (value) => {
       recentSubmission.value = value
-      solved.value ||= value.state === 'finished' && value.verdict === 'accepted'
       followingSubmission.value = !stopSubmissionPolling(value)
+      if (followingSubmission.value) return
+      submissionRevision.value++
+      if (!value.result_hidden) {
+        solved.value ||=
+          value.problem_version_id === draftVersion() &&
+          value.state === 'finished' &&
+          value.verdict === 'accepted'
+        emit('submissionCompleted')
+      }
     },
     error: (cause) => {
       followingSubmission.value = false
@@ -421,17 +506,17 @@ watch([() => session.user.value?.id, () => problem.value?.version_id], ([owner, 
   solved.value = false
   followingSubmission.value = false
   submissionNotice.value = ''
-  if (owner && versionId) void restoreSubmissionStatus(versionId)
+  if (owner && versionId) {
+    void offerGuestDraft(owner, versionId)
+    void restoreSubmissionStatus(versionId)
+  }
 })
 async function submit() {
-  if (
-    busy.value ||
-    followingSubmission.value ||
-    !problem.value ||
-    !supported.value ||
-    !wireLanguage.value
-  )
+  if (!canSubmit.value || !problem.value || !wireLanguage.value) return
+  if (!draftOwner()) {
+    await router.push({ path: '/login', query: { next: route.fullPath } })
     return
+  }
   const input: SubmissionInput = {
     problem_version_id: problem.value.version_id,
     language: wireLanguage.value,
@@ -452,7 +537,7 @@ async function submit() {
     }
     let intent = intents.get(owner)
     if (!intent) {
-      intent = submissionIntent(localStorage, owner)
+      intent = submissionIntent(localStorage, owner, props.trainingId)
       intents.set(owner, intent)
     }
     const submissionId = await intent.submit(
@@ -467,6 +552,8 @@ async function submit() {
         ).submission_id,
     )
     if (alive && session.user.value?.id === owner) {
+      statusRequest?.abort()
+      submissionRevision.value++
       judgeReady.value = true
       recentSubmission.value = {
         submission_id: submissionId,
@@ -520,6 +607,18 @@ onBeforeUnmount(() => {
     </template>
     <template #statement>
       <section class="statement-content" :aria-label="t('题目描述与样例')">
+        <div
+          v-if="!contestKey && problem.is_active_version === false"
+          class="version-notice"
+          role="status"
+        >
+          <strong>{{ t('正在查看历史版本（第 {0} 版）', problem.revision) }}</strong>
+          <RouterLink
+            class="text-link"
+            :to="{ name: 'problem-workspace', params: { id: problem.slug } }"
+            >{{ t('查看最新版本') }}</RouterLink
+          >
+        </div>
         <div class="problem-title-row">
           <div>
             <p class="small muted mono">
@@ -627,6 +726,8 @@ onBeforeUnmount(() => {
       <div class="workbench-detail">
         <ProblemSubmissionList
           :problem-version-id="problem.version_id"
+          :contest-key="contestKey"
+          :revision="submissionRevision"
           @select="selectSubmission"
         />
       </div>
@@ -655,6 +756,14 @@ onBeforeUnmount(() => {
             :aria-label="t('下载代码')"
             :title="t('下载代码')"
             @click="downloadCode"
+          />
+          <el-button
+            v-if="!session.user.value"
+            size="small"
+            :icon="CopyDocument"
+            :aria-label="t('复制源码')"
+            :title="t('复制源码')"
+            @click="copyCode"
           />
           <el-popover v-model:visible="settingsOpen" trigger="click" width="264">
             <template #reference>
@@ -714,9 +823,20 @@ onBeforeUnmount(() => {
             @completion-issue="completionIssue = $event"
           />
         </div>
-        <div v-if="executionUnavailable || !supported" class="workbench-notes">
+        <div v-if="executionUnavailable || !supported || readinessFailed" class="workbench-notes">
           <p v-if="executionUnavailable" class="notice-strip" role="status">
-            {{ t('当前未配置可用判题机，暂无法提交评测。草稿仍可编辑和保存。') }}
+            {{ t('判题服务暂不可用，无法提交或运行自测。仍可编辑代码。') }}
+            <el-button
+              v-if="problem.execution_available !== false"
+              size="small"
+              link
+              @click="refreshReadiness"
+              >{{ t('重新检查') }}</el-button
+            >
+          </p>
+          <p v-else-if="readinessFailed" class="notice-strip">
+            {{ t('暂时无法确认判题服务状态。') }}
+            <el-button size="small" link @click="refreshReadiness">{{ t('重新检查') }}</el-button>
           </p>
           <p v-if="!supported" class="notice-strip">
             {{ t('当前题目版本不支持此语言，草稿仍会保存。请选择题目公布的可用语言。') }}
@@ -773,15 +893,19 @@ onBeforeUnmount(() => {
           <el-button v-if="session.user.value" size="small" :icon="Checked" @click="save">{{
             t('保存草稿')
           }}</el-button>
-          <el-button size="small" :icon="VideoPlay" @click="dock?.open('selftest', true)">{{
-            t('在线自测')
-          }}</el-button>
+          <el-button
+            size="small"
+            :icon="VideoPlay"
+            :disabled="!canRun"
+            @click="dock?.open('selftest', true)"
+            >{{ t('在线自测') }}</el-button
+          >
           <el-button
             size="small"
             type="primary"
             :icon="Position"
             :loading="busy"
-            :disabled="!supported || followingSubmission"
+            :disabled="!canSubmit"
             :title="t('提交代码（Ctrl+Enter）')"
             aria-keyshortcuts="Control+Enter"
             @click="submit"
@@ -812,6 +936,7 @@ onBeforeUnmount(() => {
       <SelfTestPanel
         :problem="problem"
         :language="wireLanguage"
+        :execution-unavailable="executionUnavailable"
         :source="code"
         :requested-sample="requestedSelfTestSample"
         :requested-diagnostic="requestedSelfTestDiagnostic"
@@ -869,6 +994,18 @@ onBeforeUnmount(() => {
 }
 </style>
 <style scoped>
+.version-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 14px;
+  margin-bottom: 14px;
+  border-left: 4px solid var(--el-color-warning);
+  background: var(--el-color-warning-light-9);
+  color: var(--el-text-color-primary);
+}
 .problem-workspace {
   --workspace-height: max(34rem, calc(100svh - 96px));
   --judge-sample-font: 'JetBrains Mono', 'Cascadia Code', 'SFMono-Regular', Consolas, monospace;
