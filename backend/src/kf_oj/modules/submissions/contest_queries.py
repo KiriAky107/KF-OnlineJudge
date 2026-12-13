@@ -9,7 +9,7 @@ from kf_oj.contracts.judging import Verdict
 from kf_oj.modules.identity.public import submission_account_names
 from kf_oj.modules.problems.public import oi_scoring_versions
 from kf_oj.modules.submissions.models import CaseResult, Evaluation, Submission
-from kf_oj.modules.submissions.public import ContestAttempt
+from kf_oj.modules.submissions.public import ContestAttempt, ContestProblemTotals
 from kf_oj.modules.submissions.queries import (
     VERIFIED_RESULT,
     cursor_decode,
@@ -68,8 +68,8 @@ async def attempts(session, key, starts_at, ends_at, *, scoring, account_id=None
         score = scores.c.points
     else:
         score = null()
-    rows = await session.execute(
-        ordered.with_only_columns(
+    rows = await session.stream(
+        ordered.execution_options(yield_per=512).with_only_columns(
             Submission.account_id,
             Evaluation.problem_version_id,
             Submission.created_at,
@@ -80,7 +80,45 @@ async def attempts(session, key, starts_at, ends_at, *, scoring, account_id=None
             Submission.team_id,
         )
     )
-    return tuple(ContestAttempt(*row) for row in rows)
+    async for row in rows:
+        yield ContestAttempt(*row)
+
+
+async def problem_totals(
+    session, key, starts_at, ends_at, now, account_id, team_id, team_mode, cutoff, include_board
+):
+    """Aggregate official submissions separately from personal upsolving."""
+    official = and_(~Submission.upsolving, Submission.created_at < ends_at)
+    mine = Submission.account_id == account_id
+    entrant = Submission.team_id if team_mode else Submission.account_id
+    team = and_(official, Submission.team_id == team_id) if team_id else False
+    visible = Submission.created_at < cutoff if cutoff else True
+    accepted = and_(VERIFIED_RESULT, Evaluation.verdict == Verdict.ACCEPTED)
+    passed = and_(official, accepted, visible)
+    version = Evaluation.problem_version_id
+    query = (
+        _current(key)
+        .where(
+            Submission.created_at >= starts_at,
+            Submission.created_at <= now,
+            (mine | official) if include_board else mine,
+        )
+        .with_only_columns(
+            version,
+            func.count().filter(mine).label("attempted"),
+            func.count().filter(mine, passed).label("solved"),
+            func.count().filter(mine, Submission.upsolving, accepted).label("upsolved"),
+            func.count().filter(official).label("attempts"),
+            func.count(entrant.distinct()).filter(passed).label("passed"),
+            func.count().filter(team).label("team_attempts"),
+            func.count().filter(team, passed).label("team_solved"),
+        )
+        .group_by(version)
+    )
+    return {
+        version_id: ContestProblemTotals(*counts)
+        for version_id, *counts in await session.execute(query)
+    }
 
 
 async def page(session, key, principal, after, limit, *, scoring, hidden):

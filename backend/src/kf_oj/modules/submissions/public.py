@@ -284,6 +284,12 @@ def catalog_progress(principal):
     return progress(principal)
 
 
+async def version_acceptance_rates(session, visible_versions) -> dict[UUID, float]:
+    from .queries import version_counts
+
+    return await version_counts(session, visible_versions)
+
+
 async def catalog_statistics(
     session, problem_ids: tuple[UUID, ...]
 ) -> dict[UUID, CatalogStatistics]:
@@ -440,10 +446,31 @@ async def queue_problem_version_rejudge(session, actor, problem_id, version_id, 
     return await create_problem_version_rejudge(session, actor, problem_id, version_id, scope)
 
 
-async def contest_attempts(session, key, starts_at, ends_at, *, scoring, account_id=None):
+@dataclass(frozen=True, slots=True)
+class ContestProblemTotals:
+    attempted: int
+    solved: int
+    upsolved: int
+    attempts: int
+    passed: int
+    team_attempts: int
+    team_solved: int
+
+
+async def contest_problem_totals(
+    session, key, starts_at, ends_at, now, account_id, *, team_id, team_mode, cutoff, include_board
+) -> dict[UUID, ContestProblemTotals]:
+    from .contest_queries import problem_totals
+
+    return await problem_totals(
+        session, key, starts_at, ends_at, now, account_id, team_id, team_mode, cutoff, include_board
+    )
+
+
+def contest_attempts(session, key, starts_at, ends_at, *, scoring, account_id=None):
     from .contest_queries import attempts
 
-    return await attempts(session, key, starts_at, ends_at, scoring=scoring, account_id=account_id)
+    return attempts(session, key, starts_at, ends_at, scoring=scoring, account_id=account_id)
 
 
 async def contest_submission_page(session, key, principal, after, limit, *, scoring, hidden):

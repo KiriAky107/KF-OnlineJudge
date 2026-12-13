@@ -167,6 +167,7 @@ async def profile_rating(db: AsyncSession, account_id: UUID, *, is_owner: bool) 
         rated_contests=entries[0][2] if entries else 0,
         history=tuple(
             RatingChange(
+                scheduled=public_standings is not None,
                 contest_key=contest.key,
                 title=contest.title,
                 ended_at=contest.ended_at,

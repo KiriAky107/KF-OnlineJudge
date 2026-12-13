@@ -157,6 +157,24 @@ async def _oi_score(
     return int(total) if total == int(total) else float(total)
 
 
+async def version_counts(session, visible_versions):
+    version = Evaluation.problem_version_id
+    query = (
+        select(version, func.count().filter(Evaluation.verdict == Verdict.ACCEPTED), func.count())
+        .select_from(Evaluation)
+        .join(Submission, Submission.id == Evaluation.submission_id)
+        .where(
+            version.in_(visible_versions),
+            Evaluation.is_current,
+            VERIFIED_RESULT,
+            Evaluation.verdict.not_in((Verdict.CANCELLED, Verdict.SYSTEM_ERROR)),
+            ~hidden_result_at(datetime.now(UTC)),
+        )
+        .group_by(version)
+    )
+    return {key: accepted / judged for key, accepted, judged in await session.execute(query)}
+
+
 async def catalog_counts(session, problem_ids: tuple[UUID, ...]) -> dict[UUID, CatalogStatistics]:
     if not problem_ids:
         return {}

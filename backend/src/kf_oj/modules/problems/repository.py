@@ -48,9 +48,7 @@ def readable_visibility(account_id, version_id):
     )
 
 
-async def public_version(
-    session: AsyncSession, version_id: UUID, *, account_id=None, admission=False, contest=False
-):
+def readable_version(version_id: UUID, *, account_id=None, admission=False, contest=False):
     query = (
         select(ProblemVersion, Problem)
         .join(Problem, Problem.id == ProblemVersion.problem_id)
@@ -65,6 +63,15 @@ async def public_version(
     )
     if admission:
         query = query.with_for_update(read=True, of=Problem)
+    return query
+
+
+async def public_version(
+    session: AsyncSession, version_id: UUID, *, account_id=None, admission=False, contest=False
+):
+    query = readable_version(
+        version_id, account_id=account_id, admission=admission, contest=contest
+    )
     return (await session.execute(query)).one_or_none()
 
 

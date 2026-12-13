@@ -2942,9 +2942,36 @@
       "ContestEditorProblem": {
         "additionalProperties": false,
         "properties": {
+          "attempted": {
+            "default": false,
+            "title": "Attempted",
+            "type": "boolean"
+          },
+          "attempts": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempts"
+          },
           "label": {
             "title": "Label",
             "type": "string"
+          },
+          "passed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Passed"
           },
           "status": {
             "default": "unsolved",
@@ -2955,6 +2982,28 @@
             ],
             "title": "Status",
             "type": "string"
+          },
+          "team_attempts": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Team Attempts"
+          },
+          "team_solved": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Team Solved"
           },
           "title": {
             "title": "Title",
@@ -3258,6 +3307,35 @@
         "title": "ContestRating",
         "type": "object"
       },
+      "ContestRatingSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "individuals": {
+            "items": {
+              "$ref": "#/components/schemas/RatingEntry"
+            },
+            "title": "Individuals",
+            "type": "array"
+          },
+          "settlement": {
+            "$ref": "#/components/schemas/ContestSettlement"
+          },
+          "teams": {
+            "items": {
+              "$ref": "#/components/schemas/RatingEntry"
+            },
+            "title": "Teams",
+            "type": "array"
+          }
+        },
+        "required": [
+          "settlement",
+          "individuals",
+          "teams"
+        ],
+        "title": "ContestRatingSummary",
+        "type": "object"
+      },
       "ContestRegistrant": {
         "additionalProperties": false,
         "properties": {
@@ -3557,6 +3635,18 @@
             "default": true,
             "title": "Semantic Completion Enabled",
             "type": "boolean"
+          },
+          "settled_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Settled At"
           },
           "starts_at": {
             "format": "date-time",
@@ -13464,6 +13554,11 @@
             "title": "Rank",
             "type": "integer"
           },
+          "scheduled": {
+            "default": true,
+            "title": "Scheduled",
+            "type": "boolean"
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -13478,6 +13573,35 @@
           "new_rating"
         ],
         "title": "RatingChange",
+        "type": "object"
+      },
+      "RatingEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "new_rating": {
+            "title": "New Rating",
+            "type": "integer"
+          },
+          "old_rating": {
+            "title": "Old Rating",
+            "type": "integer"
+          },
+          "rank": {
+            "title": "Rank",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "rank",
+          "old_rating",
+          "new_rating"
+        ],
+        "title": "RatingEntry",
         "type": "object"
       },
       "RecentTokenRun": {
@@ -24674,6 +24798,101 @@
         ]
       }
     },
+    "/api/v1/admin/statement-images": {
+      "post": {
+        "operationId": "upload_statement_image_api_v1_admin_statement_images_post",
+        "requestBody": {
+          "content": {
+            "image/gif": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            },
+            "image/jpeg": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            },
+            "image/png": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            },
+            "image/webp": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Upload Statement Image Api V1 Admin Statement Images Post",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Upload Statement Image",
+        "tags": [
+          "problem-maintenance"
+        ]
+      }
+    },
+    "/api/v1/admin/statement-images/{digest}": {
+      "get": {
+        "operationId": "preview_statement_image_api_v1_admin_statement_images__digest__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "digest",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{64}$",
+              "title": "Digest",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/webp": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview Statement Image",
+        "tags": [
+          "problem-maintenance"
+        ]
+      }
+    },
     "/api/v1/admin/submissions/rejudge-jobs": {
       "get": {
         "operationId": "list_rejudge_jobs_api_v1_admin_submissions_rejudge_jobs_get",
@@ -26186,6 +26405,129 @@
         "summary": "Contest Problem",
         "tags": [
           "contest-schedule"
+        ]
+      }
+    },
+    "/api/v1/contests/{key}/problems/{version_id}/images/{digest}": {
+      "get": {
+        "operationId": "contest_statement_image_api_v1_contests__key__problems__version_id__images__digest__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Version Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "digest",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{64}$",
+              "title": "Digest",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/webp": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Contest Statement Image",
+        "tags": [
+          "contest-schedule"
+        ]
+      }
+    },
+    "/api/v1/contests/{key}/rating-changes": {
+      "get": {
+        "operationId": "rating_changes_api_v1_contests__key__rating_changes_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "all_entries",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "All Entries",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ContestRatingSummary"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Rating Changes Api V1 Contests  Key  Rating Changes Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Rating Changes",
+        "tags": [
+          "contest-ratings"
         ]
       }
     },
@@ -30900,6 +31242,62 @@
         ]
       }
     },
+    "/api/v1/problems/acceptance-rates": {
+      "get": {
+        "description": "Fraction accepted per exact public version. Omit unavailable or unjudged versions.",
+        "operationId": "acceptance_rates_api_v1_problems_acceptance_rates_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "versions",
+            "required": true,
+            "schema": {
+              "items": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "maxItems": 100,
+              "minItems": 1,
+              "title": "Versions",
+              "type": "array"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "number"
+                  },
+                  "propertyNames": {
+                    "format": "uuid"
+                  },
+                  "title": "Response Acceptance Rates Api V1 Problems Acceptance Rates Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Acceptance Rates",
+        "tags": [
+          "problems"
+        ]
+      }
+    },
     "/api/v1/problems/difficulty-levels": {
       "get": {
         "operationId": "list_difficulty_levels_api_v1_problems_difficulty_levels_get",
@@ -31182,6 +31580,60 @@
         "summary": "Semantic Completion",
         "tags": [
           "editor"
+        ]
+      }
+    },
+    "/api/v1/problems/versions/{version_id}/images/{digest}": {
+      "get": {
+        "operationId": "public_statement_image_api_v1_problems_versions__version_id__images__digest__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Version Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "digest",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{64}$",
+              "title": "Digest",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/webp": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Public Statement Image",
+        "tags": [
+          "problems"
         ]
       }
     },

@@ -1,7 +1,7 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response
 
 from kf_oj.api.dependencies import optional_principal
 from kf_oj.contracts.difficulty import DifficultyKey, DifficultyLevel
@@ -57,6 +57,46 @@ async def list_problems(
 @router.get("/difficulty-levels", response_model=tuple[DifficultyLevel, ...])
 async def list_difficulty_levels(request: Request):
     return await service(request).levels()
+
+
+ImageDigest = Annotated[str, Path(pattern=r"^[0-9a-f]{64}$")]
+IMAGE_RESPONSE = {
+    200: {"content": {"image/webp": {"schema": {"type": "string", "format": "binary"}}}}
+}
+
+
+def image_response(data: bytes | None) -> Response:
+    if data is None:
+        raise HTTPException(404, "statement image unavailable")
+    return Response(
+        data,
+        media_type="image/webp",
+        headers={
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@router.get(
+    "/versions/{version_id}/images/{digest}", response_class=Response, responses=IMAGE_RESPONSE
+)
+async def public_statement_image(request: Request, version_id: UUID, digest: ImageDigest):
+    try:
+        return image_response(await service(request).image(version_id, digest))
+    except ProblemUnavailable:
+        raise HTTPException(404, "statement image unavailable") from None
+
+
+@router.get("/acceptance-rates")
+async def acceptance_rates(
+    request: Request,
+    response: Response,
+    versions: Annotated[list[UUID], Query(min_length=1, max_length=100)],
+) -> dict[UUID, float]:
+    """Fraction accepted per exact public version. Omit unavailable or unjudged versions."""
+    response.headers["Cache-Control"] = "no-store"
+    return await service(request).acceptance_rates(versions)
 
 
 @router.get("/random")

@@ -18,6 +18,8 @@ import {
   computed,
   defineAsyncComponent,
   nextTick,
+  onActivated,
+  onDeactivated,
   onBeforeUnmount,
   onMounted,
   ref,
@@ -35,7 +37,7 @@ import {
   VideoPlay,
 } from '@element-plus/icons-vue'
 import { api } from '../api/client'
-import { discussionImageSrc } from '../api/community'
+import { statementImageSrc } from '../api/statementImages'
 import { ApiError, csrfHeaders, errorText, unwrap } from '../api/transport'
 import { submissionIntent, type SubmissionInput } from '../api/submissionIntent'
 import { activeJudgementPolling, boundedPoll, stopSubmissionPolling } from '../api/polling'
@@ -103,9 +105,17 @@ const { language, code, state, save, restoreTemplate, edited } = useCodeDraft(
 const { blocked: contestBlocked, checking: contestChecking } = useContestAgentAccess()
 const assistantAvailable = computed(() => !contestBlocked.value && !contestChecking.value)
 const contestKey = props.contestKey
+const activeWorkspace = ref(true)
+const currentWorkspace = computed(
+  () =>
+    !contestKey ||
+    (activeWorkspace.value &&
+      route.query.problem === props.versionId &&
+      route.query.tab === 'problems'),
+)
 const dock = ref<InstanceType<typeof ProblemDock>>()
 watch(
-  [dock, () => route.query.panel],
+  [dock, () => (currentWorkspace.value ? route.query.panel : undefined)],
   ([workspace, panel]) => {
     if ((!props.versionId || contestKey) && (panel === 'notes' || panel === 'selftest'))
       workspace?.open(panel, true)
@@ -122,6 +132,7 @@ function fillSample(index: number) {
   dock.value?.open('selftest', true)
 }
 const requestedSelfTestSample = computed(() => {
+  if (!currentWorkspace.value) return null
   if (localSample.value !== null) return localSample.value
   const value = route.query.selfTestSample
   if (
@@ -135,6 +146,7 @@ const requestedSelfTestSample = computed(() => {
   return index < problem.value.samples.length ? index : null
 })
 const requestedSelfTestDiagnostic = computed(() => {
+  if (!currentWorkspace.value) return undefined
   const value = route.query.selfTestDiagnostic
   return typeof value === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(value)
     ? value
@@ -449,7 +461,7 @@ async function copySample(value: string) {
   }
 }
 function submissionVisibility() {
-  submissionPoll?.visible(document.visibilityState === 'visible')
+  submissionPoll?.visible(activeWorkspace.value && document.visibilityState === 'visible')
 }
 async function restoreSubmissionStatus(versionId: string) {
   statusRequest?.abort()
@@ -597,6 +609,16 @@ onMounted(() => {
   void refreshReadiness()
   window.addEventListener('focus', refreshReadiness)
 })
+onActivated(() => {
+  activeWorkspace.value = true
+  window.addEventListener('focus', refreshReadiness)
+  submissionVisibility()
+})
+onDeactivated(() => {
+  activeWorkspace.value = false
+  window.removeEventListener('focus', refreshReadiness)
+  submissionVisibility()
+})
 onBeforeUnmount(() => {
   alive = false
   window.removeEventListener('focus', refreshReadiness)
@@ -673,7 +695,10 @@ onBeforeUnmount(() => {
         <div class="detail-prose">
           <p v-if="problem.source" class="small muted">{{ t('来源：{0}', problem.source) }}</p>
           <h2 v-if="!problem.statement.startsWith('## 题目描述\n')">{{ t('题目描述') }}</h2>
-          <StatementMarkdown :source="problem.statement" :image-source="discussionImageSrc" />
+          <StatementMarkdown
+            :source="problem.statement"
+            :image-source="(src) => statementImageSrc(src, problem?.version_id, contestKey)"
+          />
           <div v-for="(item, index) in problem.samples" :key="index" class="sample-grid">
             <div>
               <h2>
@@ -860,17 +885,22 @@ onBeforeUnmount(() => {
           <p class="notice-strip" role="status">{{ completionIssue }}</p>
         </div>
         <div class="editor-area">
-          <CodeEditor
+          <KeepAlive
             :key="(session.user.value?.id ?? 'guest') + ':' + problem.version_id"
-            v-model="code"
-            :language="language"
-            :theme="theme"
-            :font-size="fontSize"
-            :semantic-version-id="
-              semanticAvailable && semanticEnabled ? problem.version_id : undefined
-            "
-            @completion-issue="completionIssue = $event"
-          />
+            :max="contestKey ? 2 : 1"
+          >
+            <CodeEditor
+              :key="contestKey ? language : problem.version_id"
+              v-model="code"
+              :language="language"
+              :theme="theme"
+              :font-size="fontSize"
+              :semantic-version-id="
+                semanticAvailable && semanticEnabled ? problem.version_id : undefined
+              "
+              @completion-issue="completionIssue = $event"
+            />
+          </KeepAlive>
         </div>
         <div v-if="executionUnavailable || !supported || readinessFailed" class="workbench-notes">
           <p v-if="executionUnavailable" class="notice-strip" role="status">

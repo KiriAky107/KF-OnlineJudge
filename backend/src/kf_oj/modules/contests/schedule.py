@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from sqlalchemy.orm import undefer
 
 from kf_oj.contracts.contests import (
+    RATED_CAPACITY,
     ConfirmContestRegistration,
     ContestAccountBatch,
     ContestEditorPolicy,
@@ -41,6 +42,7 @@ from kf_oj.modules.contests.models import (
     ContestEditorProblem,
     ContestEntrant,
     ContestTeamRegistration,
+    RatedContest,
     RegistrationCaptcha,
     ScheduledContest,
 )
@@ -66,6 +68,7 @@ from kf_oj.modules.problems.public import (
     ProblemUnavailable,
     editor_problem_titles,
     problem_detail,
+    statement_image,
     submission_version_labels,
 )
 from kf_oj.modules.submissions.public import contest_submission_page, judge_group_available
@@ -130,6 +133,18 @@ def schedule_queries(
     return summary, rows.offset((page - 1) * limit).limit(limit)
 
 
+async def require_capacity(db, contest, additional: int, *, enabling=False):
+    """Call under the schedule row lock, counting teams once regardless of roster size."""
+    if not (contest.is_rated or enabling):
+        return
+    entries = ContestTeamRegistration if contest.participation_mode == "team" else ContestEntrant
+    count = await db.scalar(
+        select(func.count()).select_from(entries).where(entries.contest_key == contest.key)
+    )
+    if count + additional > RATED_CAPACITY:
+        raise ScheduleConflict("contest_rated_capacity_exceeded")
+
+
 class ContestSchedules:
     def __init__(
         self,
@@ -152,10 +167,17 @@ class ContestSchedules:
         summary, rows = schedule_queries(now, page=page, limit=limit, **filters)
         async with self.sessions() as db:
             total, boundary = (await db.execute(summary)).one()
-            result = await db.scalars(rows)
+            result = await db.execute(
+                rows.add_columns(RatedContest.settled_at).outerjoin(
+                    RatedContest, RatedContest.key == ScheduledContest.key
+                )
+            )
             return ContestSchedulePage(
                 items=tuple(
-                    ContestSchedule.model_validate(row, from_attributes=True) for row in result
+                    ContestSchedule.model_validate(row, from_attributes=True).model_copy(
+                        update={"settled_at": settled}
+                    )
+                    for row, settled in result
                 ),
                 total=total,
                 as_of=now,
@@ -167,7 +189,12 @@ class ContestSchedules:
             row = await db.get(ScheduledContest, key)
             if row is None:
                 raise ScheduleUnavailable
-            return ContestSchedule.model_validate(row, from_attributes=True)
+            settled = await db.scalar(
+                select(RatedContest.settled_at).where(RatedContest.key == key)
+            )
+            return ContestSchedule.model_validate(row, from_attributes=True).model_copy(
+                update={"settled_at": settled}
+            )
 
     async def editor_policy(
         self, principal: Principal, key: str, policy: UpdateContestEditorPolicy | None = None
@@ -232,6 +259,8 @@ class ContestSchedules:
                     )
                     if await db.scalar(select(entrants.exists())):
                         raise ScheduleConflict("contest_team_settings_have_registrants")
+                if updates.get("is_rated") and not contest.is_rated:
+                    await require_capacity(db, contest, 0, enabling=True)
                 size = updates.get("max_team_size", contest.max_team_size)
                 if participation == "team" and size < contest.max_team_size:
                     oversized = (
@@ -333,21 +362,27 @@ class ContestSchedules:
                 return ()
             versions = await contest_versions(db, key)
             titles = await editor_problem_titles(db, versions, contest=True)
-            progress = await problem_progress(db, contest, principal, now)
+            progress = await problem_progress(db, contest, principal, now, versions)
             return tuple(
                 PublicEditorProblem(
                     label=chr(65 + i),
                     version_id=v,
                     title=titles[v],
-                    status=progress.get(v, "unsolved"),
+                    **progress[v],
                 )
                 for i, v in enumerate(versions)
                 if v in titles
             )
 
     async def problem_detail(
-        self, principal: Principal, key: str, version_id: UUID, client_ip: str | None
-    ) -> ProblemDetail:
+        self,
+        principal: Principal,
+        key: str,
+        version_id: UUID,
+        client_ip: str | None,
+        *,
+        image_digest: str | None = None,
+    ) -> ProblemDetail | bytes:
         async with self.sessions.begin() as db:
             await self.identity.require_active_session(db, principal)
             contest = await self._contest(db, key)
@@ -356,6 +391,8 @@ class ContestSchedules:
                 raise ContestAccessDenied("contest_problem_unavailable")
             if await db.get(ContestEditorProblem, (key, version_id)) is None:
                 raise ProblemUnavailable("problem version unavailable")
+            if image_digest is not None:
+                return await statement_image(db, version_id, image_digest, contest=True)
             return await problem_detail(db, version_id, contest=True)
 
     async def publish(self, principal: Principal, body: PublishContest) -> ContestSchedule:
@@ -512,6 +549,7 @@ class ContestSchedules:
                         else:
                             if body.team_id is not None:
                                 raise ScheduleConflict("contest_individual_registration_required")
+                            await require_capacity(db, contest, 1)
                             await db.execute(
                                 insert(ContestEntrant)
                                 .values(account_id=principal.account_id, contest_key=key)
@@ -557,6 +595,7 @@ class ContestSchedules:
         if await db.scalar(select(conflicts.exists())):
             raise ScheduleConflict("contest_team_member_already_registered")
 
+        await require_capacity(db, contest, 1)
         db.add(
             ContestTeamRegistration(
                 contest_key=contest.key,
@@ -668,6 +707,7 @@ class ContestSchedules:
             expires_at = body.expires_at or contest.ends_at + timedelta(hours=24)
             if expires_at <= datetime.now(UTC):
                 raise ScheduleConflict("contest_account_expiry_must_be_future")
+            await require_capacity(db, contest, body.count)
             accounts = await self.identity.create_contest_accounts(
                 db, principal, key, expires_at, body
             )

@@ -8,22 +8,26 @@ from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from kf_oj.contracts.contests import (
+    RATED_CAPACITY,
     ContestRating,
+    ContestRatingSummary,
     ContestSettlement,
+    RatingEntry,
     SettleContest,
     Standing,
 )
 from kf_oj.contracts.teams import TeamRankingPage
 from kf_oj.infra.redis import RedisServices
 from kf_oj.modules.contests.models import (
+    ContestEntrant,
     ContestRatingChange,
     RatedContest,
     ScheduledContest,
     TeamRatingChange,
 )
-from kf_oj.modules.contests.public import profile_rating
+from kf_oj.modules.contests.public import freeze_at, profile_rating
 from kf_oj.modules.contests.rating import INITIAL_RATING, PROMOTIONS, rating_deltas
-from kf_oj.modules.contests.standings import IGNORED, Board
+from kf_oj.modules.contests.standings import Board
 from kf_oj.modules.identity.public import (
     ContestAdministrationPort,
     Principal,
@@ -74,6 +78,60 @@ class ContestRatings:
             variant=json.dumps((search, offset, limit)),
         )
 
+    async def changes(self, principal: Principal, key: str, *, all_entries: bool):
+        async with self.sessions.begin() as db:
+            if all_entries:
+                await self.authority.require_administrator(db, principal)
+            contest = await db.get(RatedContest, key)
+            if contest is None:
+                return None
+            individuals = select(ContestRatingChange).where(ContestRatingChange.contest_key == key)
+            teams = select(TeamRatingChange).where(TeamRatingChange.contest_key == key)
+            if not all_entries:
+                schedule = await db.get(ScheduledContest, key)
+                if schedule is not None and freeze_at(schedule) is not None:
+                    return ContestRatingSummary(
+                        settlement=settlement(contest), individuals=(), teams=()
+                    )
+                individuals = individuals.where(
+                    ContestRatingChange.account_id == principal.account_id
+                )
+                teams = teams.where(
+                    TeamRatingChange.team_id.in_(
+                        select(ContestEntrant.team_id).where(
+                            ContestEntrant.contest_key == key,
+                            ContestEntrant.account_id == principal.account_id,
+                        )
+                    )
+                )
+            people = (
+                await db.scalars(
+                    individuals.order_by(ContestRatingChange.rank, ContestRatingChange.account_id)
+                )
+            ).all()
+            names = (
+                await submission_account_names(db, {row.account_id for row in people})
+                if people
+                else {}
+            )
+            profiles = team_profiles()
+            groups = await db.execute(
+                teams.add_columns(profiles.c.name)
+                .join(profiles, profiles.c.id == TeamRatingChange.team_id)
+                .order_by(TeamRatingChange.rank, profiles.c.name)
+            )
+
+            def entry(row, name):
+                return RatingEntry(
+                    name=name, rank=row.rank, old_rating=row.old_rating, new_rating=row.new_rating
+                )
+
+            return ContestRatingSummary(
+                settlement=settlement(contest),
+                individuals=tuple(entry(row, names[row.account_id]) for row in people),
+                teams=tuple(entry(row, name) for row, name in groups),
+            )
+
     async def settle(self, principal: Principal, body: SettleContest) -> ContestSettlement:
         lease = (
             self.redis.lease("rating:settle", milliseconds=60_000)
@@ -96,15 +154,15 @@ class ContestRatings:
                     raise SettlementConflict("contest_not_rated")
                 if scheduled.ends_at > now:
                     raise ValueError("contest has not ended")
-                board = await Board.load(db, scheduled, now)
+                board = await Board.load(db, scheduled, now, settlement=True)
                 if board.teams is not None:
                     return await self._settle_teams(db, principal, board, now)
                 entrants = {account for account, _ in board.cells}
-                if any(s.pending for submissions in board.cells.values() for s in submissions):
+                if board.pending:
                     raise SettlementConflict("official evaluations are pending")
                 projected = {account: board.row(account) for account in entrants}
                 rows = tuple(Board.rank(projected))
-                if not 2 <= len(rows) <= 512:
+                if not 2 <= len(rows) <= RATED_CAPACITY:
                     raise ValueError("rating requires 2 to 512 official contestants")
                 normalized = SettleContest(
                     key=body.key,
@@ -162,19 +220,12 @@ class ContestRatings:
     async def _settle_teams(self, db, principal, board: Board, now):
         standings = board.snapshot()
         rows = standings.rows
-        if not 2 <= len(rows) <= 512:
+        if not 2 <= len(rows) <= RATED_CAPACITY:
             raise ValueError("rating requires 2 to 512 official teams")
-        if any(attempt.pending for attempt in board.attempts):
+        if board.pending:
             raise SettlementConflict("official evaluations are pending")
         await self._require_settlement_order(db, board.contest.ends_at)
-        valid = tuple(
-            attempt
-            for attempt in board.attempts
-            if attempt.team_id in board.teams and attempt.verdict not in IGNORED
-        )
-        names = await submission_account_names(db, {attempt.account_id for attempt in valid})
-        individual = Board.project(board.contest, board.versions, names, valid)
-        accounts = [(row.account_id, row.rank) for row in individual.snapshot().rows]
+        accounts = [(row.account_id, row.rank) for row in board.individual.snapshot().rows]
         ids = [row.team.id for row in rows]
         teams = team_profiles()
         ratings = dict(

@@ -1,7 +1,7 @@
 """Official standings, frozen projections and ICPC-style reveal order."""
 
-from collections import defaultdict
-from dataclasses import dataclass
+from bisect import bisect_left
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from itertools import groupby
 from uuid import UUID
@@ -20,12 +20,16 @@ from kf_oj.contracts.judging import Verdict
 from kf_oj.modules.contests.models import ContestEditorProblem, ContestEntrant, ScheduledContest
 from kf_oj.modules.contests.public import (
     ContestAccessDenied,
-    hidden_contest_result,
+    freeze_at,
     is_entrant,
     require_contest_ip,
 )
 from kf_oj.modules.identity.public import Principal, submission_account_names
-from kf_oj.modules.submissions.public import ContestAttempt, contest_attempts
+from kf_oj.modules.submissions.public import (
+    ContestAttempt,
+    contest_attempts,
+    contest_problem_totals,
+)
 
 from .team_entries import contest_teams
 
@@ -60,73 +64,71 @@ class Cell:
     score_at: datetime | None
 
 
-def _cell(contest, version, submissions, *, hidden=0, frozen=False, oi_hidden=False, blood=None):
-    pending = sum(s.pending for s in submissions) + hidden
-    shown = dict(version_id=version, pending=pending, frozen=frozen, first_blood=False)
-    if oi_hidden:
-        return Cell(
-            ContestProblemCell(
-                **shown,
-                attempts=len(submissions) + hidden,
-                solved=None,
-                penalty_minutes=None,
-                score=None,
-                verdict=None,
-            ),
-            None,
-        )
+@dataclass(slots=True)
+class Aggregate:
+    """A single pass over attempts ordered by (created_at, id)."""
 
-    if contest.format == "oi":
-        score = 0
-        score_at = None
-        verdict = None
-        for submission in submissions:
+    attempts: int = 0
+    pending: int = 0
+    verdict: Verdict | None = None
+    selected: ContestAttempt | None = None
+
+    def add(self, contest, submission):
+        if contest.format == "oi":
+            self.pending += submission.pending
+            self.attempts += 1
             if submission.score is None or submission.verdict in IGNORED:
-                continue
-            verdict = submission.verdict
-            improves = submission.score > score
-            if improves:
-                score_at = submission.created_at
-            if improves or contest.oi_scoring_mode == "last":
-                score = submission.score
+                return
+            if (
+                self.selected is None
+                or contest.oi_scoring_mode == "last"
+                or submission.score > self.selected.score
+            ):
+                self.selected = submission
+            return
+        if self.selected is not None:
+            return
+        self.pending += submission.pending
+        if submission.verdict is not None:
+            self.verdict = submission.verdict
+        if submission.verdict not in IGNORED:
+            self.attempts += 1
+            if submission.verdict == Verdict.ACCEPTED:
+                self.selected = submission
+
+    def cell(self, contest, version, hidden, oi_hidden, blood):
+        oi = contest.format == "oi"
+        chosen = self.selected
+        penalty = None
+        if not oi and chosen:
+            minutes = (chosen.created_at - contest.starts_at).total_seconds() // 60
+            penalty = int(minutes) + 20 * (self.attempts - 1)
+        score = None
+        verdict = self.verdict
+        if oi and not oi_hidden:
+            score = chosen.score if chosen else 0
+            verdict = chosen.verdict if chosen else None
         return Cell(
             ContestProblemCell(
-                **shown,
-                attempts=len(submissions) + hidden,
-                solved=None,
-                penalty_minutes=None,
+                version_id=version,
+                pending=self.pending + hidden,
+                frozen=hidden > 0,
+                attempts=self.attempts + (hidden if oi else 0),
+                first_blood=blood is not None and chosen is blood,
+                solved=None if oi else chosen is not None,
+                penalty_minutes=penalty,
                 score=score,
                 verdict=verdict,
             ),
-            score_at,
+            chosen.created_at if oi and not oi_hidden and chosen else None,
         )
 
-    attempts = 0
-    penalty = None
-    verdict = None
-    first_blood = False
-    for submission in submissions:
-        if submission.verdict is not None:
-            verdict = submission.verdict
-        if submission.verdict in IGNORED:
-            continue
-        attempts += 1
-        if submission.verdict == Verdict.ACCEPTED:
-            minutes = (submission.created_at - contest.starts_at).total_seconds() // 60
-            penalty = int(minutes) + 20 * (attempts - 1)
-            first_blood = submission is blood
-            break
-    return Cell(
-        ContestProblemCell(
-            **(shown | {"first_blood": first_blood}),
-            attempts=attempts,
-            solved=penalty is not None,
-            penalty_minutes=penalty,
-            score=None,
-            verdict=verdict,
-        ),
-        None,
-    )
+
+@dataclass(slots=True)
+class FrozenCell:
+    first_at: datetime
+    revealed: Aggregate
+    count: int = 0
 
 
 @dataclass(slots=True)
@@ -134,88 +136,115 @@ class Board:
     contest: ScheduledContest
     versions: tuple[UUID, ...]
     names: dict[UUID, str]
-    cells: dict[CellKey, list[ContestAttempt]]
-    hidden: dict[CellKey, list[ContestAttempt]]
+    cells: dict[CellKey, Aggregate]
+    hidden: dict[CellKey, FrozenCell]
     first_bloods: dict[UUID, ContestAttempt]
     cutoff: datetime | None
     oi_hidden: bool
     teams: dict[UUID, ContestTeam] | None = None
-    attempts: tuple[ContestAttempt, ...] = ()
+    pending: bool = False
+    individual: "Board | None" = None
+    empty: dict[UUID, Cell] = field(init=False)
+
+    def __post_init__(self):
+        # Wire cells are immutable and can be shared by every unattempted row.
+        self.empty = {
+            version: Aggregate().cell(self.contest, version, 0, self.oi_hidden, None)
+            for version in self.versions
+        }
 
     @classmethod
-    async def load(cls, db, contest, now, *, cutoff=None, oi_hidden=False):
+    async def load(cls, db, contest, now, *, cutoff=None, oi_hidden=False, settlement=False):
         versions = await contest_versions(db, contest.key)
-        attempts = await contest_attempts(
-            db,
-            contest.key,
-            contest.starts_at,
-            min(contest.ends_at, now),
-            scoring=contest.format == "oi" and not oi_hidden,
-        )
+        teams = None
+        entries = set()
         if contest.participation_mode == "team":
             teams = await contest_teams(db, contest.key)
-            names = {team.id: team.name for team in teams.values()}
         else:
-            teams = None
-            entries = set(
+            entries.update(
                 await db.scalars(
                     select(ContestEntrant.account_id).where(
                         ContestEntrant.contest_key == contest.key
                     )
                 )
             )
-            entries.update(s.account_id for s in attempts)
-            names = await submission_account_names(db, entries) if entries else {}
-        return cls.project(contest, versions, names, attempts, cutoff, oi_hidden, teams=teams)
+        board = cls(contest, versions, {}, {}, {}, {}, cutoff, oi_hidden, teams)
+        if teams is not None:
+            board.names = {team.id: team.name for team in teams.values()}
+            if settlement:
+                # Project both ratings from the same evaluation snapshot.
+                board.individual = cls(contest, versions, {}, {}, {}, {}, None, False)
+        async for submission in contest_attempts(
+            db,
+            contest.key,
+            contest.starts_at,
+            min(contest.ends_at, now),
+            scoring=contest.format == "oi" and not oi_hidden,
+        ):
+            board.add(submission)
+            if teams is None:
+                entries.add(submission.account_id)
+            elif (
+                board.individual is not None
+                and submission.team_id in teams
+                and submission.verdict not in IGNORED
+            ):
+                entries.add(submission.account_id)
+                board.individual.add(submission)
+        if entries:
+            (board.individual or board).names = await submission_account_names(db, entries)
+        return board
 
     @classmethod
     def project(
         cls, contest, versions, names, attempts, cutoff=None, oi_hidden=False, *, teams=None
     ):
-        cells = defaultdict(list)
-        hidden = defaultdict(list)
-        first_bloods = {}
-        solved = set()
+        board = cls(contest, versions, names, {}, {}, {}, cutoff, oi_hidden, teams)
         for submission in attempts:
-            entrant = submission.team_id if teams is not None else submission.account_id
-            if entrant not in names:
-                continue
-            key = entrant, submission.version_id
-            if key in solved:
-                continue
-            target = hidden if cutoff is not None and submission.created_at >= cutoff else cells
-            target[key].append(submission)
-            if contest.format == "acm" and submission.verdict == Verdict.ACCEPTED:
-                first_bloods.setdefault(submission.version_id, submission)
-                if target is cells:
-                    solved.add(key)
-        return cls(
-            contest,
-            versions,
-            names,
-            cells,
-            hidden,
-            first_bloods,
-            cutoff,
-            oi_hidden,
-            teams,
-            attempts,
-        )
+            if (submission.team_id if teams is not None else submission.account_id) in names:
+                board.add(submission)
+        return board
+
+    def add(self, submission):
+        self.pending |= submission.pending
+        entrant = submission.account_id
+        if self.teams is not None:
+            entrant = submission.team_id
+            if entrant not in self.teams:
+                return
+        key = entrant, submission.version_id
+        cell = self.cells.get(key)
+        if cell is None:
+            cell = self.cells[key] = Aggregate()
+        if self.contest.format == "acm":
+            if cell.selected:
+                return
+            if submission.verdict == Verdict.ACCEPTED:
+                self.first_bloods.setdefault(submission.version_id, submission)
+        if self.cutoff is not None and submission.created_at >= self.cutoff:
+            if key not in self.hidden:
+                self.hidden[key] = FrozenCell(submission.created_at, replace(cell))
+            frozen = self.hidden[key]
+            frozen.count += 1
+            cell = frozen.revealed
+        cell.add(self.contest, submission)
 
     def row(self, account_id):
         cells = []
         for version in self.versions:
             key = account_id, version
-            hidden = len(self.hidden.get(key, ()))
+            cell = self.cells.get(key)
+            if cell is None:
+                cells.append(self.empty[version])
+                continue
+            frozen = self.hidden.get(key)
             cells.append(
-                _cell(
+                cell.cell(
                     self.contest,
                     version,
-                    self.cells.get(key, ()),
-                    hidden=hidden,
-                    frozen=hidden > 0,
-                    oi_hidden=self.oi_hidden,
-                    blood=self.first_bloods.get(version),
+                    frozen.count if frozen else 0,
+                    self.oi_hidden,
+                    self.first_bloods.get(version),
                 )
             )
         visible = tuple(c.view for c in cells)
@@ -281,32 +310,28 @@ class Board:
         rows = tuple(self.rank(projected))
         initial = self.standings(rows)
         events = []
-        remaining = set(self.names)
-        while remaining:
-            position, row = next(
-                (position, row)
-                for position, row in reversed(tuple(enumerate(rows, 1)))
-                if row_id(row) in remaining
-            )
-            entrant = row_id(row)
-            candidates = [version for version in self.versions if (entrant, version) in self.hidden]
-            if not candidates:
-                remaining.remove(entrant)
-                continue
-            # Reveal the selected team's earliest still-hidden submission first.
-            version = min(candidates, key=lambda v: self.hidden[entrant, v][0].created_at)
+        # Only the revealed entrant changes ordering. Keep active entrants in a
+        # second sorted list so finding the next reveal never scans the tail.
+        order = [(projected[row_id(row)][0], self.names[row_id(row)], row_id(row)) for row in rows]
+        waiting = {entrant for entrant, version in self.hidden if version in self.empty}
+        active = [item for item in order if item[2] in waiting]
+        while active:
+            old = active.pop()
+            entrant = old[2]
+            position = bisect_left(order, old) + 1
+            order.pop(position - 1)
+            candidates = [v for v in self.versions if (entrant, v) in self.hidden]
+            version = min(candidates, key=lambda v: self.hidden[entrant, v].first_at)
             key = entrant, version
-            for submission in self.hidden.pop(key):
-                self.cells[key].append(submission)
-                if self.contest.format == "acm" and submission.verdict == Verdict.ACCEPTED:
-                    break
-            projected[entrant] = self.row(entrant)
-            rows = tuple(self.rank(projected))
-            new_position, revealed = next(
-                (i, candidate)
-                for i, candidate in enumerate(rows, 1)
-                if row_id(candidate) == entrant
-            )
+            self.cells[key] = self.hidden.pop(key).revealed
+            score, revealed = self.row(entrant)
+            item = score, self.names[entrant], entrant
+            new_position = bisect_left(order, item) + 1
+            rank = bisect_left(order, (score,)) + 1
+            revealed = revealed.model_copy(update={"rank": rank})
+            order.insert(new_position - 1, item)
+            if len(candidates) > 1:
+                active.insert(bisect_left(active, item), item)
             events.append(
                 ContestReveal(
                     version_id=version,
@@ -322,27 +347,42 @@ def row_id(row: ContestStandingRow) -> UUID:
     return row.team.id if row.team is not None else row.account_id
 
 
-async def problem_progress(db, contest: ScheduledContest, principal: Principal, now: datetime):
-    if now < contest.ends_at and contest.format == "oi" and not principal.is_administrator:
-        return {}
-    accepted = await contest_attempts(
+async def problem_progress(
+    db, contest: ScheduledContest, principal: Principal, now: datetime, versions
+):
+    entry = await db.get(ContestEntrant, (principal.account_id, contest.key))
+    team_id = entry.team_id if entry else None
+    include_board = contest.public_standings or principal.is_administrator or entry is not None
+    concealed = contest.format == "oi" and now < contest.ends_at and not principal.is_administrator
+    cutoff = None if principal.is_administrator else freeze_at(contest)
+    totals = await contest_problem_totals(
         db,
         contest.key,
         contest.starts_at,
         contest.ends_at,
-        scoring=False,
-        account_id=principal.account_id,
+        now,
+        principal.account_id,
+        team_id=team_id,
+        team_mode=contest.participation_mode == "team",
+        cutoff=cutoff,
+        include_board=include_board,
     )
     result = {}
-    for submission in accepted:
-        if submission.verdict != Verdict.ACCEPTED:
-            continue
-        if not principal.is_administrator and hidden_contest_result(
-            contest, submission.created_at, submission.upsolving, now
-        ):
-            continue
-        if not submission.upsolving:
-            result[submission.version_id] = "solved"
-        else:
-            result.setdefault(submission.version_id, "upsolved")
+    for version in versions:
+        row = totals.get(version)
+        status = "unsolved"
+        if row and not concealed:
+            if row.solved:
+                status = "solved"
+            elif row.upsolved:
+                status = "upsolved"
+        values = dict(status=status, attempted=bool(row and row.attempted))
+        if include_board:
+            values["attempts"] = row.attempts if row else 0
+            if contest.format == "acm":
+                values["passed"] = row.passed if row else 0
+        if team_id:
+            values["team_attempts"] = row.team_attempts if row else 0
+            values["team_solved"] = bool(row and row.team_solved)
+        result[version] = values
     return result

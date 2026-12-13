@@ -8,11 +8,13 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    Index,
     LargeBinary,
     String,
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -209,6 +211,12 @@ class AgentTimingRow(Base):
 class AgentModelAttemptRow(Base):
     __tablename__ = "learning_agent_model_attempts"
     __table_args__ = (
+        Index(
+            "ix_agent_model_budget_active",
+            "expires_at",
+            "owner_id",
+            postgresql_where=text("finished_at IS NULL"),
+        ),
         CheckConstraint("expires_at > started_at", name="expires"),
         CheckConstraint("finished_at IS NULL OR finished_at >= started_at", name="finished"),
         CheckConstraint("provider_requests BETWEEN 1 AND 3", name="provider_requests"),

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useContestPage } from '../composables/useContestPage'
 import { t } from '../i18n'
+import ContestRatingChanges from '../components/ContestRatingChanges.vue'
 import DisclosureHeading from '../components/DisclosureHeading.vue'
 import { displayTime } from '../lib/presentation'
 import { showActionError } from '../lib/actionError'
@@ -24,17 +25,22 @@ const result = ref<components['schemas']['ContestSettlement']>()
 const busy = ref(false)
 const now = useContestClock()
 const activeAction = ref('')
+const expanded = ref('')
+const failed = ref('')
 const status = ref<'' | 'upcoming' | 'running' | 'ended'>('')
 const page = ref(1)
 const search = ref('')
 watch([status, search], () => {
   page.value = 1
 })
-const { contests, total, loading, error } = useContestPage(() => ({
+const { contests, total, loading, error, refresh } = useContestPage(() => ({
   status: status.value || undefined,
   search: search.value.trim() || undefined,
   page: page.value,
 }))
+watch(contests, () => {
+  if (!contests.value.some((row) => row.key === expanded.value)) expanded.value = ''
+})
 const controller = new AbortController()
 onBeforeUnmount(() => controller.abort())
 
@@ -63,6 +69,10 @@ async function manage(row: ContestSchedule, action: 'unfreeze' | 'settle') {
           signal: controller.signal,
         }),
       )
+      row.settled_at = settled.settled_at
+      failed.value = ''
+      expanded.value = row.key
+      refresh()
       ElMessage.success(
         settled.teams
           ? t(
@@ -75,8 +85,10 @@ async function manage(row: ContestSchedule, action: 'unfreeze' | 'settle') {
       )
     }
   } catch (cause) {
-    if (cause !== 'cancel' && cause !== 'close' && !controller.signal.aborted)
+    if (cause !== 'cancel' && cause !== 'close' && !controller.signal.aborted) {
+      if (action === 'settle') failed.value = row.key
       showActionError(cause)
+    }
   } finally {
     activeAction.value = ''
   }
@@ -177,7 +189,18 @@ async function settle() {
                   >
                 </div>
               </td>
-              <td>{{ scheduleStatus(row) }}</td>
+              <td>
+                {{ scheduleStatus(row) }}
+                <small v-if="row.is_rated">{{
+                  row.settled_at
+                    ? t('已结算')
+                    : failed === row.key
+                      ? t('结算异常')
+                      : Date.parse(row.ends_at) > now
+                        ? t('暂不可结算')
+                        : t('待结算')
+                }}</small>
+              </td>
               <td>
                 <el-tag v-if="contestFrozen(row, now)" size="small" type="warning" effect="plain">
                   {{ t('封榜中') }}
@@ -212,7 +235,14 @@ async function settle() {
                     </a>
                   </template>
                   <el-button
-                    v-if="row.is_rated && Date.parse(row.ends_at) <= now"
+                    v-if="row.settled_at"
+                    link
+                    type="primary"
+                    @click="expanded = expanded === row.key ? '' : row.key"
+                    >{{ t('评分变化') }}</el-button
+                  >
+                  <el-button
+                    v-else-if="row.is_rated && Date.parse(row.ends_at) <= now"
                     link
                     type="primary"
                     :disabled="Boolean(activeAction)"
@@ -227,6 +257,7 @@ async function settle() {
         </table>
       </div>
       <p v-else>{{ t('该状态下暂无比赛。') }}</p>
+      <ContestRatingChanges v-if="expanded" :contest-key="expanded" all-entries />
     </section>
     <details>
       <DisclosureHeading>
@@ -263,6 +294,7 @@ async function settle() {
           {{ t('「{0}」已结算 {1} 位选手。', result.title, result.participants) }}
         </p>
       </form>
+      <ContestRatingChanges v-if="result" :contest-key="result.key" all-entries />
     </details>
   </div>
 </template>

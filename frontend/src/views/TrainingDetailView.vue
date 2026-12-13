@@ -75,41 +75,38 @@ const openProblem = (version: string) => ({
 const rates = ref<Record<string, number | null>>({})
 const rateSnapshot = computed(() => {
   if (tab.value !== 'problems' || selectedProblem.value) return ''
-  return JSON.stringify(
+  return (
     training.value?.items
-      .filter((item) => item.available && item.is_current_version)
-      .map((item) => [item.problem_version_id, item.slug])
-      .slice(0, 10) ?? [],
+      .filter((item) => item.available)
+      .map((item) => item.problem_version_id)
+      .join(',') ?? ''
   )
 })
 watch(
   rateSnapshot,
   async (snapshot, _previous, cleanup) => {
     if (!snapshot) return
+    const versions = [...new Set(snapshot.split(','))]
+    if (versions.every((version) => Object.hasOwn(rates.value, version))) return
     const request = new AbortController()
     cleanup(() => request.abort())
-    const versions: [string, string][] = JSON.parse(snapshot)
-    if (versions.every(([version]) => Object.hasOwn(rates.value, version))) return
-    const entries = await Promise.all(
-      versions.map(async ([version, slug]) => {
-        try {
-          const page = unwrap(
-            await api.GET('/api/v1/problems', {
-              params: { query: { search: slug, limit: 10 } },
-              signal: request.signal,
-            }),
-          )
-          const result = page.items.find((item) => item.version_id === version)
-          const rate = result?.judged_submissions
-            ? (result.accepted_submissions / result.judged_submissions) * 100
-            : null
-          return [version, rate] as const
-        } catch {
-          return [version, null] as const
-        }
-      }),
-    )
-    if (!request.signal.aborted) rates.value = Object.fromEntries(entries)
+    try {
+      const result = unwrap(
+        await api.GET('/api/v1/problems/acceptance-rates', {
+          params: { query: { versions } },
+          signal: request.signal,
+        }),
+      )
+      if (!request.signal.aborted)
+        rates.value = Object.fromEntries(
+          versions.map((version) => [
+            version,
+            result[version] == null ? null : result[version] * 100,
+          ]),
+        )
+    } catch {
+      // Leave missing versions retryable when the list reopens.
+    }
   },
   { immediate: true },
 )

@@ -45,9 +45,14 @@ from kf_oj.modules.problems.public import (
     ProblemUnavailable,
     problem_detail,
     problem_summary,
+    statement_image,
 )
 from kf_oj.modules.problems.publication import admit_version, publish_version
-from kf_oj.modules.submissions.public import catalog_progress, catalog_statistics
+from kf_oj.modules.submissions.public import (
+    catalog_progress,
+    catalog_statistics,
+    version_acceptance_rates,
+)
 
 
 class ProblemService:
@@ -255,6 +260,24 @@ class ProblemService:
     async def levels(self):
         async with self.sessions() as session:
             return tuple((await difficulty_levels(session)).values())
+
+    async def image(self, version_id: UUID, digest: str) -> bytes:
+        async with self.sessions() as session:
+            return await statement_image(session, version_id, digest)
+
+    async def acceptance_rates(self, versions: "list[UUID]") -> dict[UUID, float]:
+        visible = (
+            select(ProblemVersion.id)
+            .join(Problem, Problem.id == ProblemVersion.problem_id)
+            .where(
+                ProblemVersion.id.in_(versions),
+                ProblemVersion.published_at.is_not(None),
+                Problem.enabled.is_(True),
+                Problem.visibility == "public",
+            )
+        )
+        async with self.sessions() as session:
+            return await version_acceptance_rates(session, visible)
 
     async def detail(self, version_id: UUID) -> ProblemDetail:
         if self.redis is None:

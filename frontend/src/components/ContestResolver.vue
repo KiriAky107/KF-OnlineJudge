@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import AccountName from './AccountName.vue'
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import type { components } from '../api/generated/schema'
 import { t } from '../i18n'
 import { contestProblemLabel, standingId } from '../lib/contest'
@@ -13,7 +13,9 @@ const props = defineProps<{
   unfreezing: boolean
 }>()
 const emit = defineEmits<{ close: []; unfreeze: [] }>()
-const board = ref(props.sequence.initial)
+const board = shallowRef(props.sequence.initial)
+const projecting = ref(false)
+const previousRows: typeof board.value.rows = []
 const index = ref(0)
 const speed = ref(1)
 const playing = ref(false)
@@ -30,17 +32,26 @@ const reveal = computed(
     },
 )
 
-function advance() {
-  if (finished.value) return
-  const event = props.sequence.events[index.value]!
+function seek(target: number, autoplay = false) {
+  if (!autoplay) playing.value = false
   const rows = board.value.rows.slice()
-  rows.splice(event.from_position - 1, 1)
-  rows.splice(event.to_position - 1, 0, event.row)
+  // Store only the replaced row for each event. Reverse the move before restoring it.
+  while (index.value > target && index.value > 0) {
+    const event = props.sequence.events[--index.value]!
+    rows.splice(event.to_position - 1, 1)
+    rows.splice(event.from_position - 1, 0, previousRows.pop()!)
+  }
+  while (index.value < target && !finished.value) {
+    const event = props.sequence.events[index.value++]!
+    previousRows.push(rows.splice(event.from_position - 1, 1)[0]!)
+    rows.splice(event.to_position - 1, 0, event.row)
+  }
   board.value = { ...board.value, rows }
-  index.value++
   if (finished.value) playing.value = false
   void nextTick(() => {
-    const row = stage.value?.querySelector(`[data-standing-account="${standingId(event.row)}"]`)
+    const row =
+      stage.value?.querySelector('.revealed-cell') ??
+      stage.value?.querySelector('tbody tr:last-child')
     row?.scrollIntoView({
       block: 'nearest',
       inline: 'nearest',
@@ -51,25 +62,35 @@ function advance() {
 
 watch([playing, speed, index], ([active, rate], _, cleanup) => {
   if (!active) return
-  const timer = window.setTimeout(advance, 1300 / rate)
+  const timer = window.setTimeout(() => seek(index.value + 1, true), 1300 / rate)
   cleanup(() => window.clearTimeout(timer))
 })
 
 function revealNext() {
   playing.value = false
-  advance()
+  seek(index.value + 1)
   stage.value?.focus()
 }
 
 function keyboard(event: KeyboardEvent) {
+  if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return
+  if (event.key.toLowerCase() === 'p' && !event.repeat) {
+    projecting.value = !projecting.value
+    stage.value?.focus()
+    return
+  }
   if (
-    ![' ', 'Enter'].includes(event.key) ||
-    event.isComposing ||
-    (event.target as HTMLElement).closest('button, input, [role="combobox"]')
+    ![' ', 'Enter', 'ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(event.key) ||
+    (event.target as HTMLElement).closest('input, [role="combobox"]') ||
+    ([' ', 'Enter'].includes(event.key) && (event.target as HTMLElement).closest('button,a'))
   )
     return
   event.preventDefault()
-  if (!event.repeat) revealNext()
+  if (event.repeat) return
+  if (event.key === 'ArrowLeft') seek(index.value - 1)
+  else if (event.key === 'Home') seek(0)
+  else if (event.key === 'End') seek(total.value)
+  else revealNext()
 }
 
 function focusStage() {
@@ -96,21 +117,45 @@ onBeforeUnmount(() => (playing.value = false))
   >
     <section ref="stage" class="resolver-stage" tabindex="-1">
       <div class="resolver-controls">
-        <el-button type="primary" :disabled="finished" @click="revealNext">
-          {{ t('揭晓下一格') }}
-        </el-button>
-        <el-button :disabled="finished" @click="playing = !playing">{{
-          playing ? t('暂停') : t('自动播放')
-        }}</el-button>
-        <el-select v-model="speed" :aria-label="t('播放倍速')" class="resolver-speed">
-          <el-option v-for="rate in [0.5, 1, 2, 3]" :key="rate" :label="rate + '×'" :value="rate" />
-        </el-select>
-        <el-button v-if="finished && administrator" :loading="unfreezing" @click="emit('unfreeze')">
-          {{ t('解封榜单') }}
+        <el-button @click="projecting = !projecting"
+          >{{ projecting ? t('主持控制') : t('投影模式') }} (P)</el-button
+        >
+        <template v-if="!projecting">
+          <el-button :disabled="!index" @click="seek(index - 1)">{{ t('上一步') }}</el-button>
+          <el-button type="primary" :disabled="finished" @click="revealNext">
+            {{ t('揭晓下一格') }}
+          </el-button>
+          <el-button :disabled="finished" @click="playing = !playing">{{
+            playing ? t('暂停') : t('自动播放')
+          }}</el-button>
+          <el-select v-model="speed" :aria-label="t('播放倍速')" class="resolver-speed">
+            <el-option
+              v-for="rate in [0.5, 1, 2, 3]"
+              :key="rate"
+              :label="rate + '×'"
+              :value="rate"
+            />
+          </el-select>
+          <input
+            type="range"
+            min="0"
+            :max="total"
+            :value="index"
+            :aria-label="t('跳至揭晓事件')"
+            @input="seek(Number(($event.target as HTMLInputElement).value))"
+          />
+        </template>
+        <el-button
+          v-if="!projecting && finished && administrator"
+          :loading="unfreezing"
+          @click="emit('unfreeze')"
+        >
+          {{ t('正式解封榜单') }}
         </el-button>
       </div>
       <div class="resolver-meta">
-        <span>{{ t('Space / Enter 单步揭晓') }}</span>
+        <span>{{ t('演示不影响正式榜单。') }}</span>
+        <span v-if="!projecting">{{ t('← / → 单步回退或揭晓，Home / End 跳转') }}</span>
         <strong>{{ t('已揭晓 {0} / {1}', index, total) }}</strong>
       </div>
       <p role="status" class="resolver-status">

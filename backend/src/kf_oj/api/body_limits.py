@@ -50,7 +50,10 @@ class BodyLimitMiddleware:
             limit = SITE_IMAGE_BYTE_LIMIT
         if scope["method"] == "POST" and scope["path"] == "/api/v1/admin/carousel/images":
             limit = CAROUSEL_IMAGE_BYTE_LIMIT
-        if scope["method"] == "POST" and scope["path"] == "/api/v1/discussions/images":
+        if scope["method"] == "POST" and scope["path"] in {
+            "/api/v1/discussions/images",
+            "/api/v1/admin/statement-images",
+        }:
             limit = DISCUSSION_IMAGE_BYTE_LIMIT
         if scope["path"] == "/api/v1/submissions":
             # Max256KiB UTF-8 source, worst-case JSON escaping plus bounded metadata.

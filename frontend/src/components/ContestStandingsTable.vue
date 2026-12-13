@@ -1,21 +1,97 @@
 <script setup lang="ts">
+import { computed, nextTick, ref, watch } from 'vue'
+import { useSession } from '../composables/useSession'
 import type { components } from '../api/generated/schema'
 import { t } from '../i18n'
 import AccountName from './AccountName.vue'
 import { contestProblemLabel, standingId } from '../lib/contest'
 
 type Board = components['schemas']['ContestStandings']
-defineProps<{
+const props = defineProps<{
   board: Board
   reveal?: { account: string | undefined; version: string }
   resolving?: boolean
 }>()
 
+const { user } = useSession()
+const pageSize = 50
+const page = ref(1)
+const search = ref('')
+const viewport = ref<HTMLElement>()
+const mine = computed(() => {
+  const account = user.value
+  return (
+    account &&
+    props.board.rows.find(
+      (row) =>
+        row.account_id === account.id ||
+        row.team?.members.some((member) => member.username === account.username),
+    )
+  )
+})
+const matches = computed(() => {
+  const query = search.value.trim().toLowerCase()
+  if (!query) return props.board.rows
+  return props.board.rows.filter((row) =>
+    [
+      row.username,
+      row.team?.name,
+      ...(row.team?.members.map((member) => member.username) ?? []),
+    ].some((name) => name?.toLowerCase().includes(query)),
+  )
+})
+const pages = computed(() => Math.max(1, Math.ceil(matches.value.length / pageSize)))
+const offset = computed(() => (page.value - 1) * pageSize)
+const visible = computed(() => matches.value.slice(offset.value, offset.value + pageSize))
+watch(search, () => (page.value = 1), { flush: 'sync' })
+watch(pages, (count) => (page.value = Math.min(count, page.value)))
+watch(page, () => {
+  if (viewport.value) viewport.value.scrollTop = 0
+})
+function locate() {
+  if (!mine.value) return
+  search.value = ''
+  page.value = Math.floor(props.board.rows.indexOf(mine.value) / pageSize) + 1
+  void nextTick(() =>
+    viewport.value
+      ?.querySelector('.my-row')
+      ?.scrollIntoView({ block: 'center', inline: 'nearest' }),
+  )
+}
+watch(
+  () => props.reveal,
+  (reveal) => {
+    if (!props.resolving) return
+    const index = reveal
+      ? props.board.rows.findIndex((row) => standingId(row) === reveal.account)
+      : props.board.rows.length - 1
+    page.value = Math.floor(Math.max(index, 0) / pageSize) + 1
+  },
+  { immediate: true },
+)
+
 const balloonColors = ['#e65472', '#3e99df', '#e99c24', '#21a887', '#a479e3', '#ed7446']
 </script>
 
 <template>
-  <div class="standings-scroll" tabindex="0" :aria-label="t('比赛榜单')">
+  <div v-if="!resolving || pages > 1" class="board-tools">
+    <template v-if="!resolving">
+      <input
+        v-model="search"
+        type="search"
+        :placeholder="t('搜索选手或队伍')"
+        :aria-label="t('搜索选手或队伍')"
+      />
+      <el-button v-if="mine" @click="locate">{{ t('定位我的排名') }}</el-button>
+    </template>
+    <template v-if="pages > 1">
+      <el-button :disabled="page === 1" @click="page--">{{ t('上一页') }}</el-button>
+      <span>{{ page }} / {{ pages }}</span>
+      <el-button :disabled="page === pages" @click="page++">{{ t('下一页') }}</el-button>
+    </template>
+  </div>
+  <p v-if="search && !matches.length" role="status">{{ t('没有匹配的选手或队伍。') }}</p>
+  <div ref="viewport" class="standings-scroll" tabindex="0" :aria-label="t('比赛榜单')">
     <table class="standings-table">
       <thead>
         <tr>
@@ -31,19 +107,22 @@ const balloonColors = ['#e65472', '#3e99df', '#e99c24', '#21a887', '#a479e3', '#
           </th>
         </tr>
       </thead>
-      <TransitionGroup tag="tbody" :name="resolving ? 'contest-row' : undefined">
+      <TransitionGroup tag="tbody" :name="resolving && pages === 1 ? 'contest-row' : undefined">
         <tr
-          v-for="(row, position) in board.rows"
+          v-for="(row, position) in visible"
           :key="standingId(row)"
           :data-standing-account="standingId(row)"
-          :class="{ 'revealed-row': reveal && reveal.account === standingId(row) }"
+          :class="{
+            'my-row': mine === row,
+            'revealed-row': reveal && reveal.account === standingId(row),
+          }"
         >
           <td>
             {{
               board.format === 'oi' && row.score === null
                 ? '—'
                 : resolving
-                  ? position + 1
+                  ? offset + position + 1
                   : row.rank
             }}
           </td>
@@ -82,7 +161,8 @@ const balloonColors = ['#e65472', '#3e99df', '#e99c24', '#21a887', '#a479e3', '#
                 <small v-if="board.format === 'acm'">{{ t('{0} 次待揭晓', cell.pending) }}</small>
               </template>
               <template v-else-if="board.format === 'oi'">
-                {{ cell.score ?? '—' }}
+                {{ cell.score ?? '—'
+                }}<small v-if="cell.attempts">{{ t('{0} 次提交', cell.attempts) }}</small>
               </template>
               <template v-else-if="cell.solved">
                 <span class="solved-count">
@@ -133,7 +213,25 @@ const balloonColors = ['#e65472', '#3e99df', '#e99c24', '#21a887', '#a479e3', '#
 </template>
 
 <style scoped>
+.board-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-block: 0.75rem;
+}
+.board-tools input {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: 0.4rem;
+  padding: 0.45rem 0.6rem;
+  color: var(--ink);
+}
 .standings-scroll {
+  --rank-width: 5rem;
+  --entrant-width: 13rem;
+  max-height: 65vh;
+  scroll-padding: 3.5rem 0 0 calc(var(--rank-width) + var(--entrant-width) + 6rem);
   overflow: auto;
 }
 .standings-table {
@@ -150,7 +248,62 @@ const balloonColors = ['#e65472', '#3e99df', '#e99c24', '#21a887', '#a479e3', '#
   padding: 0.55rem 0.75rem;
   border-bottom: 1px solid var(--line);
 }
+.standings-table tr > :is(:first-child, :nth-child(2), :nth-child(3)) {
+  position: sticky;
+  z-index: 1;
+  background: var(--surface);
+}
+.standings-table tr > :first-child {
+  left: 0;
+  box-sizing: border-box;
+  min-width: var(--rank-width);
+  max-width: var(--rank-width);
+  width: var(--rank-width);
+  white-space: normal;
+}
+.standings-table tr > :nth-child(2) {
+  left: var(--rank-width);
+  box-sizing: border-box;
+  min-width: var(--entrant-width);
+  width: var(--entrant-width);
+  max-width: var(--entrant-width);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.standings-table tr > :nth-child(3) {
+  left: calc(var(--rank-width) + var(--entrant-width));
+  box-shadow: 1px 0 var(--line);
+}
+.standings-table tbody :is(.my-row, .revealed-row) > * {
+  background: var(--accent-bg);
+}
+.standings-table .my-row > :first-child {
+  box-shadow: inset 3px 0 var(--el-color-primary);
+}
+.standings-table thead tr th:nth-child(-n + 3) {
+  z-index: 3;
+  background: var(--surface-raised);
+}
+@media (max-width: 720px) {
+  .standings-scroll {
+    --rank-width: 3.5rem;
+    --entrant-width: 7rem;
+  }
+  .standings-table tr > :nth-child(3) {
+    left: auto;
+  }
+  .standings-table thead tr th:nth-child(3) {
+    z-index: 2;
+  }
+  .standings-table tr > :nth-child(-n + 2) {
+    padding: 0.35rem;
+    overflow: hidden;
+  }
+}
 .standings-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
   color: var(--ink);
   background: var(--surface-raised);
 }

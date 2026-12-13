@@ -8,6 +8,7 @@ from dataclasses import replace
 from uuid import uuid4, uuid5
 
 from sqlalchemy import func, or_, select, text
+from sqlalchemy.dialects.postgresql import insert
 
 from kf_oj.contracts import judging_v2 as v2
 from kf_oj.contracts.admin_problems import CandidatePreview
@@ -26,6 +27,7 @@ from kf_oj.contracts.problem_maintenance import (
     TestCaseInfo,
     TestCasePreview,
 )
+from kf_oj.infra.raster import normalize_raster
 from kf_oj.modules.identity.public import MaintenanceDenied, ProblemMaintenancePort
 from kf_oj.modules.operations.public import MaintenanceAuditPort
 from kf_oj.modules.problems import repository
@@ -49,7 +51,7 @@ from kf_oj.modules.problems.import_models import (
 from kf_oj.modules.problems.imports import ImportConflict, ImportMissing, ImportUnavailable
 from kf_oj.modules.problems.learning_models import ProblemLearningMetadata
 from kf_oj.modules.problems.maintenance_models import ProblemMaintenanceOperation
-from kf_oj.modules.problems.models import Problem, ProblemCase, ProblemVersion
+from kf_oj.modules.problems.models import Problem, ProblemCase, ProblemVersion, StatementImage
 from kf_oj.modules.problems.public import problem_summary, project_problem_detail
 from kf_oj.modules.problems.publication import (
     admit_version,
@@ -115,6 +117,32 @@ class ProblemMaintenance:
         self.sessions, self.identity, self.audit = sessions, identity, audit
         self.artifacts, self.policy = artifacts, policy
         self._publishing = asyncio.Semaphore(2)
+        self._image_slots = asyncio.Semaphore(2)
+
+    async def upload_statement_image(self, principal, content: bytes, media_type: str):
+        # Cancellation of the HTTP request does not stop the decoder thread.
+        await self._image_slots.acquire()
+        conversion = asyncio.create_task(
+            asyncio.to_thread(
+                normalize_raster, content, media_type, (1920, 1920), allow_animated=True
+            )
+        )
+        conversion.add_done_callback(lambda _: self._image_slots.release())
+        data = await asyncio.shield(conversion)
+        digest = hashlib.sha256(data).hexdigest()
+        async with self.transaction(principal) as session:
+            await session.execute(
+                insert(StatementImage)
+                .values(digest=digest, author_id=principal.account_id, data=data)
+                .on_conflict_do_nothing()
+            )
+        return digest
+
+    async def preview_statement_image(self, principal, digest):
+        async with self.transaction(principal) as session:
+            return await session.scalar(
+                select(StatementImage.data).where(StatementImage.digest == digest)
+            )
 
     def spj_policy(self):
         return checker_policy(checker_capability(self.policy, v2.JudgeMode.SPJ))

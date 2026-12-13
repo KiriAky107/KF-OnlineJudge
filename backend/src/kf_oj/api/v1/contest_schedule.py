@@ -10,7 +10,12 @@ from kf_oj.api.dependencies import (
     optional_principal,
     unsafe_principal,
 )
-from kf_oj.api.v1.problems import with_execution_availability
+from kf_oj.api.v1.problems import (
+    IMAGE_RESPONSE,
+    ImageDigest,
+    image_response,
+    with_execution_availability,
+)
 from kf_oj.contracts.contests import (
     ConfirmContestRegistration,
     ContestAccountBatch,
@@ -207,6 +212,33 @@ async def contest_problem(
         raise HTTPException(401, "authentication required") from None
     except (ScheduleUnavailable, ProblemUnavailable):
         raise HTTPException(404, "contest problem unavailable") from None
+
+
+@router.get(
+    "/contests/{key}/problems/{version_id}/images/{digest}",
+    response_class=Response,
+    responses=IMAGE_RESPONSE,
+)
+async def contest_statement_image(
+    key: str,
+    version_id: UUID,
+    digest: ImageDigest,
+    principal: Reader,
+    schedules: Schedules,
+    client_ip: ClientIP,
+):
+    try:
+        return image_response(
+            await schedules.problem_detail(
+                principal, key, version_id, client_ip, image_digest=digest
+            )
+        )
+    except ContestAccessDenied as error:
+        raise HTTPException(403, str(error)) from None
+    except AuthenticationFailed:
+        raise HTTPException(401, "authentication required") from None
+    except (ScheduleUnavailable, ProblemUnavailable):
+        raise HTTPException(404, "statement image unavailable") from None
 
 
 async def registration_result[T](response: Response, operation: Awaitable[T]) -> T:

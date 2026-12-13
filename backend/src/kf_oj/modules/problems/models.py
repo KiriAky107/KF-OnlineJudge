@@ -26,6 +26,14 @@ from kf_oj.infra.db.base import Base
 from kf_oj.infra.db.columns import CreatedAt
 
 
+class StatementImage(CreatedAt, Base):
+    __tablename__ = "statement_images"
+
+    digest: Mapped[str] = mapped_column(String(64), primary_key=True)
+    author_id: Mapped[UUID] = mapped_column(ForeignKey("accounts.id"))
+    data: Mapped[bytes]
+
+
 class Problem(CreatedAt, Base):
     __tablename__ = "problems"
     __table_args__ = (

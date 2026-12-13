@@ -137,6 +137,7 @@ export const apiErrorMessages = new Map<string, Message>([
   ['team request conflicts with existing state', '团队或成员状态已变化，请刷新。'],
   ['contest_password_incorrect', '比赛密码不正确。'],
   ['contest_team_captain_required', '仅本队队长可报名或取消报名。'],
+  ['contest_rated_capacity_exceeded', 'Rated 比赛最多允许 512 名选手或 512 支队伍参赛。'],
   ['contest_team_size_exceeded', '队伍人数超过本场比赛上限。'],
   ['contest_team_member_already_registered', '本队已有队员报名了本场比赛。'],
   ['contest_team_membership_locked', '团队正在参赛，比赛结束后可增删队员。'],

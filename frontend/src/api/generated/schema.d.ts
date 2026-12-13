@@ -1254,6 +1254,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/statement-images": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Upload Statement Image */
+        post: operations["upload_statement_image_api_v1_admin_statement_images_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/statement-images/{digest}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Preview Statement Image */
+        get: operations["preview_statement_image_api_v1_admin_statement_images__digest__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/submissions/rejudge-jobs": {
         parameters: {
             query?: never;
@@ -1780,6 +1814,40 @@ export interface paths {
         };
         /** Contest Problem */
         get: operations["contest_problem_api_v1_contests__key__problems__version_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/contests/{key}/problems/{version_id}/images/{digest}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Contest Statement Image */
+        get: operations["contest_statement_image_api_v1_contests__key__problems__version_id__images__digest__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/contests/{key}/rating-changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Rating Changes */
+        get: operations["rating_changes_api_v1_contests__key__rating_changes_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3056,6 +3124,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/problems/acceptance-rates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Acceptance Rates
+         * @description Fraction accepted per exact public version. Omit unavailable or unjudged versions.
+         */
+        get: operations["acceptance_rates_api_v1_problems_acceptance_rates_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/problems/difficulty-levels": {
         parameters: {
             query?: never;
@@ -3159,6 +3247,23 @@ export interface paths {
         put?: never;
         /** Semantic Completion */
         post: operations["semantic_completion_api_v1_problems_versions__version_id__editor_completion_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/problems/versions/{version_id}/images/{digest}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Public Statement Image */
+        get: operations["public_statement_image_api_v1_problems_versions__version_id__images__digest__get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -4950,14 +5055,27 @@ export interface components {
         };
         /** ContestEditorProblem */
         ContestEditorProblem: {
+            /**
+             * Attempted
+             * @default false
+             */
+            attempted: boolean;
+            /** Attempts */
+            attempts?: number | null;
             /** Label */
             label: string;
+            /** Passed */
+            passed?: number | null;
             /**
              * Status
              * @default unsolved
              * @enum {string}
              */
             status: "unsolved" | "solved" | "upsolved";
+            /** Team Attempts */
+            team_attempts?: number | null;
+            /** Team Solved */
+            team_solved?: boolean | null;
             /** Title */
             title: string;
             /**
@@ -5082,6 +5200,14 @@ export interface components {
             rated_contests: number;
             /** Rating */
             rating: number | null;
+        };
+        /** ContestRatingSummary */
+        ContestRatingSummary: {
+            /** Individuals */
+            individuals: components["schemas"]["RatingEntry"][];
+            settlement: components["schemas"]["ContestSettlement"];
+            /** Teams */
+            teams: components["schemas"]["RatingEntry"][];
         };
         /** ContestRegistrant */
         ContestRegistrant: {
@@ -5227,6 +5353,8 @@ export interface components {
              * @default true
              */
             semantic_completion_enabled: boolean;
+            /** Settled At */
+            settled_at?: string | null;
             /**
              * Starts At
              * Format: date-time
@@ -8796,8 +8924,24 @@ export interface components {
             old_rating: number;
             /** Rank */
             rank: number;
+            /**
+             * Scheduled
+             * @default true
+             */
+            scheduled: boolean;
             /** Title */
             title: string;
+        };
+        /** RatingEntry */
+        RatingEntry: {
+            /** Name */
+            name: string;
+            /** New Rating */
+            new_rating: number;
+            /** Old Rating */
+            old_rating: number;
+            /** Rank */
+            rank: number;
         };
         /** RecentTokenRun */
         RecentTokenRun: {
@@ -14590,6 +14734,64 @@ export interface operations {
             };
         };
     };
+    upload_statement_image_api_v1_admin_statement_images_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "image/gif": string;
+                "image/jpeg": string;
+                "image/png": string;
+                "image/webp": string;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string;
+                };
+            };
+        };
+    };
+    preview_statement_image_api_v1_admin_statement_images__digest__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                digest: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/webp": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_rejudge_jobs_api_v1_admin_submissions_rejudge_jobs_get: {
         parameters: {
             query?: {
@@ -15725,6 +15927,72 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    contest_statement_image_api_v1_contests__key__problems__version_id__images__digest__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+                version_id: string;
+                digest: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/webp": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rating_changes_api_v1_contests__key__rating_changes_get: {
+        parameters: {
+            query?: {
+                all_entries?: boolean;
+            };
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContestRatingSummary"] | null;
+                };
             };
             /** @description Validation Error */
             422: {
@@ -18844,6 +19112,39 @@ export interface operations {
             };
         };
     };
+    acceptance_rates_api_v1_problems_acceptance_rates_get: {
+        parameters: {
+            query: {
+                versions: string[];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: number;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_difficulty_levels_api_v1_problems_difficulty_levels_get: {
         parameters: {
             query?: never;
@@ -19085,6 +19386,38 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    public_statement_image_api_v1_problems_versions__version_id__images__digest__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                version_id: string;
+                digest: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/webp": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };

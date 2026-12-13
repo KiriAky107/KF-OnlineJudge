@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, ref, useId } from 'vue'
 import { EditPen, FullScreen, Open, View, Close } from '@element-plus/icons-vue'
-import { discussionImageSrc, uploadDiscussionImage } from '../api/community'
+import { statementImageSrc, uploadStatementImage } from '../api/statementImages'
 import { errorText } from '../api/transport'
 import { t } from '../i18n'
 import { useFeedback } from '../i18n/feedback'
@@ -96,7 +96,7 @@ async function uploadImages(files: File[]) {
         }
         if (file.size > imageLimit) throw new Error(t('图片不能超过 5 MiB。'))
         if (signal.aborted) return
-        const { image_url } = await uploadDiscussionImage(file, signal)
+        const image_url = await uploadStatementImage(file, signal)
         images.push(markdownImage(image_url, file.name))
       } catch (cause) {
         if (signal.aborted) return
@@ -240,7 +240,7 @@ defineExpose({ insertText, uploading })
           <StatementMarkdown
             v-if="source.trim()"
             :source="source"
-            :image-source="discussionImageSrc"
+            :image-source="statementImageSrc"
           />
           <p v-else>{{ t('填写题面后在此预览。') }}</p>
         </div>

@@ -374,7 +374,12 @@ watch(
             </thead>
             <tbody>
               <tr v-for="entry in rating.history" :key="entry.contest_key">
-                <th scope="row">{{ entry.title }}</th>
+                <th scope="row">
+                  <RouterLink v-if="entry.scheduled" :to="'/contests/' + entry.contest_key">{{
+                    entry.title
+                  }}</RouterLink
+                  ><template v-else>{{ entry.title }} · {{ t('站外导入') }}</template>
+                </th>
                 <td>
                   <time :datetime="entry.ended_at">{{ displayTime(entry.ended_at) }}</time>
                 </td>

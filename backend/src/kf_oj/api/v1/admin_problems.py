@@ -6,7 +6,7 @@ from functools import partial
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from sqlalchemy.exc import DBAPIError
 from starlette.background import BackgroundTask
 from starlette.requests import ClientDisconnect
@@ -17,6 +17,7 @@ from kf_oj.api.admin_dependencies import (
     maintenance_reader,
     maintenance_writer,
 )
+from kf_oj.api.v1.problems import IMAGE_RESPONSE, ImageDigest, image_response
 from kf_oj.contracts.difficulty import DifficultyKey, DifficultyLevel, DifficultySettings
 from kf_oj.contracts.problem_exchange import (
     MAX_EXCHANGE_BYTES,
@@ -46,6 +47,7 @@ from kf_oj.contracts.problem_maintenance import (
     Visibility,
 )
 from kf_oj.infra.artifacts.store import ArtifactError
+from kf_oj.infra.raster import ANIMATED_MEDIA_TYPES
 from kf_oj.modules.identity.public import AdministrationDenied, MaintenanceDenied, Principal
 from kf_oj.modules.problems.exchange_format import ExchangeError
 from kf_oj.modules.problems.imports import ImportConflict, ImportMissing, ImportUnavailable
@@ -77,6 +79,44 @@ async def operation(awaitable):
         raise HTTPException(422, str(error)) from None
     except ValueError:
         raise HTTPException(422, "invalid maintenance request") from None
+
+
+@router.post(
+    "/statement-images",
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {
+                media: {"schema": {"type": "string", "format": "binary"}}
+                for media in ANIMATED_MEDIA_TYPES
+            },
+        }
+    },
+)
+async def upload_statement_image(
+    request: Request, principal: Annotated[Principal, Depends(maintenance_writer)]
+) -> str:
+    media_type = request.headers.get("content-type", "").partition(";")[0]
+    if media_type not in ANIMATED_MEDIA_TYPES:
+        raise HTTPException(415, "invalid statement image type")
+    await request.app.state.redis.require_budget(
+        "statement-image", str(principal.account_id), limit=5, seconds=60
+    )
+    digest = await operation(
+        service(request).upload_statement_image(principal, await request.body(), media_type)
+    )
+    return f"/api/v1/admin/statement-images/{digest}"
+
+
+@router.get("/statement-images/{digest}", response_class=Response, responses=IMAGE_RESPONSE)
+async def preview_statement_image(
+    request: Request,
+    digest: ImageDigest,
+    principal: Annotated[Principal, Depends(maintenance_reader)],
+):
+    return image_response(
+        await operation(service(request).preview_statement_image(principal, digest))
+    )
 
 
 @router.put("/problem-difficulty-levels/{key}", response_model=DifficultyLevel)

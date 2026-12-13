@@ -18,6 +18,7 @@ from kf_oj.contracts.judge_nodes import Label
 from kf_oj.contracts.judging import Verdict, WireModel
 from kf_oj.contracts.submissions import PublicCaseResult, SubmissionSummary
 
+RATED_CAPACITY = 512
 ContestKey = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,79}$")]
 ContestFormat = Literal["acm", "oi"]
 ParticipationMode = Literal["individual", "team"]
@@ -35,14 +36,16 @@ ContestAgentDisabled = Annotated[bool, AfterValidator(_disable_contest_agent)]
 
 class Standing(WireModel):
     username: Annotated[str, Field(pattern=r"^[a-z0-9_]{3,24}$")]
-    rank: Annotated[int, Field(ge=1, le=512)]
+    rank: Annotated[int, Field(ge=1, le=RATED_CAPACITY)]
 
 
 class SettleContest(WireModel):
     key: ContestKey
     title: Annotated[str, Field(min_length=1, max_length=120)]
     ended_at: AwareDatetime
-    standings: Annotated[tuple[Standing, ...], Field(min_length=2, max_length=512)] | None = None
+    standings: (
+        Annotated[tuple[Standing, ...], Field(min_length=2, max_length=RATED_CAPACITY)] | None
+    ) = None
 
     @model_validator(mode="after")
     def valid_standings(self):
@@ -68,7 +71,21 @@ class ContestSettlement(WireModel):
     teams: int = 0
 
 
+class RatingEntry(WireModel):
+    name: str
+    rank: int
+    old_rating: int
+    new_rating: int
+
+
+class ContestRatingSummary(WireModel):
+    settlement: ContestSettlement
+    individuals: tuple[RatingEntry, ...]
+    teams: tuple[RatingEntry, ...]
+
+
 class RatingChange(WireModel):
+    scheduled: bool = True
     contest_key: str
     title: str
     ended_at: AwareDatetime
@@ -155,6 +172,7 @@ def validate_team_settings(mode: str, format: str, registration_mode: str) -> No
 
 
 class ContestSchedule(ContestScheduleFields):
+    settled_at: AwareDatetime | None = Field(default=None, exclude_if=lambda value: value is None)
     unfrozen_at: AwareDatetime | None = None
 
 
@@ -268,6 +286,11 @@ class ContestPolicyDetail(ContestEditorPolicy):
 
 
 class ContestEditorProblem(WireModel):
+    attempted: bool = False
+    attempts: int | None = None
+    passed: int | None = None
+    team_attempts: int | None = None
+    team_solved: bool | None = None
     label: str
     version_id: UUID
     title: str

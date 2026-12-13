@@ -1,5 +1,6 @@
 """Authorized immutable version projection; hidden references stay out of public DTOs."""
 
+import re
 from dataclasses import dataclass, field
 from typing import Protocol
 from uuid import UUID
@@ -18,6 +19,40 @@ from kf_oj.contracts.problems import (
 
 class ProblemUnavailable(ValueError):
     pass
+
+
+async def statement_image(session, version_id: UUID, digest: str, *, contest=False) -> bytes:
+    """Resolve only exact media references from an already authorized immutable version."""
+    from sqlalchemy import select
+
+    from kf_oj.modules.community.public import legacy_statement_image
+
+    from .models import ProblemVersion, StatementImage
+    from .repository import readable_version
+
+    statement = await session.scalar(
+        readable_version(version_id, contest=contest).with_only_columns(ProblemVersion.statement)
+    )
+    if not statement:
+        raise ProblemUnavailable("problem version unavailable")
+
+    for kind, value in re.findall(
+        r"(?:\]\(|^ {0,3}\[[^\]\n]+\]:)[ \t]*<?/api/v1/"
+        r"(admin/statement-images|discussions/images)/([a-f0-9]{64})(?=[\s)>]|$)",
+        statement,
+        re.MULTILINE,
+    ):
+        if digest != value:
+            continue
+        if kind == "discussions/images":
+            data = await legacy_statement_image(session, digest)
+        else:
+            data = await session.scalar(
+                select(StatementImage.data).where(StatementImage.digest == digest)
+            )
+        if data is not None:
+            return data
+    raise ProblemUnavailable("statement image unavailable")
 
 
 def problem_summary(problem, version) -> ProblemSummary:

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import ListReturn from '../components/ListReturn.vue'
-import { computed, defineAsyncComponent, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, ref, shallowRef, onBeforeUnmount, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   ElDialog,
@@ -30,6 +30,7 @@ import {
 } from '../lib/contest'
 import { displayTime } from '../lib/presentation'
 import ContestRegistrationList from '../components/ContestRegistrationList.vue'
+import ContestRatingChanges from '../components/ContestRatingChanges.vue'
 import ContestResolver from '../components/ContestResolver.vue'
 import ContestStandingsTable from '../components/ContestStandingsTable.vue'
 import JudgementStatus from '../components/JudgementStatus.vue'
@@ -110,16 +111,29 @@ const progress = computed(() =>
   Math.max(0, Math.min(100, ((now.value - starts.value) / (ends.value - starts.value)) * 100)),
 )
 
-const tabs = ['overview', 'problems', 'submissions', 'standings', 'registrations'] as const
+const reviewAvailable = computed(() => Boolean(ended.value && user.value && canViewProblems.value))
+const tabs = [
+  'overview',
+  'problems',
+  'upsolving',
+  'submissions',
+  'standings',
+  'registrations',
+] as const
 type Tab = (typeof tabs)[number]
 const tab = computed({
-  get: () => tabs.find((name) => name === route.query.tab) ?? 'overview',
+  get: () =>
+    tabs.find(
+      (name) => name === route.query.tab && (name !== 'upsolving' || reviewAvailable.value),
+    ) ?? 'overview',
   set: (name: Tab) => {
-    void router.replace({ query: { tab: name === 'overview' ? undefined : name } })
+    void router.replace({
+      query: { tab: name === 'overview' ? undefined : name, problem: route.query.problem },
+    })
   },
 })
 const live = ref(false)
-const board = ref<components['schemas']['ContestStandings']>()
+const board = shallowRef<components['schemas']['ContestStandings']>()
 const problems = ref<Problem[]>([])
 const selectedProblem = computed(() =>
   problems.value.find((problem) => problem.version_id === route.query.problem),
@@ -132,7 +146,7 @@ const panelLoading = ref(false)
 const boardLoading = ref(false)
 const unfreezing = ref(false)
 const resolverLoading = ref(false)
-const sequence = ref<components['schemas']['ContestResolver']>()
+const sequence = shallowRef<components['schemas']['ContestResolver']>()
 const revision = ref(0)
 let sessionSignal: AbortSignal
 let panelSignal: AbortSignal
@@ -149,28 +163,58 @@ const labels = computed(
       ...problems.value.map((problem) => [problem.version_id, problem.label] as const),
     ]),
 )
-const problemCounts = computed(() => {
-  const counts = new Map<string, { passed: number; attempts: number }>()
-  if (!board.value) return counts
-  for (const id of board.value.version_ids) counts.set(id, { passed: 0, attempts: 0 })
-  for (const row of board.value.rows) {
-    for (const cell of row.cells) {
-      const count = counts.get(cell.version_id)!
-      count.passed += Number(cell.solved === true)
-      count.attempts += cell.attempts + (board.value.format === 'acm' ? cell.pending : 0)
-    }
+const rosterReady = computed(() =>
+  Boolean(
+    teamId.value &&
+    !loadingTeamMembers.value &&
+    !teamMembersError.value &&
+    teamMembers.value.length + 1 <= maxTeamSize.value,
+  ),
+)
+const outstanding = computed(() =>
+  problems.value
+    .filter((p) => p.status === 'unsolved')
+    .sort((a, b) => Number(b.attempted) - Number(a.attempted)),
+)
+const visible = ref(!document.hidden)
+const updated = ref('')
+function visibility() {
+  visible.value = !document.hidden
+}
+function switchProblem(event: KeyboardEvent) {
+  if (
+    !event.altKey ||
+    event.ctrlKey ||
+    event.metaKey ||
+    event.isComposing ||
+    !['BracketLeft', 'BracketRight'].includes(event.code) ||
+    tab.value !== 'problems' ||
+    !selectedProblem.value
+  )
+    return
+  const index = problems.value.indexOf(selectedProblem.value)
+  const target = problems.value[index + (event.code === 'BracketRight' ? 1 : -1)]
+  if (target) {
+    event.preventDefault()
+    void router.replace(contestProblemLink(target.version_id, key))
   }
-  return counts
+}
+document.addEventListener('visibilitychange', visibility)
+window.addEventListener('keydown', switchProblem)
+onBeforeUnmount(() => {
+  document.removeEventListener('visibilitychange', visibility)
+  window.removeEventListener('keydown', switchProblem)
 })
 
 watch(
-  () => user.value?.id,
+  () => user.value && user.value.id + ':' + user.value.role,
   async (account, _, cleanup) => {
     const request = new AbortController()
     const { signal } = request
     sessionSignal = signal
     cleanup(() => request.abort())
     contest.value = undefined
+    problems.value = []
     registeredTeam.value = undefined
     confirmed.value = registering.value = live.value = false
     canCancel.value = registrationDialog.value = cancelling.value = captchaLoading.value = false
@@ -201,13 +245,20 @@ function reportPanelError(cause: unknown, target: typeof panelError) {
   if (cause instanceof ApiError && cause.reason === 'contest_ip_not_allowed') showActionError(cause)
 }
 
+function accessLost(cause: unknown) {
+  return cause instanceof ApiError && [401, 403, 404].includes(cause.status)
+}
+
 async function refreshProblemProgress() {
   const signal = panelSignal
   try {
     const rows = unwrap(await api.GET('/api/v1/contests/{key}/editor-problems', { params, signal }))
     if (!signal.aborted) problems.value = rows
   } catch (cause) {
-    if (!signal.aborted) showActionError(cause)
+    if (!signal.aborted) {
+      if (accessLost(cause)) problems.value = []
+      showActionError(cause)
+    }
   }
 }
 
@@ -232,18 +283,28 @@ async function loadSubmissions(signal: AbortSignal, after?: string) {
 }
 
 watch(
-  [tab, () => Boolean(contest.value), started, ended, frozen, confirmed, revision],
+  [
+    tab,
+    () => Boolean(contest.value),
+    started,
+    ended,
+    frozen,
+    confirmed,
+    revision,
+    () => tab.value === 'problems' && !route.query.problem,
+  ],
   async ([current, ready, hasStarted], _, cleanup) => {
     const request = new AbortController()
     const { signal } = request
     panelSignal = signal
     cleanup(() => request.abort())
-    problems.value = []
+    if (!canViewProblems.value || !ready || !user.value) problems.value = []
     submissions.value = []
     nextAfter.value = null
     panelLoading.value = false
     panelError.value = ''
     if (!ready || !user.value) return
+    if (current === 'overview' && !registeredTeam.value) return
     if (current === 'submissions') {
       const labelsRequest = hasStarted
         ? api
@@ -257,7 +318,12 @@ watch(
             })
         : undefined
       await Promise.all([loadSubmissions(signal), labelsRequest])
-    } else if (current === 'problems' && canViewProblems.value) {
+    } else if (
+      canViewProblems.value &&
+      (current === 'problems' ||
+        current === 'upsolving' ||
+        (current === 'overview' && (registeredTeam.value || ended.value)))
+    ) {
       panelLoading.value = true
       try {
         const rows = unwrap(
@@ -265,7 +331,10 @@ watch(
         )
         if (!signal.aborted) problems.value = rows
       } catch (cause) {
-        if (!signal.aborted) reportPanelError(cause, panelError)
+        if (!signal.aborted) {
+          if (accessLost(cause)) problems.value = []
+          reportPanelError(cause, panelError)
+        }
       } finally {
         if (!signal.aborted) panelLoading.value = false
       }
@@ -274,61 +343,78 @@ watch(
   { immediate: true },
 )
 
+const boardScope = computed(() =>
+  [
+    user.value?.id,
+    user.value?.role,
+    confirmed.value,
+    contest.value?.public_standings,
+    started.value,
+    ended.value,
+    frozen.value,
+    live.value,
+  ].join(':'),
+)
 watch(
-  [tab, () => Boolean(contest.value), started, ended, frozen, confirmed, live, revision],
-  ([current, ready], _, cleanup) => {
+  boardScope,
+  () => {
+    board.value = undefined
+    sequence.value = undefined
+    boardError.value = ''
+    updated.value = ''
+  },
+  { flush: 'sync' },
+)
+
+watch(
+  [tab, boardScope, visible, revision, () => Boolean(contest.value), () => Boolean(sequence.value)],
+  (_, __, cleanup) => {
+    boardLoading.value = false
+    if (!contest.value || tab.value !== 'standings' || !visible.value || sequence.value) return
     const request = new AbortController()
     const { signal } = request
-    let timer: number
+    let timer: number | undefined
+    let failures = 0
     cleanup(() => {
       request.abort()
       window.clearTimeout(timer)
     })
-    board.value = undefined
-    boardError.value = ''
-    boardLoading.value = false
-    if (
-      !ready ||
-      !['problems', 'standings'].includes(current) ||
-      (current === 'problems' && (!user.value || !canViewProblems.value))
-    )
-      return
-
     async function refresh() {
-      if (signal.aborted) return
+      if (signal.aborted || document.hidden) return
+      boardLoading.value = true
+      const realTime = admin.value && live.value
       try {
         const result = unwrap(
           await api.GET('/api/v1/contests/{key}/standings', {
-            params: {
-              ...params,
-              query: { live: current === 'standings' && admin.value && live.value },
-            },
+            params: { ...params, query: { live: realTime } },
             signal,
           }),
         )
         if (signal.aborted) return
-        board.value = result
-        boardError.value = ''
-        if (
-          frozen.value &&
-          !result.frozen &&
-          !(current === 'standings' && admin.value && live.value)
-        ) {
+        if (frozen.value && !result.frozen && !realTime) {
           const schedule = unwrap(await api.GET('/api/v1/contests/{key}', { params, signal }))
-          if (!signal.aborted) contest.value = schedule
+          if (signal.aborted) return
+          contest.value = schedule
         }
-        timer = window.setTimeout(refresh, 15000)
+        board.value = result
+        updated.value = new Date().toISOString()
+        boardError.value = ''
+        failures = 0
+        if (!ended.value || result.frozen)
+          timer = window.setTimeout(refresh, ended.value ? 60000 : realTime ? 15000 : 30000)
       } catch (cause) {
-        if (!signal.aborted) {
+        if (signal.aborted) return
+        reportPanelError(cause, boardError)
+        if (accessLost(cause)) {
           board.value = undefined
-          if (current === 'standings') reportPanelError(cause, boardError)
+          updated.value = ''
+          return
         }
+        timer = window.setTimeout(refresh, Math.min(60000, 5000 * 2 ** failures++))
       } finally {
         if (!signal.aborted) boardLoading.value = false
       }
     }
-
-    boardLoading.value = true
     void refresh()
   },
   { immediate: true },
@@ -431,7 +517,7 @@ async function confirm() {
     registering.value ||
     !captcha.value ||
     !captchaCode.value.trim() ||
-    (teamContest.value && !teamId.value)
+    (teamContest.value && !rosterReady.value)
   )
     return
   const signal = sessionSignal
@@ -508,11 +594,17 @@ async function openResolver() {
 
 function closeResolver() {
   sequence.value = undefined
-  if (route.query.resolver) void router.replace({ query: { tab: 'standings' } })
+  if (route.query.resolver)
+    void router.replace({ query: { tab: 'standings', problem: route.query.problem } })
 }
 
 watch(
-  () => route.query.resolver === '1' && Boolean(board.value) && ended.value && frozen.value,
+  () =>
+    tab.value === 'standings' &&
+    route.query.resolver === '1' &&
+    Boolean(board.value) &&
+    ended.value &&
+    frozen.value,
   (open) => {
     if (open) void openResolver()
   },
@@ -681,6 +773,9 @@ async function unfreeze() {
               <AccountName :username="member.username" :nickname="member.nickname" />
             </li>
           </ul>
+          <p v-if="!loadingTeamMembers && !teamMembersError">
+            {{ t('已选 {0} 人，上限 {1} 人', teamMembers.length + 1, maxTeamSize) }}
+          </p>
         </div>
         <el-form-item
           v-if="contest.registration_mode === 'password'"
@@ -732,7 +827,7 @@ async function unfreeze() {
             :disabled="
               !captcha ||
               !captchaCode.trim() ||
-              (teamContest && !teamId) ||
+              (teamContest && !rosterReady) ||
               (contest.registration_mode === 'password' && !contestPassword)
             "
           >
@@ -746,6 +841,50 @@ async function unfreeze() {
       <div class="panel-body">
         <el-tabs v-model="tab" :aria-label="t('比赛内容')">
           <el-tab-pane :label="t('概览')" name="overview">
+            <ContestRatingChanges
+              v-if="contest.is_rated && ended && user && tab === 'overview'"
+              :contest-key="key"
+              :frozen="!!frozen"
+            />
+            <div
+              v-if="reviewAvailable || (registeredTeam && canViewProblems)"
+              class="progress-strip"
+            >
+              <template v-if="registeredTeam && problems.length">
+                <strong>{{ t('本队进度') }} · {{ registeredTeam.name }}</strong>
+                <span>{{
+                  t(
+                    '通过 {0} / {1} 题',
+                    problems.filter((p) => p.team_solved).length,
+                    problems.length,
+                  )
+                }}</span>
+                <span>{{
+                  t(
+                    '{0} 次提交',
+                    problems.reduce((sum, p) => sum + (p.team_attempts ?? 0), 0),
+                  )
+                }}</span>
+                <span
+                  >{{ t('我的进度') }} ·
+                  {{
+                    t(
+                      '通过 {0} / {1} 题',
+                      problems.filter((p) => p.status === 'solved').length,
+                      problems.length,
+                    )
+                  }}</span
+                >
+              </template>
+              <el-button v-if="reviewAvailable" type="primary" @click="tab = 'upsolving'">{{
+                t('赛后补题')
+              }}</el-button>
+              <el-button v-if="registeredTeam" @click="revision++">{{ t('刷新') }}</el-button>
+            </div>
+            <p v-if="registeredTeam && panelLoading && tab === 'overview'" role="status">
+              {{ t('正在读取赛题…') }}
+            </p>
+            <p v-if="panelError && tab === 'overview'" role="alert">{{ panelError }}</p>
             <div class="contest-overview">
               <section>
                 <h3>{{ t('比赛说明') }}</h3>
@@ -809,80 +948,127 @@ async function unfreeze() {
             <p v-else-if="!canViewProblems">
               {{ ended ? t('本场比赛未开放赛后补题。') : t('确认参赛后可查看赛题。') }}
             </p>
-            <p v-else-if="panelError" role="alert">{{ panelError }}</p>
-            <p v-else-if="panelLoading" role="status">{{ t('正在读取赛题…') }}</p>
-            <template v-else-if="tab === 'problems' && selectedProblem">
-              <nav class="contest-problem-nav" :aria-label="t('比赛题目导航')">
-                <RouterLink
-                  v-for="item in problems"
-                  :key="item.version_id"
-                  class="el-button el-button--small"
-                  :class="{ 'el-button--primary': item === selectedProblem }"
-                  :aria-current="item === selectedProblem ? 'page' : undefined"
-                  :title="item.title"
-                  :to="contestProblemLink(item.version_id, key)"
-                  >{{ item.label }}</RouterLink
-                >
-                <RouterLink
-                  class="el-button el-button--small contest-problem-back"
-                  :to="{ query: { tab: 'problems' } }"
-                  >{{ t('返回题目列表') }}</RouterLink
-                >
-              </nav>
-              <ProblemWorkspaceView
-                :key="selectedProblem.version_id"
-                :version-id="selectedProblem.version_id"
-                :contest-key="key"
-                @submission-completed="refreshProblemProgress"
-              />
-            </template>
             <template v-else>
-              <p v-if="tab === 'problems' && route.query.problem" class="small muted" role="status">
-                {{ t('该题目当前无法打开，请从下方重新选择。') }}
-              </p>
-              <el-table :data="problems" :empty-text="t('暂无赛题')">
-                <el-table-column prop="label" :label="t('题号')" width="88" />
-                <el-table-column :label="t('标题')" min-width="170">
-                  <template #default="{ row }">
-                    <RouterLink class="table-link" :to="contestProblemLink(row.version_id, key)">{{
-                      row.title
-                    }}</RouterLink>
-                  </template>
-                </el-table-column>
-                <el-table-column :label="t('我的状态')" min-width="140">
-                  <template #default="{ row }">
-                    <el-tag
-                      :type="
-                        hiddenOi || row.status === 'unsolved'
-                          ? 'info'
-                          : row.status === 'solved'
-                            ? 'success'
-                            : 'warning'
-                      "
-                      effect="plain"
+              <p v-if="panelError" role="alert">{{ panelError }}</p>
+              <p v-if="panelLoading && !problems.length" role="status">{{ t('正在读取赛题…') }}</p>
+              <template v-if="tab === 'problems' && selectedProblem">
+                <nav class="contest-problem-nav" :aria-label="t('比赛题目导航')">
+                  <RouterLink
+                    v-for="item in problems"
+                    :key="item.version_id"
+                    class="el-button el-button--small"
+                    :class="{ 'el-button--primary': item === selectedProblem }"
+                    :aria-current="item === selectedProblem ? 'page' : undefined"
+                    :title="item.title"
+                    :to="contestProblemLink(item.version_id, key)"
+                    >{{ item.label
+                    }}{{
+                      !hiddenOi && item.status !== 'unsolved' ? ' ✓' : item.attempted ? ' ·' : ''
+                    }}</RouterLink
+                  >
+                  <RouterLink
+                    class="el-button el-button--small contest-problem-back"
+                    :to="{ query: { tab: 'problems' } }"
+                    >{{ t('返回题目列表') }}</RouterLink
+                  >
+                  <span class="small muted">{{ t('Alt + [ / ] 切题') }}</span>
+                </nav>
+              </template>
+              <KeepAlive v-if="problems.length" :key="user.id" :max="3">
+                <ProblemWorkspaceView
+                  v-if="tab === 'problems' && selectedProblem"
+                  :key="selectedProblem.version_id"
+                  :version-id="selectedProblem.version_id"
+                  :contest-key="key"
+                  @submission-completed="refreshProblemProgress"
+                />
+              </KeepAlive>
+              <template v-if="tab === 'problems' && !selectedProblem && !panelLoading">
+                <p
+                  v-if="tab === 'problems' && route.query.problem"
+                  class="small muted"
+                  role="status"
+                >
+                  {{ t('该题目当前无法打开，请从下方重新选择。') }}
+                </p>
+                <el-table :data="problems" :empty-text="t('暂无赛题')">
+                  <el-table-column prop="label" :label="t('题号')" width="88" />
+                  <el-table-column :label="t('标题')" min-width="170">
+                    <template #default="{ row }">
+                      <RouterLink
+                        class="table-link"
+                        :to="contestProblemLink(row.version_id, key)"
+                        >{{ row.title }}</RouterLink
+                      >
+                    </template>
+                  </el-table-column>
+                  <el-table-column :label="t('我的状态')" min-width="140">
+                    <template #default="{ row }">
+                      <el-tag
+                        :type="
+                          hiddenOi || row.status === 'unsolved'
+                            ? 'info'
+                            : row.status === 'solved'
+                              ? 'success'
+                              : 'warning'
+                        "
+                        effect="plain"
+                      >
+                        {{
+                          hiddenOi
+                            ? t('赛中隐藏')
+                            : t(problemStatuses[row.status as Problem['status']])
+                        }}
+                      </el-tag>
+                    </template>
+                  </el-table-column>
+                  <el-table-column v-if="registeredTeam" :label="t('本队进度')" min-width="145">
+                    <template #default="{ row }"
+                      >{{ row.team_solved ? t('赛时通过') : '—' }} ·
+                      {{ t('{0} 次提交', row.team_attempts ?? 0) }}</template
                     >
-                      {{
-                        hiddenOi
-                          ? t('赛中隐藏')
-                          : t(problemStatuses[row.status as Problem['status']])
-                      }}
-                    </el-tag>
-                  </template>
-                </el-table-column>
-                <el-table-column :label="t('通过 / 提交')" min-width="135">
-                  <template #default="{ row }">
-                    {{ !isOi ? (problemCounts.get(row.version_id)?.passed ?? '—') : '—' }} /
-                    {{ problemCounts.get(row.version_id)?.attempts ?? '—' }}
-                  </template>
-                </el-table-column>
-              </el-table>
-              <p class="contest-note">
-                {{
-                  isOi
-                    ? t('统计使用榜单记录的正式提交次数。OI 榜单未提供通过数。')
-                    : t('统计使用榜单中的通过人数与计入榜单的提交次数。')
-                }}
-              </p>
+                  </el-table-column>
+                  <el-table-column :label="t('通过 / 提交')" min-width="135">
+                    <template #default="{ row }">
+                      {{ row.passed ?? '—' }} / {{ row.attempts ?? '—' }}
+                    </template>
+                  </el-table-column>
+                </el-table>
+                <p class="contest-note">{{ t('仅统计正式提交，通过数按可见成绩计算。') }}</p>
+              </template>
+            </template>
+          </el-tab-pane>
+          <el-tab-pane v-if="reviewAvailable" :label="t('赛后补题')" name="upsolving">
+            <p v-if="panelError" role="alert">{{ panelError }}</p>
+            <p v-if="panelLoading" role="status">{{ t('正在读取赛题…') }}</p>
+            <template v-else-if="problems.length">
+              <div class="progress-strip">
+                <strong>{{ t('共 {0} 题', problems.length) }}</strong>
+                <span
+                  >{{ t('赛时通过') }}
+                  {{ problems.filter((p) => p.status === 'solved').length }}</span
+                >
+                <span
+                  >{{ t('补题通过') }}
+                  {{ problems.filter((p) => p.status === 'upsolved').length }}</span
+                >
+                <span>{{ t('待补 {0} 题', outstanding.length) }}</span>
+                <RouterLink
+                  v-if="outstanding[0]"
+                  class="el-button el-button--primary"
+                  :to="contestProblemLink(outstanding[0].version_id, key)"
+                  >{{ t('继续补题') }}</RouterLink
+                >
+              </div>
+              <p v-if="frozen">{{ t('仍在封榜，复盘仅包含可见成绩。') }}</p>
+              <ol class="review-list">
+                <li v-for="item in outstanding" :key="item.version_id">
+                  <RouterLink :to="contestProblemLink(item.version_id, key)"
+                    >{{ item.label }} · {{ item.title }}</RouterLink
+                  >
+                  <span class="muted">{{ item.attempted ? t('尝试过') : t('未尝试') }}</span>
+                </li>
+              </ol>
             </template>
           </el-tab-pane>
 
@@ -960,7 +1146,11 @@ async function unfreeze() {
 
           <el-tab-pane :label="t('实时榜单与滚榜')" name="standings">
             <div class="contest-board-controls">
-              <ElRadioGroup v-if="admin && frozen" v-model="live" :aria-label="t('榜单视角')">
+              <ElRadioGroup
+                v-if="admin && (frozen || (isOi && !ended))"
+                v-model="live"
+                :aria-label="t('榜单视角')"
+              >
                 <ElRadioButton :value="false">{{ t('封榜视角') }}</ElRadioButton>
                 <ElRadioButton :value="true">{{ t('实时榜') }}</ElRadioButton>
               </ElRadioGroup>
@@ -977,8 +1167,9 @@ async function unfreeze() {
               <el-button :disabled="boardLoading" @click="revision++">{{ t('刷新') }}</el-button>
             </div>
             <p v-if="boardError" role="alert">{{ boardError }}</p>
-            <p v-else-if="boardLoading" role="status">{{ t('正在读取榜单…') }}</p>
-            <template v-else-if="board">
+            <p v-if="updated" class="small muted">{{ t('上次刷新 {0}', displayTime(updated)) }}</p>
+            <p v-if="boardLoading && !board" role="status">{{ t('正在读取榜单…') }}</p>
+            <template v-if="board && tab === 'standings'">
               <p v-if="board.format === 'oi' && !ended && !live" class="contest-note">
                 {{ t('比赛结束后公开 OI 成绩。') }}
               </p>
@@ -1004,6 +1195,24 @@ async function unfreeze() {
 </template>
 
 <style scoped>
+.progress-strip,
+.review-list li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.8rem;
+  align-items: center;
+  padding: 0.85rem;
+  margin-bottom: 0.75rem;
+  background: var(--surface-soft);
+  border-radius: 0.5rem;
+}
+.review-list {
+  padding: 0;
+}
+.review-list li {
+  justify-content: space-between;
+}
+
 .registered-team {
   display: flex;
   flex-wrap: wrap;
