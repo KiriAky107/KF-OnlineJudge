@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import { useUnsavedChanges } from '../composables/useUnsavedChanges'
+import ProblemChecklist from './ProblemChecklist.vue'
 import { t } from '../i18n'
 import { ref, onBeforeUnmount, computed } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { adminBulkApi } from '../api/client'
 import { csrfHeaders, unwrap } from '../api/transport'
 import { useFeedback } from '../i18n/feedback'
@@ -12,6 +14,7 @@ import {
   createProblemExtras,
   judgingExtraFields,
   validChecker,
+  validFileIO,
   visibilityNames,
   type CheckerSettings,
   type Visibility,
@@ -34,6 +37,7 @@ import type { components } from '../api/generated/schema'
 const props = defineProps<{ inContest?: boolean }>()
 const emit = defineEmits<{ created: [problem: ManagedProblem]; cancel: [] }>()
 const router = useRouter()
+const route = useRoute()
 const slug = ref('')
 const title = ref('')
 const statement = ref('')
@@ -67,12 +71,33 @@ let intent = ''
 let operation = ''
 onBeforeUnmount(() => controller.abort())
 
+const testContent = computed(() => JSON.stringify(testDraft.value))
+const draftFields = computed(() => ({
+  basic: JSON.stringify([title.value, source.value, metadata.value, slug.value, visibility.value]),
+  statement: statement.value,
+  samples: JSON.stringify([samples.value, samplesValid.value]),
+  judging: JSON.stringify([
+    time.value,
+    memory.value,
+    languages.value,
+    ioMode.value,
+    inputFile.value,
+    outputFile.value,
+    extras.value,
+    checkerFields(checker.value),
+  ]),
+  tests: testContent.value,
+}))
+const { accept, discard, status } = useUnsavedChanges(() => Object.values(draftFields.value), busy)
+const validIO = computed(() => validFileIO(ioMode.value, inputFile.value, outputFile.value))
+
 async function publish() {
   if (
     busy.value ||
     uploading.value ||
     !languages.value.length ||
     !samplesValid.value ||
+    !validIO.value ||
     !hasCases.value ||
     !validChecker(checker.value)
   )
@@ -118,8 +143,14 @@ async function publish() {
     })
     maintenanceDetail(result)
     const receipt = unwrap(result)
+    accept(true)
     if (props.inContest) emit('created', receipt.problem)
-    else await router.push({ name: 'admin-problem-editor', params: { id: receipt.problem.id } })
+    else
+      await router.push({
+        name: 'admin-problem-editor',
+        params: { id: receipt.problem.id },
+        query: route.query,
+      })
   } catch (cause) {
     if (!controller.signal.aborted) error.value = () => errorText(cause)
   } finally {
@@ -131,13 +162,16 @@ async function publish() {
 <template>
   <form class="admin-management problem-authoring-form" @submit.prevent="publish">
     <header class="admin-page-heading">
-      <RouterLink v-if="!inContest" to="/problems" class="text-link">{{
-        t('返回题目维护')
-      }}</RouterLink>
+      <RouterLink
+        v-if="!inContest"
+        :to="{ path: '/problems', query: route.query }"
+        class="text-link"
+        >{{ t('返回题目维护') }}</RouterLink
+      >
       <h1>{{ inContest ? t('新建赛题') : t('新建题目') }}</h1>
     </header>
     <fieldset :disabled="busy">
-      <section class="admin-real-panel">
+      <section id="author-basic" class="admin-real-panel">
         <h2>{{ t('基本信息') }}</h2>
         <div class="admin-fields">
           <label
@@ -157,6 +191,7 @@ async function publish() {
         </div>
       </section>
       <ProblemJudgingSettings
+        id="author-judging"
         v-model="languages"
         v-model:time="time"
         v-model:memory="memory"
@@ -168,16 +203,39 @@ async function publish() {
         :disabled="busy"
       />
       <StatementAuthor
+        id="author-statement"
         v-model:statement="statement"
         v-model:samples="samples"
         v-model:valid="samplesValid"
         :disabled="busy"
       />
-      <ProblemTestData v-model="testDraft" v-model:uploading="uploading" :disabled="busy" />
+      <ProblemTestData
+        id="author-tests"
+        v-model="testDraft"
+        v-model:uploading="uploading"
+        :disabled="busy"
+      />
     </fieldset>
+    <ProblemChecklist
+      :title="title"
+      :statement="statement"
+      :samples="samples.length"
+      :valid="samplesValid"
+      :cases="testDraft.mode === 'files' ? testDraft.files.length : testDraft.manual.length"
+      :uploading="uploading"
+      :languages="languages"
+      :templates="Object.keys(extras.templates).length"
+      :checker="checker"
+      :io-mode="ioMode"
+      :input="inputFile"
+      :output="outputFile"
+      :time="time"
+      :memory="memory"
+    />
+    <p v-if="status" role="status">{{ status }}</p>
     <p v-if="error" class="admin-feedback" role="alert">{{ error }}</p>
     <div class="admin-actions">
-      <button v-if="inContest" type="button" :disabled="busy" @click="emit('cancel')">
+      <button v-if="inContest" type="button" :disabled="busy" @click="discard() && emit('cancel')">
         {{ t('取消') }}
       </button>
       <button
@@ -188,6 +246,7 @@ async function publish() {
           uploading ||
           !languages.length ||
           !samplesValid ||
+          !validIO ||
           !hasCases ||
           !validChecker(checker)
         "

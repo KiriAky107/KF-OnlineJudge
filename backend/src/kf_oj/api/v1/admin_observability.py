@@ -55,6 +55,7 @@ async def logs(
     level: LogLevel = "ALL",
     q: Annotated[str, Query(max_length=160)] = "",
     limit: Annotated[int, Query(ge=1, le=100)] = 100,
+    before: Annotated[str | None, Query(max_length=100)] = None,
     action: AuditAction | None = None,
 ) -> Annotated[ApplicationLogs | AuditLogs, Field(discriminator="source")]:
     """Read safe application events or append-only administrator audit records."""
@@ -69,10 +70,19 @@ async def logs(
         if audit is None:
             raise HTTPException(503, "audit records unavailable")
         try:
-            page = await audit.page(principal, limit=limit, action=action, keyword=keyword)
+            page = await audit.page(
+                principal, limit=limit, action=action, keyword=keyword, before=before
+            )
         except AdministrationDenied:
             raise HTTPException(403, "administrator required") from None
-        return AuditLogs(source="audit", error_count_24h=error_count, entries=page.items)
+        except ValueError:
+            raise HTTPException(422, "invalid audit cursor") from None
+        return AuditLogs(
+            source="audit",
+            error_count_24h=error_count,
+            entries=page.items,
+            next_before=page.next_before,
+        )
 
     keyword = keyword.casefold()
     levels = ERROR_LEVELS if level == "ERROR" else {level}

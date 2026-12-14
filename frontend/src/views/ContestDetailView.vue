@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ContestMessages from '../components/ContestMessages.vue'
 import ListReturn from '../components/ListReturn.vue'
 import { computed, defineAsyncComponent, ref, shallowRef, onBeforeUnmount, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -304,7 +305,6 @@ watch(
     panelLoading.value = false
     panelError.value = ''
     if (!ready || !user.value) return
-    if (current === 'overview' && !registeredTeam.value) return
     if (current === 'submissions') {
       const labelsRequest = hasStarted
         ? api
@@ -322,7 +322,8 @@ watch(
       canViewProblems.value &&
       (current === 'problems' ||
         current === 'upsolving' ||
-        (current === 'overview' && (registeredTeam.value || ended.value)))
+        current === 'overview' ||
+        (!problems.value.length && (confirmed.value || admin.value)))
     ) {
       panelLoading.value = true
       try {
@@ -839,6 +840,14 @@ async function unfreeze() {
 
     <section class="panel contest-sections">
       <div class="panel-body">
+        <ContestMessages
+          v-if="started && user && (confirmed || admin)"
+          :key="user.id + user.role"
+          :admin="admin"
+          :ended="ended"
+          :contest-key="key"
+          :problems="problems"
+        />
         <el-tabs v-model="tab" :aria-label="t('比赛内容')">
           <el-tab-pane :label="t('概览')" name="overview">
             <ContestRatingChanges

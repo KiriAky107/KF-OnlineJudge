@@ -1,10 +1,11 @@
 <script setup lang="ts">
+import { useRoute, useRouter } from 'vue-router'
 import FilePicker from '../components/FilePicker.vue'
 import { useFeedback } from '../i18n/feedback'
 import { t } from '../i18n'
 import { visibilityNames, type Visibility } from './problemSettings'
 import { showActionError } from '../lib/actionError'
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useSession } from '../composables/useSession'
 import {
   adminProblems as api,
@@ -101,12 +102,26 @@ const file = ref<File | null>(null),
   loading = ref(true),
   error = useFeedback(),
   info = useFeedback()
+const route = useRoute()
+const router = useRouter()
+function queryValue(name: string) {
+  const value = route.query[name]
+  return typeof value === 'string' ? value : ''
+}
+const search = ref(queryValue('q').slice(0, 80))
+const judgeMode = ref(queryValue('mode') as 'standard' | 'spj' | 'interactive' | '')
+const history = ref(
+  queryValue('after')
+    .split(',')
+    .filter((v) => /^[a-z0-9][a-z0-9_.-]{0,63}$/.test(v)),
+)
+const percent = ref<number>()
 const targetReady = ref(false)
 const uploadAvailable = ref(false),
   importHistoryAvailable = ref(true),
-  filterVisibility = ref<Visibility | ''>(''),
-  filterDifficulty = ref(''),
-  enabledFilter = ref('all'),
+  filterVisibility = ref<Visibility | ''>((queryValue('visibility') as Visibility) || ''),
+  filterDifficulty = ref(queryValue('difficulty')),
+  enabledFilter = ref(queryValue('enabled') || 'all'),
   publicationTarget = ref<ManagedProblem | null>(null)
 let intent = loadIntent<ImportIntent>('import'),
   mutation = loadIntent<MutationIntent>('mutation')
@@ -178,14 +193,17 @@ async function run(action: () => Promise<void>) {
     if (current === generation) busy.value = false
   }
 }
-async function loadProblems(append = false) {
+async function loadProblems(cursors = history.value) {
   const current = generation
+  if (search.value.trim() !== queryValue('q')) cursors = []
   const page = await request((s) =>
     api.page(
       s,
-      append ? (problemAfter.value ?? undefined) : undefined,
+      cursors.at(-1),
       enabledFilter.value === 'all' ? undefined : enabledFilter.value === 'enabled',
       {
+        search: search.value.trim() || undefined,
+        judge_mode: judgeMode.value || undefined,
         visibility: filterVisibility.value || undefined,
         difficulty: filterDifficulty.value || undefined,
       },
@@ -194,6 +212,22 @@ async function loadProblems(append = false) {
   if (current !== generation) return
   problems.value = page.items
   problemAfter.value = page.next_after
+  history.value = cursors
+  const focus = queryValue('focus')
+  await router.replace({
+    query: {
+      q: search.value.trim() || undefined,
+      after: cursors.join(',') || undefined,
+      mode: judgeMode.value || undefined,
+      visibility: filterVisibility.value || undefined,
+      difficulty: filterDifficulty.value || undefined,
+      enabled: enabledFilter.value === 'all' ? undefined : enabledFilter.value,
+    },
+  })
+  if (focus && page.items.some((p) => p.slug === focus)) {
+    await nextTick()
+    document.getElementById('problem-' + focus)?.scrollIntoView({ block: 'center' })
+  }
 }
 function changeVisibility(problem: ManagedProblem, event: Event) {
   const select = event.target as HTMLSelectElement
@@ -336,6 +370,7 @@ async function chooseFile(event: Event) {
     const current = generation
     if (picked.size < 1 || picked.size > 67108864)
       throw new Error(t('ZIP 题包限 1 字节至 64 MiB。'))
+    info.value = () => t('读取并核对 {0} 字节…', picked.size.toLocaleString())
     const digest = sha256Fingerprint(new Uint8Array(await picked.arrayBuffer()))
     if (current !== generation) return
     intent = importIntent(intent, session.user.value!.id, digest, picked.size)
@@ -363,8 +398,16 @@ async function upload() {
       ),
     )
     if (current !== generation) return
-    if (created.state === 'uploading')
-      await request((s) => api.upload(receipt.operation_id, picked, s))
+    if (created.state === 'uploading') {
+      percent.value = 0
+      try {
+        await request((s) =>
+          api.upload(receipt.operation_id, picked, s, (value) => (percent.value = value)),
+        )
+      } finally {
+        percent.value = undefined
+      }
+    }
     if (current !== generation) return
     const value = await request((s) => api.import(receipt.operation_id, s))
     if (current !== generation) return
@@ -538,7 +581,9 @@ function sampleText(encoded: string) {
   <div class="admin-management" data-testid="admin-problems">
     <header class="admin-page-heading">
       <h1>{{ t('题目维护') }}</h1>
-      <RouterLink to="/problems/new" class="admin-link-button">{{ t('新建题目') }}</RouterLink>
+      <RouterLink :to="{ path: '/problems/new', query: route.query }" class="admin-link-button">{{
+        t('新建题目')
+      }}</RouterLink>
       <p>{{ t('发布将创建新版本。下架后停止公开访问和新提交，已受理任务继续。') }}</p>
     </header>
     <p v-if="loading" class="admin-feedback" role="status">{{ t('正在读取维护服务…') }}</p>
@@ -565,9 +610,34 @@ function sampleText(encoded: string) {
         <button v-if="canExchange && exportSelection.length" @click="exportSelection = []">
           {{ t('清除勾选') }}
         </button>
+        <form class="admin-actions" @submit.prevent="run(() => loadProblems([]))">
+          <input
+            v-model="search"
+            type="search"
+            maxlength="80"
+            :placeholder="t('题号或标题')"
+            :disabled="busy"
+          />
+          <select
+            v-model="judgeMode"
+            :aria-label="t('评测模式')"
+            :disabled="busy"
+            @change="run(() => loadProblems([]))"
+          >
+            <option value="">{{ t('全部题型') }}</option>
+            <option value="standard">{{ t('标准评测') }}</option>
+            <option value="spj">SPJ</option>
+            <option value="interactive">{{ t('交互题') }}</option>
+          </select>
+          <button :disabled="busy">{{ t('搜索') }}</button>
+        </form>
         <label
           >{{ t('可见性')
-          }}<select v-model="filterVisibility" :disabled="busy" @change="run(() => loadProblems())">
+          }}<select
+            v-model="filterVisibility"
+            :disabled="busy"
+            @change="run(() => loadProblems([]))"
+          >
             <option value="">{{ t('全部可见性') }}</option>
             <option v-for="(label, key) in visibilityNames" :key="key" :value="key">
               {{ label }}
@@ -576,7 +646,11 @@ function sampleText(encoded: string) {
         >
         <label
           >{{ t('难度')
-          }}<select v-model="filterDifficulty" :disabled="busy" @change="run(() => loadProblems())">
+          }}<select
+            v-model="filterDifficulty"
+            :disabled="busy"
+            @change="run(() => loadProblems([]))"
+          >
             <option value="">{{ t('全部难度') }}</option>
             <option v-for="level in levels" :key="level.key" :value="level.key">
               {{ difficultyName(level) }}
@@ -585,7 +659,7 @@ function sampleText(encoded: string) {
         >
         <label
           >{{ t('状态') }}
-          <select v-model="enabledFilter" :disabled="busy" @change="run(() => loadProblems())">
+          <select v-model="enabledFilter" :disabled="busy" @change="run(() => loadProblems([]))">
             <option value="all">{{ t('全部') }}</option>
             <option value="enabled">{{ t('已上架') }}</option>
             <option value="disabled">{{ t('已下架') }}</option>
@@ -606,7 +680,12 @@ function sampleText(encoded: string) {
             </tr>
           </thead>
           <tbody>
-            <tr v-for="p in problems" :key="p.id" :data-problem-slug="p.slug">
+            <tr
+              v-for="p in problems"
+              :id="'problem-' + p.slug"
+              :key="p.id"
+              :data-problem-slug="p.slug"
+            >
               <td v-if="canExchange">
                 <input
                   v-if="p.active_version_id"
@@ -621,7 +700,15 @@ function sampleText(encoded: string) {
                 <strong>{{ p.title ?? p.slug }}</strong
                 ><small>{{ p.slug }}</small>
               </td>
-              <td>{{ t('版本 {0}', p.revision) }}</td>
+              <td>
+                {{ p.active_version_id ? t('已发布 v{0}', p.revision) : t('未发布')
+                }}<small v-if="!p.enabled"> · {{ t('下架中，恢复后可发布') }}</small
+                ><small
+                  v-if="publicationTarget?.id === p.id && candidate && task?.state === 'ready'"
+                >
+                  · {{ t('待发布候选') }}</small
+                >
+              </td>
               <td>
                 <select
                   :aria-label="t('{0} 可见性', p.slug)"
@@ -643,7 +730,11 @@ function sampleText(encoded: string) {
                 <div class="admin-actions">
                   <RouterLink
                     v-if="p.active_version_id"
-                    :to="{ name: 'admin-problem-editor', params: { id: p.id } }"
+                    :to="{
+                      name: 'admin-problem-editor',
+                      params: { id: p.id },
+                      query: { ...route.query, focus: p.slug },
+                    }"
                     class="text-link"
                     >{{ t('编辑题目') }}</RouterLink
                   >
@@ -662,7 +753,18 @@ function sampleText(encoded: string) {
         </table>
       </div>
       <p v-if="!loading && !problems.length" class="admin-empty">{{ t('没有符合条件的题目。') }}</p>
-      <button v-if="problemAfter" :disabled="busy" @click="run(() => loadProblems(true))">
+      <button
+        :disabled="!history.length || busy"
+        @click="run(() => loadProblems(history.slice(0, -1)))"
+      >
+        {{ t('上一页') }}
+      </button>
+      {{ t('第 {0} 页', history.length + 1) }}
+      <button
+        v-if="problemAfter"
+        :disabled="busy"
+        @click="run(() => loadProblems([...history, problemAfter!]))"
+      >
         {{ t('下一页题目') }}
       </button>
     </section>
@@ -733,6 +835,10 @@ function sampleText(encoded: string) {
       <StatementFileAuthor />
       <p v-if="!importHistoryAvailable">{{ t('当前站点未启用题包导入。') }}</p>
       <p v-else-if="!uploadAvailable">{{ t('上传或校验服务尚未就绪。可查询已有任务。') }}</p>
+      <p v-if="percent !== undefined" role="status">
+        {{ percent === 100 ? t('等待校验') : t('正在上传 {0}%', percent) }}
+        <progress :value="percent" max="100" />
+      </p>
       <FilePicker
         :label="t('选择 ZIP 题包')"
         accept=".zip,application/zip"

@@ -107,6 +107,7 @@ async function searchProblems(search = '') {
 
 async function loadJobs(anchors = pages.value) {
   const { signal } = request
+  window.clearTimeout(timer)
   const generation = ++listGeneration
   try {
     const result = unwrap(
@@ -123,7 +124,17 @@ async function loadJobs(anchors = pages.value) {
     jobsError.value = ''
   } catch (cause) {
     if (!signal.aborted && generation === listGeneration) jobsError.value = () => errorText(cause)
+  } finally {
+    if (!signal.aborted && generation === listGeneration && !pageAnchor.value) schedule(signal)
   }
+}
+
+function schedule(signal: AbortSignal) {
+  timer = window.setTimeout(() => {
+    if (signal.aborted) return
+    if (document.hidden || cancelling.value) schedule(signal)
+    else void loadJobs()
+  }, 4000)
 }
 
 async function loadSettings(signal: AbortSignal) {
@@ -139,7 +150,7 @@ watch(
   (owner, _, cleanup) => {
     request.abort()
     searchRequest?.abort()
-    if (timer !== undefined) window.clearInterval(timer)
+    if (timer !== undefined) window.clearTimeout(timer)
     request = new AbortController()
     preview.value = settings.value = undefined
     problemOptions.value = jobs.value = []
@@ -156,13 +167,10 @@ watch(
     void loadJobs()
     void loadSettings(signal)
 
-    timer = window.setInterval(() => {
-      if (!document.hidden && !pageAnchor.value && !cancelling.value) void loadJobs()
-    }, 4000)
     cleanup(() => {
       request.abort()
       searchRequest?.abort()
-      window.clearInterval(timer)
+      window.clearTimeout(timer)
     })
   },
   { immediate: true },
@@ -347,8 +355,12 @@ function canCancel(job: Job) {
   )
 }
 
+function describeVerdicts(values: Verdict[]) {
+  return values.map((verdict) => verdictLabels[verdict]).join(' / ')
+}
+
 function progress(job: Job) {
-  return job.total_count ? Math.round((job.completed_count * 100) / job.total_count) : 100
+  return job.total_count ? Math.floor((job.processed_count * 100) / job.total_count) : 100
 }
 </script>
 
@@ -515,20 +527,53 @@ function progress(job: Job) {
               <td>
                 <strong>{{ t(triggers[job.trigger]) }}</strong
                 ><small v-if="job.reason">{{ job.reason }}</small>
+                <details>
+                  <summary>{{ t('任务范围') }}</summary>
+                  <small>{{ job.id }} · {{ job.scope }} {{ job.target_version_id }}</small>
+                  <small v-if="job.filters.problem_id"
+                    >{{ t('题目') }} · {{ job.filters.problem_id }}</small
+                  >
+                  <small v-if="job.filters.contest_id"
+                    >{{ t('比赛') }} · {{ job.filters.contest_id }}</small
+                  >
+                  <small v-if="job.filters.verdicts?.length">{{
+                    describeVerdicts(job.filters.verdicts)
+                  }}</small>
+                  <small v-if="job.filters.submitted_from || job.filters.submitted_before"
+                    >{{
+                      job.filters.submitted_from ? displayTime(job.filters.submitted_from) : '…'
+                    }}
+                    →
+                    {{
+                      job.filters.submitted_before ? displayTime(job.filters.submitted_before) : '…'
+                    }}</small
+                  >
+                  <small v-if="job.filters.submission_ids?.length">{{
+                    job.filters.submission_ids.join(' · ')
+                  }}</small>
+                </details>
               </td>
               <td class="job-progress">
                 <progress
                   :value="progress(job)"
                   max="100"
-                  :aria-label="t('已完成 {0} / {1}', job.completed_count, job.total_count)"
+                  :aria-label="t('已处理 {0} / {1}', job.processed_count, job.total_count)"
                 />
                 <small
-                  >{{ t('已完成 {0} / {1}', job.completed_count, job.total_count) }} ·
-                  {{ t('已入队 {0}', job.enqueued_count)
-                  }}<template v-if="job.skipped_count">
-                    · {{ t('跳过 {0}', job.skipped_count) }}</template
-                  ></small
+                  >{{ t('已处理 {0} / {1}', job.processed_count, job.total_count) }} ·
+                  {{
+                    t(
+                      '已重评 {0} · 跳过 {1} · 已入队 {2} · 未处理 {3}',
+                      job.completed_count,
+                      job.skipped_count,
+                      job.enqueued_count,
+                      job.total_count - job.processed_count,
+                    )
+                  }}</small
                 >
+                <small v-if="job.skipped_count">{{
+                  t('跳过项计入处理进度，不产生新的评测结果。')
+                }}</small>
               </td>
               <td>{{ job.operator ?? (job.created_by || t('系统')) }}</td>
               <td>

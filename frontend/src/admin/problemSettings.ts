@@ -101,3 +101,17 @@ export const visibilityNames = computed<Record<Visibility, string>>(() => ({
   hidden: t('隐藏'),
   contest_only: t('仅比赛可见'),
 }))
+
+export function validFileIO(mode: string, input: string, output: string) {
+  if (mode !== 'file') return true
+  return (
+    input.toLowerCase() !== output.toLowerCase() &&
+    [input, output].every(
+      (name) =>
+        /^[A-Za-z0-9._-]{1,64}$/.test(name) &&
+        name !== '.' &&
+        !name.includes('..') &&
+        !/^(main|a\.out)$|\.(c|cc|cpp|cxx|h|hpp|py|pyc|java|class|exe|o|obj|jar)$/i.test(name),
+    )
+  )
+}

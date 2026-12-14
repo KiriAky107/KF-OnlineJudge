@@ -186,7 +186,9 @@ watch(
   { immediate: true },
 )
 onMounted(() => {
-  refreshTimer = setInterval(() => void refresh(), 5000)
+  refreshTimer = setInterval(() => {
+    if (!document.hidden) void refresh()
+  }, 5000)
 })
 onBeforeUnmount(() => {
   clearInterval(refreshTimer)

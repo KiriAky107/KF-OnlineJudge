@@ -164,6 +164,7 @@ class ProblemMaintenance:
         enabled=None,
         visibility=None,
         difficulty=None,
+        judge_mode=None,
         search=None,
     ):
         if not 1 <= limit <= 100:
@@ -172,6 +173,8 @@ class ProblemMaintenance:
             q = select(Problem, ProblemVersion).outerjoin(
                 ProblemVersion, Problem.active_version_id == ProblemVersion.id
             )
+            if judge_mode:
+                q = q.where(ProblemVersion.judge_mode == judge_mode)
             if search:
                 q = q.where(
                     or_(

@@ -37,7 +37,8 @@ const dateLabel = (date: string) => dates.value.format(new Date(date))
 const details = (day: components['schemas']['TokenDay']) => [
   ...series.map(({ field, label }) => `${t(label)}: ${numbers.value.format(day[field])}`),
   `${t('Token 总量')}: ${numbers.value.format(day.total_tokens)}`,
-  `${t('调用')}: ${numbers.value.format(day.run_count)}`,
+  `${t('模型运行')}: ${numbers.value.format(day.run_count)}`,
+  `${t('服务商请求')}: ${numbers.value.format(day.provider_request_count)}`,
 ]
 const selectedIndex = computed(() => props.days.findIndex((day) => day.date === activeDate.value))
 const selected = computed(() => props.days[selectedIndex.value])

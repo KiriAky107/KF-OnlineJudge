@@ -32,6 +32,16 @@ const selected = ref(
     title: item.title ?? '',
   })),
 )
+const draft = computed(() =>
+  JSON.stringify([
+    title.value,
+    description.value,
+    category.value,
+    difficulty.value,
+    selected.value,
+  ]),
+)
+defineExpose({ draft })
 const preview = ref(false)
 const search = ref('')
 const appliedSearch = ref('')

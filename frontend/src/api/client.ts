@@ -31,3 +31,39 @@ export const adminBulkApi = createClient<paths>({
     40000,
   ),
 })
+
+// Upload the original Blob directly. Keep the normal deadline, session and CSRF handling.
+export function uploadFetch(file: File, progress: (percent: number) => void) {
+  return boundedFetch(
+    (input) =>
+      new Promise<Response>((resolve, reject) => {
+        const request = input as Request
+        const xhr = new XMLHttpRequest()
+        const abort = () => xhr.abort()
+        xhr.open(request.method, request.url)
+        request.headers.forEach((value, name) => xhr.setRequestHeader(name, value))
+        xhr.upload.onprogress = (event) => {
+          if (event.lengthComputable) progress(Math.floor((event.loaded * 100) / event.total))
+        }
+        xhr.upload.onload = () => progress(100)
+        xhr.onload = () =>
+          resolve(
+            new Response(xhr.status === 204 ? null : xhr.responseText, {
+              status: xhr.status,
+              headers: {
+                'Content-Type': xhr.getResponseHeader('Content-Type') || 'application/json',
+              },
+            }),
+          )
+        xhr.onerror = () => reject(new TypeError())
+        xhr.onabort = () => reject(request.signal.reason)
+        xhr.onloadend = () => request.signal.removeEventListener('abort', abort)
+        request.signal.throwIfAborted()
+        request.signal.addEventListener('abort', abort, { once: true })
+        xhr.send(file)
+      }),
+    () => expired(),
+    () => authorizationVersion,
+    40000,
+  )
+}

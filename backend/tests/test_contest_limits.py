@@ -110,3 +110,129 @@ def test_statement_images_follow_contest_access_with_discussions_disabled():
             asyncio.run(statement_image(db, version, digest))
         with pytest.raises(ContestAccessDenied):
             read(digest, Principal(uuid4(), "other"))
+
+
+def test_contest_messages_enforce_roster_and_anonymous_public_replies():
+    from sqlalchemy.orm import Session
+
+    from kf_oj.contracts.contests import ContestAnnouncement, ContestQuestion, ContestReply
+    from kf_oj.modules.contests import messages
+    from kf_oj.modules.contests.models import ContestMessageRead, ContestMessageRow
+    from kf_oj.modules.contests.schedule import ScheduleUnavailable
+    from kf_oj.modules.identity.public import AdministrationDenied
+
+    now = datetime.now(UTC)
+    contest = ScheduledContest(
+        key="cup", starts_at=now - timedelta(minutes=5), ends_at=now + timedelta(hours=1)
+    )
+    alice, bob, mate, visitor = [
+        Principal(uuid4(), name) for name in ("alice", "bob", "mate", "visitor")
+    ]
+    admin = Principal(uuid4(), "admin", role="admin")
+    team, problem = uuid4(), uuid4()
+    roster = {
+        p.account_id: ContestEntrant(
+            contest_key="cup", account_id=p.account_id, team_id=team if p != bob else uuid4()
+        )
+        for p in (alice, bob, mate)
+    }
+
+    class Sessions(LocalSession):
+        @asynccontextmanager
+        async def begin(self):
+            yield self
+
+        async def require_active_session(self, db, principal):
+            return principal.is_administrator
+
+        async def require_administrator(self, db, principal):
+            if not principal.is_administrator:
+                raise AdministrationDenied
+
+        async def get(self, model, key, **kwargs):
+            if model is ScheduledContest:
+                return contest
+            if model is ContestEntrant:
+                return roster.get(key[0])
+            return key == ("cup", problem)
+
+        def add(self, row):
+            self.connection.add(row)
+            # Retain aware timestamps across flushes (SQLite reloads them without UTC).
+            self.connection.info.setdefault("messages", []).append(row)
+
+        async def execute(self, query):
+            return self.connection.execute(query)
+
+    async def exercise():
+        local = Sessions(session)
+        service = ContestSchedules(local, local, None)
+
+        async def post(actor, body, target=None):
+            return await messages.post_message(service, actor, "cup", None, body, reply_to=target)
+
+        async def read(actor):
+            return await messages.inbox(
+                service,
+                actor,
+                "cup",
+                None,
+                summary=False,
+                page=0,
+                version_id=None,
+                status=None,
+                author=None,
+                since=None,
+            )
+
+        question = ContestQuestion(text="Question", version_id=problem)
+        with pytest.raises(ContestAccessDenied):
+            await post(visitor, question)
+        with pytest.raises(ScheduleUnavailable):
+            await post(alice, ContestQuestion(text="Other", version_id=uuid4()))
+        private = await post(alice, question)
+        reply = ContestReply(text="Answer", public=False)
+        with pytest.raises(AdministrationDenied):
+            await post(bob, reply, private)
+        pending = await read(admin)
+        assert pending.pending == 1 and pending.messages[0].author == alice.username
+        await post(admin, reply, private)
+        assert (await read(mate)).unread_replies == 1
+        assert not (await read(bob)).messages
+        public = await post(alice, ContestQuestion(text="General"))
+        await post(admin, ContestReply(text="For everyone", public=True), public)
+        await post(admin, ContestAnnouncement(text="Notice", pinned=True))
+        feed = await read(bob)
+        assert [m.text for m in feed.messages] == ["Notice", "General"]
+        assert feed.messages[1].reply == "For everyone"
+        assert all(m.author is None and m.team is None for m in feed.messages)
+        await messages.mark_read(service, bob, "cup", None, feed.messages)
+        assert (await read(bob)).unread_announcements == 0
+        assert (await read(alice)).unread_announcements == 1
+        await post(
+            admin,
+            ContestAnnouncement(text="Revision", edit_id=feed.messages[0].id, expected_revision=1),
+        )
+        await messages.mark_read(service, bob, "cup", None, feed.messages)
+        assert (await read(bob)).unread_announcements == 1
+        contest.allowed_ip_cidrs = ["192.0.2.0/24"]
+        with pytest.raises(ContestAccessDenied, match="contest_ip_not_allowed"):
+            await read(alice)
+        contest.ends_at = now
+        with pytest.raises(ContestAccessDenied, match="contest_not_running"):
+            await post(alice, question)
+        with pytest.raises(ContestAccessDenied):
+            await read(visitor)
+
+    with create_engine("sqlite://").begin() as connection, Session(connection) as session:
+        connection.exec_driver_sql(
+            "CREATE TABLE accounts (id,username,nickname,enabled,avatar_id,contest_temp_key)"
+        )
+        connection.exec_driver_sql("CREATE TABLE teams (id,name,description,team_rating)")
+        connection.execute(
+            text("INSERT INTO accounts (id,username) VALUES (:id,:name)"),
+            {"id": alice.account_id.hex, "name": alice.username},
+        )
+        ContestMessageRow.__table__.create(connection)
+        ContestMessageRead.__table__.create(connection)
+        asyncio.run(exercise())

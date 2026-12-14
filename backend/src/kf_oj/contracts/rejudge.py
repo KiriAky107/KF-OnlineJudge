@@ -1,7 +1,14 @@
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import AwareDatetime, Field, StrictBool, StringConstraints, model_validator
+from pydantic import (
+    AwareDatetime,
+    Field,
+    StrictBool,
+    StringConstraints,
+    computed_field,
+    model_validator,
+)
 
 from kf_oj.contracts.judging import Identifier, Verdict, WireModel
 
@@ -64,6 +71,11 @@ class RejudgeJobView(WireModel):
     reason: RejudgeReason
     status: RejudgeStatus
     created_at: datetime
+
+    @computed_field
+    @property
+    def processed_count(self) -> int:
+        return self.completed_count + self.skipped_count
 
 
 class RejudgeJobPage(WireModel):

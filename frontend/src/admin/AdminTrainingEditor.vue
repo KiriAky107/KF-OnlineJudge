@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useUnsavedChanges } from '../composables/useUnsavedChanges'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api/client'
@@ -14,6 +15,9 @@ const router = useRouter()
 const id = computed(() => (typeof route.params.id === 'string' ? route.params.id : ''))
 const training = ref<components['schemas']['ManagedTrainingDetail']>()
 const saving = ref(false)
+const editor = ref<InstanceType<typeof TrainingPublicationEditor>>()
+const { accept, status } = useUnsavedChanges(() => [editor.value?.draft], saving)
+watch(editor, () => accept(), { flush: 'sync' })
 const loading = ref(false)
 const error = useFeedback()
 let request = new AbortController()
@@ -64,7 +68,10 @@ async function save(
           })
         : await api.POST('/api/v1/admin/official-trainings', options),
     )
-    if (!signal.aborted) await router.push('/trainings')
+    if (!signal.aborted) {
+      accept(true)
+      await router.push('/trainings')
+    }
   } catch (cause) {
     if (!signal.aborted) error.value = () => errorText(cause)
   } finally {
@@ -81,7 +88,9 @@ onBeforeUnmount(() => request.abort())
   <p v-if="error" role="alert">{{ error }}</p>
   <section v-if="!id || training" class="panel">
     <div class="panel-body">
+      <p v-if="status" role="status">{{ status }}</p>
       <TrainingPublicationEditor
+        ref="editor"
         :key="id"
         :initial="training"
         :saving="saving"

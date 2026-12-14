@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, onScopeDispose, ref, shallowRef, useTemplateRef, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import { auditActionLabels } from './presentation'
 import { api } from '../api/client'
 import type { components, operations } from '../api/generated/schema'
 import { errorText, unwrap } from '../api/transport'
@@ -19,14 +21,19 @@ const days = ref(7)
 const autoRefresh = ref(false)
 const followTail = ref(true)
 const logScroll = useTemplateRef('logScroll')
-const source = ref<'app' | 'audit'>('app')
+const account = useRoute().query.account
+const initial = typeof account === 'string' ? account.slice(0, 160) : ''
+const action = ref<LogQuery['action']>()
+const pages = ref<string[]>([])
+const source = ref<'app' | 'audit'>(initial ? 'audit' : 'app')
 const level = ref<Level>('ALL')
 const levels: Level[] = ['ALL', 'INFO', 'WARNING', 'ERROR']
-const search = ref('')
-const keyword = ref('')
+const search = ref(initial)
+const keyword = ref(initial)
 
 function useQuery<T>(fetch: (signal: AbortSignal) => Promise<T>) {
   const data = shallowRef<T>()
+  const updated = ref('')
   const loading = ref(false)
   const error = useFeedback()
   let request: AbortController | undefined
@@ -36,6 +43,7 @@ function useQuery<T>(fetch: (signal: AbortSignal) => Promise<T>) {
     request = new AbortController()
     const { signal } = request
     if (reset) {
+      updated.value = ''
       data.value = undefined
       error.value = ''
     }
@@ -44,6 +52,7 @@ function useQuery<T>(fetch: (signal: AbortSignal) => Promise<T>) {
       const result = await fetch(signal)
       if (!signal.aborted) {
         data.value = result
+        updated.value = displayTime(new Date().toISOString())
         error.value = ''
       }
     } catch (cause) {
@@ -53,11 +62,12 @@ function useQuery<T>(fetch: (signal: AbortSignal) => Promise<T>) {
     }
   }
   onScopeDispose(() => request?.abort())
-  return { data, loading, error, load }
+  return { data, updated, loading, error, load }
 }
 
 const {
   data: usage,
+  updated: usageAt,
   loading: usageLoading,
   error: usageError,
   load: loadUsage,
@@ -68,12 +78,14 @@ const {
 )
 const {
   data: cache,
+  updated: cacheAt,
   loading: cacheLoading,
   error: cacheError,
   load: loadCache,
 } = useQuery((signal) => api.GET('/api/v1/admin/observability/cache', { signal }).then(unwrap))
 const {
   data: logs,
+  updated: logsAt,
   loading: logsLoading,
   error: logsError,
   load: loadLogs,
@@ -83,6 +95,8 @@ const {
       params: {
         query: {
           source: source.value,
+          action: source.value === 'audit' ? action.value : undefined,
+          before: source.value === 'audit' ? pages.value.at(-1) : undefined,
           level: source.value === 'app' ? level.value : undefined,
           q: keyword.value || undefined,
           limit: 100,
@@ -167,7 +181,10 @@ function refresh() {
 }
 
 watch(days, () => loadUsage(true), { immediate: true })
-watch([source, level, keyword], () => loadLogs(true), { immediate: true })
+watch([source, level, keyword, action], () => {
+  pages.value = []
+})
+watch(pages, () => loadLogs(true), { immediate: true })
 void loadCache()
 watch(autoRefresh, (enabled, _, cleanup) => {
   if (!enabled) return
@@ -177,6 +194,15 @@ watch(autoRefresh, (enabled, _, cleanup) => {
   cleanup(() => window.clearInterval(timer))
 })
 
+function inspectLogs(target: 'app' | 'audit') {
+  source.value = target
+  if (target === 'app') {
+    level.value = 'ERROR'
+    search.value = keyword.value = ''
+  }
+
+  document.getElementById('log-heading')?.scrollIntoView({ block: 'start' })
+}
 function searchLogs() {
   const value = search.value.trim()
   if (keyword.value === value) void loadLogs()
@@ -272,6 +298,12 @@ const label = (names: Record<string, Message>, value: string) =>
       </div>
     </header>
 
+    <nav class="admin-actions">
+      <RouterLink to="/judges">{{ t('判题节点与队列') }}</RouterLink>
+      <RouterLink to="/submissions">{{ t('重评任务') }}</RouterLink>
+      <button @click="inspectLogs('app')">{{ t('排查应用错误') }}</button>
+      <button @click="inspectLogs('audit')">{{ t('管理审计') }}</button>
+    </nav>
     <div class="kpis">
       <section class="admin-real-panel kpi">
         <h2>{{ t('Token 总量') }}</h2>
@@ -287,8 +319,9 @@ const label = (names: Record<string, Message>, value: string) =>
         </p>
       </section>
       <section class="admin-real-panel kpi">
-        <h2>{{ t('AI 调用') }}</h2>
+        <h2>{{ t('模型运行') }}</h2>
         <strong>{{ number(usage?.summary.run_count) }}</strong>
+        <p>{{ t('服务商请求') }} · {{ number(usage?.summary.provider_request_count) }}</p>
         <p class="admin-muted">{{ t('运行成功率 {0}', percent(successRate)) }}</p>
       </section>
       <section class="admin-real-panel kpi">
@@ -317,9 +350,11 @@ const label = (names: Record<string, Message>, value: string) =>
         </template>
       </section>
       <section class="admin-real-panel kpi">
-        <h2>{{ t('近 24 小时错误日志') }}</h2>
+        <h2>{{ t('当前进程保留日志中的近 24 小时错误数') }}</h2>
         <strong :class="{ 'error-value': errorCount }">{{ number(errorCount) }}</strong>
-        <p class="admin-muted">{{ t('当前进程最多保留 500 条日志') }}</p>
+        <p class="admin-muted">
+          {{ t('内存环形缓冲最多 500 条，重启或覆盖会丢失，不代表全站持久化总数。') }}
+        </p>
       </section>
     </div>
 
@@ -329,6 +364,7 @@ const label = (names: Record<string, Message>, value: string) =>
       aria-labelledby="token-heading"
     >
       <h2 id="token-heading">{{ t('Token 用量') }}</h2>
+      <small v-if="usageAt">{{ t('最近更新于 {0}', usageAt) }}</small>
       <p v-if="usageLoading && !usage" role="status">{{ t('读取中') }}</p>
       <p v-if="usageError" class="error-value" role="alert">{{ usageError }}</p>
       <template v-if="usage">
@@ -341,6 +377,7 @@ const label = (names: Record<string, Message>, value: string) =>
             )
           }}
         </p>
+        <p>{{ t('一次模型运行可触发多次服务商请求，含重试。') }}</p>
         <h3>{{ t('每日趋势') }}</h3>
         <TokenUsageChart :days="usage.daily" />
         <div class="usage-grid">
@@ -353,7 +390,8 @@ const label = (names: Record<string, Message>, value: string) =>
                     <th scope="col">{{ group.title }}</th>
                     <th scope="col">{{ t('Token 总量') }}</th>
                     <th scope="col">{{ t('模型缓存命中率') }}</th>
-                    <th scope="col">{{ t('调用') }}</th>
+                    <th scope="col">{{ t('模型运行') }}</th>
+                    <th>{{ t('服务商请求') }}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -373,6 +411,7 @@ const label = (names: Record<string, Message>, value: string) =>
                       <small class="admin-muted cache-counts">{{ modelCacheCounts(row) }}</small>
                     </td>
                     <td>{{ number(row.run_count) }}</td>
+                    <td>{{ number(row.provider_request_count) }}</td>
                   </tr>
                 </tbody>
               </table>
@@ -380,9 +419,9 @@ const label = (names: Record<string, Message>, value: string) =>
             <p v-else class="admin-muted">{{ t('暂无记录') }}</p>
           </div>
         </div>
-        <h3>{{ t('最近 20 次调用') }}</h3>
+        <h3>{{ t('最近 20 次运行') }}</h3>
         <div v-if="usage.recent_runs.length" class="table-scroll">
-          <table class="telemetry-table" :aria-label="t('最近 20 次调用')">
+          <table class="telemetry-table" :aria-label="t('最近 20 次运行')">
             <thead>
               <tr>
                 <th scope="col">{{ t('时间') }}</th>
@@ -391,6 +430,7 @@ const label = (names: Record<string, Message>, value: string) =>
                 <th scope="col">{{ t('输入 Token') }}</th>
                 <th scope="col">{{ t('输出 Token') }}</th>
                 <th scope="col">{{ t('总量') }}</th>
+                <th>{{ t('服务商请求') }}</th>
                 <th scope="col">{{ t('状态') }}</th>
               </tr>
             </thead>
@@ -404,6 +444,7 @@ const label = (names: Record<string, Message>, value: string) =>
                 <td>{{ number(run.input_tokens) }}</td>
                 <td>{{ number(run.output_tokens) }}</td>
                 <td>{{ number(run.total_tokens) }}</td>
+                <td>{{ number(run.provider_request_count) }}</td>
                 <td>
                   <span class="badge" :data-level="run.status">{{
                     label(statuses, run.status)
@@ -423,6 +464,7 @@ const label = (names: Record<string, Message>, value: string) =>
       aria-labelledby="cache-heading"
     >
       <h2 id="cache-heading">{{ t('缓存详情') }}</h2>
+      <small v-if="cacheAt">{{ t('最近更新于 {0}', cacheAt) }}</small>
       <p v-if="cacheLoading && !cache" role="status">{{ t('读取中') }}</p>
       <p v-if="cacheError" class="error-value" role="alert">{{ cacheError }}</p>
       <dl v-if="cache?.connected" class="cache-details">
@@ -436,7 +478,33 @@ const label = (names: Record<string, Message>, value: string) =>
 
     <section class="admin-real-panel panel" :aria-busy="logsLoading" aria-labelledby="log-heading">
       <h2 id="log-heading">{{ t('日志查看器') }}</h2>
+      <p class="admin-muted">
+        {{
+          t(
+            '应用日志最多返回 100 条。审计记录持久保存，可按操作、操作者或目标 ID 检索。自动滚动只控制视图。',
+          )
+        }}
+      </p>
       <div class="log-controls">
+        <template v-if="source === 'audit'">
+          <select v-model="action" :aria-label="t('操作')">
+            <option :value="undefined">{{ t('全部') }}</option>
+            <option v-for="(name, id) in auditActionLabels" :key="id" :value="id">
+              {{ name }}
+            </option>
+          </select>
+          <button :disabled="!pages.length" @click="pages = pages.slice(0, -1)">
+            {{ t('上一页') }}
+          </button>
+          <button
+            :disabled="logs?.source !== 'audit' || !logs.next_before"
+            @click="
+              logs?.source === 'audit' && logs.next_before && (pages = [...pages, logs.next_before])
+            "
+          >
+            {{ t('下一页') }}
+          </button>
+        </template>
         <div class="pill-group" role="group" :aria-label="t('日志来源')">
           <button type="button" :aria-pressed="source === 'app'" @click="source = 'app'">
             {{ t('应用日志') }}
@@ -472,6 +540,7 @@ const label = (names: Record<string, Message>, value: string) =>
           <button type="submit">{{ t('搜索') }}</button>
         </form>
       </div>
+      <small v-if="logsAt">{{ t('最近更新于 {0}', logsAt) }}</small>
       <p v-if="logsLoading && !logs" role="status">{{ t('读取中') }}</p>
       <p v-if="logsError" class="error-value" role="alert">{{ logsError }}</p>
       <div

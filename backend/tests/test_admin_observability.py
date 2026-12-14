@@ -156,9 +156,10 @@ def test_token_and_audit_projections_under_platform_role(postgres_url):
                     )
                     await operator.execute(
                         "INSERT INTO learning_agent_model_attempts "
-                        "(run_id, owner_id, started_at, expires_at, finished_at, reported_usage) "
+                        "(run_id, owner_id, started_at, expires_at, finished_at, "
+                        "reported_usage, provider_requests) "
                         "SELECT id, $2, created_at, created_at + interval '1 minute', "
-                        "created_at, $3 "
+                        "created_at, $3, 2 "
                         "FROM learning_agent_runs WHERE id = $1",
                         run_id,
                         owner,
@@ -200,6 +201,7 @@ def test_token_and_audit_projections_under_platform_role(postgres_url):
                         "output_tokens": 8,
                         "total_tokens": 24,
                         "run_count": 2,
+                        "provider_request_count": 4,
                         "failed_count": 1,
                         "succeeded_count": 1,
                         "reported_run_count": 1,

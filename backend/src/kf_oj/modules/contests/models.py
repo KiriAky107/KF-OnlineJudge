@@ -167,3 +167,37 @@ class RegistrationCaptcha(Base):
     captcha_id: Mapped[UUID]
     code_digest: Mapped[str] = mapped_column(String(64))
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+
+
+class ContestMessageRow(Base):
+    __tablename__ = "contest_messages"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["contest_key", "version_id"],
+            ["contest_editor_problems.contest_key", "contest_editor_problems.version_id"],
+        ),
+        Index("ix_contest_messages_feed", "contest_key", "pinned", "updated_at", "id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    contest_key: Mapped[str] = mapped_column(ForeignKey("scheduled_contests.key"))
+    version_id: Mapped[UUID | None]
+    author_id: Mapped[UUID] = mapped_column(ForeignKey("accounts.id"))
+    team_id: Mapped[UUID | None] = mapped_column(ForeignKey("teams.id"))
+    moderator_id: Mapped[UUID | None] = mapped_column(ForeignKey("accounts.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    revision: Mapped[int]
+    announcement: Mapped[bool]
+    pinned: Mapped[bool]
+    public: Mapped[bool]
+    text: Mapped[str] = mapped_column(Text)
+    reply: Mapped[str | None] = mapped_column(Text)
+
+
+class ContestMessageRead(Base):
+    __tablename__ = "contest_message_reads"
+
+    account_id: Mapped[UUID] = mapped_column(ForeignKey("accounts.id"), primary_key=True)
+    message_id: Mapped[UUID] = mapped_column(ForeignKey("contest_messages.id"), primary_key=True)
+    revision: Mapped[int]

@@ -22,7 +22,13 @@ from kf_oj.modules.learning.agent_models import (
 
 TOKEN_FIELDS = ("input_tokens", "output_tokens", "total_tokens")
 USAGE_FIELDS = (*TOKEN_FIELDS, "cached_input_tokens")
-COUNT_FIELDS = ("run_count", "failed_count", "succeeded_count", "reported_run_count")
+COUNT_FIELDS = (
+    "run_count",
+    "provider_request_count",
+    "failed_count",
+    "succeeded_count",
+    "reported_run_count",
+)
 
 
 async def token_usage(sessions: async_sessionmaker[AsyncSession], days: int) -> TokenUsageReport:
@@ -36,6 +42,7 @@ async def token_usage(sessions: async_sessionmaker[AsyncSession], days: int) -> 
             run.created_at,
             AgentSessionRow.owner_id.label("account_id"),
             attempt.started_at,
+            attempt.provider_requests.label("provider_request_count"),
             AgentSessionRow.purpose,
             run.state.label("status"),
             *(
@@ -52,6 +59,7 @@ async def token_usage(sessions: async_sessionmaker[AsyncSession], days: int) -> 
     counts = (
         *(func.coalesce(func.sum(runs.c[name]), 0).label(name) for name in USAGE_FIELDS),
         func.count().label("run_count"),
+        func.sum(runs.c.provider_request_count).label("provider_request_count"),
     )
     day = cast(func.timezone("UTC", runs.c.started_at), Date).label("date")
     model_name = (
@@ -109,6 +117,7 @@ async def token_usage(sessions: async_sessionmaker[AsyncSession], days: int) -> 
                         runs.c.created_at,
                         runs.c.account_id,
                         runs.c.purpose,
+                        runs.c.provider_request_count,
                         *(runs.c[name] for name in TOKEN_FIELDS),
                         runs.c.status,
                     )
@@ -129,7 +138,10 @@ async def token_usage(sessions: async_sessionmaker[AsyncSession], days: int) -> 
         day_totals.append(
             TokenDay(
                 date=date,
-                **{name: row[name] if row else 0 for name in (*USAGE_FIELDS, "run_count")},
+                **{
+                    name: row[name] if row else 0
+                    for name in (*USAGE_FIELDS, "run_count", "provider_request_count")
+                },
             )
         )
     return TokenUsageReport(

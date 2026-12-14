@@ -1,4 +1,4 @@
-import { api, adminBulkApi } from './client'
+import { api, adminBulkApi, uploadFetch } from './client'
 import { csrfHeaders, unwrap } from './transport'
 import type { components } from './generated/schema'
 export type ImportDetail = components['schemas']['ProblemImportDetail']
@@ -55,6 +55,7 @@ export const adminProblems = {
     filters?: {
       visibility?: ManagedProblem['visibility']
       difficulty?: string
+      judge_mode?: 'standard' | 'spj' | 'interactive'
       search?: string
       limit?: number
     },
@@ -101,13 +102,19 @@ export const adminProblems = {
     unwrap(
       await api.POST('/api/v1/admin/problem-imports', { body, signal, headers: csrfHeaders() }),
     ),
-  upload: async (id: string, file: File, signal: AbortSignal) =>
+  upload: async (
+    id: string,
+    file: File,
+    signal: AbortSignal,
+    progress: (percent: number) => void,
+  ) =>
     unwrap(
       await adminBulkApi.PUT('/api/v1/admin/problem-imports/{operation_id}/archive', {
         signal,
         params: { path: { operation_id: id } },
         headers: { ...csrfHeaders(), 'Content-Type': 'application/zip' },
         body: file as unknown as string,
+        fetch: uploadFetch(file, progress),
         bodySerializer: (value) => value as unknown as Blob,
       }),
     ),

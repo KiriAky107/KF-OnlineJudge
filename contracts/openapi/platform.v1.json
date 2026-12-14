@@ -1151,6 +1151,7 @@
             "type": "array"
           },
           "error_count_24h": {
+            "description": "Errors retained by this process in the last 24h. Not a durable total.",
             "title": "Error Count 24H",
             "type": "integer"
           },
@@ -1309,8 +1310,20 @@
             "type": "array"
           },
           "error_count_24h": {
+            "description": "Errors retained by this process in the last 24h. Not a durable total.",
             "title": "Error Count 24H",
             "type": "integer"
+          },
+          "next_before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Before"
           },
           "source": {
             "const": "audit",
@@ -1321,7 +1334,8 @@
         "required": [
           "source",
           "error_count_24h",
-          "entries"
+          "entries",
+          "next_before"
         ],
         "title": "AuditLogs",
         "type": "object"
@@ -2736,6 +2750,63 @@
         "title": "ContestAgentAccess",
         "type": "object"
       },
+      "ContestAnnouncement": {
+        "additionalProperties": false,
+        "properties": {
+          "edit_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Edit Id"
+          },
+          "expected_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Revision"
+          },
+          "pinned": {
+            "default": false,
+            "title": "Pinned",
+            "type": "boolean"
+          },
+          "text": {
+            "maxLength": 3000,
+            "minLength": 1,
+            "pattern": "^[^\\x00]+$",
+            "title": "Text",
+            "type": "string"
+          },
+          "version_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version Id"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "ContestAnnouncement",
+        "type": "object"
+      },
       "ContestCaseResult": {
         "additionalProperties": false,
         "properties": {
@@ -3023,6 +3094,169 @@
         "title": "ContestEditorProblem",
         "type": "object"
       },
+      "ContestInbox": {
+        "additionalProperties": false,
+        "properties": {
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/ContestMessage"
+            },
+            "title": "Messages",
+            "type": "array"
+          },
+          "more": {
+            "title": "More",
+            "type": "boolean"
+          },
+          "pending": {
+            "title": "Pending",
+            "type": "integer"
+          },
+          "unread_announcements": {
+            "title": "Unread Announcements",
+            "type": "integer"
+          },
+          "unread_replies": {
+            "title": "Unread Replies",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "messages",
+          "unread_announcements",
+          "unread_replies",
+          "pending",
+          "more"
+        ],
+        "title": "ContestInbox",
+        "type": "object"
+      },
+      "ContestMessage": {
+        "additionalProperties": false,
+        "properties": {
+          "announcement": {
+            "title": "Announcement",
+            "type": "boolean"
+          },
+          "author": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "pinned": {
+            "title": "Pinned",
+            "type": "boolean"
+          },
+          "public": {
+            "title": "Public",
+            "type": "boolean"
+          },
+          "reply": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reply"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "team": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Team"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "unread": {
+            "title": "Unread",
+            "type": "boolean"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version Id"
+          }
+        },
+        "required": [
+          "id",
+          "revision",
+          "version_id",
+          "created_at",
+          "updated_at",
+          "pinned",
+          "announcement",
+          "public",
+          "author",
+          "team",
+          "text",
+          "reply",
+          "unread"
+        ],
+        "title": "ContestMessage",
+        "type": "object"
+      },
+      "ContestMessageRef": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "revision"
+        ],
+        "title": "ContestMessageRef",
+        "type": "object"
+      },
       "ContestPolicyDetail": {
         "additionalProperties": false,
         "properties": {
@@ -3261,6 +3495,35 @@
         "title": "ContestProblemCell",
         "type": "object"
       },
+      "ContestQuestion": {
+        "additionalProperties": false,
+        "properties": {
+          "text": {
+            "maxLength": 3000,
+            "minLength": 1,
+            "pattern": "^[^\\x00]+$",
+            "title": "Text",
+            "type": "string"
+          },
+          "version_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version Id"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "ContestQuestion",
+        "type": "object"
+      },
       "ContestRating": {
         "additionalProperties": false,
         "properties": {
@@ -3472,6 +3735,28 @@
           "total"
         ],
         "title": "ContestRegistrations",
+        "type": "object"
+      },
+      "ContestReply": {
+        "additionalProperties": false,
+        "properties": {
+          "public": {
+            "title": "Public",
+            "type": "boolean"
+          },
+          "text": {
+            "maxLength": 3000,
+            "minLength": 1,
+            "pattern": "^[^\\x00]+$",
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "public"
+        ],
+        "title": "ContestReply",
         "type": "object"
       },
       "ContestResolver": {
@@ -13644,6 +13929,10 @@
             ],
             "title": "Output Tokens"
           },
+          "provider_request_count": {
+            "title": "Provider Request Count",
+            "type": "integer"
+          },
           "purpose": {
             "title": "Purpose",
             "type": "string"
@@ -13668,6 +13957,7 @@
           "id",
           "created_at",
           "account_id",
+          "provider_request_count",
           "purpose",
           "input_tokens",
           "output_tokens",
@@ -14152,6 +14442,11 @@
             ],
             "title": "Operator"
           },
+          "processed_count": {
+            "readOnly": true,
+            "title": "Processed Count",
+            "type": "integer"
+          },
           "reason": {
             "maxLength": 400,
             "title": "Reason",
@@ -14229,7 +14524,8 @@
           "operator",
           "reason",
           "status",
-          "created_at"
+          "created_at",
+          "processed_count"
         ],
         "title": "RejudgeJobView",
         "type": "object"
@@ -18658,6 +18954,10 @@
             "title": "Output Tokens",
             "type": "integer"
           },
+          "provider_request_count": {
+            "title": "Provider Request Count",
+            "type": "integer"
+          },
           "run_count": {
             "title": "Run Count",
             "type": "integer"
@@ -18673,6 +18973,7 @@
           "output_tokens",
           "total_tokens",
           "run_count",
+          "provider_request_count",
           "name",
           "cache_hit_rate"
         ],
@@ -18711,6 +19012,10 @@
             "title": "Output Tokens",
             "type": "integer"
           },
+          "provider_request_count": {
+            "title": "Provider Request Count",
+            "type": "integer"
+          },
           "run_count": {
             "title": "Run Count",
             "type": "integer"
@@ -18726,6 +19031,7 @@
           "output_tokens",
           "total_tokens",
           "run_count",
+          "provider_request_count",
           "date",
           "cache_hit_rate"
         ],
@@ -18763,6 +19069,10 @@
             "title": "Output Tokens",
             "type": "integer"
           },
+          "provider_request_count": {
+            "title": "Provider Request Count",
+            "type": "integer"
+          },
           "reported_run_count": {
             "title": "Reported Run Count",
             "type": "integer"
@@ -18786,6 +19096,7 @@
           "output_tokens",
           "total_tokens",
           "run_count",
+          "provider_request_count",
           "failed_count",
           "succeeded_count",
           "reported_run_count",
@@ -21313,6 +21624,124 @@
         ]
       }
     },
+    "/api/v1/admin/contests/{key}/announcements": {
+      "post": {
+        "operationId": "announce_api_v1_admin_contests__key__announcements_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContestAnnouncement"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "format": "uuid",
+                  "title": "Response Announce Api V1 Admin Contests  Key  Announcements Post",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Announce",
+        "tags": [
+          "contest-schedule"
+        ]
+      }
+    },
+    "/api/v1/admin/contests/{key}/clarifications/{message_id}/reply": {
+      "post": {
+        "operationId": "answer_api_v1_admin_contests__key__clarifications__message_id__reply_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "message_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Message Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContestReply"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "format": "uuid",
+                  "title": "Response Answer Api V1 Admin Contests  Key  Clarifications  Message Id  Reply Post",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Answer",
+        "tags": [
+          "contest-schedule"
+        ]
+      }
+    },
     "/api/v1/admin/contests/{key}/temp-accounts": {
       "post": {
         "operationId": "generate_temp_accounts_api_v1_admin_contests__key__temp_accounts_post",
@@ -22063,6 +22492,23 @@
               "minimum": 1,
               "title": "Limit",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
             }
           },
           {
@@ -23367,6 +23813,27 @@
                 }
               ],
               "title": "Difficulty"
+            }
+          },
+          {
+            "in": "query",
+            "name": "judge_mode",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "standard",
+                    "spj",
+                    "interactive"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Judge Mode"
             }
           },
           {
@@ -26301,6 +26768,60 @@
         ]
       }
     },
+    "/api/v1/contests/{key}/clarifications": {
+      "post": {
+        "operationId": "ask_api_v1_contests__key__clarifications_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContestQuestion"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "format": "uuid",
+                  "title": "Response Ask Api V1 Contests  Key  Clarifications Post",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ask",
+        "tags": [
+          "contest-schedule"
+        ]
+      }
+    },
     "/api/v1/contests/{key}/editor-problems": {
       "get": {
         "operationId": "editor_problems_api_v1_contests__key__editor_problems_get",
@@ -26345,6 +26866,194 @@
           }
         },
         "summary": "Editor Problems",
+        "tags": [
+          "contest-schedule"
+        ]
+      }
+    },
+    "/api/v1/contests/{key}/messages": {
+      "get": {
+        "operationId": "contest_inbox_api_v1_contests__key__messages_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "summary",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Summary",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 100000,
+              "minimum": 0,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "version_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Version Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "announcements",
+                    "answered",
+                    "pending",
+                    "unread"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "author",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 80,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Author"
+            }
+          },
+          {
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Since"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContestInbox"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Contest Inbox",
+        "tags": [
+          "contest-schedule"
+        ]
+      }
+    },
+    "/api/v1/contests/{key}/messages/read": {
+      "post": {
+        "operationId": "read_messages_api_v1_contests__key__messages_read_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "items": {
+                  "$ref": "#/components/schemas/ContestMessageRef"
+                },
+                "maxItems": 30,
+                "minItems": 1,
+                "title": "Body",
+                "type": "array"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Messages",
         "tags": [
           "contest-schedule"
         ]

@@ -2,7 +2,7 @@
 import { useFeedback } from '../i18n/feedback'
 import { t } from '../i18n'
 import { computed, ref, watch } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { api } from '../api/client'
 import type { components } from '../api/generated/schema'
 import { assertResponse, csrfHeaders, errorText, unwrap } from '../api/transport'
@@ -64,35 +64,59 @@ watch(
   },
   { immediate: true },
 )
-async function perform(action: () => Promise<void>) {
-  busy.value = true
+const pending = ref(new Set<string>())
+async function change(id: string, body: Schemas['ChangeAuthority']) {
+  const account = page.value?.items.find((item) => item.id === id)
+  if (!account || pending.value.has(id)) return
+  const message = body.role
+    ? t(
+        '修改 {0} 的角色：{1} → {2}',
+        account.username,
+        roleLabels.value[account.role],
+        roleLabels.value[body.role],
+      )
+    : body.disabled != null
+      ? body.disabled
+        ? t('禁用 {0} 后，该账号将无法登录或继续访问。', account.username)
+        : t('确认恢复 {0} 的登录权限？', account.username)
+      : body.muted
+        ? t('确认禁言 {0}？', account.username)
+        : t('确认解除 {0} 的禁言？', account.username)
+  pending.value.add(id)
   try {
-    await action()
-    refresh()
-  } catch (cause) {
-    showActionError(cause)
-  } finally {
-    busy.value = false
-  }
-}
-function change(accountId: string, body: Schemas['ChangeAuthority']) {
-  return perform(async () => {
-    assertResponse(
+    await ElMessageBox.confirm(message, t('确认权限变更'), {
+      type: 'warning',
+      confirmButtonText: t('确认'),
+      cancelButtonText: t('取消'),
+    })
+    const updated = unwrap(
       await api.PATCH('/api/v1/admin/accounts/{account_id}', {
-        params: { path: { account_id: accountId } },
+        params: { path: { account_id: id } },
         headers: csrfHeaders(),
         body,
       }),
     )
+    const rows = page.value?.items
+    const index = rows?.findIndex((item) => item.id === id) ?? -1
+    if (rows && index >= 0) {
+      if (role.value && role.value !== updated.role) refresh()
+      else rows.splice(index, 1, updated)
+    }
     ElMessage.success(t('账号权限已更新'))
-  })
+  } catch (cause) {
+    if (cause !== 'cancel' && cause !== 'close') showActionError(cause)
+  } finally {
+    pending.value.delete(id)
+  }
 }
 function confirmReset(id: string, username: string) {
   resetTarget.value = { id, username }
   resetOpen.value = true
 }
-function reset(account: ResetTarget) {
-  return perform(async () => {
+async function reset(account: ResetTarget) {
+  busy.value = true
+  pending.value.add(account.id)
+  try {
     assertResponse(
       await api.POST('/api/v1/admin/accounts/{account_id}/reset-default-password', {
         params: { path: { account_id: account.id } },
@@ -101,7 +125,12 @@ function reset(account: ResetTarget) {
     )
     resetOpen.value = false
     ElMessage.success(t('已将 {0} 的密码重置为默认密码。', account.username))
-  })
+  } catch (cause) {
+    showActionError(cause)
+  } finally {
+    busy.value = false
+    pending.value.delete(account.id)
+  }
 }
 </script>
 <template>
@@ -140,6 +169,7 @@ function reset(account: ResetTarget) {
       >
         <el-table-column :label="t('账号')" min-width="160"
           ><template #default="{ row }">
+            <el-tag v-if="pending.has(row.id)" size="small">{{ t('处理中') }}</el-tag>
             <strong>{{ row.nickname || row.username }}</strong>
             <el-tag v-if="row.contest_temp_key" size="small" effect="plain">
               {{ t('临时赛号') }}
@@ -156,7 +186,7 @@ function reset(account: ResetTarget) {
               v-if="canEdit"
               :aria-label="t('修改 {0} 的角色', row.username)"
               :model-value="row.role"
-              :disabled="busy || row.id === user?.id"
+              :disabled="pending.has(row.id) || row.id === user?.id"
               @change="(value) => change(row.id, { role: value })"
               ><el-option
                 v-for="(label, key) in roleLabels"
@@ -171,16 +201,21 @@ function reset(account: ResetTarget) {
             ><el-switch
               :model-value="row.disabled"
               :aria-label="t('禁用 {0}', row.username)"
-              :disabled="!canEdit || busy || row.id === user?.id"
+              :disabled="!canEdit || pending.has(row.id) || row.id === user?.id"
               @change="(value) => change(row.id, { disabled: !!value })" /></template
         ></el-table-column>
-        <el-table-column v-if="canEdit" :label="t('操作')" min-width="180">
+        <el-table-column :label="t('操作')" min-width="180">
           <template #default="{ row }">
+            <RouterLink
+              class="text-link"
+              :to="{ path: '/telemetry', query: { account: row.id } }"
+              >{{ t('管理审计') }}</RouterLink
+            >
             <el-button
-              v-if="row.id !== user?.id"
+              v-if="canEdit && row.id !== user?.id"
               link
               type="danger"
-              :disabled="busy"
+              :disabled="pending.has(row.id)"
               @click="confirmReset(row.id, row.username)"
               >{{ t('重置为默认密码') }}</el-button
             >
@@ -191,7 +226,7 @@ function reset(account: ResetTarget) {
             ><el-switch
               :model-value="row.muted"
               :aria-label="t('禁言 {0}', row.username)"
-              :disabled="!canEdit || busy"
+              :disabled="!canEdit || pending.has(row.id)"
               @change="(value) => change(row.id, { muted: !!value })" /></template
         ></el-table-column>
       </el-table>

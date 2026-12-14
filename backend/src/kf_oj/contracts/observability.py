@@ -4,7 +4,7 @@ from datetime import date, datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import computed_field
+from pydantic import Field, computed_field
 
 from kf_oj.contracts.judging import WireModel
 from kf_oj.contracts.problem_maintenance import MaintenanceAuditEvent
@@ -18,6 +18,7 @@ class TokenTotals(WireModel):
     output_tokens: int
     total_tokens: int
     run_count: int
+    provider_request_count: int
 
     @computed_field
     @property
@@ -43,6 +44,7 @@ class RecentTokenRun(WireModel):
     id: UUID
     created_at: datetime
     account_id: UUID
+    provider_request_count: int
     purpose: str
     input_tokens: int | None
     output_tokens: int | None
@@ -80,11 +82,16 @@ class ApplicationLogEntry(WireModel):
 
 class ApplicationLogs(WireModel):
     source: Literal["app"]
-    error_count_24h: int
+    error_count_24h: int = Field(
+        description="Errors retained by this process in the last 24h. Not a durable total."
+    )
     entries: tuple[ApplicationLogEntry, ...]
 
 
 class AuditLogs(WireModel):
     source: Literal["audit"]
-    error_count_24h: int
+    error_count_24h: int = Field(
+        description="Errors retained by this process in the last 24h. Not a durable total."
+    )
     entries: tuple[MaintenanceAuditEvent, ...]
+    next_before: str | None

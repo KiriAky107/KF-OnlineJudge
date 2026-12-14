@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import { useUnsavedChanges } from '../composables/useUnsavedChanges'
+import ContestMessages from '../components/ContestMessages.vue'
 import { useFeedback } from '../i18n/feedback'
 import { t } from '../i18n'
 import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
-import { ElInputNumber, ElMessageBox } from 'element-plus'
+import { ElDialog, ElInputNumber, ElMessageBox } from 'element-plus'
 import { Hide, View } from '@element-plus/icons-vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api/client'
@@ -68,6 +70,26 @@ const error = useFeedback(),
 const fixed = computed(() =>
   Boolean(contest.value && Date.parse(contest.value.starts_at) <= now.value),
 )
+const draft = () => [
+  event.value,
+  settings.value,
+  networks.value,
+  password.value,
+  noSemantic.value,
+  noDiscussion.value,
+  selected.value,
+]
+const { accept, status } = useUnsavedChanges(() => [JSON.stringify(draft())], busy)
+const preview = ref(false)
+const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone
+const start = computed(() => Date.parse(event.value.starts))
+const end = computed(() => Date.parse(event.value.ends))
+const ended = computed(() => !!contest.value && now.value >= Date.parse(contest.value.ends_at))
+function review() {
+  if (creating.value || busy.value) return
+  if (key) void save()
+  else preview.value = true
+}
 const controller = new AbortController()
 const { signal } = controller
 let searchRequest: AbortController | undefined
@@ -139,6 +161,7 @@ onMounted(async () => {
         title: policy.titles[id] ?? id,
         slug: policy.slugs?.[id],
       }))
+      accept()
     } catch (cause) {
       if (!signal.aborted) error.value = () => errorText(cause)
     } finally {
@@ -202,6 +225,7 @@ async function save() {
       if (policy.registration_mode !== 'password') password.value = ''
       savedPassword = password.value
       reveal.value = false
+      accept(true)
       saved.value = () => t('比赛设置已保存。')
     } else {
       const form = event.value
@@ -219,9 +243,12 @@ async function save() {
           signal,
         }),
       )
+      accept(true)
+      preview.value = false
       await router.replace('/contests/' + result.key + '/edit')
     }
   } catch (cause) {
+    preview.value = false
     if (!signal.aborted) showActionError(cause)
   } finally {
     busy.value = false
@@ -258,7 +285,44 @@ async function disableTempAccounts() {
     <p v-if="loading" role="status">{{ t('正在读取比赛…') }}</p>
     <p v-else-if="error" role="alert">{{ error }}</p>
     <template v-else>
-      <form id="contest-form" class="admin-real-panel" @submit.prevent="save">
+      <section v-if="contest" class="admin-real-panel">
+        <h2>{{ t('赛事运营') }} · {{ ended ? t('已结束') : fixed ? t('进行中') : t('未开始') }}</h2>
+        <nav class="admin-actions">
+          <a :href="'/contests/' + key + '?tab=registrations'" target="_blank" rel="noopener">{{
+            t('报名名单')
+          }}</a>
+          <a :href="'/contests/' + key + '?tab=standings'" target="_blank" rel="noopener">{{
+            t('榜单与解封')
+          }}</a>
+          <RouterLink to="/contests">{{ t('比赛结算') }}</RouterLink>
+          <RouterLink to="/judges">{{ t('判题节点与队列') }}</RouterLink>
+        </nav>
+        <ContestMessages
+          v-if="fixed"
+          :contest-key="key"
+          admin
+          :ended="ended"
+          :problems="
+            selected.map((p, i) => ({
+              version_id: p.id,
+              title: p.title,
+              label: contestProblemLabel(i),
+            }))
+          "
+        />
+      </section>
+      <p role="status">{{ status }}</p>
+      <p>
+        {{
+          t(
+            '创建后编号、名称和时间固定。开赛前可调整赛题顺序、版本、赛制和封榜设置。已有报名时不能切换参赛模式。',
+          )
+        }}
+      </p>
+      <p v-if="fixed">
+        {{ t('开赛后赛题、参赛模式与计分规则锁定，仍可维护报名、网络和讨论策略。') }}
+      </p>
+      <form id="contest-form" class="admin-real-panel" :inert="busy" @submit.prevent="review">
         <h2>{{ t('基本信息与时间赛制') }}</h2>
         <template v-if="contest"
           ><strong>{{ contest.title }}</strong>
@@ -424,14 +488,14 @@ async function disableTempAccounts() {
           @close="tempAccounts = false"
         />
       </section>
-      <section class="admin-real-panel">
+      <section class="admin-real-panel" :inert="busy">
         <h2>{{ t('赛时防作弊') }}</h2>
         <div class="admin-actions contest-options">
           <label><input v-model="noSemantic" type="checkbox" />{{ t('禁用语义补全') }}</label>
           <label><input v-model="noDiscussion" type="checkbox" />{{ t('禁用讨论与题解') }}</label>
         </div>
       </section>
-      <section class="admin-real-panel contest-problems">
+      <section class="admin-real-panel contest-problems" :inert="busy">
         <div class="panel-title">
           <h2>{{ t('赛题管理') }}</h2>
           <el-button
@@ -531,6 +595,76 @@ async function disableTempAccounts() {
         @created="created"
         @cancel="creating = false"
       />
+      <ElDialog
+        v-model="preview"
+        :title="t('发布前确认')"
+        width="min(94vw,680px)"
+        :show-close="!busy"
+        :close-on-click-modal="false"
+        :close-on-press-escape="!busy"
+      >
+        <template v-if="preview">
+          <h3>{{ event.key }} · {{ event.title }}</h3>
+          <p>
+            {{ timezone }} · {{ event.starts.replace('T', ' ') }} →
+            {{ event.ends.replace('T', ' ') }} · {{ t('{0} 分钟', (end - start) / 60000) }}
+          </p>
+          <p v-if="!(end > start)" role="alert">{{ t('结束时间须晚于开始时间。') }}</p>
+          <p>
+            {{ settings.format.toUpperCase() }}
+            {{
+              settings.format === 'oi'
+                ? settings.oi_scoring_mode === 'best'
+                  ? t('最高分')
+                  : t('最后一次有效提交')
+                : ''
+            }}
+            · {{ settings.is_rated ? 'Rated' : 'Unrated' }} ·
+            {{ teamContest ? t('团队赛，最多 {0} 人', settings.max_team_size) : t('个人赛') }}
+          </p>
+          <p>
+            {{
+              settings.registration_mode === 'open'
+                ? t('公开赛')
+                : settings.registration_mode === 'password'
+                  ? t('密码赛')
+                  : t('专场赛')
+            }}
+            · {{ networks || t('不限网络') }}
+          </p>
+          <p>
+            {{ settings.public_standings ? t('开启外榜') : t('关闭外榜') }} ·
+            {{
+              settings.freeze_minutes
+                ? t(
+                    '封榜开始 {0}',
+                    new Date(
+                      Math.max(start, end - settings.freeze_minutes * 60000),
+                    ).toLocaleString(),
+                  )
+                : t('不封榜')
+            }}
+          </p>
+          <h3>{{ t('已选赛题（{0} / 24）', selected.length) }}</h3>
+          <p v-for="(item, i) in selected" :key="item.id">
+            {{ contestProblemLabel(i) }} · {{ item.title }} <small>{{ item.id }}</small>
+          </p>
+          <p v-if="!selected.length">{{ t('尚未选择赛题。') }}</p>
+          <p>
+            {{
+              t(
+                '创建后编号、名称和时间固定。开赛前可调整赛题顺序、版本、赛制和封榜设置。已有报名时不能切换参赛模式。',
+              )
+            }}
+          </p>
+        </template>
+        <template #footer
+          ><el-button :disabled="busy" @click="preview = false">{{ t('取消') }}</el-button
+          ><el-button type="primary" :loading="busy" :disabled="!(end > start)" @click="save">{{
+            t('发布比赛')
+          }}</el-button></template
+        >
+      </ElDialog>
       <p v-if="saved" class="admin-feedback" role="status">{{ saved }}</p>
       <div class="admin-actions">
         <el-button
@@ -539,7 +673,7 @@ async function disableTempAccounts() {
           form="contest-form"
           :disabled="creating"
           :loading="busy"
-          >{{ key ? t('保存比赛设置') : t('发布比赛') }}</el-button
+          >{{ key ? t('保存比赛设置') : t('预览比赛') }}</el-button
         ><RouterLink to="/contests">{{ t('返回比赛列表') }}</RouterLink>
       </div>
     </template>

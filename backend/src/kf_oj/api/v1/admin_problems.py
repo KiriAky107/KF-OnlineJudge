@@ -3,7 +3,7 @@
 import asyncio
 import os
 from functools import partial
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
@@ -145,6 +145,7 @@ async def page(
     enabled: bool | None = None,
     visibility: Visibility | None = None,
     difficulty: DifficultyKey | None = None,
+    judge_mode: Literal["standard", "spj", "interactive"] | None = None,
     search: Annotated[str | None, Query(max_length=80)] = None,
 ):
     return await operation(
@@ -155,6 +156,7 @@ async def page(
             enabled=enabled,
             visibility=visibility,
             difficulty=difficulty,
+            judge_mode=judge_mode,
             search=search,
         )
     )

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue'
-import { adminBulkApi } from '../api/client'
+import { adminBulkApi, uploadFetch } from '../api/client'
 import FilePicker from '../components/FilePicker.vue'
 import type { components, operations } from '../api/generated/schema'
 import { ApiError, csrfHeaders, errorText, unwrap } from '../api/transport'
@@ -26,9 +26,12 @@ const formatNames = { hoj: 'HOJ ZIP', fps: 'FPS XML', kf: 'KF ZIP' }
 
 onBeforeUnmount(() => controller.abort())
 
+const percent = ref(0)
 function uploadOptions(file: File) {
+  percent.value = 0
   return {
     body: file as unknown as string,
+    fetch: uploadFetch(file, (value) => (percent.value = value)),
     bodySerializer: () => file,
     headers: { ...csrfHeaders(), 'Content-Type': 'application/octet-stream' },
     signal,
@@ -170,9 +173,18 @@ function download() {
       >
         <p>{{ t('拖入 HOJ / KF ZIP 或 FPS XML，最多 64 MiB。') }}</p>
         <FilePicker :label="t('选择题包')" accept=".zip,.xml" :disabled="busy" @change="choose" />
-        <span v-if="file" class="exchange-filename">{{ file.name }}</span>
+        <span v-if="file" class="exchange-filename"
+          >{{ file.name }} · {{ file.size.toLocaleString() }} B</span
+        >
       </div>
-      <p v-if="busy && !preview" role="status">{{ t('正在预检题包…') }}</p>
+      <p v-if="busy" role="status">
+        <template v-if="percent < 100"
+          >{{ t('正在上传 {0}%', percent) }} <progress max="100" :value="percent"
+        /></template>
+        <template v-else
+          >{{ preview ? t('正在应用题包…') : t('正在预检题包…') }} <progress
+        /></template>
+      </p>
       <template v-if="preview">
         <p role="status">
           <strong>{{ formatNames[preview.format] }}</strong>

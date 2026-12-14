@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { useFeedback } from '../i18n/feedback'
+import { useUnsavedChanges } from '../composables/useUnsavedChanges'
+import ProblemChecklist from './ProblemChecklist.vue'
 import { t } from '../i18n'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
@@ -17,6 +19,7 @@ import {
   judgingExtraFields,
   languageNames,
   validChecker,
+  validFileIO,
   type CheckerSettings,
   type ProblemLanguage,
 } from './problemSettings'
@@ -33,7 +36,8 @@ import {
 } from './problemAuthoring'
 import { loadIntent, mutationIntent, saveIntent, type MutationIntent } from './intents'
 
-const problemId = String(useRoute().params.id)
+const route = useRoute()
+const problemId = String(route.params.id)
 const session = useSession()
 const controller = new AbortController()
 const editor = ref<components['schemas']['ProblemEditor']>()
@@ -79,6 +83,7 @@ const editable = computed(
 const canPublish = computed(
   () =>
     editable.value &&
+    validIO.value &&
     !uploading.value &&
     samplesValid.value &&
     validChecker(checker.value) &&
@@ -152,10 +157,77 @@ async function load() {
     autoRejudge.value = 'none'
     draftGeneration.value++
     conflict.value = false
+    original.value = draftFields.value
+    accept()
   } catch (cause) {
     if (!controller.signal.aborted) error.value = () => errorText(cause)
   } finally {
     loading.value = false
+  }
+}
+
+const testContent = computed(() => JSON.stringify(testDraft.value))
+const draftFields = computed(() => ({
+  basic: JSON.stringify([
+    title.value,
+    source.value,
+    metadata.value,
+    prerequisites.value,
+    autoRejudge.value,
+  ]),
+  statement: statement.value,
+  samples: JSON.stringify([samples.value, samplesValid.value]),
+  judging: JSON.stringify([
+    time.value,
+    memory.value,
+    languages.value,
+    ioMode.value,
+    inputFile.value,
+    outputFile.value,
+    extras.value,
+    checkerFields(checker.value),
+  ]),
+  tests: testContent.value,
+}))
+const { accept, status } = useUnsavedChanges(() => Object.values(draftFields.value), busy)
+const validIO = computed(() => validFileIO(ioMode.value, inputFile.value, outputFile.value))
+
+const original = ref(draftFields.value)
+const changes = computed(() => {
+  const labels = {
+    basic: t('基本信息'),
+    statement: t('题面'),
+    samples: t('公开样例'),
+    judging: t('评测模式'),
+    tests: t('隐藏测试数据'),
+  }
+  return (Object.keys(labels) as (keyof typeof labels)[])
+    .filter((key) => draftFields.value[key] !== original.value[key])
+    .map((key) => labels[key])
+})
+const latest = ref<components['schemas']['ProblemEditor']>()
+async function copyText() {
+  try {
+    await navigator.clipboard.writeText([title.value, statement.value].join('\n\n'))
+  } catch (cause) {
+    error.value = () => errorText(cause)
+  }
+}
+async function reload(keepText = false) {
+  if (
+    !window.confirm(
+      keepText
+        ? t('仅重新应用标题和题面，其余修改将丢弃。继续？')
+        : t('尚有未保存的修改，确认放弃？'),
+    )
+  )
+    return
+  const local = [title.value, statement.value] as const
+  await load()
+  if (keepText && !conflict.value && !error.value) {
+    title.value = local[0]
+    statement.value = local[1]
+    draftGeneration.value++
   }
 }
 
@@ -219,11 +291,13 @@ async function publish() {
     })
     maintenanceDetail(result)
     receipt.value = unwrap(result)
+    accept(true)
     await load()
   } catch (cause) {
     if (controller.signal.aborted) return
     if (cause instanceof ApiError && cause.reason === 'maintenance precondition conflict') {
       conflict.value = true
+      latest.value = await api.editor(problemId, controller.signal).catch(() => undefined)
       error.value = () => t('当前版本或学习元数据已变更。请先复制需要保留的修改，再载入最新版本。')
     } else {
       error.value = () => errorText(cause)
@@ -240,7 +314,9 @@ onUnmounted(() => controller.abort())
 <template>
   <div class="admin-management">
     <header class="admin-page-heading">
-      <RouterLink to="/problems" class="text-link">{{ t('返回题目维护') }}</RouterLink>
+      <RouterLink :to="{ path: '/problems', query: route.query }" class="text-link">{{
+        t('返回题目维护')
+      }}</RouterLink>
       <h1>{{ t('编辑题目') }}</h1>
       <p v-if="editor">{{ t('{0} · 当前版本 {1}', editor.detail.slug, editor.detail.revision) }}</p>
     </header>
@@ -262,17 +338,35 @@ onUnmounted(() => controller.abort())
       v-if="conflict || (!editor && error)"
       type="button"
       :disabled="loading || busy"
-      @click="load"
+      @click="conflict ? reload() : load()"
     >
       {{ t('载入最新版本') }}
     </button>
+    <section v-if="conflict" class="admin-real-panel">
+      <h2>{{ t('版本冲突') }}</h2>
+      <p v-if="latest">
+        {{ t('服务端版本 {0} · {1}', latest.detail.revision, latest.detail.title) }} ·
+        {{ t('隐藏测试数据') }} {{ latest.case_count }}
+      </p>
+      <details v-if="latest">
+        <summary>{{ t('对照题面') }}</summary>
+        <div class="admin-fields">
+          <pre style="white-space: pre-wrap">{{ statement }}</pre>
+          <pre style="white-space: pre-wrap">{{ latest.detail.statement }}</pre>
+        </div>
+      </details>
+      <button @click="copyText">{{ t('复制本地标题和题面') }}</button>
+      <button :disabled="loading" @click="reload(true)">
+        {{ t('载入最新版本并重新应用标题和题面') }}
+      </button>
+    </section>
     <p v-if="!editor && error" class="admin-feedback" role="alert">{{ error }}</p>
     <p v-if="editor && !editor.enabled" class="admin-feedback">
       {{ t('请先恢复题目，再发布新版本。') }}
     </p>
     <form v-if="editor" class="admin-management problem-authoring-form" @submit.prevent="publish">
       <fieldset :disabled="!editable">
-        <section class="admin-real-panel">
+        <section id="author-basic" class="admin-real-panel">
           <h2>{{ t('基本信息') }}</h2>
           <div class="admin-fields">
             <label>{{ t('题号 / Slug') }}<input :value="editor.detail.slug" readonly /></label>
@@ -286,6 +380,7 @@ onUnmounted(() => controller.abort())
           </div>
         </section>
         <ProblemJudgingSettings
+          id="author-judging"
           v-model="languages"
           v-model:time="time"
           v-model:memory="memory"
@@ -314,6 +409,7 @@ onUnmounted(() => controller.abort())
           </p>
         </ProblemJudgingSettings>
         <StatementAuthor
+          id="author-statement"
           :key="draftGeneration"
           v-model:statement="statement"
           v-model:samples="samples"
@@ -321,6 +417,7 @@ onUnmounted(() => controller.abort())
           :disabled="!editable"
         />
         <ProblemTestData
+          id="author-tests"
           :key="'test-' + draftGeneration"
           v-model="testDraft"
           v-model:uploading="uploading"
@@ -328,6 +425,24 @@ onUnmounted(() => controller.abort())
           :version-id="editor.detail.version_id"
         />
       </fieldset>
+      <ProblemChecklist
+        :title="title"
+        :statement="statement"
+        :samples="samples.length"
+        :valid="samplesValid"
+        :cases="revisionCases(testDraft).length"
+        :uploading="uploading"
+        :languages="languages"
+        :templates="Object.keys(extras.templates).length"
+        :checker="checker"
+        :io-mode="ioMode"
+        :input="inputFile"
+        :output="outputFile"
+        :time="time"
+        :memory="memory"
+        :changes="changes"
+      />
+      <p v-if="status" role="status">{{ status }}</p>
       <ProblemAuthoringReview :statement="statement" :samples="reviewSamples" />
       <p v-if="error" class="admin-feedback" role="alert">{{ error }}</p>
       <div class="admin-actions">

@@ -363,3 +363,56 @@ class ContestAgentAccess(WireModel):
     blocked_until: AwareDatetime | None
     next_start_at: AwareDatetime | None
     checked_at: AwareDatetime
+
+
+ContestMessageText = Annotated[str, Field(min_length=1, max_length=3000, pattern=r"^[^\x00]+$")]
+
+
+class ContestQuestion(WireModel):
+    version_id: UUID | None = None
+    text: ContestMessageText
+
+    @field_validator("text", mode="before")
+    @classmethod
+    def trim_text(cls, value):
+        return value.strip() if isinstance(value, str) else value
+
+
+class ContestAnnouncement(ContestQuestion):
+    pinned: bool = False
+    edit_id: UUID | None = None
+    expected_revision: int | None = None
+
+
+class ContestReply(WireModel):
+    text: ContestMessageText
+    public: bool
+
+    _trim = field_validator("text", mode="before")(ContestQuestion.trim_text)
+
+
+class ContestMessageRef(WireModel):
+    id: UUID
+    revision: int
+
+
+class ContestMessage(ContestMessageRef):
+    version_id: UUID | None
+    created_at: AwareDatetime
+    updated_at: AwareDatetime
+    pinned: bool
+    announcement: bool
+    public: bool
+    author: str | None
+    team: str | None
+    text: str
+    reply: str | None
+    unread: bool
+
+
+class ContestInbox(WireModel):
+    messages: tuple[ContestMessage, ...]
+    unread_announcements: int
+    unread_replies: int
+    pending: int
+    more: bool

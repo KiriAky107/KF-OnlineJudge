@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t } from '../i18n'
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type { components } from '../api/generated/schema'
 
 type Row = components['schemas']['AccountRow']
@@ -22,6 +22,14 @@ const reasons = computed<Record<NonNullable<Row['reason']>, string>>(() => ({
   username_taken: t('用户名已存在'),
   email_taken: t('邮箱已被使用'),
 }))
+const filter = ref<Row['status'] | ''>('')
+watch(
+  () => props.rows,
+  () => (filter.value = ''),
+)
+const visible = computed(() =>
+  props.rows.filter((row) => !filter.value || row.status === filter.value),
+)
 const summary = computed(() =>
   Object.entries(labels.value)
     .map(([key, label]) => {
@@ -36,6 +44,10 @@ const summary = computed(() =>
 <template>
   <p class="batch-summary" role="status">
     <strong>{{ preview ? t('格式预览') : t('处理结果') }}</strong> · {{ summary }}
+    <select v-model="filter" :aria-label="t('状态')">
+      <option value="">{{ t('全部') }}</option>
+      <option v-for="(label, key) in labels" :key="key" :value="key">{{ label }}</option>
+    </select>
   </p>
   <div class="admin-table-scroll batch-results">
     <table>
@@ -48,7 +60,7 @@ const summary = computed(() =>
         </tr>
       </thead>
       <tbody>
-        <tr v-for="row in rows" :key="row.row">
+        <tr v-for="row in visible" :key="row.row">
           <td>{{ row.row }}</td>
           <td>{{ row.username ?? '—' }}</td>
           <td>

@@ -2,7 +2,8 @@ from collections.abc import Awaitable
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response
+from pydantic import AwareDatetime
 
 from kf_oj.api.dependencies import (
     contest_client_ip,
@@ -20,13 +21,18 @@ from kf_oj.contracts.contests import (
     ConfirmContestRegistration,
     ContestAccountBatch,
     ContestAgentAccess,
+    ContestAnnouncement,
     ContestEditorPolicy,
     ContestEditorProblem,
     ContestFormat,
+    ContestInbox,
+    ContestMessageRef,
     ContestPolicyDetail,
+    ContestQuestion,
     ContestRegistration,
     ContestRegistrationCaptcha,
     ContestRegistrations,
+    ContestReply,
     ContestResolver,
     ContestSchedule,
     ContestSchedulePage,
@@ -41,6 +47,7 @@ from kf_oj.contracts.contests import (
 )
 from kf_oj.contracts.problems import ProblemDetail
 from kf_oj.core.secret_cipher import SecretCipherUnavailable
+from kf_oj.modules.contests import messages
 from kf_oj.modules.contests.public import ContestAccessDenied, agent_access
 from kf_oj.modules.contests.schedule import (
     ContestSchedules,
@@ -253,6 +260,8 @@ async def registration_result[T](response: Response, operation: Awaitable[T]) ->
         raise HTTPException(404, "contest unavailable") from None
     except ScheduleConflict as error:
         raise HTTPException(409, str(error)) from None
+    except AdministrationDenied:
+        raise HTTPException(403, "administrator required") from None
     except InvalidRegistrationCaptcha:
         raise HTTPException(422, "contest_registration_captcha_invalid") from None
     except SecretCipherUnavailable:
@@ -460,3 +469,92 @@ async def submissions(
         raise HTTPException(404, "contest unavailable") from None
     except ValueError as error:
         raise HTTPException(422, str(error)) from None
+
+
+@router.get("/contests/{key}/messages", response_model=ContestInbox)
+async def contest_inbox(
+    key: str,
+    response: Response,
+    principal: Reader,
+    schedules: Schedules,
+    client_ip: ClientIP,
+    summary: bool = False,
+    page: Annotated[int, Query(ge=0, le=100000)] = 0,
+    version_id: UUID | None = None,
+    status: Literal["announcements", "answered", "pending", "unread"] | None = None,
+    author: Annotated[str | None, Query(max_length=80)] = None,
+    since: AwareDatetime | None = None,
+):
+    return await registration_result(
+        response,
+        messages.inbox(
+            schedules,
+            principal,
+            key,
+            client_ip,
+            summary=summary,
+            page=page,
+            version_id=version_id,
+            status=status,
+            author=author,
+            since=since,
+        ),
+    )
+
+
+@router.post("/contests/{key}/messages/read", status_code=204)
+async def read_messages(
+    key: str,
+    response: Response,
+    principal: Writer,
+    schedules: Schedules,
+    client_ip: ClientIP,
+    body: Annotated[list[ContestMessageRef], Body(min_length=1, max_length=messages.PAGE_SIZE)],
+):
+    await registration_result(
+        response, messages.mark_read(schedules, principal, key, client_ip, body)
+    )
+
+
+@router.post("/contests/{key}/clarifications", status_code=201, response_model=UUID)
+async def ask(
+    key: str,
+    response: Response,
+    principal: Writer,
+    schedules: Schedules,
+    client_ip: ClientIP,
+    body: ContestQuestion,
+):
+    return await registration_result(
+        response, messages.post_message(schedules, principal, key, client_ip, body)
+    )
+
+
+@router.post("/admin/contests/{key}/announcements", response_model=UUID)
+async def announce(
+    key: str,
+    response: Response,
+    principal: Writer,
+    schedules: Schedules,
+    client_ip: ClientIP,
+    body: ContestAnnouncement,
+):
+    return await registration_result(
+        response, messages.post_message(schedules, principal, key, client_ip, body)
+    )
+
+
+@router.post("/admin/contests/{key}/clarifications/{message_id}/reply", response_model=UUID)
+async def answer(
+    key: str,
+    message_id: UUID,
+    response: Response,
+    principal: Writer,
+    schedules: Schedules,
+    client_ip: ClientIP,
+    body: ContestReply,
+):
+    return await registration_result(
+        response,
+        messages.post_message(schedules, principal, key, client_ip, body, reply_to=message_id),
+    )

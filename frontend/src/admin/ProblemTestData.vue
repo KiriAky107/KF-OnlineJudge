@@ -5,7 +5,6 @@ import { csrfHeaders, errorText, unwrap } from '../api/transport'
 import { t } from '../i18n'
 import {
   byteCount,
-  encodeBytes,
   maintenanceDetail,
   previewBytes,
   type FileCase,
@@ -59,18 +58,45 @@ const visibleRows = computed(() =>
 )
 const manualLimit = computed(() => Math.min(16, 256 - visibleRows.value.length))
 
-async function select(files: FileList | null) {
+const failed = ref<File[]>([])
+const summary = ref('')
+const phase = ref('')
+function encodeFile(file: File) {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result).split(',')[1] ?? '')
+    reader.onerror = () =>
+      reject(new Error(file.name + ' · ' + (reader.error?.message ?? t('读取失败'))))
+    reader.readAsDataURL(file)
+  })
+}
+function retry(index: number, event: Event) {
+  const input = event.target as HTMLInputElement
+  if (!input.files?.length) return
+  const list = [...failed.value]
+  list.splice(index, 1, ...Array.from(input.files ?? []))
+  input.value = ''
+  void select(list)
+}
+async function select(files: FileList | File[] | null) {
   if (!files?.length || props.disabled || uploading.value) return
   error.value = ''
   uploading.value = true
+  const picked = Array.from(files)
+  failed.value = []
+  phase.value = ''
+  summary.value = t(
+    '{0} 个文件 · {1} 字节',
+    picked.length,
+    picked.reduce((n, f) => n + f.size, 0).toLocaleString(),
+  )
   try {
-    const picked = Array.from(files)
     const archive = picked.length === 1 && /\.zip$/i.test(picked[0].name)
     if (
       !archive &&
       picked.some(
         (file) =>
-          !/^[a-z\d][a-z\d_.-]{0,123}\.(in|out|ans)$/i.test(file.name) || file.name.length > 128,
+          !/^[a-z\d][a-z\d_.-]{0,124}\.(in|out|ans)$/i.test(file.name) || file.name.length > 128,
       )
     ) {
       throw new Error(t('请选择单个 ZIP，或名称不含路径的 .in / .out / .ans 文件。'))
@@ -82,10 +108,27 @@ async function select(files: FileList | null) {
     ) {
       throw new Error(t('每个文件最多 1 MiB，整批最多 8 MiB、256 组。'))
     }
+    if (!archive) {
+      const pairs = new Map<string, Set<string>>()
+      for (const f of picked) {
+        const stem = f.name.slice(0, f.name.lastIndexOf('.')).toLowerCase()
+        const group = pairs.get(stem) ?? new Set<string>()
+        const kind = /\.in$/i.test(f.name) ? 'input' : 'output'
+        if (group.has(kind)) throw new Error(t('已添加同名测试点 {0}。', f.name))
+        pairs.set(stem, group.add(kind))
+      }
+      const missing = [...pairs].filter(([, group]) => group.size !== 2)
+      if (missing.length)
+        throw new Error(t('缺少配对文件：{0}', missing.map(([stem]) => stem).join(', ')))
+      summary.value += ' · ' + t('已配对 {0} 组', pairs.size)
+    }
     const encoded = []
     for (const file of picked) {
-      encoded.push({ name: file.name, data: encodeBytes(new Uint8Array(await file.arrayBuffer())) })
+      phase.value = t('读取并编码 {0} / {1}', encoded.length + 1, picked.length)
+      encoded.push({ name: file.name, data: await encodeFile(file) })
+      if (controller.signal.aborted) return
     }
+    phase.value = t('上传并校验测试数据…')
     const result = await adminBulkApi.POST('/api/v1/admin/problem-test-files/prepare', {
       body: archive ? { archive: encoded[0].data, files: [] } : { files: encoded },
       headers: csrfHeaders(),
@@ -117,7 +160,9 @@ async function select(files: FileList | null) {
       throw new Error(t('每个文件最多 1 MiB，整批最多 8 MiB、256 组。'))
     }
     current.push(...rows)
+    if (archive) summary.value += ' · ' + t('已配对 {0} 组', rows.length)
   } catch (cause) {
+    failed.value = picked
     if (!controller.signal.aborted) error.value = errorText(cause)
   } finally {
     uploading.value = false
@@ -233,7 +278,17 @@ async function preview(row: FileCase) {
       <p>{{ t('单个 ZIP（文件位于根目录），或批量选择同名的 .in 和 .out / .ans。') }}</p>
       <p class="admin-muted">{{ t('每个文件最多 1 MiB，整批最多 8 MiB、256 组。') }}</p>
     </div>
-    <p v-if="uploading" role="status">{{ t('正在检查并配对测试点…') }}</p>
+    <p v-if="summary" role="status">
+      {{ summary }} <template v-if="uploading">{{ phase }} <progress /></template>
+    </p>
+    <details v-if="failed.length && draft.mode === 'files'">
+      <summary>{{ t('更换失败文件并重试') }}</summary>
+      <label v-for="(f, index) in failed" :key="index"
+        >{{ f.name }}
+        <input type="file" multiple :disabled="disabled" @change="retry(index, $event)"
+      /></label>
+      <button type="button" :disabled="disabled" @click="select(failed)">{{ t('重试') }}</button>
+    </details>
     <p v-if="error" class="admin-feedback" role="alert">{{ error }}</p>
     <div v-if="visibleRows.length" class="test-table">
       <table>

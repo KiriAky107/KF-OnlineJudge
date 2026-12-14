@@ -187,3 +187,31 @@ def test_batch_rejudge_filters_dispatches_without_duplicates_and_cancels_remaind
             artifacts.store.close()
 
     asyncio.run(exercise())
+
+
+def test_processed_count_includes_skipped_without_completing_cancelled_jobs():
+    from datetime import UTC, datetime
+
+    from kf_oj.modules.submissions.rejudge import _advance, _view
+    from kf_oj.modules.submissions.rejudge_models import RejudgeJob
+
+    job = RejudgeJob(
+        id=uuid4(),
+        trigger="manual_batch",
+        filters={},
+        reason="",
+        status="running",
+        total_count=100,
+        enqueued_count=80,
+        completed_count=80,
+        skipped_count=20,
+        created_at=datetime.now(UTC),
+    )
+    _advance(job)
+    assert job.status == "completed"
+    assert _view(job, {}).model_dump()["processed_count"] == 100
+    job.status = "cancelled"
+    job.completed_count = 60
+    _advance(job)
+    assert job.status == "cancelled"
+    assert _view(job, {}).processed_count == 80

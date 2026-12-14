@@ -243,6 +243,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/contests/{key}/announcements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Announce */
+        post: operations["announce_api_v1_admin_contests__key__announcements_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/contests/{key}/clarifications/{message_id}/reply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Answer */
+        post: operations["answer_api_v1_admin_contests__key__clarifications__message_id__reply_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/contests/{key}/temp-accounts": {
         parameters: {
             query?: never;
@@ -1788,6 +1822,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/contests/{key}/clarifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ask */
+        post: operations["ask_api_v1_contests__key__clarifications_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/contests/{key}/editor-problems": {
         parameters: {
             query?: never;
@@ -1799,6 +1850,40 @@ export interface paths {
         get: operations["editor_problems_api_v1_contests__key__editor_problems_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/contests/{key}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Contest Inbox */
+        get: operations["contest_inbox_api_v1_contests__key__messages_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/contests/{key}/messages/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Read Messages */
+        post: operations["read_messages_api_v1_contests__key__messages_read_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4356,7 +4441,10 @@ export interface components {
         ApplicationLogs: {
             /** Entries */
             entries: components["schemas"]["ApplicationLogEntry"][];
-            /** Error Count 24H */
+            /**
+             * Error Count 24H
+             * @description Errors retained by this process in the last 24h. Not a durable total.
+             */
             error_count_24h: number;
             /**
              * @description discriminator enum property added by openapi-typescript
@@ -4406,8 +4494,13 @@ export interface components {
         AuditLogs: {
             /** Entries */
             entries: components["schemas"]["MaintenanceAuditEvent"][];
-            /** Error Count 24H */
+            /**
+             * Error Count 24H
+             * @description Errors retained by this process in the last 24h. Not a durable total.
+             */
             error_count_24h: number;
+            /** Next Before */
+            next_before: string | null;
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
@@ -4964,6 +5057,22 @@ export interface components {
             /** Next Start At */
             next_start_at: string | null;
         };
+        /** ContestAnnouncement */
+        ContestAnnouncement: {
+            /** Edit Id */
+            edit_id?: string | null;
+            /** Expected Revision */
+            expected_revision?: number | null;
+            /**
+             * Pinned
+             * @default false
+             */
+            pinned: boolean;
+            /** Text */
+            text: string;
+            /** Version Id */
+            version_id?: string | null;
+        };
         /** ContestCaseResult */
         ContestCaseResult: {
             /** Checker Message */
@@ -5084,6 +5193,67 @@ export interface components {
              */
             version_id: string;
         };
+        /** ContestInbox */
+        ContestInbox: {
+            /** Messages */
+            messages: components["schemas"]["ContestMessage"][];
+            /** More */
+            more: boolean;
+            /** Pending */
+            pending: number;
+            /** Unread Announcements */
+            unread_announcements: number;
+            /** Unread Replies */
+            unread_replies: number;
+        };
+        /** ContestMessage */
+        ContestMessage: {
+            /** Announcement */
+            announcement: boolean;
+            /** Author */
+            author: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Pinned */
+            pinned: boolean;
+            /** Public */
+            public: boolean;
+            /** Reply */
+            reply: string | null;
+            /** Revision */
+            revision: number;
+            /** Team */
+            team: string | null;
+            /** Text */
+            text: string;
+            /** Unread */
+            unread: boolean;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Version Id */
+            version_id: string | null;
+        };
+        /** ContestMessageRef */
+        ContestMessageRef: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Revision */
+            revision: number;
+        };
         /** ContestPolicyDetail */
         ContestPolicyDetail: {
             /**
@@ -5190,6 +5360,13 @@ export interface components {
              */
             version_id: string;
         };
+        /** ContestQuestion */
+        ContestQuestion: {
+            /** Text */
+            text: string;
+            /** Version Id */
+            version_id?: string | null;
+        };
         /** ContestRating */
         ContestRating: {
             /** Highest Rating */
@@ -5248,6 +5425,13 @@ export interface components {
             items: components["schemas"]["ContestRegistrant"][];
             /** Total */
             total: number;
+        };
+        /** ContestReply */
+        ContestReply: {
+            /** Public */
+            public: boolean;
+            /** Text */
+            text: string;
         };
         /** ContestResolver */
         ContestResolver: {
@@ -8964,6 +9148,8 @@ export interface components {
             input_tokens: number | null;
             /** Output Tokens */
             output_tokens: number | null;
+            /** Provider Request Count */
+            provider_request_count: number;
             /** Purpose */
             purpose: string;
             /** Status */
@@ -9107,6 +9293,8 @@ export interface components {
             id: string;
             /** Operator */
             operator: string | null;
+            /** Processed Count */
+            readonly processed_count: number;
             /** Reason */
             reason: string;
             /** Scope */
@@ -10770,6 +10958,8 @@ export interface components {
             name: string | null;
             /** Output Tokens */
             output_tokens: number;
+            /** Provider Request Count */
+            provider_request_count: number;
             /** Run Count */
             run_count: number;
             /** Total Tokens */
@@ -10790,6 +10980,8 @@ export interface components {
             input_tokens: number;
             /** Output Tokens */
             output_tokens: number;
+            /** Provider Request Count */
+            provider_request_count: number;
             /** Run Count */
             run_count: number;
             /** Total Tokens */
@@ -10807,6 +10999,8 @@ export interface components {
             input_tokens: number;
             /** Output Tokens */
             output_tokens: number;
+            /** Provider Request Count */
+            provider_request_count: number;
             /** Reported Run Count */
             reported_run_count: number;
             /** Run Count */
@@ -12151,6 +12345,77 @@ export interface operations {
             };
         };
     };
+    announce_api_v1_admin_contests__key__announcements_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContestAnnouncement"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    answer_api_v1_admin_contests__key__clarifications__message_id__reply_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+                message_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContestReply"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     generate_temp_accounts_api_v1_admin_contests__key__temp_accounts_post: {
         parameters: {
             query?: never;
@@ -12665,6 +12930,7 @@ export interface operations {
                 level?: "ALL" | "INFO" | "WARNING" | "ERROR";
                 q?: string;
                 limit?: number;
+                before?: string | null;
                 action?: ("upload_created" | "upload_received" | "import_ready" | "import_failed" | "import_discarded" | "import_expired" | "published" | "disabled" | "restored" | "learning_metadata_updated" | "authority_bootstrap" | "authority_grant" | "authority_revoke" | "authority_enable" | "authority_disable") | null;
             };
             header?: never;
@@ -13530,6 +13796,7 @@ export interface operations {
                 enabled?: boolean | null;
                 visibility?: ("public" | "hidden" | "contest_only") | null;
                 difficulty?: components["schemas"]["DifficultyKey"] | null;
+                judge_mode?: ("standard" | "spj" | "interactive") | null;
                 search?: string | null;
             };
             header?: never;
@@ -15855,6 +16122,41 @@ export interface operations {
             };
         };
     };
+    ask_api_v1_contests__key__clarifications_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContestQuestion"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     editor_problems_api_v1_contests__key__editor_problems_get: {
         parameters: {
             query?: never;
@@ -15877,6 +16179,77 @@ export interface operations {
             };
             /** @description Access denied. A restricted network returns contest_ip_not_allowed. */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    contest_inbox_api_v1_contests__key__messages_get: {
+        parameters: {
+            query?: {
+                summary?: boolean;
+                page?: number;
+                version_id?: string | null;
+                status?: ("announcements" | "answered" | "pending" | "unread") | null;
+                author?: string | null;
+                since?: string | null;
+            };
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContestInbox"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_messages_api_v1_contests__key__messages_read_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContestMessageRef"][];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
