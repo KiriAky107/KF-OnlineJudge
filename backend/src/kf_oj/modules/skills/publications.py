@@ -165,12 +165,16 @@ class SkillPublications:
             await db.flush()
             return _review(row)
 
-    async def author_versions(self, principal: Principal, draft_id: UUID) -> SkillVersionReviewPage:
+    async def author_versions(
+        self, principal: Principal, draft_id: UUID, offset: int = 0
+    ) -> SkillVersionReviewPage:
         async with self._sessions.begin() as db:
             await self._identity.require_active_session(db, principal)
             await self._draft(db, principal, draft_id)
             return await self._review_page(
-                db, select(SkillPublicationRow).where(SkillPublicationRow.draft_id == draft_id)
+                db,
+                select(SkillPublicationRow).where(SkillPublicationRow.draft_id == draft_id),
+                offset=offset,
             )
 
     async def withdraw(self, principal: Principal, version_id: UUID) -> SkillVersionReview:
@@ -201,7 +205,7 @@ class SkillPublications:
             return _review(row, archive=archive)
 
     async def pending(
-        self, principal: Principal, state: PublicationState
+        self, principal: Principal, state: PublicationState, offset: int = 0
     ) -> SkillVersionReviewPage:
         async with self._sessions.begin() as db:
             await self._identity.require_administrator(db, principal)
@@ -217,15 +221,34 @@ class SkillPublications:
                     query = query.where(SkillVersionArchiveRow.version_id.is_not(None))
                 elif state == "published":
                     query = query.where(SkillVersionArchiveRow.version_id.is_(None))
-            return await self._review_page(db, query, oldest_first=state == "pending")
+            return await self._review_page(
+                db, query, offset=offset, admin=True, oldest_first=state == "pending"
+            )
 
     @staticmethod
     async def _review_page(
         db: AsyncSession,
         query: Select[tuple[SkillPublicationRow]],
         *,
+        offset: int,
+        admin: bool = False,
         oldest_first: bool = False,
     ) -> SkillVersionReviewPage:
+        pending_count = oldest_pending_at = None
+        if admin:
+            pending_count, oldest_pending_at = (
+                await db.execute(
+                    select(func.count(), func.min(SkillPublicationRow.created_at))
+                    .outerjoin(
+                        SkillVersionHoldRow,
+                        SkillVersionHoldRow.version_id == SkillPublicationRow.id,
+                    )
+                    .where(
+                        SkillPublicationRow.state == "pending",
+                        SkillVersionHoldRow.version_id.is_(None),
+                    )
+                )
+            ).one()
         created = SkillPublicationRow.created_at
         order = created.asc() if oldest_first else created.desc()
         rows = (
@@ -239,10 +262,13 @@ class SkillPublications:
                     SkillVersionArchiveRow.version_id == SkillPublicationRow.id,
                 )
                 .order_by(order, SkillPublicationRow.id)
+                .offset(offset)
                 .limit(51)
             )
         ).all()
         return SkillVersionReviewPage(
+            pending_count=pending_count,
+            oldest_pending_at=oldest_pending_at,
             items=tuple(_review(row, hold, archive) for row, hold, archive in rows[:50]),
             truncated=len(rows) > 50,
         )
@@ -314,6 +340,7 @@ class SkillPublications:
         title: str,
         purpose: AgentPurpose | None,
         favorites_only: bool = False,
+        offset: int = 0,
     ) -> PublishedSkillPage:
         if "\x00" in title:
             raise ValueError("invalid search text")
@@ -331,9 +358,9 @@ class SkillPublications:
                 query = query.where(SkillPublicationRow.document["purpose"].astext == purpose.value)
             rows = (
                 await db.execute(
-                    query.order_by(
-                        SkillPublicationRow.decided_at.desc(), SkillPublicationRow.id
-                    ).limit(51)
+                    query.order_by(SkillPublicationRow.decided_at.desc(), SkillPublicationRow.id)
+                    .offset(offset)
+                    .limit(51)
                 )
             ).all()
             return PublishedSkillPage(

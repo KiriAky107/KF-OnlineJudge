@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import RequestState from '../components/RequestState.vue'
+import HistoryPager from '../components/HistoryPager.vue'
+
 import { useFeedback } from '../i18n/feedback'
 import { t } from '../i18n'
 import { onBeforeUnmount, onMounted, ref } from 'vue'
@@ -7,13 +10,16 @@ import type { components } from '../api/generated/schema'
 import { errorText, unwrap } from '../api/transport'
 import PageHeading from '../components/PageHeading.vue'
 
+const offset = ref(0)
 const query = ref('')
 const teams = ref<components['schemas']['TeamPage']>()
 const loading = ref(false)
 const error = useFeedback()
 let request = new AbortController()
 
-async function search() {
+let applied = ''
+async function search(start = 0) {
+  if (!start) applied = query.value.trim()
   request.abort()
   request = new AbortController()
   const { signal } = request
@@ -22,11 +28,14 @@ async function search() {
   try {
     const page = unwrap(
       await api.GET('/api/v1/teams', {
-        params: { query: { search: query.value.trim() } },
+        params: { query: { search: applied, offset: start } },
         signal,
       }),
     )
-    if (!signal.aborted) teams.value = page
+    if (!signal.aborted) {
+      teams.value = page
+      offset.value = start
+    }
   } catch (cause) {
     if (!signal.aborted) error.value = () => errorText(cause)
   } finally {
@@ -44,20 +53,24 @@ onBeforeUnmount(() => request.abort())
       t('创建团队')
     }}</RouterLink>
   </PageHeading>
-  <form class="filters" @submit.prevent="search">
+  <form class="filters" @submit.prevent="search()">
     <el-input
       v-model="query"
       :placeholder="t('搜索团队名称')"
       :aria-label="t('搜索团队名称')"
       maxlength="30"
       clearable
-      @clear="search"
+      @clear="search()"
     />
     <el-button native-type="submit" :loading="loading">{{ t('搜索') }}</el-button>
   </form>
-  <p v-if="error" role="alert">{{ error }}</p>
-  <p v-else-if="loading" role="status">{{ t('正在读取团队…') }}</p>
-  <template v-else-if="teams">
+  <RequestState v-if="error" kind="error" :message="error" :retry="() => search(offset)" />
+  <RequestState
+    v-else-if="loading"
+    :kind="teams ? 'refresh' : 'loading'"
+    :message="t('正在读取团队…')"
+  />
+  <template v-if="teams">
     <div class="card-grid">
       <article v-for="team in teams.items" :key="team.id" class="panel team-card">
         <span class="team-logo" aria-hidden="true">{{
@@ -78,7 +91,13 @@ onBeforeUnmount(() => request.abort())
       v-if="!teams.items.length"
       :description="query.trim() ? t('没有匹配的团队') : t('暂无团队')"
     />
-    <p v-if="teams.truncated" class="muted">{{ t('还有其他团队，可以按名称搜索。') }}</p>
+    <HistoryPager
+      v-if="teams"
+      :offset="offset"
+      :more="teams.truncated"
+      :busy="loading"
+      @change="search()"
+    />
   </template>
 </template>
 

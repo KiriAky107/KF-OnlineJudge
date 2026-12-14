@@ -91,7 +91,7 @@ class SkillReports:
                 return _retry(row, version_id, body)
             raise SkillDraftConflict("a report for this version is already pending")
 
-    async def own(self, principal: Principal, version_id: UUID) -> SkillReportPage:
+    async def own(self, principal: Principal, version_id: UUID, offset: int = 0) -> SkillReportPage:
         async with self._sessions.begin() as db:
             await self._identity.require_active_session(db, principal)
             rows = (
@@ -102,6 +102,7 @@ class SkillReports:
                         SkillReportRow.version_id == version_id,
                     )
                     .order_by(SkillReportRow.created_at.desc(), SkillReportRow.id)
+                    .offset(offset)
                     .limit(21)
                 )
             ).all()
@@ -109,9 +110,18 @@ class SkillReports:
                 items=tuple(_view(row) for row in rows[:20]), truncated=len(rows) > 20
             )
 
-    async def reviews(self, principal: Principal, state: SkillReportState) -> SkillReportReviewPage:
+    async def reviews(
+        self, principal: Principal, state: SkillReportState, offset: int = 0
+    ) -> SkillReportReviewPage:
         async with self._sessions.begin() as db:
             await self._identity.require_administrator(db, principal)
+            pending_count, oldest_pending_at = (
+                await db.execute(
+                    select(func.count(), func.min(SkillReportRow.created_at)).where(
+                        SkillReportRow.state == "pending"
+                    )
+                )
+            ).one()
             order = (
                 SkillReportRow.created_at.asc()
                 if state == "pending"
@@ -123,10 +133,13 @@ class SkillReports:
                     .join(SkillPublicationRow, SkillPublicationRow.id == SkillReportRow.version_id)
                     .where(SkillReportRow.state == state)
                     .order_by(order, SkillReportRow.id)
+                    .offset(offset)
                     .limit(51)
                 )
             ).all()
             return SkillReportReviewPage(
+                pending_count=pending_count,
+                oldest_pending_at=oldest_pending_at,
                 items=tuple(_review(row, publication) for row, publication in rows[:50]),
                 truncated=len(rows) > 50,
             )

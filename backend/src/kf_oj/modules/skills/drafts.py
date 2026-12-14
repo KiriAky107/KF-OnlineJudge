@@ -114,13 +114,14 @@ class SkillDrafts:
     def _owned(self, principal: Principal):
         return select(SkillDraftRow).where(SkillDraftRow.owner_id == principal.account_id)
 
-    async def page(self, principal: Principal) -> SkillDraftPage:
+    async def page(self, principal: Principal, offset: int = 0) -> SkillDraftPage:
         async with self._sessions.begin() as db:
             await self._identity.require_active_session(db, principal)
             rows = (
                 await db.scalars(
                     self._owned(principal)
                     .order_by(SkillDraftRow.updated_at.desc(), SkillDraftRow.id)
+                    .offset(offset)
                     .limit(51)
                 )
             ).all()

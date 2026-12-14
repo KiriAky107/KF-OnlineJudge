@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import RequestState from '../components/RequestState.vue'
 import { computed, ref, watch } from 'vue'
 import {
   listNotifications,
@@ -114,10 +115,8 @@ async function markRead(id?: string) {
         }}</el-button>
       </template>
       <p v-if="writeError" role="alert">{{ writeError }}</p>
-      <p v-if="loadError" role="alert">
-        {{ loadError }} <el-button size="small" @click="reload++">{{ t('重试') }}</el-button>
-      </p>
-      <p v-else-if="!page" role="status">{{ t('正在加载通知…') }}</p>
+      <RequestState v-if="loadError" kind="error" :message="loadError" :retry="() => reload++" />
+      <RequestState v-else-if="!page" kind="loading" :message="t('正在加载通知…')" />
       <template v-if="page">
         <el-empty v-if="!page.items.length" :description="t('暂无通知')" />
         <ul v-else class="inbox-items">

@@ -1,6 +1,16 @@
 <script setup lang="ts">
 import { t } from '../i18n'
-import { computed, nextTick, onMounted, reactive, ref, useId, useSlots, watch } from 'vue'
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  reactive,
+  ref,
+  useId,
+  useSlots,
+  watch,
+} from 'vue'
 import UiIcon from './UiIcon.vue'
 
 const props = defineProps<{ assistantAvailable: boolean; startWithAssistant?: boolean }>()
@@ -19,6 +29,15 @@ const tabs = {
   assistant: { label: '学习助手', icon: 'assistant', zone: 'assistant', closable: true },
 } as const satisfies Record<string, { label: string; icon: string; zone: Zone; closable: boolean }>
 type Tab = keyof typeof tabs
+const compactQuery = window.matchMedia('(max-width: 767px)')
+const compact = ref(compactQuery.matches)
+const task = ref<Tab>('statement')
+function updateWidth() {
+  compact.value = compactQuery.matches
+  if (compact.value) open(task.value)
+}
+compactQuery.addEventListener('change', updateWidth)
+onBeforeUnmount(() => compactQuery.removeEventListener('change', updateWidth))
 const slots = useSlots()
 const tabIds = (Object.keys(tabs) as Tab[]).filter((tab) => tab !== 'notes' || slots.notes)
 const renderedTabs = computed(() =>
@@ -81,6 +100,7 @@ watch(
 
 function open(tab: Tab, reveal = false) {
   if (tab === 'assistant' && !props.assistantAvailable) return
+  task.value = tab
   opened.add(tab)
   visited.add(tab)
   selected[positions[tab]] = tab
@@ -104,7 +124,8 @@ function close(tab: Tab) {
   if (moving.value === tab) moving.value = undefined
 }
 function toggle(tab: 'assistant' | 'selftest' | 'notes') {
-  if (opened.has(tab) && selected[positions[tab]] === tab) close(tab)
+  if (compact.value) open(tab)
+  else if (opened.has(tab) && selected[positions[tab]] === tab) close(tab)
   else open(tab, true)
 }
 function move(tab: Tab, zone: Zone, before?: Tab) {
@@ -221,11 +242,28 @@ function resize(event: PointerEvent, axis: 'left' | 'right') {
     apply(start + (left ? delta : -delta))
   })
 }
-defineExpose({ open, isVisible: (tab: Tab) => opened.has(tab) && selected[positions[tab]] === tab })
+function isVisible(tab: Tab) {
+  return compact.value ? task.value === tab : opened.has(tab) && selected[positions[tab]] === tab
+}
+watch(renderedTabs, (choices) => {
+  if (!choices.includes(task.value)) open('statement')
+})
+defineExpose({ open, isVisible })
 </script>
 
 <template>
   <div class="problem-dock">
+    <nav v-if="compact" class="mobile-tasks">
+      <button
+        v-for="tab in renderedTabs"
+        :key="tab"
+        type="button"
+        :aria-pressed="task === tab"
+        @click="open(tab)"
+      >
+        {{ t(tabs[tab].label) }}
+      </button>
+    </nav>
     <div class="dock-toolbar">
       <slot name="toolbar" />
       <div class="dock-actions">
@@ -348,7 +386,7 @@ defineExpose({ open, isVisible: (tab: Tab) => opened.has(tab) && selected[positi
       />
       <section
         v-for="zone in zoneIds"
-        v-show="visible(zone)"
+        v-show="compact ? positions[task] === zone : visible(zone)"
         :key="zone"
         class="dock-zone"
         :class="['dock-zone--' + zone, { 'drop-target': over === zone }]"
@@ -437,7 +475,7 @@ defineExpose({ open, isVisible: (tab: Tab) => opened.has(tab) && selected[positi
       <template v-if="mounted">
         <Teleport v-for="tab in renderedTabs" :key="tab" :to="'#' + targets(positions[tab])">
           <div
-            v-show="opened.has(tab) && selected[positions[tab]] === tab"
+            v-show="isVisible(tab)"
             :id="id + '-content-' + tab"
             class="dock-tab-content"
             :data-dock-tab="tab"
@@ -449,7 +487,7 @@ defineExpose({ open, isVisible: (tab: Tab) => opened.has(tab) && selected[positi
                 : undefined
             "
           >
-            <slot v-if="visited.has(tab)" :name="tab" />
+            <slot v-if="visited.has(tab) && (tab !== 'result' || isVisible(tab))" :name="tab" />
           </div>
         </Teleport>
       </template>
@@ -772,6 +810,49 @@ defineExpose({ open, isVisible: (tab: Tab) => opened.has(tab) && selected[positi
   }
   .dock-zone:has(.drop-empty) {
     min-height: 5rem;
+  }
+}
+@media (max-width: 767px) {
+  .mobile-tasks {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    position: sticky;
+    top: 0;
+    z-index: 6;
+    padding-block: 0.4rem;
+    background: var(--surface);
+  }
+  .mobile-tasks button {
+    flex: auto;
+    color: var(--body-ink);
+    background: var(--surface-soft);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 0.45rem;
+    min-height: 40px;
+  }
+  .mobile-tasks button[aria-pressed='true'] {
+    color: var(--accent-ink);
+    background: var(--accent-bg);
+    border-color: currentColor;
+    font-weight: 600;
+  }
+  .problem-dock .dock-tab-bar,
+  .problem-dock .dock-splitter--row {
+    display: none;
+  }
+  .problem-dock .dock-zone {
+    grid-template-rows: auto;
+    min-width: 0;
+  }
+  .problem-dock .dock-tab-content[data-dock-tab]:not([data-dock-tab='editor']) {
+    height: auto;
+    max-height: none;
+    overflow: visible;
+  }
+  .problem-dock .dock-tab-content[data-dock-tab='editor'] {
+    height: 65svh;
   }
 }
 </style>

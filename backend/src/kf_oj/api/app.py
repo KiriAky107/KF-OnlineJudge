@@ -95,6 +95,7 @@ def create_app(
         logging.getLogger().addHandler(application_logs)
         logger = logging.getLogger("kf_oj.api")
         logger.info("Platform API started")
+        budget_engine = None
         engine = None
         store = None
         staging = None
@@ -109,6 +110,10 @@ def create_app(
                         redis.set_revision_listener_ready,
                     )
                     await revision_listener.start()
+                # Some admissions already hold a business transaction. A separate
+                # pool prevents starvation and keeps failed attempts accounted for.
+                budget_engine = build_engine(settings)
+                redis.budget_sessions = build_session_factory(budget_engine)
                 app.state.sessions = build_session_factory(engine)
                 app.state.identity = IdentityService(
                     app.state.sessions,
@@ -300,6 +305,8 @@ def create_app(
                 revision_listener = None
             if engine is not None:
                 await engine.dispose()
+            if budget_engine is not None:
+                await budget_engine.dispose()
             if store is not None:
                 store.close()
             if staging is not None:

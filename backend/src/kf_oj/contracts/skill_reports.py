@@ -4,7 +4,7 @@ from typing import Annotated, Literal
 
 from pydantic import AwareDatetime, Field, StringConstraints
 
-from kf_oj.contracts.judging import Counter, Identifier, WireModel
+from kf_oj.contracts.judging import Counter, Identifier, Measurement, WireModel
 
 SkillReportReason = Literal["incorrect_content", "privacy", "licensing", "other"]
 SkillReportState = Literal["pending", "confirmed", "dismissed"]
@@ -46,5 +46,7 @@ class SkillReportReviewView(SkillReportView):
 
 
 class SkillReportReviewPage(WireModel):
+    pending_count: Measurement | None = None
+    oldest_pending_at: AwareDatetime | None = None
     items: Annotated[tuple[SkillReportReviewView, ...], Field(max_length=50)]
     truncated: bool

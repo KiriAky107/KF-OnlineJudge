@@ -5,5 +5,7 @@ Wants=network-online.target
 
 [Service]
 Type=oneshot
+StateDirectory=kf-healthcheck
+StateDirectoryMode=0750
 EnvironmentFile=-/etc/kf-ops.env
 ExecStart=/opt/kf/deploy/ops/healthcheck-kf.sh

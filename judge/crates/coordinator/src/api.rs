@@ -21,23 +21,28 @@ pub struct App {
     pub repository: Repository,
     pub config: Arc<Config>,
     slots: Arc<Semaphore>,
-    last_ready: Arc<Mutex<Option<Instant>>>,
+    last_legacy_ready: Arc<Mutex<Option<Instant>>>,
 }
 impl App {
-    fn consumer_ready(&self) -> bool {
-        self.last_ready
+    async fn consumer_ready(&self) -> ApiResult<bool> {
+        // Only legacy consumers lack a managed heartbeat. Never extend a node's
+        // freshness by caching a database observation or an empty claim.
+        Ok(self.legacy_ready() || self.repository.has_ready_node().await?)
+    }
+    fn legacy_ready(&self) -> bool {
+        self.last_legacy_ready
             .lock()
             .expect("readiness lock")
-            .is_some_and(|at| at.elapsed() < Duration::from_secs(20))
+            .is_some_and(|at| at.elapsed() < Duration::from_secs(15))
     }
     fn touch_ready(&self) {
-        *self.last_ready.lock().expect("readiness lock") = Some(Instant::now());
+        *self.last_legacy_ready.lock().expect("readiness lock") = Some(Instant::now());
     }
     pub fn new(repository: Repository, config: Config) -> Self {
         Self {
             repository,
             config: Arc::new(config),
-            last_ready: Arc::default(),
+            last_legacy_ready: Arc::default(),
             slots: Arc::new(Semaphore::new(16)),
         }
     }
@@ -189,11 +194,7 @@ async fn operations(State(app): State<App>, headers: HeaderMap) -> ApiResult<Jso
 }
 async fn judge_readiness(State(app): State<App>, headers: HeaderMap) -> ApiResult<StatusCode> {
     platform(&app, &headers)?;
-    if app.consumer_ready() {
-        return Ok(StatusCode::NO_CONTENT);
-    }
-    if app.repository.has_ready_node().await? {
-        app.touch_ready();
+    if app.consumer_ready().await? {
         return Ok(StatusCode::NO_CONTENT);
     }
     Ok(StatusCode::SERVICE_UNAVAILABLE)
@@ -207,7 +208,7 @@ async fn judge_status(
         crate::operations::judge_status(
             &app.repository.database,
             &app.config,
-            app.consumer_ready(),
+            app.consumer_ready().await?,
         )
         .await?,
     ))
@@ -245,9 +246,7 @@ async fn claim_next(State(app): State<App>, h: HeaderMap, body: Bytes) -> ApiRes
     let policy = decode(&body)?;
     let grant = if h.contains_key("x-judge-node-id") {
         let (node_id, digest) = node_credentials(&h)?;
-        let grant = app.repository.claim_next(node_id, &digest, &policy).await?;
-        *app.last_ready.lock().expect("readiness lock") = Some(Instant::now());
-        grant
+        app.repository.claim_next(node_id, &digest, &policy).await?
     } else {
         let worker = legacy_worker(&app, &h)?;
         app.repository.claim_legacy(worker, None, &policy).await?
@@ -290,12 +289,13 @@ async fn stopped(State(app): State<App>, h: HeaderMap, b: Bytes) -> ApiResult<St
 async fn pending(State(app): State<App>, h: HeaderMap) -> ApiResult<Json<Value>> {
     let (worker_id, ready) = worker(&app, &h).await?;
     let pending = app.repository.pending_stops(worker_id).await?;
-    if ready
+    if !h.contains_key("x-judge-node-id")
+        && ready
         && h.get("x-judge-consumer-ready")
             .is_some_and(|value| value == "1")
         && pending.as_array().is_some_and(Vec::is_empty)
     {
-        *app.last_ready.lock().expect("readiness lock") = Some(Instant::now());
+        app.touch_ready();
     }
     Ok(Json(pending))
 }

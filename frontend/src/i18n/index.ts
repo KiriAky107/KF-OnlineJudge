@@ -1,3 +1,4 @@
+import { readPreference, writePreference } from '../lib/preferences.ts'
 import { ref } from 'vue'
 import { enUS, type Message } from './messages.ts'
 
@@ -19,7 +20,7 @@ export function initLocale() {
 }
 
 function restoreLocale() {
-  const saved = localStorage.getItem(storageKey)
+  const saved = readPreference(storageKey)
   applyLocale(saved === 'en-US' || saved === 'zh-CN' ? saved : defaultLocale)
 }
 
@@ -30,7 +31,7 @@ export function setDefaultLocale(value: Locale) {
 
 export function setLocale(value: Locale) {
   applyLocale(value)
-  localStorage.setItem(storageKey, value)
+  writePreference(storageKey, value)
 }
 
 export function t(message: Message, ...values: unknown[]): string {

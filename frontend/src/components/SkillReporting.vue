@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import HistoryPager from '../components/HistoryPager.vue'
+
 import { useFeedback } from '../i18n/feedback'
 import { t } from '../i18n'
 import { showActionError } from '../lib/actionError'
@@ -13,6 +15,7 @@ import { useSession } from '../composables/useSession'
 import { displayTime } from '../lib/presentation'
 import { sha256Fingerprint } from '../lib/requestCrypto'
 
+const offset = ref(0)
 const props = defineProps<{ versionId: string }>()
 const path = '/api/v1/learning/agent/skill-library/{version_id}/reports'
 const { user } = useSession()
@@ -27,7 +30,7 @@ const pending = computed(() => page.value?.items.some((item) => item.state === '
 const controller = new AbortController()
 const { signal } = controller
 
-async function perform(action: 'load' | 'submit') {
+async function perform(action: 'load' | 'submit', start = 0) {
   const owner = user.value?.id
   if (!owner || busy.value) return
   const params = { path: { version_id: props.versionId } }
@@ -37,7 +40,7 @@ async function perform(action: 'load' | 'submit') {
   try {
     if (action === 'submit') {
       const value = { reason: reason.value, details: details.value.trim() }
-      if (!value.details || pending.value) return
+      if (offset.value || !value.details || pending.value) return
       const fingerprint = sha256Fingerprint(new TextEncoder().encode(JSON.stringify(value)))
       if (signal.aborted) return
       const intent = trainingIntent(
@@ -66,8 +69,13 @@ async function perform(action: 'load' | 'submit') {
       details.value = ''
       notice.value = () => t('举报已提交。')
     } else {
-      const result = unwrap(await api.GET(path, { params, signal }))
-      if (!signal.aborted) page.value = result
+      const result = unwrap(
+        await api.GET(path, { params: { ...params, query: { offset: start } }, signal }),
+      )
+      if (!signal.aborted) {
+        page.value = result
+        offset.value = start
+      }
     }
   } catch (cause) {
     if (signal.aborted) return
@@ -99,7 +107,7 @@ onUnmounted(() => controller.abort())
         <p class="small muted">{{ t('该版本已有你提交的待处理举报。') }}</p>
         <el-button :disabled="busy" @click="perform('load')">{{ t('更新处理状态') }}</el-button>
       </div>
-      <form v-else class="stack" @submit.prevent="perform('submit')">
+      <form v-else-if="!offset" class="stack" @submit.prevent="perform('submit')">
         <label>
           {{ t('举报原因') }}
           <select v-model="reason" :disabled="busy">
@@ -126,7 +134,14 @@ onUnmounted(() => controller.abort())
         <p>{{ report.details }}</p>
         <p v-if="report.decision_note">{{ t('处理说明 · {0}', report.decision_note) }}</p>
       </div>
-      <p v-if="page.truncated" class="small muted">{{ t('仅显示最近 20 条举报。') }}</p>
+      <HistoryPager
+        v-if="page"
+        :offset="offset"
+        :more="page.truncated"
+        :busy="busy"
+        :size="20"
+        @change="perform('load', $event)"
+      />
     </template>
   </details>
 </template>

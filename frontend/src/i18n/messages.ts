@@ -3713,6 +3713,21 @@ export const enUS = {
   该用户未公开此内容: 'This user has kept this section private.',
   只能编辑自己的笔记: 'You can edit only your own notes',
   第一次通过一道题: 'First accepted solution',
+  '最早待处理时间 {0}': 'Oldest pending since {0}',
+  '复核公开样例 {0}': 'Recheck public sample {0}',
+  公开训练广场: 'Public square',
+  '按课程或阶段选题，开始后在我的训练查看进度。':
+    'Choose a course or stage, then track progress in My training.',
+  '搜索他人分享的训练，保存后独立练习。':
+    'Search shared sets and save a personal copy to practice.',
+  '继续练习、跟踪进度或复盘已完成的训练。':
+    'Resume practice, track progress or review completed sets.',
+  继续上次学习: 'Resume last session',
+  分析一次失败提交: 'Review a failed submission',
+  复习待解决的错题: 'Revisit unresolved mistakes',
+  更多学习建议: 'More learning suggestions',
+  清空筛选: 'Clear filters',
+  '刷新中…': 'Refreshing…',
 } as const
 
 export type Message = keyof typeof enUS

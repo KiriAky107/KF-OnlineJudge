@@ -52,12 +52,21 @@ pub struct Pair {
 
 #[derive(Default)]
 struct Transcript {
+    pending: [Vec<u8>; 2],
     turns: Vec<InteractionTurn>,
     bytes: usize,
     truncated: bool,
 }
 
 impl Transcript {
+    fn finish(&mut self, direction: InteractionDirection) {
+        let pending = &mut self.pending[direction as usize];
+        if !pending.is_empty() {
+            pending.clear();
+            self.record(direction, "�".as_bytes());
+        }
+    }
+
     fn record(&mut self, direction: InteractionDirection, bytes: &[u8]) {
         if bytes.is_empty() || self.truncated {
             return;
@@ -67,15 +76,34 @@ impl Transcript {
             return;
         }
 
+        let pending = &mut self.pending[direction as usize];
+        let mut joined;
+        let bytes = if pending.is_empty() {
+            bytes
+        } else {
+            joined = std::mem::take(pending);
+            joined.extend_from_slice(bytes);
+            &joined
+        };
+        // Only an incomplete suffix may become valid on the next write.
+        let mut rest = bytes;
+        while let Err(error) = std::str::from_utf8(rest) {
+            rest = &rest[error.valid_up_to()..];
+            if let Some(len) = error.error_len() {
+                rest = &rest[len..];
+            } else {
+                pending.extend_from_slice(rest);
+                break;
+            }
+        }
+        let complete = &bytes[..bytes.len() - pending.len()];
+        if complete.is_empty() {
+            return;
+        }
         let mut content = String::new();
-        // PostgreSQL JSONB cannot store NUL. Treat it like other undecodable bytes.
-        let chars = bytes.utf8_chunks().flat_map(|chunk| {
-            chunk
-                .valid()
-                .chars()
-                .map(|c| if c == '\0' { '�' } else { c })
-                .chain((!chunk.invalid().is_empty()).then_some('�'))
-        });
+        // PostgreSQL JSONB cannot store NUL.
+        let decoded = String::from_utf8_lossy(complete);
+        let chars = decoded.chars().map(|c| if c == '\0' { '�' } else { c });
         for c in chars {
             if self.bytes + c.len_utf8() > MAX_TRANSCRIPT_BYTES {
                 self.truncated = true;
@@ -128,8 +156,12 @@ impl Direction {
                 .min((self.limit + 1 - self.bytes) as usize);
             match rustix::io::read(source, &mut self.buffer[..count]) {
                 Ok(0) => {
+                    if let Some((transcript, direction)) = tap {
+                        transcript.finish(direction);
+                    }
                     self.source = None;
                     self.destination = None;
+                    return Ok(false);
                 }
                 Ok(n) => {
                     self.bytes += n as u64;
@@ -373,7 +405,12 @@ impl FactoryClient {
                 contestant: user?,
                 interactor: judge?,
                 end: end?,
-                transcript: transcript.map(|tap| (tap.turns, tap.truncated)),
+                transcript: transcript.map(|mut tap| {
+                    // The relay may terminate before either pipe signals EOF.
+                    tap.finish(UserToInteractor);
+                    tap.finish(InteractorToUser);
+                    (tap.turns, tap.truncated)
+                }),
             })
         })
     }
@@ -382,6 +419,29 @@ impl FactoryClient {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn transcript_decodes_interleaved_split_writes() -> io::Result<()> {
+        let mut transcript = Transcript::default();
+        let (source, writer) = pipe_with(PipeFlags::CLOEXEC)?;
+        let (_reader, destination) = pipe_with(PipeFlags::CLOEXEC)?;
+        let mut stream = Direction::new(source, destination, 16)?;
+        for (i, byte) in "中".bytes().enumerate() {
+            rustix::io::write(&writer, &[byte])?;
+            stream.pump(Some((&mut transcript, UserToInteractor)))?;
+            transcript.record(InteractorToUser, &"文".as_bytes()[i..=i]);
+        }
+        assert_eq!(transcript.turns.len(), 2);
+        assert_eq!(transcript.turns[0].content, "中");
+        assert_eq!(transcript.turns[1].content, "文");
+        assert_eq!(transcript.bytes, 6);
+        rustix::io::write(&writer, &[0xf0, 0x9f])?;
+        stream.pump(Some((&mut transcript, UserToInteractor)))?;
+        drop(writer);
+        stream.pump(Some((&mut transcript, UserToInteractor)))?;
+        assert_eq!(transcript.turns[2].content, "�");
+        Ok(())
+    }
 
     #[test]
     fn transcript_preserves_forward_order_and_caps_bytes_and_turns() -> io::Result<()> {

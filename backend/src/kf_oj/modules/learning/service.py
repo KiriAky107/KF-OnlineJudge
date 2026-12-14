@@ -1377,16 +1377,42 @@ class LearningService:
             publication = await self._scoped_publication(session, training_id, team_id)
             return await self._start_publication(session, principal, publication)
 
+    @staticmethod
+    def _practice_identity(publication: TrainingPublication) -> tuple[UUID, str]:
+        kind = "official-training" if publication.team_id is None else "team-training"
+        practice = f"{kind}-practice"
+        # Preserve existing copies when an administrator revises the exercises.
+        if publication.exercise_revision > 1:
+            practice = f"{practice}:{publication.exercise_revision}"
+        return uuid5(publication.id, practice), hashlib.sha256(
+            f"{practice}:{publication.id}".encode()
+        ).hexdigest()
+
+    async def practice_instance(
+        self, principal: Principal, source_id: UUID, *, community: bool
+    ) -> UUID | None:
+        async with self.sessions() as session:
+            if community:
+                request_id = uuid5(source_id, "community-training-save")
+                digest = hashlib.sha256(f"community-training-save:{source_id}".encode()).hexdigest()
+            else:
+                publication = await session.get(TrainingPublication, source_id)
+                if publication is None:
+                    return None
+                request_id, digest = self._practice_identity(publication)
+            return await session.scalar(
+                select(LearningPlan.id).where(
+                    LearningPlan.owner_id == principal.account_id,
+                    LearningPlan.idempotency_key == request_id,
+                    LearningPlan.request_digest == digest,
+                )
+            )
+
     async def _start_publication(
         self, session, principal: Principal, publication: TrainingPublication
     ) -> TrainingDetail:
         practice_kind = "official-training" if publication.team_id is None else "team-training"
-        practice = f"{practice_kind}-practice"
-        # Keep existing practice IDs compatible, and preserve old copies after an exercise edit.
-        if publication.exercise_revision > 1:
-            practice = f"{practice}:{publication.exercise_revision}"
-        request_id = uuid5(publication.id, practice)
-        request_digest = hashlib.sha256(f"{practice}:{publication.id}".encode()).hexdigest()
+        request_id, request_digest = self._practice_identity(publication)
         await _lock_training_request(session, principal.account_id, request_id)
         existing = await session.scalar(
             select(LearningPlan).where(

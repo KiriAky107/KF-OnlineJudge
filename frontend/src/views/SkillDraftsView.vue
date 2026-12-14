@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import HistoryPager from '../components/HistoryPager.vue'
+
 import FilePicker from '../components/FilePicker.vue'
 import { useFeedback } from '../i18n/feedback'
 import { t } from '../i18n'
@@ -21,6 +23,7 @@ type Document = components['schemas']['SkillDraftDocument']
 type Draft = components['schemas']['SkillDraftView']
 type DraftPage = components['schemas']['SkillDraftPage']
 type Skill = components['schemas']['SkillVersionView']
+const offset = ref(0)
 const MAX_DECLARATION_BYTES = 16_384
 
 const toolNames = computed<Record<string, string>>(() => ({
@@ -106,7 +109,7 @@ function removeReference(index: number) {
   editor.references.splice(index, 1)
   if (!editor.references.length) delete editor.references
 }
-async function load() {
+async function load(start = 0) {
   pageController?.abort()
   if (!user.value) return
   pageController = new AbortController()
@@ -114,10 +117,16 @@ async function load() {
   loading.value = true
   try {
     const [mine, skills] = await Promise.all([
-      api.GET('/api/v1/learning/agent/skill-drafts', { signal }).then(unwrap),
+      api
+        .GET('/api/v1/learning/agent/skill-drafts', {
+          params: { query: { offset: start } },
+          signal,
+        })
+        .then(unwrap),
       api.GET('/api/v1/learning/agent/skills', { signal }).then(unwrap),
     ])
     if (signal.aborted) return
+    offset.value = start
     drafts.value = mine
     catalog.value = skills.versions.filter((skill) => skill.origin === 'builtin')
     if (!sourceId.value) sourceId.value = catalog.value[0]?.version_id ?? ''
@@ -318,7 +327,13 @@ onBeforeUnmount(() => {
             </button>
           </li>
         </ul>
-        <p v-if="drafts?.truncated" class="small muted">{{ t('显示最近 50 份草稿。') }}</p>
+        <HistoryPager
+          v-if="drafts"
+          :offset="offset"
+          :more="drafts.truncated"
+          :busy="loading || busy"
+          @change="load"
+        />
         <div v-if="catalog.length" class="stack">
           <label class="field"
             >{{ t('官方版本') }}

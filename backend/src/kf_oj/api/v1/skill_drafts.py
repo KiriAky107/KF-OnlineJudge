@@ -4,7 +4,7 @@ from collections.abc import Awaitable
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from kf_oj.api.dependencies import current_principal, unsafe_principal
 from kf_oj.contracts.skill_drafts import (
@@ -52,8 +52,10 @@ async def _action[Result](operation: Awaitable[Result]) -> Result:
 
 
 @router.get("", response_model=SkillDraftPage)
-async def list_drafts(drafts: Drafts, principal: Reader) -> SkillDraftPage:
-    return await _action(drafts.page(principal))
+async def list_drafts(
+    drafts: Drafts, principal: Reader, offset: Annotated[int, Query(ge=0)] = 0
+) -> SkillDraftPage:
+    return await _action(drafts.page(principal, offset))
 
 
 @router.post("", response_model=SkillDraftView, status_code=201)

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import HistoryPager from '../components/HistoryPager.vue'
+
 import { useFeedback } from '../i18n/feedback'
 import { t } from '../i18n'
 import { showActionError } from '../lib/actionError'
@@ -22,6 +24,7 @@ import { displayTime } from '../lib/presentation'
 
 type Purpose = components['schemas']['AgentPurpose']
 type Published = components['schemas']['PublishedSkill']
+const offset = ref(0)
 const { user, refresh } = useSession()
 const router = useRouter()
 const search = ref('')
@@ -37,7 +40,16 @@ let controller: AbortController | undefined
 let copyController: AbortController | undefined
 let favoriteController: AbortController | undefined
 
-async function load() {
+function filters() {
+  return {
+    search: search.value.trim(),
+    purpose: purpose.value || undefined,
+    favorites_only: favoritesOnly.value || undefined,
+  }
+}
+let applied = filters()
+async function load(start = 0) {
+  if (!start) applied = filters()
   controller?.abort()
   page.value = null
   expanded.value.clear()
@@ -52,15 +64,20 @@ async function load() {
       await api.GET('/api/v1/learning/agent/skill-library', {
         params: {
           query: {
-            search: search.value.trim(),
-            purpose: purpose.value || undefined,
-            favorites_only: favoritesOnly.value || undefined,
+            offset: start,
+            ...applied,
           },
         },
         signal,
       }),
     )
-    if (!signal.aborted) page.value = result
+    if (signal.aborted) return
+    if (start && !result.items.length) {
+      await load(start - 50)
+      return
+    }
+    page.value = result
+    offset.value = start
   } catch (cause) {
     if (!signal.aborted) error.value = () => errorText(cause)
   } finally {
@@ -104,7 +121,7 @@ async function toggleFavorite(item: Published) {
     )
     if (signal.aborted) return
     if (controller !== catalogRequest || (favoritesOnly.value && !result.favorited)) {
-      await load()
+      await load(offset.value)
     } else if (page.value) {
       page.value.items = page.value.items.map((entry) =>
         entry.skill_id === item.skill_id ? { ...entry, favorited: result.favorited } : entry,
@@ -153,7 +170,7 @@ onUnmounted(() => {
   <p v-if="error" role="alert">{{ error }}</p>
   <LoginPrompt v-if="!user">{{ t('登录后查看已发布版本') }}</LoginPrompt>
   <PanelCard v-else :title="t('已发布技能')" icon="trainings">
-    <form class="filters native-form" @submit.prevent="load">
+    <form class="filters native-form" @submit.prevent="load()">
       <label>{{ t('名称') }} <input v-model="search" type="search" maxlength="80" /></label>
       <label
         >{{ t('用途') }}
@@ -165,7 +182,7 @@ onUnmounted(() => {
         </select>
       </label>
       <label class="favorite-filter"
-        ><input v-model="favoritesOnly" type="checkbox" @change="load" /> {{ t('仅收藏') }}</label
+        ><input v-model="favoritesOnly" type="checkbox" @change="load()" /> {{ t('仅收藏') }}</label
       >
       <el-button native-type="submit" :loading="loading">{{ t('搜索') }}</el-button>
     </form>
@@ -214,7 +231,13 @@ onUnmounted(() => {
         <SkillReporting :version-id="item.version_id" />
       </template>
     </details>
-    <p v-if="page?.truncated" class="small muted">{{ t('仅显示最近发布的 50 个版本。') }}</p>
+    <HistoryPager
+      v-if="page"
+      :offset="offset"
+      :more="page.truncated"
+      :busy="loading"
+      @change="load()"
+    />
   </PanelCard>
 </template>
 

@@ -34,6 +34,7 @@ const officialError = useFeedback()
 const officialRequest = new AbortController()
 function changeFilter(key: 'search' | 'source' | 'progress', value: string) {
   const query = { ...route.query }
+  if (key === 'source' && value === 'official') delete query.progress
   if (!value || (key !== 'search' && value === 'all')) delete query[key]
   else query[key] = value
   void router.replace({ query, hash: route.hash })
@@ -47,7 +48,7 @@ const sourceFilter = computed(() => {
   return value === 'official' || value === 'mine' ? value : 'all'
 })
 const sourceFilters = computed(
-  () => ({ all: t('全部'), official: t('官方'), mine: t('私有/我的') }) as const,
+  () => ({ all: t('全部'), official: t('官方'), mine: t('我的训练') }) as const,
 )
 const progressFilter = computed(() => {
   const value = route.query.progress
@@ -78,7 +79,7 @@ const visiblePlans = computed(() => {
             )
           })
           .map((plan) => ({ source: 'mine' as const, plan }))
-  return [...officialRows, ...personalRows]
+  return [...personalRows, ...officialRows]
 })
 const recommendations = ref<components['schemas']['LearningRecommendations'] | null>(null)
 const title = ref(t('个人训练计划'))
@@ -245,7 +246,7 @@ onBeforeUnmount(() => {
       ><UiIcon name="assistant" /> {{ t('学习助手') }}</RouterLink
     >
   </PageHeading>
-  <TrainingNavigation section="mine" />
+  <TrainingNavigation :section="sourceFilter" />
   <section v-loading="loading" class="panel training-catalog" :aria-label="t('训练集列表')">
     <header>
       <h2>{{ t('训练集列表') }}</h2>
@@ -275,7 +276,7 @@ onBeforeUnmount(() => {
           </button>
         </div>
       </div>
-      <div class="filter-row">
+      <div v-if="sourceFilter !== 'official'" class="filter-row">
         <span>{{ t('进度') }}</span>
         <div class="filter-options" role="group" :aria-label="t('进度')">
           <button
@@ -291,7 +292,7 @@ onBeforeUnmount(() => {
       </div>
     </div>
     <p v-if="progressFilter !== 'all' && sourceFilter !== 'mine'" class="small muted">
-      {{ t('官方训练目录没有个人进度。开始练习后，请在「私有/我的」中查看进度。') }}
+      {{ t('按课程或阶段选题，开始后在我的训练查看进度。') }}
     </p>
     <p v-if="officialError && showOfficial" class="catalog-empty" role="alert">
       {{ officialError }}

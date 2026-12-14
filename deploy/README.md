@@ -27,7 +27,10 @@ uv run --locked alembic upgrade head
 部署新 API 前先执行 `alembic upgrade head`。
 
 API 的 `/healthz` 返回 `disabled`、`connected` 或 `degraded`，三种 Redis 状态下都保持 HTTP 200。
-Redis 未启用或暂时不可用时，公开缓存和滑动窗口限流走进程内存，后台任务沿用数据库互斥。
+Redis 未启用或暂时不可用时，公开缓存走进程内存，后台任务沿用数据库互斥。
+数据库模式下 API 的滑动窗口统一在 PostgreSQL 记账，Redis 断开或恢复时沿用同一预算。
+升级前先执行 Alembic 迁移至 0122 或更新版本。每个 API 进程为独立限流事务预留最多 5 个额外数据库连接。
+切换前的 Redis 计数不会导入新表，升级时应避开高峰并统一切换副本。
 数据库事务提交时更新对应缓存版本，旧键在 TTL 到期后回收。Redis 租约用于协调副本，数据库约束与锁负责业务一致性。
 
 ## 相关文档
@@ -132,6 +135,9 @@ sudo systemctl enable --now kf-backup.timer kf-healthcheck.timer kf-artifacts.ti
 备份脚本用 `pg_restore` 完整读取自定义格式 dump，用 `tar` 检查题库归档，
 排除导入暂存和可重建的工件锁文件。两项通过后原子发布目录，再清理超过
 `KF_RETENTION_DAYS`（默认 7 天）的旧备份。磁盘需额外容纳一份新备份。
+巡检服务通过 systemd 管理 `/var/lib/kf-healthcheck`，死信水位默认写入该目录的 `dead-letters`。
+单独运行脚本时，可用 `KF_HEALTH_WATERMARK` 指定已有可写目录下的文件。
+`dead_letters_in_window` 从上次成功查询前一分钟开始统计，首次回溯六分钟，重复告警可能来自重叠区间。
 巡检根据完整目录中的 `.verified` 报告 `backup_age_seconds`，缺失或超过
 `KF_BACKUP_MAX_AGE_SECONDS`（默认 36 小时）时告警。升级后先成功备份一次。
 恢复演练在独立的临时数据库和目录中进行，用 `pg_restore` 检查表与行数，

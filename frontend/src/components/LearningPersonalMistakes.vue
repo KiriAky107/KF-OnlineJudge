@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { diagnosticHandoff } from '../lib/diagnosticHandoff'
 import { useFeedback } from '../i18n/feedback'
 import { t } from '../i18n'
 import { showActionError } from '../lib/actionError'
@@ -149,6 +150,11 @@ onBeforeUnmount(() => {
       <li v-for="item in items" :key="item.request_id" class="mistake-record">
         <h3>{{ diagnosticCategories[item.finding.category] }}</h3>
         <div class="record-actions small">
+          <RouterLink
+            class="text-link"
+            :to="diagnosticHandoff(item.problem_version_id, item.sample_ordinal, item.request_id)"
+            >{{ t('复核公开样例 {0}', item.sample_ordinal + 1) }}</RouterLink
+          >
           <RouterLink :to="'/submissions/' + item.submission_id" class="text-link">{{
             t('原提交')
           }}</RouterLink>

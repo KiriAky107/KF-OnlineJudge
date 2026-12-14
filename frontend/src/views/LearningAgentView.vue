@@ -103,7 +103,7 @@ const trainingChat = ref<InstanceType<typeof TrainingSetChatView>>()
 const trainingRecord = ref<Run>()
 const switchingComposer = ref(false)
 const settingsOpen = ref(false)
-const historyOpen = ref(!props.embedded && window.matchMedia('(min-width: 760px)').matches)
+const historyOpen = ref(false)
 const historyId = useId()
 const mistakesOpen = ref(false)
 const mistakeRevision = ref(0)
@@ -245,7 +245,12 @@ const settingsCatalog = computed(() =>
 const history = ref<History | null>(null)
 const historyLoading = ref(false)
 const historyError = ref('')
-const historyVisible = computed(() => historyOpen.value && !!user.value && assistantReady.value)
+const historyVisible = computed(
+  () =>
+    (historyOpen.value || (!props.embedded && !runId.value)) &&
+    !!user.value &&
+    assistantReady.value,
+)
 let historyRequest: AbortController | undefined
 const run = ref<Run | null>(null)
 const hasPageTarget = computed(() => {
@@ -1940,22 +1945,51 @@ onBeforeUnmount(() => {
                 >
                   <span class="agent-status-icon"><UiIcon name="assistant-face" /></span>
                   <h2>{{ contextProblem ? t('需要一点解题提示？') : t('今天想练什么？') }}</h2>
-                  <div class="prompt-grid">
-                    <button
-                      v-for="prompt in suggestedPrompts"
-                      :key="prompt.icon"
-                      type="button"
-                      class="prompt-card"
-                      @click="usePrompt(prompt.question)"
+                  <div v-if="!embedded && !contextProblem" class="next-actions">
+                    <RouterLink
+                      v-if="history?.items[0]"
+                      :to="
+                        turnLocation(
+                          history.items[0].run_id,
+                          Boolean(history.items[0].has_training_request),
+                          false,
+                        )
+                      "
+                      @click="selectHistory(history.items[0].purpose)"
+                      >{{ t('继续上次学习') }} ·
+                      {{
+                        history.items[0].conversation_title ?? purposes[history.items[0].purpose]
+                      }}</RouterLink
                     >
-                      <UiIcon :name="prompt.icon" class="prompt-icon" />
-                      <span
-                        ><strong>{{ prompt.title }}</strong
-                        ><small>{{ prompt.question }}</small></span
-                      >
-                      <UiIcon name="arrow" class="prompt-arrow" />
+                    <RouterLink v-else to="/trainings?source=mine&amp;progress=active">{{
+                      t('继续训练')
+                    }}</RouterLink>
+                    <RouterLink to="/submissions?verdict=wrong_answer">{{
+                      t('分析一次失败提交')
+                    }}</RouterLink>
+                    <button type="button" @click="mistakesOpen = true">
+                      {{ t('复习待解决的错题') }}
                     </button>
                   </div>
+                  <details :open="!!contextProblem || embedded">
+                    <summary>{{ t('更多学习建议') }}</summary>
+                    <div class="prompt-grid">
+                      <button
+                        v-for="prompt in suggestedPrompts"
+                        :key="prompt.icon"
+                        type="button"
+                        class="prompt-card"
+                        @click="usePrompt(prompt.question)"
+                      >
+                        <UiIcon :name="prompt.icon" class="prompt-icon" />
+                        <span
+                          ><strong>{{ prompt.title }}</strong
+                          ><small>{{ prompt.question }}</small></span
+                        >
+                        <UiIcon name="arrow" class="prompt-arrow" />
+                      </button>
+                    </div>
+                  </details>
                 </div>
                 <p v-else-if="!run && runId && !sendingQuestion" role="status">
                   {{ t('正在读取对话…') }}
@@ -2594,5 +2628,32 @@ legend {
 .run-list a[aria-current='true'] {
   color: var(--accent-ink);
   background: var(--accent-bg);
+}
+.next-actions {
+  display: grid;
+  gap: 0.55rem;
+  width: min(100%, 32rem);
+  margin: 1rem auto;
+}
+.next-actions :is(a, button) {
+  display: block;
+  text-align: start;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-soft);
+  color: var(--strong-ink);
+  padding: 0.8rem;
+  font: inherit;
+  cursor: pointer;
+}
+.next-actions :is(a, button):is(:first-child, :hover) {
+  background: var(--accent-bg);
+  color: var(--accent-ink);
+  border-color: var(--accent-border);
+}
+.agent-welcome summary {
+  cursor: pointer;
+  color: var(--secondary-ink);
 }
 </style>

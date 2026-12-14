@@ -708,3 +708,30 @@ html.dark .admin-page {
 .problem-authoring-form > .admin-actions {
   justify-content: flex-end;
 }
+
+@media (max-width: 767px) {
+  .admin-management,
+  .admin-page-heading,
+  .admin-actions,
+  .admin-management .panel {
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+  .admin-page-heading,
+  .admin-actions {
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+  .admin-management :is(input, textarea, select, pre) {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .admin-management pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .admin-management :is(button, .admin-link-button) {
+    min-height: 40px;
+  }
+}

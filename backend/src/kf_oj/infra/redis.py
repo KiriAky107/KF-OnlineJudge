@@ -18,6 +18,7 @@ from redis.asyncio import BlockingConnectionPool, Redis
 from redis.asyncio.retry import Retry
 from redis.backoff import NoBackoff
 from redis.exceptions import RedisError
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from kf_oj.contracts.observability import RedisMetrics
@@ -73,6 +74,7 @@ class RateLimitExceeded(Exception):
 class RedisServices:
     def __init__(self, settings: Settings):
         url = settings.redis_url.get_secret_value()
+        self.budget_sessions: async_sessionmaker[AsyncSession] | None = None
         self._prefix = settings.redis_key_prefix
         self._timeout = settings.redis_connect_timeout_ms / 1000
         self._client: Redis | None = None
@@ -328,10 +330,52 @@ class RedisServices:
                 return value
         return await fallback()
 
+    async def _shared_budget(self, db: AsyncSession, key: str, limit: int, seconds: int) -> int:
+        # Serialize just this bucket. Read the clock after lock acquisition.
+        bucket = sha256(key.encode()).digest()
+        await db.execute(
+            text("SELECT pg_advisory_xact_lock(:lock_id)"),
+            {"lock_id": int.from_bytes(bucket[:8], signed=True)},
+        )
+        delay = await db.scalar(
+            text("""
+                SELECT CASE WHEN count(*) >= :cap THEN
+                    ceil(extract(epoch FROM min(expires_at) - statement_timestamp()))::int
+                    ELSE 0 END
+                FROM request_rate_hits WHERE bucket = :bucket AND expires_at > statement_timestamp()
+            """),
+            {"bucket": bucket, "cap": limit},
+        )
+        if delay:
+            return delay
+        await db.execute(
+            text("""
+                INSERT INTO request_rate_hits VALUES
+                    (:bucket, statement_timestamp() + make_interval(secs => :seconds))
+            """),
+            {"bucket": bucket, "seconds": seconds},
+        )
+        # Bounded cleanup, including one-off subjects.
+        if randint(1, 32) == 1:
+            await db.execute(
+                text("""
+                DELETE FROM request_rate_hits WHERE ctid IN (
+                    SELECT ctid FROM request_rate_hits WHERE expires_at <= statement_timestamp()
+                    ORDER BY expires_at LIMIT 128
+                )
+            """)
+            )
+        return 0
+
     async def retry_after(self, scope: str, subject: str, *, limit: int, seconds: int) -> int:
         """Return a retry delay in seconds, or zero for an admitted request."""
         subject_key = sha256(subject.encode()).hexdigest()
         key = f"{self._prefix}rate:{scope}:{subject_key}"
+        # Database-backed API instances always spend the same durable budget.
+        # Never switch ledgers on Redis failure or recovery.
+        if self.budget_sessions is not None:
+            async with self.budget_sessions.begin() as db:
+                return await self._shared_budget(db, key, limit, seconds)
         delay = await self._run(
             lambda client: client.eval(_SLIDING_WINDOW, 1, key, seconds * 1000, limit, uuid4().hex)
         )

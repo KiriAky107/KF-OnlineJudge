@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import RequestState from '../components/RequestState.vue'
 import { computed, onScopeDispose, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { auditActionLabels } from './presentation'
@@ -365,8 +366,17 @@ const label = (names: Record<string, Message>, value: string) =>
     >
       <h2 id="token-heading">{{ t('Token 用量') }}</h2>
       <small v-if="usageAt">{{ t('最近更新于 {0}', usageAt) }}</small>
-      <p v-if="usageLoading && !usage" role="status">{{ t('读取中') }}</p>
-      <p v-if="usageError" class="error-value" role="alert">{{ usageError }}</p>
+      <RequestState
+        v-if="usageLoading"
+        :kind="usage ? 'refresh' : 'loading'"
+        :message="usage ? t('刷新中…') : t('读取中')"
+      />
+      <RequestState
+        v-else-if="usageError"
+        kind="error"
+        :message="usageError"
+        :retry="() => loadUsage()"
+      />
       <template v-if="usage">
         <p class="admin-muted">
           {{
@@ -465,8 +475,17 @@ const label = (names: Record<string, Message>, value: string) =>
     >
       <h2 id="cache-heading">{{ t('缓存详情') }}</h2>
       <small v-if="cacheAt">{{ t('最近更新于 {0}', cacheAt) }}</small>
-      <p v-if="cacheLoading && !cache" role="status">{{ t('读取中') }}</p>
-      <p v-if="cacheError" class="error-value" role="alert">{{ cacheError }}</p>
+      <RequestState
+        v-if="cacheLoading"
+        :kind="cache ? 'refresh' : 'loading'"
+        :message="cache ? t('刷新中…') : t('读取中')"
+      />
+      <RequestState
+        v-else-if="cacheError"
+        kind="error"
+        :message="cacheError"
+        :retry="() => loadCache()"
+      />
       <dl v-if="cache?.connected" class="cache-details">
         <div v-for="[name, value] in cacheDetails" :key="name">
           <dt>{{ name }}</dt>
@@ -541,8 +560,17 @@ const label = (names: Record<string, Message>, value: string) =>
         </form>
       </div>
       <small v-if="logsAt">{{ t('最近更新于 {0}', logsAt) }}</small>
-      <p v-if="logsLoading && !logs" role="status">{{ t('读取中') }}</p>
-      <p v-if="logsError" class="error-value" role="alert">{{ logsError }}</p>
+      <RequestState
+        v-if="logsLoading"
+        :kind="logs ? 'refresh' : 'loading'"
+        :message="logs ? t('刷新中…') : t('读取中')"
+      />
+      <RequestState
+        v-else-if="logsError"
+        kind="error"
+        :message="logsError"
+        :retry="() => loadLogs()"
+      />
       <div
         v-if="logs?.entries.length"
         ref="logScroll"

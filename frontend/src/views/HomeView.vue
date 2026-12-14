@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import RequestState from '../components/RequestState.vue'
 import { t } from '../i18n'
 import { useContestPage } from '../composables/useContestPage'
 import { useFeedback } from '../i18n/feedback'
@@ -26,14 +27,16 @@ onBeforeUnmount(() => request.abort())
 
 function useSection<T>(load: () => Promise<T>) {
   const section = shallowReactive<{ data?: T; error?: unknown }>({})
-  onMounted(async () => {
+  async function retry() {
+    section.error = undefined
     try {
       section.data = await load()
     } catch (cause) {
       if (!signal.aborted) section.error = cause
     }
-  })
-  return section
+  }
+  onMounted(retry)
+  return Object.assign(section, { retry })
 }
 
 const carousel = useSection(async () => unwrap(await api.GET('/api/v1/carousel', { signal })))
@@ -85,14 +88,24 @@ function focusNoticeControl(panel: Element) {
 <template>
   <div class="practice-home">
     <HomeCarousel :slides="carousel.data ?? []" />
-    <p v-if="carousel.error" role="alert">{{ errorText(carousel.error) }}</p>
+    <RequestState
+      v-if="carousel.error"
+      kind="error"
+      :message="errorText(carousel.error)"
+      :retry="carousel.retry"
+    />
     <section class="practice-announcements panel roomy-panel" :aria-label="t('站内公告')">
       <header class="panel-heading">
         <h2><UiIcon name="bell" />{{ t('站内公告') }}</h2>
       </header>
       <div class="notice-content panel-body">
-        <p v-if="notices.error" role="alert">{{ errorText(notices.error) }}</p>
-        <p v-else-if="!notices.data" role="status">{{ t('正在读取公告…') }}</p>
+        <RequestState
+          v-if="notices.error"
+          kind="error"
+          :message="errorText(notices.error)"
+          :retry="notices.retry"
+        />
+        <RequestState v-else-if="!notices.data" kind="loading" :message="t('正在读取公告…')" />
         <p v-else-if="!notices.data.length" class="muted">{{ t('暂无公告') }}</p>
         <Transition v-else name="notice" mode="out-in" @after-enter="focusNoticeControl">
           <article v-if="selectedNotice" class="notice-detail">
@@ -127,7 +140,12 @@ function focusNoticeControl(panel: Element) {
         <template #actions
           ><RouterLink to="/submissions">{{ t('查看评测') }} <UiIcon name="arrow" /></RouterLink
         ></template>
-        <p v-if="activity.error" role="alert">{{ errorText(activity.error) }}</p>
+        <RequestState
+          v-if="activity.error"
+          kind="error"
+          :message="errorText(activity.error)"
+          :retry="activity.retry"
+        />
         <template v-else-if="activity.data && totals">
           <div class="activity-totals">
             <div>
@@ -142,16 +160,21 @@ function focusNoticeControl(panel: Element) {
           </div>
           <SubmissionChart :points="activity.data" />
         </template>
-        <p v-else role="status">{{ t('正在读取提交统计…') }}</p>
+        <RequestState v-else kind="loading" :message="t('正在读取提交统计…')" />
       </PanelCard>
       <PanelCard id="tags" class="roomy-panel" :title="t('题目标签')">
-        <p v-if="overview.error" role="alert">{{ errorText(overview.error) }}</p>
+        <RequestState
+          v-if="overview.error"
+          kind="error"
+          :message="errorText(overview.error)"
+          :retry="overview.retry"
+        />
         <TagSphere
           v-else-if="overview.data"
           :tags="overview.data.tag_counts"
           @select="(tag) => router.push({ path: '/problems', query: { tag } })"
         />
-        <p v-else role="status">{{ t('正在读取标签…') }}</p>
+        <RequestState v-else kind="loading" :message="t('正在读取标签…')" />
         <div class="random-problem">
           <el-button type="primary" plain :loading="randomBusy" @click="openRandomProblem">
             <UiIcon v-if="!randomBusy" name="dice" />{{ t('随机一题') }}
@@ -165,16 +188,26 @@ function focusNoticeControl(panel: Element) {
         <template #actions
           ><RouterLink to="/problems">{{ t('完整题库') }} <UiIcon name="arrow" /></RouterLink
         ></template>
-        <p v-if="overview.error" role="alert">{{ errorText(overview.error) }}</p>
+        <RequestState
+          v-if="overview.error"
+          kind="error"
+          :message="errorText(overview.error)"
+          :retry="overview.retry"
+        />
         <ProblemTable v-else-if="overview.data" :items="overview.data.latest" />
-        <p v-else role="status">{{ t('正在读取题目…') }}</p>
+        <RequestState v-else kind="loading" :message="t('正在读取题目…')" />
       </PanelCard>
       <PanelCard class="roomy-panel" :title="t('过题榜')">
         <template #actions
           ><RouterLink to="/rankings">{{ t('总排名') }} <UiIcon name="arrow" /></RouterLink
         ></template>
-        <p v-if="rankings.error" role="alert">{{ errorText(rankings.error) }}</p>
-        <p v-else-if="!rankings.data" role="status">{{ t('正在读取排名…') }}</p>
+        <RequestState
+          v-if="rankings.error"
+          kind="error"
+          :message="errorText(rankings.error)"
+          :retry="rankings.retry"
+        />
+        <RequestState v-else-if="!rankings.data" kind="loading" :message="t('正在读取排名…')" />
         <p v-else-if="!rankings.data.items.length" class="muted">{{ t('暂无排名') }}</p>
         <ol v-else class="practice-ranks">
           <li v-for="user in rankings.data.items" :key="user.username">
@@ -200,7 +233,7 @@ function focusNoticeControl(panel: Element) {
         ><RouterLink to="/contests">{{ t('比赛日历') }} <UiIcon name="arrow" /></RouterLink
       ></template>
       <p v-if="contestError" role="alert">{{ contestError }}</p>
-      <p v-else-if="contestsLoading" role="status">{{ t('正在读取赛程…') }}</p>
+      <RequestState v-else-if="contestsLoading" kind="loading" :message="t('正在读取赛程…')" />
       <p v-else-if="!upcoming.length" class="muted">{{ t('暂无近期比赛') }}</p>
       <div v-else class="practice-contests">
         <RouterLink v-for="contest in upcoming" :key="contest.key" :to="'/contests/' + contest.key">

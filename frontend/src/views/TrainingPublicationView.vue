@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { usePracticeInstance } from '../composables/usePracticeInstance'
 import { t } from '../i18n'
 import { showActionError } from '../lib/actionError'
 import LoginPrompt from '../components/LoginPrompt.vue'
@@ -196,6 +197,7 @@ onBeforeUnmount(() => {
   request.abort()
   window.removeEventListener('focus', recheckRole)
 })
+const instance = usePracticeInstance(() => training.value?.id)
 </script>
 
 <template>
@@ -211,8 +213,14 @@ onBeforeUnmount(() => {
   <p v-if="message" role="alert">{{ message }}</p>
   <template v-if="training">
     <PageHeading :title="training.title" :eyebrow="scopeLabel">
+      <RouterLink
+        v-if="instance"
+        class="el-button el-button--primary"
+        :to="{ name: 'training-detail', params: { id: instance } }"
+        >{{ t('继续训练') }}</RouterLink
+      >
       <el-button
-        v-if="user"
+        v-else-if="user"
         type="primary"
         :loading="starting"
         :disabled="!allAvailable"

@@ -152,7 +152,13 @@ function openPublication() {
   confirmingPublication.value = true
 }
 
-async function loadCaptainTeams(search = '') {
+const moreTeams = ref(false)
+let teamQuery = ''
+async function loadCaptainTeams(search = '', append = false) {
+  if (!append) {
+    teamQuery = search
+    moreTeams.value = false
+  }
   teamSearch.abort()
   teamSearch = new AbortController()
   const { signal } = teamSearch
@@ -160,12 +166,18 @@ async function loadCaptainTeams(search = '') {
   try {
     const result = unwrap(
       await api.GET('/api/v1/teams/captained', {
-        params: { query: { search: Array.from(search.trim()).slice(0, 30).join('') } },
+        params: {
+          query: {
+            offset: append ? captainTeams.value.length : 0,
+            search: Array.from(search.trim()).slice(0, 30).join(''),
+          },
+        },
         signal,
       }),
     )
     if (!signal.aborted) {
-      captainTeams.value = result.items
+      captainTeams.value = append ? [...captainTeams.value, ...result.items] : result.items
+      moreTeams.value = result.truncated
       if (!search) canPublishTeam.value = result.items.length > 0
     }
   } catch (cause) {
@@ -572,7 +584,12 @@ onBeforeUnmount(clear)
             :label="option.name"
             :value="option"
           />
-        </el-select>
+          <template v-if="moreTeams" #footer
+            ><el-button :loading="loadingTeams" @click="loadCaptainTeams(teamQuery, true)">{{
+              t('加载更多')
+            }}</el-button></template
+          ></el-select
+        >
         <template v-if="teamChoice">
           <p>{{ t('发布后，只有「{0}」的正式成员可以查看这份题单。', teamChoice.name) }}</p>
           <p class="muted">{{ teamChoice.description }}</p>

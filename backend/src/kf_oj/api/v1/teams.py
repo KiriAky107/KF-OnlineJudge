@@ -53,8 +53,12 @@ async def _action[Result](operation: Awaitable[Result]) -> Result:
 
 
 @router.get("", response_model=TeamPage)
-async def team_page(teams: Teams, search: Annotated[str, Query(max_length=30)] = ""):
-    return await teams.page(search.strip())
+async def team_page(
+    teams: Teams,
+    search: Annotated[str, Query(max_length=30)] = "",
+    offset: Annotated[int, Query(ge=0)] = 0,
+):
+    return await teams.page(search.strip(), offset)
 
 
 @router.post("", response_model=TeamView, status_code=201)
@@ -64,9 +68,12 @@ async def create_team(body: CreateTeam, principal: Writer, teams: Teams):
 
 @router.get("/captained", response_model=TeamPage)
 async def my_captained_teams(
-    principal: Reader, teams: Teams, search: Annotated[str, Query(max_length=30)] = ""
+    principal: Reader,
+    teams: Teams,
+    search: Annotated[str, Query(max_length=30)] = "",
+    offset: Annotated[int, Query(ge=0)] = 0,
 ):
-    return await _action(teams.captained_page(principal, search.strip()))
+    return await _action(teams.captained_page(principal, search.strip(), offset))
 
 
 @router.get("/{team_id}", response_model=TeamView)

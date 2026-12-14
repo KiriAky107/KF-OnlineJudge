@@ -131,6 +131,8 @@ watch(
 onBeforeUnmount(() => {
   alive = false
   subscription?.dispose()
+  scheduleCompletionWarmup = undefined
+  editor?.setModel(null)
   editor?.dispose()
   model?.dispose()
 })

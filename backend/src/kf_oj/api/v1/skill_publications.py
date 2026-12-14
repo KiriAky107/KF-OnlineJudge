@@ -82,9 +82,12 @@ async def _action[Result](operation: Awaitable[Result]) -> Result:
     "/learning/agent/skill-drafts/{draft_id}/releases", response_model=SkillVersionReviewPage
 )
 async def author_versions(
-    draft_id: UUID, service: Publications, principal: Reader
+    draft_id: UUID,
+    service: Publications,
+    principal: Reader,
+    offset: Annotated[int, Query(ge=0)] = 0,
 ) -> SkillVersionReviewPage:
-    return await _action(service.author_versions(principal, draft_id))
+    return await _action(service.author_versions(principal, draft_id, offset))
 
 
 @router.post(
@@ -123,8 +126,11 @@ async def discover_skills(
     search: Annotated[str, Query(max_length=80)] = "",
     purpose: AgentPurpose | None = None,
     favorites_only: bool = False,
+    offset: Annotated[int, Query(ge=0)] = 0,
 ) -> PublishedSkillPage:
-    return await _action(service.discover(principal, search.strip(), purpose, favorites_only))
+    return await _action(
+        service.discover(principal, search.strip(), purpose, favorites_only, offset)
+    )
 
 
 @router.get("/learning/agent/skill-library/{version_id}", response_model=PublishedSkill)
@@ -167,9 +173,12 @@ async def retract_rating(
 
 @router.get("/admin/skill-reviews", response_model=SkillVersionReviewPage)
 async def review_queue(
-    service: Publications, principal: Reader, state: PublicationState = "pending"
+    service: Publications,
+    principal: Reader,
+    state: PublicationState = "pending",
+    offset: Annotated[int, Query(ge=0)] = 0,
 ) -> SkillVersionReviewPage:
-    return await _action(service.pending(principal, state))
+    return await _action(service.pending(principal, state, offset))
 
 
 @router.post("/admin/skill-reviews/{version_id}", response_model=SkillVersionReview)
@@ -188,9 +197,9 @@ async def disable_skill_version(
 
 @router.get("/learning/agent/skill-library/{version_id}/reports", response_model=SkillReportPage)
 async def own_skill_reports(
-    version_id: UUID, service: Reports, principal: Reader
+    version_id: UUID, service: Reports, principal: Reader, offset: Annotated[int, Query(ge=0)] = 0
 ) -> SkillReportPage:
-    return await _action(service.own(principal, version_id))
+    return await _action(service.own(principal, version_id, offset))
 
 
 @router.post(
@@ -206,9 +215,12 @@ async def submit_skill_report(
 
 @router.get("/admin/skill-reports", response_model=SkillReportReviewPage)
 async def skill_report_reviews(
-    service: Reports, principal: Reader, state: SkillReportState = "pending"
+    service: Reports,
+    principal: Reader,
+    state: SkillReportState = "pending",
+    offset: Annotated[int, Query(ge=0)] = 0,
 ) -> SkillReportReviewPage:
-    return await _action(service.reviews(principal, state))
+    return await _action(service.reviews(principal, state, offset))
 
 
 @router.post("/admin/skill-reports/{report_id}", response_model=SkillReportReviewView)

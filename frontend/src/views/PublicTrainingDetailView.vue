@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { usePracticeInstance } from '../composables/usePracticeInstance'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api/client'
@@ -74,12 +75,19 @@ async function save() {
     if (!signal.aborted) saving.value = false
   }
 }
+const instance = usePracticeInstance(() => plan.value?.id, true)
 </script>
 
 <template>
   <PageHeading :title="plan?.title ?? t('公开训练集')">
     <template v-if="plan && canSave">
-      <el-button v-if="user" type="primary" :loading="saving" @click="save">
+      <RouterLink
+        v-if="instance"
+        class="el-button el-button--primary"
+        :to="{ name: 'training-detail', params: { id: instance } }"
+        >{{ t('继续训练') }}</RouterLink
+      >
+      <el-button v-else-if="user" type="primary" :loading="saving" @click="save">
         {{ t('保存到我的训练集') }}
       </el-button>
       <RouterLink

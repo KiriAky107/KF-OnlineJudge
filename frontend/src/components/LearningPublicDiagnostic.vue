@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { diagnosticHandoff } from '../lib/diagnosticHandoff'
 import { useFeedback } from '../i18n/feedback'
 import { t } from '../i18n'
 import { showActionError } from '../lib/actionError'
@@ -73,16 +74,12 @@ const sampleHandoff = computed(() => {
   const index = diagnostic.value?.sample_ordinal
   if (!version.value || index == null || index < 0 || index >= sampleCount.value) return undefined
   const sameWorkspace = route.name === 'problem-workspace' && route.params.id === version.value
-  return {
-    name: 'problem-workspace',
-    params: { id: version.value },
-    query: {
-      ...(sameWorkspace ? route.query : {}),
-      selfTestSample: String(index + 1),
-      selfTestDiagnostic:
-        diagnostic.value?.state === 'observed' ? diagnostic.value.request_id : undefined,
-    },
-  }
+  return diagnosticHandoff(
+    version.value,
+    index,
+    diagnostic.value?.state === 'observed' ? diagnostic.value.request_id : undefined,
+    sameWorkspace ? route.query : {},
+  )
 })
 
 function remember(id: string, reviewId = receiptReview.value) {

@@ -3905,6 +3905,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/trainings/instances/{source_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Practice Instance */
+        get: operations["practice_instance_api_v1_trainings_instances__source_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/trainings/{training_id}": {
         parameters: {
             query?: never;
@@ -10020,6 +10037,10 @@ export interface components {
         SkillReportReviewPage: {
             /** Items */
             items: components["schemas"]["SkillReportReviewView"][];
+            /** Oldest Pending At */
+            oldest_pending_at?: string | null;
+            /** Pending Count */
+            pending_count?: number | null;
             /** Truncated */
             truncated: boolean;
         };
@@ -10176,6 +10197,10 @@ export interface components {
         SkillVersionReviewPage: {
             /** Items */
             items: components["schemas"]["SkillVersionReview"][];
+            /** Oldest Pending At */
+            oldest_pending_at?: string | null;
+            /** Pending Count */
+            pending_count?: number | null;
             /** Truncated */
             truncated: boolean;
         };
@@ -14712,6 +14737,7 @@ export interface operations {
         parameters: {
             query?: {
                 state?: "pending" | "confirmed" | "dismissed";
+                offset?: number;
             };
             header?: never;
             path?: never;
@@ -14778,6 +14804,7 @@ export interface operations {
         parameters: {
             query?: {
                 state?: "pending" | "published" | "archived" | "rejected" | "withdrawn" | "disabled";
+                offset?: number;
             };
             header?: never;
             path?: never;
@@ -18328,7 +18355,9 @@ export interface operations {
     };
     list_drafts_api_v1_learning_agent_skill_drafts_get: {
         parameters: {
-            query?: never;
+            query?: {
+                offset?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -18342,6 +18371,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SkillDraftPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -18447,7 +18485,9 @@ export interface operations {
     };
     author_versions_api_v1_learning_agent_skill_drafts__draft_id__releases_get: {
         parameters: {
-            query?: never;
+            query?: {
+                offset?: number;
+            };
             header?: never;
             path: {
                 draft_id: string;
@@ -18552,6 +18592,7 @@ export interface operations {
                 search?: string;
                 purpose?: components["schemas"]["AgentPurpose"] | null;
                 favorites_only?: boolean;
+                offset?: number;
             };
             header?: never;
             path?: never;
@@ -18744,7 +18785,9 @@ export interface operations {
     };
     own_skill_reports_api_v1_learning_agent_skill_library__version_id__reports_get: {
         parameters: {
-            query?: never;
+            query?: {
+                offset?: number;
+            };
             header?: never;
             path: {
                 version_id: string;
@@ -20397,6 +20440,7 @@ export interface operations {
         parameters: {
             query?: {
                 search?: string;
+                offset?: number;
             };
             header?: never;
             path?: never;
@@ -20461,6 +20505,7 @@ export interface operations {
         parameters: {
             query?: {
                 search?: string;
+                offset?: number;
             };
             header?: never;
             path?: never;
@@ -21017,6 +21062,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TrainingDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    practice_instance_api_v1_trainings_instances__source_id__get: {
+        parameters: {
+            query?: {
+                community?: boolean;
+            };
+            header?: never;
+            path: {
+                source_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string | null;
                 };
             };
             /** @description Validation Error */

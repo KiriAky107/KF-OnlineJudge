@@ -63,25 +63,29 @@ class TeamService:
         self.sessions = sessions
         self.identity = identity
 
-    async def page(self, search: str) -> TeamPage:
+    async def page(self, search: str, offset: int = 0) -> TeamPage:
         async with self.sessions() as session:
-            return await self._page(session, _with_count(), search)
+            return await self._page(session, _with_count(), search, offset)
 
-    async def captained_page(self, principal: Principal, search: str) -> TeamPage:
+    async def captained_page(self, principal: Principal, search: str, offset: int = 0) -> TeamPage:
         async with self.sessions.begin() as session:
             await self.identity.require_active_session(session, principal)
             captain = select(TeamMembership.team_id).where(
                 TeamMembership.account_id == principal.account_id, TeamMembership.role == "captain"
             )
-            return await self._page(session, _with_count().where(Team.id.in_(captain)), search)
+            return await self._page(
+                session, _with_count().where(Team.id.in_(captain)), search, offset
+            )
 
     @staticmethod
-    async def _page(session: AsyncSession, query, search: str) -> TeamPage:
+    async def _page(session: AsyncSession, query, search: str, offset: int = 0) -> TeamPage:
         if search:
             query = query.where(Team.name.icontains(search, autoescape=True))
         rows = (
             await session.execute(
-                query.order_by(Team.created_at.desc(), Team.id.desc()).limit(_PAGE_SIZE + 1)
+                query.order_by(Team.created_at.desc(), Team.id.desc())
+                .offset(offset)
+                .limit(_PAGE_SIZE + 1)
             )
         ).all()
         return TeamPage(

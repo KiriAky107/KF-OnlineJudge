@@ -149,6 +149,7 @@ function trackEditorWarmup(
   getVersion: () => string | undefined,
 ) {
   let timer: ReturnType<typeof setTimeout> | undefined
+  const lifetime = new AbortController()
   let pending: Promise<void> | undefined
   let lastAttempt = 0
   let lastKey = ''
@@ -186,7 +187,7 @@ function trackEditorWarmup(
         .POST('/api/v1/problems/versions/{version_id}/editor-completion', {
           params: { path: { version_id: draft.id } },
           headers: csrfHeaders(),
-          signal: AbortSignal.timeout(8_000),
+          signal: AbortSignal.any([lifetime.signal, AbortSignal.timeout(8_000)]),
           body: {
             language: draft.language === 'c' ? 'c17' : 'cpp20',
             source: draft.source,
@@ -207,7 +208,10 @@ function trackEditorWarmup(
   }
 
   model.onDidChangeContent(schedule)
-  model.onWillDispose(cancelTimer)
+  model.onWillDispose(() => {
+    cancelTimer()
+    lifetime.abort()
+  })
   schedule()
   return {
     schedule,

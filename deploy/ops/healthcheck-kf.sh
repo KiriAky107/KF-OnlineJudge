@@ -33,21 +33,40 @@ else
     status=failed
 fi
 
-# Match the platform's 15-second judge-node heartbeat TTL. Dead letters in
-# the preceding timer interval are actionable even if a retry later succeeds.
+# Use the database clock for both endpoints. Replay one minute across
+# successful probes. A failed query must never move the watermark forward.
+watermark=${KF_HEALTH_WATERMARK:-${STATE_DIRECTORY:-/var/lib/kf-healthcheck}/dead-letters}
+since=0
+if [[ -e $watermark ]]; then
+    if ! read -r since < "$watermark" || [[ ! $since =~ ^[1-9][0-9]{0,10}$ ]]; then
+        status=failed
+        since=0
+    fi
+fi
 if row=$(timeout 10s docker exec -i -e 'PGOPTIONS=-c statement_timeout=5000' "$pg_container" \
     psql --no-psqlrc --no-password --quiet --tuples-only --no-align --field-separator='|' \
-    --set=ON_ERROR_STOP=1 --username="$pg_user" --dbname="$pg_db" <<'SQL'
+    --set=ON_ERROR_STOP=1 --set=since="$since" --username="$pg_user" --dbname="$pg_db" <<'SQL'
 SELECT
   (SELECT count(*) FROM judge_nodes
    WHERE status = 'online' AND deleted_at IS NULL
      AND last_heartbeat_at > statement_timestamp() - interval '15 seconds'),
   (SELECT count(*) FROM evaluations
-   WHERE dead_lettered_at > statement_timestamp() - interval '5 minutes');
+   WHERE dead_lettered_at >= CASE
+     WHEN :'since'::bigint > 0 THEN least(to_timestamp(:'since'::bigint) - interval '1 minute',
+                                          statement_timestamp() - interval '5 minutes')
+     ELSE statement_timestamp() - interval '6 minutes' END),
+  floor(extract(epoch FROM statement_timestamp()))::bigint;
 SQL
-) && [[ $row =~ ^([0-9]+)\|([0-9]+)$ ]]; then
+) && [[ $row =~ ^([0-9]+)\|([0-9]+)\|([1-9][0-9]{0,10})$ ]]; then
     online=${BASH_REMATCH[1]}
     letters=${BASH_REMATCH[2]}
+    until_epoch=${BASH_REMATCH[3]}
+    if ! tmp=$(mktemp -- "$watermark.XXXXXX") ||
+       ! printf '%s\n' "$until_epoch" > "$tmp" ||
+       ! mv -f -- "$tmp" "$watermark"; then
+        [[ -z ${tmp:-} ]] || rm -f -- "$tmp"
+        status=failed
+    fi
     (( online >= 1 && letters == 0 )) || status=failed
 else
     status=failed
@@ -88,7 +107,7 @@ else
     status=failed
 fi
 
-printf -v summary '{"status":"%s","healthz":%s,"submissions_ready":%s,"online_judge_nodes":%s,"dead_letters_last_5m":%s,"root_disk_percent":%s,"artifacts":%s,"backup_age_seconds":%s}' \
+printf -v summary '{"status":"%s","healthz":%s,"submissions_ready":%s,"online_judge_nodes":%s,"dead_letters_in_window":%s,"root_disk_percent":%s,"artifacts":%s,"backup_age_seconds":%s}' \
     "$status" "$health" "$ready" "$online" "$letters" "$disk" "$artifacts" "$backup_age"
 printf '%s\n' "$summary"
 if [[ $status == failed ]]; then

@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import RequestState from '../components/RequestState.vue'
+import { writePreference } from '../lib/preferences'
+import { submissionDetail } from '../api/submissionDetail'
 import ListReturn from '../components/ListReturn.vue'
 import { assistantPageContext } from '../lib/assistantNavigation'
 import { useFeedback } from '../i18n/feedback'
@@ -195,11 +198,7 @@ const theme = computed(
     ],
 )
 watch([themePreset, appearance], ([preset, mode]) => {
-  try {
-    localStorage.setItem('kf-editor-theme', `${preset}:${mode}`)
-  } catch {
-    // Keep the active selection for this page.
-  }
+  writePreference('kf-editor-theme', `${preset}:${mode}`)
 })
 const fontSize = ref(savedEditorFontSize())
 watch(fontSize, saveEditorFontSize, { flush: 'sync' })
@@ -215,6 +214,8 @@ const recentSubmission = ref<RecentSubmission | null>(null)
 const revealed = ref(false)
 const solved = ref(false)
 const followingSubmission = ref(false)
+const trackedDetail = ref<Submission>()
+
 const submissionNotice = useFeedback()
 let submissionPoll: ReturnType<typeof boundedPoll<Submission>> | undefined
 let statusRequest: AbortController | undefined
@@ -489,19 +490,15 @@ async function restoreSubmissionStatus(versionId: string) {
 }
 function followSubmission(submissionId: string) {
   submissionPoll?.dispose()
+  trackedDetail.value = undefined
   followingSubmission.value = true
   submissionNotice.value = ''
   submissionPoll = boundedPoll({
     ...activeJudgementPolling,
-    load: async (signal) =>
-      unwrap(
-        await api.GET('/api/v1/submissions/{submission_id}', {
-          params: { path: { submission_id: submissionId } },
-          signal,
-        }),
-      ),
+    load: (signal) => submissionDetail(session.user.value?.id, submissionId, undefined, signal),
     terminal: stopSubmissionPolling,
     result: (value) => {
+      trackedDetail.value = value
       recentSubmission.value = value
       followingSubmission.value = !stopSubmissionPolling(value)
       if (followingSubmission.value) return
@@ -532,6 +529,7 @@ watch([() => session.user.value?.id, () => problem.value?.version_id], ([owner, 
   dock.value?.open('editor')
   statusRequest?.abort()
   submissionPoll?.dispose()
+  trackedDetail.value = undefined
   recentSubmission.value = null
   solved.value = false
   followingSubmission.value = false
@@ -1003,8 +1001,10 @@ onBeforeUnmount(() => {
         data-testid="workbench-detail"
       >
         <SubmissionInspector
-          v-if="selectedSubmission"
+          v-if="selectedSubmission && activeWorkspace"
           :submission-id="selectedSubmission"
+          :tracked="trackedDetail?.submission_id === selectedSubmission ? trackedDetail : undefined"
+          :following="followingSubmission && recentSubmission?.submission_id === selectedSubmission"
           :theme="theme"
           embedded
           @selftest="returnToTest"
@@ -1047,10 +1047,8 @@ onBeforeUnmount(() => {
       />
     </template>
   </ProblemDock>
-  <EmptyState
-    v-else
-    :title="loading ? t('正在加载题目…') : t('题目暂时无法读取')"
-    :description="error"
+  <RequestState v-else-if="loading" kind="loading" :message="t('正在加载题目…')" />
+  <EmptyState v-else :title="t('题目暂时无法读取')" :description="error"
     ><el-button v-if="!loading" @click="load">{{ t('重试') }}</el-button
     ><RouterLink v-if="!contestKey" to="/problems"
       ><el-button>{{ t('返回题库') }}</el-button></RouterLink

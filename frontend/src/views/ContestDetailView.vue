@@ -433,7 +433,13 @@ function openRegistration() {
   void refreshCaptcha()
 }
 
-async function loadCaptainTeams(search = '') {
+const moreTeams = ref(false)
+let teamQuery = ''
+async function loadCaptainTeams(search = '', append = false) {
+  if (!append) {
+    teamQuery = search
+    moreTeams.value = false
+  }
   teamRequest?.abort()
   teamRequest = new AbortController()
   const signal = AbortSignal.any([sessionSignal, teamRequest.signal])
@@ -442,11 +448,19 @@ async function loadCaptainTeams(search = '') {
   try {
     const page = unwrap(
       await api.GET('/api/v1/teams/captained', {
-        params: { query: { search: Array.from(search.trim()).slice(0, 30).join('') } },
+        params: {
+          query: {
+            offset: append ? captainTeams.value.length : 0,
+            search: Array.from(search.trim()).slice(0, 30).join(''),
+          },
+        },
         signal,
       }),
     )
-    if (!signal.aborted) captainTeams.value = page.items
+    if (!signal.aborted) {
+      captainTeams.value = append ? [...captainTeams.value, ...page.items] : page.items
+      moreTeams.value = page.truncated
+    }
   } catch (cause) {
     if (!signal.aborted) teamError.value = () => errorText(cause)
   } finally {
@@ -755,7 +769,12 @@ async function unfreeze() {
               :label="t('{0}（{1} 人）', team.name, team.member_count)"
               :disabled="team.member_count > maxTeamSize"
             />
-          </el-select>
+            <template v-if="moreTeams" #footer
+              ><el-button :loading="loadingTeams" @click="loadCaptainTeams(teamQuery, true)">{{
+                t('加载更多')
+              }}</el-button></template
+            ></el-select
+          >
           <p v-if="teamError" role="alert">{{ teamError }}</p>
           <p v-else class="muted">
             {{ t('仅队长可报名，每队最多 {0} 人。报名时的队员将一同参赛。', maxTeamSize) }}

@@ -76,5 +76,7 @@ class SkillVersionReview(WireModel):
 
 
 class SkillVersionReviewPage(WireModel):
+    pending_count: Measurement | None = None
+    oldest_pending_at: AwareDatetime | None = None
     items: Annotated[tuple[SkillVersionReview, ...], Field(max_length=50)]
     truncated: bool

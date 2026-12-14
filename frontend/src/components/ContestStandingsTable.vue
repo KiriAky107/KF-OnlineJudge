@@ -225,7 +225,7 @@ const balloonColors = ['#e65472', '#3e99df', '#e99c24', '#21a887', '#a479e3', '#
   background: var(--surface);
   border-radius: 0.4rem;
   padding: 0.45rem 0.6rem;
-  color: var(--ink);
+  color: var(--strong-ink);
 }
 .standings-scroll {
   --rank-width: 5rem;
@@ -304,7 +304,7 @@ const balloonColors = ['#e65472', '#3e99df', '#e99c24', '#21a887', '#a479e3', '#
   position: sticky;
   top: 0;
   z-index: 2;
-  color: var(--ink);
+  color: var(--strong-ink);
   background: var(--surface-raised);
 }
 .standings-table th:nth-child(2),
@@ -377,6 +377,15 @@ const balloonColors = ['#e65472', '#3e99df', '#e99c24', '#21a887', '#a479e3', '#
 @media (prefers-reduced-motion: reduce) {
   .contest-row-move {
     transition: none;
+  }
+}
+@media (max-width: 767px) {
+  .board-tools {
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+  .standings-table :is(td, th) {
+    padding: 0.45rem;
   }
 }
 </style>

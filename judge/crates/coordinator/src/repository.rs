@@ -285,7 +285,7 @@ impl Repository {
                 "SELECT EXISTS(
                 SELECT 1 FROM judge_nodes
                 WHERE status='online'
-                  AND last_heartbeat_at > clock_timestamp() - interval '20 seconds'
+                  AND last_heartbeat_at > clock_timestamp() - interval '15 seconds'
                   AND capabilities->'ready' = 'true'::jsonb
                   AND deleted_at IS NULL
             )",

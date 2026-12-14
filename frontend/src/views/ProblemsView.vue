@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import RequestState from '../components/RequestState.vue'
 import { useFeedback } from '../i18n/feedback'
 import { locale, t } from '../i18n'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -240,10 +241,35 @@ onBeforeUnmount(() => {
           >{{ difficultyName(level) }}</el-button
         >
       </div>
-      <p v-if="error" role="alert">
-        {{ error }} <el-button size="small" @click="load(current)">{{ t('重试') }}</el-button>
-      </p>
+      <RequestState v-if="error" kind="error" :message="error" :retry="() => load(current)" />
+      <RequestState
+        v-else-if="busy"
+        :kind="items.length ? 'refresh' : 'loading'"
+        :message="items.length ? t('刷新中…') : t('正在加载…')"
+      />
+      <RequestState v-else-if="!items.length" kind="empty" :message="t('没有符合条件的题目')">
+        <RouterLink class="text-link" to="/problems">{{ t('清空筛选') }}</RouterLink>
+      </RequestState>
+      <div class="mobile-records">
+        <RouterLink
+          v-for="row in items"
+          :key="row.version_id"
+          :to="'/problems/' + encodeURIComponent(row.slug)"
+          class="record-link"
+        >
+          <strong>{{ row.slug }} · {{ row.title }}</strong>
+          <span v-if="user">{{ solveLabel(row.solve_status) }}</span>
+          <span v-if="row.difficulty">{{ difficultyLabels[row.difficulty as Difficulty] }}</span>
+          <span v-if="row.judged_submissions > 0"
+            >{{ t('通过率') }}
+            {{ passRate(row.accepted_submissions, row.judged_submissions).toFixed(1) }}%</span
+          >
+          <small v-if="showTags">{{ row.tags?.join(' · ') }}</small>
+        </RouterLink>
+      </div>
       <el-table
+        v-if="items.length"
+        class="desktop-records"
         :data="items"
         stripe
         :empty-text="busy ? t('正在加载…') : t('没有符合条件的题目')"

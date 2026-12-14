@@ -45,7 +45,12 @@ onMounted(() => {
   })
   editor.setModel({ original, modified })
 })
+watch(
+  () => t('左侧为对比提交，右侧为当前提交'),
+  (ariaLabel) => editor?.updateOptions({ ariaLabel }),
+)
 onBeforeUnmount(() => {
+  editor?.setModel(null)
   editor?.dispose()
   original?.dispose()
   modified?.dispose()

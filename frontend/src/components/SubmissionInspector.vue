@@ -1,11 +1,20 @@
 <script setup lang="ts">
+import { submissionDetail } from '../api/submissionDetail'
 import ListReturn from './ListReturn.vue'
 import AccountName from './AccountName.vue'
 import { useFeedback } from '../i18n/feedback'
 import { t } from '../i18n'
 import { showActionError } from '../lib/actionError'
 import LoginPrompt from '../components/LoginPrompt.vue'
-import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import {
+  computed,
+  defineAsyncComponent,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  watch,
+} from 'vue'
 import { useRoute } from 'vue-router'
 import { api } from '../api/client'
 import { judgingFailure } from '../lib/judgingFailures'
@@ -30,6 +39,8 @@ const props = defineProps<{
   submissionId: string
   evaluationId?: string
   embedded?: boolean
+  tracked?: components['schemas']['SubmissionDetail']
+  following?: boolean
   theme?: EditorTheme
 }>()
 const emit = defineEmits<{ selftest: [] }>()
@@ -105,7 +116,11 @@ watch(
   },
   { flush: 'post' },
 )
-function viewSource() {
+async function viewSource() {
+  if (source.value === null) {
+    await readSource()
+    await nextTick()
+  }
   sourcePane.value?.scrollIntoView({ block: 'center' })
   if (compilerLine.value) editor.value?.revealLine(compilerLine.value)
 }
@@ -172,20 +187,14 @@ function reset() {
   const evaluationId = props.evaluationId
   poll = boundedPoll({
     ...activeJudgementPolling,
-    load: async (signal) =>
-      unwrap(
-        await api.GET('/api/v1/submissions/{submission_id}', {
-          params: { path: { submission_id: submissionId }, query: { evaluation_id: evaluationId } },
-          signal,
-        }),
-      ),
-    terminal: stopSubmissionPolling,
+    load: (signal) => submissionDetail(session.user.value?.id, submissionId, evaluationId, signal),
+    terminal: (value) => props.following || stopSubmissionPolling(value),
     result: (s) => {
       if (current === generation) {
         const firstResult = !submission.value
         submission.value = s
         error.value = ''
-        if (firstResult && source.value === null && !sourceError.value) void readSource()
+        if (firstResult && !props.embedded && Number(route.query.line) > 0) void readSource()
       }
     },
     error: (cause) => {
@@ -206,8 +215,20 @@ function reset() {
     },
   })
   visibility()
-  poll.start()
+  if (props.following) submission.value = props.tracked ?? null
+  else poll.start()
 }
+// The workbench owns its live submission. Fall back to independent
+// polling if it switches submissions or stops before the final result.
+watch([() => props.tracked, () => props.following], ([value, following], [, wasFollowing]) => {
+  if (!session.user.value || !props.embedded) return
+  if (following) poll?.pause()
+  if (value && value.submission_id === props.submissionId) {
+    submission.value = value
+    error.value = ''
+  }
+  if (wasFollowing && !following && (!value || !stopSubmissionPolling(value))) poll?.start()
+})
 function refresh() {
   if (!poll) return
   error.value = ''
@@ -346,7 +367,7 @@ onBeforeUnmount(() => {
           </p>
           <p v-if="suggestion">{{ suggestion }}</p>
           <div class="submission-actions">
-            <el-button v-if="source !== null" size="small" @click="viewSource">{{
+            <el-button :loading="sourceBusy" size="small" @click="viewSource">{{
               compilerLine ? t('查看源码第 {0} 行', compilerLine) : t('查看提交源码')
             }}</el-button>
             <template v-if="submission.owned && submission.verdict !== 'accepted'">
@@ -510,9 +531,14 @@ onBeforeUnmount(() => {
         data-testid="submission-source"
       >
         <template #actions>
-          <el-button v-if="source !== null" size="small" @click="copySource">{{
-            t('复制源码')
-          }}</el-button>
+          <el-button
+            v-if="source === null"
+            size="small"
+            :loading="sourceBusy"
+            @click="readSource"
+            >{{ t('查看提交源码') }}</el-button
+          >
+          <el-button v-else size="small" @click="copySource">{{ t('复制源码') }}</el-button>
         </template>
         <p v-if="copyStatus" role="status">{{ copyStatus }}</p>
         <p v-if="sourceBusy" role="status">{{ t('正在读取源码…') }}</p>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { diagnosticHandoff } from '../lib/diagnosticHandoff'
 import { t } from '../i18n'
 import type { components } from '../api/generated/schema'
 import { diagnosticCategories } from '../lib/diagnostic'
@@ -24,11 +25,13 @@ defineProps<{ result: components['schemas']['MistakePractice'] }>()
     <RouterLink
       v-if="result.source_available"
       class="text-link"
-      :to="{
-        name: 'problem-workspace',
-        params: { id: result.evidence.problem_version_id },
-        query: { selfTestSample: String(result.evidence.sample_ordinal + 1) },
-      }"
+      :to="
+        diagnosticHandoff(
+          result.evidence.problem_version_id,
+          result.evidence.sample_ordinal,
+          result.evidence.request_id,
+        )
+      "
     >
       {{
         t('{0} · 将公开样例 {1} 填入自测', result.source_title, result.evidence.sample_ordinal + 1)

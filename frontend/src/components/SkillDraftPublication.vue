@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import HistoryPager from '../components/HistoryPager.vue'
+
 import { t } from '../i18n'
 import { showActionError } from '../lib/actionError'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
@@ -9,6 +11,7 @@ import { displayTime } from '../lib/presentation'
 
 type Review = components['schemas']['SkillVersionReview']
 type Page = components['schemas']['SkillVersionReviewPage']
+const offset = ref(0)
 const props = defineProps<{ draftId: string; revision: number; license?: string | null }>()
 const versions = ref<Page | null>(null)
 const confirmed = ref(false)
@@ -44,14 +47,17 @@ async function perform(operation: () => Promise<void>) {
     if (!signal.aborted) busy.value = false
   }
 }
-async function load() {
+async function load(start = 0) {
   const page = unwrap(
     await api.GET('/api/v1/learning/agent/skill-drafts/{draft_id}/releases', {
-      params: { path: { draft_id: props.draftId } },
+      params: { path: { draft_id: props.draftId }, query: { offset: start } },
       signal,
     }),
   )
-  if (!signal.aborted) versions.value = page
+  if (!signal.aborted) {
+    versions.value = page
+    offset.value = start
+  }
 }
 function submit() {
   if (!confirmed.value) return
@@ -65,6 +71,11 @@ function submit() {
       }),
     )
     if (!signal.aborted && versions.value) {
+      if (offset.value) {
+        confirmed.value = false
+        await load()
+        return
+      }
       const updated = [
         release,
         ...versions.value.items.filter((item) => item.version_id !== release.version_id),
@@ -166,7 +177,13 @@ onUnmounted(() => controller.abort())
           </template>
         </li>
       </ul>
-      <p v-if="versions.truncated" class="small muted">{{ t('显示最近 50 个版本。') }}</p>
+      <HistoryPager
+        v-if="versions"
+        :offset="offset"
+        :more="versions.truncated"
+        :busy="busy"
+        @change="perform(() => load($event))"
+      />
     </template>
   </section>
 </template>

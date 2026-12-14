@@ -107,6 +107,16 @@ async def trainings(request: Request, principal: Annotated[Principal, Depends(cu
     return await service(request).page(principal)
 
 
+@router.get("/trainings/instances/{source_id}")
+async def practice_instance(
+    source_id: UUID,
+    request: Request,
+    principal: Annotated[Principal, Depends(current_principal)],
+    community: bool = False,
+) -> UUID | None:
+    return await service(request).practice_instance(principal, source_id, community=community)
+
+
 @router.post("/trainings", response_model=TrainingDetail, status_code=201)
 async def create_training(
     body: CreateTraining,

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import RequestState from '../components/RequestState.vue'
 import { useListQuery } from '../composables/useListQuery'
 import { editorLanguages, type WireLanguage } from '../composables/judgingLanguage'
 import { languageLabels } from '../composables/useCodeDraft'
@@ -180,14 +181,50 @@ onBeforeUnmount(() => {
         t('题目版本：{0}', version.slice(0, 8))
       }}</el-tag>
     </div>
-    <p v-if="error && session.user.value" role="alert">
-      {{ error }} <el-button size="small" @click="load(current)">{{ t('重试') }}</el-button>
-    </p>
+    <RequestState
+      v-if="error && session.user.value"
+      kind="error"
+      :message="error"
+      :retry="() => load(current)"
+    />
+    <RequestState
+      v-else-if="loadingPage"
+      :kind="page ? 'refresh' : 'loading'"
+      :message="page ? t('刷新中…') : t('正在加载提交…')"
+    />
+    <RequestState
+      v-else-if="page && !page.items.length"
+      kind="empty"
+      :message="t('当前页没有提交')"
+    >
+      <RouterLink class="text-link" to="/submissions">{{ t('清空筛选') }}</RouterLink>
+    </RequestState>
     <p v-if="page?.items.some((item) => item.result_hidden)" class="small muted">
       {{ t('部分成绩已隐藏，请在成绩公开后刷新。') }}
     </p>
     <p v-if="notice" role="status">{{ notice }}</p>
+    <div class="mobile-records">
+      <RouterLink
+        v-for="row in page?.items"
+        :key="row.submission_id"
+        class="record-link"
+        :to="'/submissions/' + row.submission_id"
+      >
+        <JudgementStatus
+          :state="row.state"
+          :result-hidden="row.result_hidden"
+          :verdict="row.verdict"
+          :language="row.language"
+        />
+        <time :datetime="row.created_at">{{ displayTime(row.created_at) }}</time>
+        <strong>{{ row.problem_slug }} {{ row.problem_title || t('提交') }}</strong>
+        <span v-if="administrator && allAccounts">{{ row.submitter }}</span>
+        <span>{{ languageLabels[editorLanguages[row.language as WireLanguage]] }}</span>
+      </RouterLink>
+    </div>
     <el-table
+      v-if="page?.items.length"
+      class="desktop-records"
       :data="page?.items ?? []"
       :empty-text="loadingPage ? t('正在加载提交…') : t('当前页没有提交')"
     >

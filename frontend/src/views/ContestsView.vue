@@ -229,30 +229,30 @@ const items = computed(() => {
   align-items: center;
   padding: 1px 7px;
   border-radius: 999px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   line-height: 1.5;
   border: 1px solid transparent;
 }
 .contest-badge.format-acm {
-  color: #58a6ff;
-  background: rgba(88, 166, 255, 0.12);
-  border-color: rgba(88, 166, 255, 0.28);
+  color: var(--accent-ink);
+  background: var(--accent-bg);
+  border-color: color-mix(in srgb, currentColor 25%, transparent);
 }
 .contest-badge.format-oi {
-  color: #c084fc;
-  background: rgba(192, 132, 252, 0.12);
-  border-color: rgba(192, 132, 252, 0.28);
+  color: var(--violet-ink);
+  background: var(--violet-soft);
+  border-color: color-mix(in srgb, currentColor 25%, transparent);
 }
 .contest-badge.rated {
-  color: #f59e0b;
-  background: rgba(245, 158, 11, 0.12);
-  border-color: rgba(245, 158, 11, 0.3);
+  color: var(--warn-ink);
+  background: var(--warn-soft);
+  border-color: color-mix(in srgb, currentColor 25%, transparent);
 }
 .contest-badge.team {
-  color: #34d399;
-  background: rgba(52, 211, 153, 0.12);
-  border-color: rgba(52, 211, 153, 0.28);
+  color: var(--success-ink);
+  background: var(--success-soft);
+  border-color: color-mix(in srgb, currentColor 25%, transparent);
 }
 .contest-badge.access {
   color: var(--muted);
@@ -269,11 +269,11 @@ const items = computed(() => {
   font-weight: 500;
 }
 .status-pill.running {
-  color: #34d399;
+  color: var(--success-ink);
   background: rgba(52, 211, 153, 0.14);
 }
 .status-pill.upcoming {
-  color: #58a6ff;
+  color: var(--accent-ink);
   background: rgba(88, 166, 255, 0.14);
 }
 .status-pill.ended {

@@ -1,3 +1,4 @@
+import { readPreference, writePreference } from '../lib/preferences'
 import { readonly, ref } from 'vue'
 
 type SiteTheme = 'light' | 'dark'
@@ -12,12 +13,7 @@ function apply(value: SiteTheme) {
 export function initSiteTheme() {
   const system = window.matchMedia('(prefers-color-scheme: dark)')
   function sync() {
-    let saved: string | null = null
-    try {
-      saved = localStorage.getItem(key)
-    } catch {
-      // The system preference still works when storage is blocked.
-    }
+    const saved = readPreference(key)
     apply(saved === 'light' || saved === 'dark' ? saved : system.matches ? 'dark' : 'light')
   }
   sync()
@@ -31,11 +27,7 @@ export function useSiteTheme() {
   function toggle() {
     const value = theme.value === 'dark' ? 'light' : 'dark'
     apply(value)
-    try {
-      localStorage.setItem(key, value)
-    } catch {
-      // Keep the theme for the current page.
-    }
+    writePreference(key, value)
   }
   return { theme: readonly(theme), toggle }
 }

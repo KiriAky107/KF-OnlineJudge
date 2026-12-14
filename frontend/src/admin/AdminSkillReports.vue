@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import RequestState from '../components/RequestState.vue'
+import HistoryPager from '../components/HistoryPager.vue'
+
 import { useFeedback } from '../i18n/feedback'
 import { t } from '../i18n'
 import { showActionError } from '../lib/actionError'
@@ -16,6 +19,7 @@ import { hasMaintenance } from './intents'
 type Review = components['schemas']['SkillReportReviewView']
 type Action = components['schemas']['ReviewSkillReport']['action']
 
+const offset = ref(0)
 const { user } = useSession()
 const state = ref<SkillReport['state']>('pending')
 const page = ref<components['schemas']['SkillReportReviewPage'] | null>(null)
@@ -26,10 +30,9 @@ const error = useFeedback()
 const status = useFeedback()
 let controller: AbortController | undefined
 
-async function load() {
+async function load(start = offset.value) {
   controller?.abort()
-  page.value = null
-  notes.value = {}
+  if (start !== offset.value) notes.value = {}
   error.value = ''
   loading.value = false
   saving.value = false
@@ -40,11 +43,17 @@ async function load() {
   try {
     const result = unwrap(
       await api.GET('/api/v1/admin/skill-reports', {
-        params: { query: { state: state.value } },
+        params: { query: { state: state.value, offset: start } },
         signal,
       }),
     )
-    if (!signal.aborted) page.value = result
+    if (signal.aborted) return
+    if (start && !result.items.length) {
+      await load(start - 50)
+      return
+    }
+    offset.value = start
+    page.value = result
   } catch (cause) {
     if (!signal.aborted) error.value = () => errorText(cause)
   } finally {
@@ -80,6 +89,9 @@ watch(
   [() => user.value?.id, () => hasMaintenance(user.value), state],
   () => {
     status.value = ''
+    page.value = null
+    notes.value = {}
+    offset.value = 0
     void load()
   },
   { immediate: true },
@@ -101,11 +113,23 @@ onUnmounted(() => controller?.abort())
           </option>
         </select>
       </label>
-      <el-button :disabled="saving" :loading="loading" @click="load">{{ t('刷新队列') }}</el-button>
+      <el-button :disabled="saving" :loading="loading" @click="load()">{{
+        t('刷新队列')
+      }}</el-button>
     </template>
-    <p v-if="error" role="alert">{{ error }}</p>
-    <p v-if="status" role="status">{{ status }}</p>
-    <p v-if="loading" role="status">{{ t('正在读取举报…') }}</p>
+    <p v-if="page?.pending_count != null" class="small muted">
+      {{ t('待处理') }} · {{ page.pending_count }}
+      <span v-if="page.oldest_pending_at">
+        · {{ t('最早待处理时间 {0}', displayTime(page.oldest_pending_at)) }}</span
+      >
+    </p>
+    <RequestState v-if="error" kind="error" :message="error" :retry="() => load()" />
+    <RequestState v-if="status" kind="success" :message="status" />
+    <RequestState
+      v-if="loading"
+      :kind="page ? 'refresh' : 'loading'"
+      :message="t('正在读取举报…')"
+    />
     <p v-else-if="page && !page.items.length">{{ t('此状态暂无举报。') }}</p>
     <details v-for="item in page?.items ?? []" :key="item.report_id" class="report">
       <DisclosureHeading icon="bell" tone="warning">
@@ -136,7 +160,13 @@ onUnmounted(() => controller?.abort())
         </div>
       </div>
     </details>
-    <p v-if="page?.truncated">{{ t('当前队列仅显示 50 条。') }}</p>
+    <HistoryPager
+      v-if="page"
+      :offset="offset"
+      :more="page.truncated"
+      :busy="loading || saving"
+      @change="load"
+    />
   </PanelCard>
 </template>
 
