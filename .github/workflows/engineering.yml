@@ -176,6 +176,7 @@ jobs:
           KF_SITE_DOMAIN: judge.example.invalid
           KF_POSTGRES_PASSWORD: compose-fixture
           KF_PLATFORM_DB_PASSWORD: compose-fixture
+          KF_OUTBOX_DB_PASSWORD: compose-fixture
           KF_COORDINATOR_DB_PASSWORD: compose-fixture
           KF_LEARNING_DB_PASSWORD: compose-fixture
           KF_MIGRATOR_DB_PASSWORD: compose-fixture

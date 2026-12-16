@@ -1,5 +1,10 @@
 name: kf-oj-prod
 
+x-http-ulimits: &http-ulimits
+  nofile:
+    soft: 65536
+    hard: 65536
+
 x-backend: &backend
   image: kf-oj-platform:prod
   build:
@@ -34,6 +39,7 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile.platform
       target: web
+    ulimits: *http-ulimits
     restart: unless-stopped
     ports:
       - "127.0.0.1:18880:8080"
@@ -53,7 +59,24 @@ services:
   api:
     <<: *backend
     network_mode: service:web
-    command: [uvicorn, 'kf_oj.api.app:create_app', --factory, --host, 127.0.0.1, --port, "8000", --forwarded-allow-ips, 127.0.0.1]
+    ulimits: *http-ulimits
+    # Budget two 5-connection pools and one revision listener per API worker.
+    command:
+      - uvicorn
+      - kf_oj.api.app:create_app
+      - --factory
+      - --host
+      - 127.0.0.1
+      - --port
+      - "8000"
+      - --forwarded-allow-ips
+      - 127.0.0.1
+      - --workers
+      - "${KF_API_WORKERS:-2}"
+      - --limit-concurrency
+      - "${KF_API_LIMIT_CONCURRENCY:-1024}"
+      - --backlog
+      - "2048"
     restart: unless-stopped
     environment:
       <<: *platform-env
