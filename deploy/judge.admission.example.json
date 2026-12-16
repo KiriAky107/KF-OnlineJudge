@@ -21,7 +21,7 @@
     "run_ceiling": {
       "cpu_time_us": 5000000,
       "wall_time_us": 10000000,
-      "memory_bytes": 134217728,
+      "memory_bytes": 536870912,
       "stack_bytes": 8388608,
       "processes": 8,
       "open_files": 64,
@@ -68,7 +68,7 @@
         "run_ceiling": {
           "cpu_time_us": 5000000,
           "wall_time_us": 10000000,
-          "memory_bytes": 134217728,
+          "memory_bytes": 536870912,
           "stack_bytes": 8388608,
           "processes": 8,
           "open_files": 64,
@@ -102,7 +102,7 @@
         "run_ceiling": {
           "cpu_time_us": 5000000,
           "wall_time_us": 10000000,
-          "memory_bytes": 134217728,
+          "memory_bytes": 536870912,
           "stack_bytes": 8388608,
           "processes": 8,
           "open_files": 64,
@@ -124,7 +124,7 @@
         "compile_ceiling": {
           "cpu_time_us": 30000000,
           "wall_time_us": 60000000,
-          "memory_bytes": 67108864,
+          "memory_bytes": 536870912,
           "stack_bytes": 8388608,
           "processes": 8,
           "open_files": 64,
@@ -136,7 +136,7 @@
         "run_ceiling": {
           "cpu_time_us": 5000000,
           "wall_time_us": 10000000,
-          "memory_bytes": 134217728,
+          "memory_bytes": 536870912,
           "stack_bytes": 8388608,
           "processes": 8,
           "open_files": 64,
@@ -170,7 +170,7 @@
         "run_ceiling": {
           "cpu_time_us": 5000000,
           "wall_time_us": 10000000,
-          "memory_bytes": 402653184,
+          "memory_bytes": 536870912,
           "stack_bytes": 8388608,
           "processes": 32,
           "open_files": 64,
