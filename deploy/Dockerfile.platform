@@ -23,7 +23,10 @@ ENV UV_PYTHON_INSTALL_DIR=/opt/python UV_LINK_MODE=copy PYTHONUNBUFFERED=1
 COPY backend/ ./
 COPY skills/ /app/skills/
 COPY deploy/start-coordinator.py /app/start-coordinator.py
-RUN uv python install 3.13.16 && uv sync --locked --no-dev --python 3.13.16
+RUN uv python install 3.13.16 && uv sync --locked --no-dev --python 3.13.16 \
+    && install -d -m 0755 -o 0 -g 0 /etc/kf-admission \
+    && printf '{"schema_version":1,"release_id":"sd-000000000001","configuration_id":"cfg-000000000000000000000001","state":"open"}\n' > /etc/kf-admission/status.json \
+    && chown 0:0 /etc/kf-admission/status.json && chmod 0644 /etc/kf-admission/status.json
 ENV PATH="/app/backend/.venv/bin:$PATH"
 USER 10001:10001
 

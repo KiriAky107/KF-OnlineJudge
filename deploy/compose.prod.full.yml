@@ -16,6 +16,8 @@ x-catalog: &catalog
 
 x-platform-env: &platform-env
   KF_OJ_ENVIRONMENT: production
+  KF_OJ_DELIVERY_RELEASE_ID: sd-000000000001
+  KF_OJ_DELIVERY_CONFIGURATION_ID: cfg-000000000000000000000001
   KF_OJ_BROWSER_ORIGINS: '["https://${KF_SITE_DOMAIN:?set the public HTTPS site domain}"]'
   KF_OJ_DATABASE_URL: postgresql+asyncpg://kf_platform:${KF_PLATFORM_DB_PASSWORD:?run install-platform.sh}@postgres/kf_onlinejudge
   KF_OJ_REDIS_URL: redis://:${KF_REDIS_PASSWORD:?run install-platform.sh}@redis:6379/0
@@ -138,6 +140,7 @@ services:
       test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
       interval: 5s
       timeout: 5s
+      start_period: 30s
       retries: 20
 
   redis:

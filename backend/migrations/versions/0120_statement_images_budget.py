@@ -27,9 +27,14 @@ def upgrade():
         "learning_agent_model_attempts",
         ["expires_at", "owner_id"],
         postgresql_where=sa.text("finished_at IS NULL"),
+        if_not_exists=True,
     )
 
 
 def downgrade():
-    op.drop_index("ix_agent_model_budget_active", table_name="learning_agent_model_attempts")
+    op.drop_index(
+        "ix_agent_model_budget_active",
+        table_name="learning_agent_model_attempts",
+        if_exists=True,
+    )
     op.drop_table("statement_images")
