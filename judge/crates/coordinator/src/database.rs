@@ -10,6 +10,7 @@ pub enum Error {
     Unavailable,
     Busy,
     Rejected,
+    Unauthorized,
     Invalid,
 }
 impl std::fmt::Display for Error {

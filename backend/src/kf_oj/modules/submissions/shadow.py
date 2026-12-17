@@ -3,7 +3,7 @@
 from sqlalchemy import and_, func, select, text
 
 from kf_oj.contracts.judge_control import NodePulse, WorkerCapabilities
-from kf_oj.contracts.judge_registry import NodeFault, ShadowCluster, ShadowNode
+from kf_oj.contracts.judge_registry import GroupQueue, NodeFault, ShadowCluster, ShadowNode
 
 from .cluster import HEARTBEAT_TTL
 from .models import JudgeNode, JudgeNodeSession
@@ -39,6 +39,14 @@ def _project(node, s, now, capacity):
         max_concurrency=node.max_concurrency,
         policy_revision=node.policy_revision,
         weight=node.weight,
+        min_weight=(node.resource_template or {}).get("min_weight", 100),
+        max_weight=(node.resource_template or {}).get("max_weight", 100),
+        health_revision=capacity.health_revision,
+        health_score=round(capacity.health_score, 1),
+        failures=capacity.failures,
+        circuit=capacity.circuit,
+        open_until=capacity.open_until,
+        probe_busy=capacity.probe_id is not None,
         tags=node.trusted_tags,
         desired_mode=mode,
         status=status,
@@ -105,8 +113,25 @@ async def shadow_cluster(db, node_id=None):
         )
         faults = [NodeFault.model_validate(r) for r in timeline.mappings()]
     views = [_project(n, s, now, counts[n.node_id]) for n, s in rows]
+    router = (await db.execute(text("SELECT mode,strategy,revision FROM judge_router"))).one()
+    groups = await db.execute(
+        text("""
+        SELECT c.judge_node_group AS "group",count(*) AS queued,
+               floor(extract(epoch FROM statement_timestamp()-min(e.not_before)))::bigint
+                    AS oldest_wait_seconds
+        FROM evaluations e LEFT JOIN submissions s ON s.id=e.submission_id
+        LEFT JOIN self_tests st ON st.id=e.self_test_id
+        LEFT JOIN scheduled_contests c ON c.key=coalesce(s.contest_key,st.contest_key)
+          AND c.starts_at<=statement_timestamp() AND c.ends_at>statement_timestamp()
+        WHERE e.state='queued' AND e.cancel_requested_at IS NULL
+          AND e.not_before<=statement_timestamp()
+        GROUP BY c.judge_node_group ORDER BY oldest_wait_seconds DESC LIMIT 64""")
+    )
     return ShadowCluster(
-        mode=await db.scalar(text("SELECT mode FROM judge_router")),
+        mode=router.mode,
+        strategy=router.strategy,
+        router_revision=router.revision,
+        groups=[GroupQueue.model_validate(row) for row in groups.mappings()],
         sampled_at=now,
         nodes=views,
         ready_slots=sum(n.ready_slots for n in views),

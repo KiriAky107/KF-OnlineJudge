@@ -1,5 +1,32 @@
 // Chinese source messages form the zh-CN catalog. Each key has an en-US translation.
 export const enUS = {
+  已熔断: 'Circuit open',
+  等待试单或清理完成: 'Awaiting probe or cleanup',
+  '只记录排序，公平轮转': 'Log rankings and rotate fairly',
+  动态评分: 'Dynamic scoring',
+  公平轮转: 'Fair rotation',
+  即时拉取: 'Immediate pull',
+  半开: 'Half-open',
+  未熔断: 'Circuit closed',
+  '状态已变化，请关闭后重新确认。': 'State changed. Reopen to confirm.',
+  调度策略: 'Dispatch strategy',
+  切换调度策略: 'Change dispatch strategy',
+  暂无可接单节点: 'No workers available',
+  各组排队情况: 'Queues by group',
+  通用队列: 'General queue',
+  排队任务: 'Queued jobs',
+  最长等待: 'Longest wait',
+  健康分: 'Health score',
+  连续故障: 'Consecutive failures',
+  冷却至: 'Cooling down until',
+  试单执行中: 'Probe in progress',
+  复位熔断: 'Reset circuit',
+  健康版本: 'Health revision',
+  '复位后仅允许一次真实试单，排空和清理限制仍生效。':
+    'Reset permits a single real job as a probe. Drain and cleanup restrictions remain in effect.',
+  确认复位: 'Confirm reset',
+  '权重仅在动态评分时生效。': 'Weights apply only with dynamic scoring.',
+
   调度数据暂不可用: 'Scheduling data unavailable',
   '限制立即生效。在途任务继续执行，恢复接单需节点确认。':
     'Restrictions take effect immediately. Active jobs continue. Resuming dispatch requires node confirmation.',

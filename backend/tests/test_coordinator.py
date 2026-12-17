@@ -16,6 +16,7 @@ from uuid import UUID, uuid4
 
 import asyncpg
 import httpx
+import pytest
 from conftest import ready_consumer
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import create_async_engine
@@ -1235,7 +1236,10 @@ def test_priority_dispatch_quota_and_managed_language_route(postgres_url, tmp_pa
     asyncio.run(run())
 
 
-def test_dynamic_pull_reserves_each_node_and_fences_policy(postgres_url, tmp_path, monkeypatch):
+@pytest.mark.parametrize("central", [False, True], ids=["capacity", "central"])
+def test_dynamic_pull_reserves_each_node_and_fences_policy(
+    postgres_url, tmp_path, monkeypatch, central
+):
     """One real Coordinator and restricted PG roles. Only lease overlap, no sandbox execution."""
     import hashlib
 
@@ -1278,8 +1282,8 @@ def test_dynamic_pull_reserves_each_node_and_fences_policy(postgres_url, tmp_pat
             owner = await app.state.identity.create_account(
                 "second_owner", secrets.token_urlsafe(24)
             )
-            await create()
-            await app.state.submissions.create(
+            head_job = await create("cpp20" if central else "c17")
+            next_job = await app.state.submissions.create(
                 owner,
                 CreateSubmission(
                     problem_version_id=client.fixture_version,
@@ -1303,7 +1307,7 @@ def test_dynamic_pull_reserves_each_node_and_fences_policy(postgres_url, tmp_pat
                 transport=httpx.ASGITransport(app=app), base_url="http://testserver"
             ) as api:
 
-                async def enroll(slots=1):
+                async def enroll(slots=1, *, small=False):
                     reg = json.loads((fixtures / "judge-node-register.valid.json").read_text())
                     token = secrets.token_hex(32)
                     reg.update(
@@ -1318,12 +1322,19 @@ def test_dynamic_pull_reserves_each_node_and_fences_policy(postgres_url, tmp_pat
                         factory_max_runs=slots,
                         admission=admission | dict(max_concurrent_jobs=slots, prefetch=slots),
                     )
+                    if small:
+                        cap["admission"]["compile_ceiling"] = admission["compile_ceiling"] | {
+                            "memory_bytes": 536870911
+                        }
                     cap["resource_budget"].update(
                         cpu_millicores=1000 * slots, memory_bytes=536870912 * slots
                     )
                     ticket = await api.post(
                         "/api/v1/admin/judge-node-enrollments",
-                        json={"template": {k: reg[k] for k in ("region", "tags", "capabilities")}},
+                        json={
+                            "template": {k: reg[k] for k in ("region", "tags", "capabilities")}
+                            | {"max_weight": 150}
+                        },
                     )
                     assert ticket.status_code == 201, ticket.text
                     result = await api.post(
@@ -1394,6 +1405,25 @@ def test_dynamic_pull_reserves_each_node_and_fences_policy(postgres_url, tmp_pat
                     res = await api.get(path + "/v2")
                     assert res.status_code == 200, res.text
                     return res.json()
+
+                if central:
+                    from kf_oj.infra.coordinator import CoordinatorControl
+
+                    app.state.coordinator = CoordinatorControl(str(client.base_url), platform)
+                    await _central_matching(
+                        client,
+                        db,
+                        api,
+                        create,
+                        head_job,
+                        next_job,
+                        enroll,
+                        heartbeat,
+                        pull,
+                        policy,
+                        capacity,
+                    )
+                    return
 
                 a = await enroll()
                 await heartbeat(a, 1, 1)
@@ -1567,3 +1597,186 @@ def test_dynamic_pull_reserves_each_node_and_fences_policy(postgres_url, tmp_pat
                 assert (await capacity())["ready_slots"] == 0
 
     asyncio.run(run())
+
+
+async def _central_matching(
+    client, db, api, create, head_job, next_job, enroll, heartbeat, pull, policy, capacity
+):
+    """Restricted-role HTTP acceptance. No sandbox execution or performance claims."""
+    # The compile stage requires 512 MiB, one byte beyond this node's ceiling.
+    small = await enroll(small=True)
+    await heartbeat(small, 1, 1)
+    await policy(small, 1, "online", weight=150)
+    await heartbeat(small, 2, 2)
+    assert (await pull(small, applied_policy_revision=2)).status_code == 204
+    await policy(small, 2, "disabled")
+    fast, other = await enroll(2), await enroll()
+    for node, weight, slots in ((fast, 150, 2), (other, 100, 1)):
+        await heartbeat(node, 1, 1)
+        await policy(node, 1, "online", 422, weight=151)
+        await policy(
+            node, 1, "online", weight=weight, max_concurrency=slots, allowed_languages=["c17"]
+        )
+        await heartbeat(node, 2, 2)
+        node[1]["applied_policy_revision"] = 2
+
+    async def strategy(value):
+        current = await capacity()
+        result = await api.patch(
+            "/api/v1/admin/judge-router/strategy",
+            json=dict(
+                strategy=value,
+                expected_revision=current["router_revision"],
+                request_id=str(uuid4()),
+                reason="controlled strategy change",
+            ),
+        )
+        assert result.status_code == 204, result.text
+
+    async def status():
+        return next(
+            n for n in (await capacity())["nodes"] if n["worker_id"] == fast[0]["X-Judge-Node-ID"]
+        )
+
+    async def take(node, slot=0):
+        return await pull(node, claim_request_id=str(uuid4()), wait_ms=500, slot_index=slot)
+
+    async def compete():
+        # Make work due only after two slot collisions demonstrate both workers
+        # are actually waiting. HTTP start order cannot establish that condition.
+        job = next_job.evaluation_id
+        await db.execute(
+            "UPDATE evaluations SET not_before=now()+interval '1 hour' WHERE id=$1", job
+        )
+        pulls = {asyncio.create_task(take(node)) for node in (fast, other) for _ in range(2)}
+        try:
+            for _ in range(2):
+                completed, _ = await asyncio.wait(pulls, return_when=asyncio.FIRST_COMPLETED)
+                task = next(iter(completed))
+                pulls.remove(task)
+                assert task.result().status_code == 409
+            await db.execute("UPDATE evaluations SET not_before=now() WHERE id=$1", job)
+            results = await asyncio.gather(*pulls)
+            assert sorted(r.status_code for r in results) == [200, 204]
+            return next(r for r in results if r.status_code == 200)
+        finally:
+            for task in pulls:
+                task.cancel()
+            await asyncio.gather(*pulls, return_exceptions=True)
+
+    async def fail(node, response):
+        assert response.status_code == 200, response.text
+        grant = response.json()
+        report = synthetic_report(grant, await manifest(db, grant)) | dict(
+            compilation=dict(
+                status="system_error",
+                program=None,
+                diagnostics="",
+                diagnostics_truncated=False,
+                cpu_time_us=None,
+                memory_peak_bytes=None,
+            ),
+            cases=[],
+            verdict="system_error",
+            failure_code="sandbox_unavailable",
+            run_cpu_time_us=None,
+            run_memory_peak_bytes=None,
+        )
+        for _ in range(2):
+            result = await client.post(
+                "/internal/report",
+                json=report,
+                headers=node[0] | {"X-Lease-Token": grant["lease_token"]},
+            )
+            assert result.status_code == 204, result.text
+        await db.execute(
+            "UPDATE evaluations SET not_before=now() WHERE id=$1",
+            UUID(grant["binding"]["evaluation_id"]),
+        )
+
+    assert (await capacity())["strategy"] == "observe"
+    await strategy("score")
+    # Both pulls can take the second job but neither can take the C++ head.
+    winner = await compete()
+    assert winner.json()["binding"]["worker_id"] == fast[0]["X-Judge-Node-ID"]
+    assert winner.json()["binding"]["evaluation_id"] == str(next_job.evaluation_id)
+    assert (
+        await db.fetchval(
+            "SELECT attempts_count FROM evaluations WHERE id=$1", head_job.evaluation_id
+        )
+        == 0
+    )
+    await fail(fast, winner)
+    assert (await status())["health_score"] == 90
+    retry = await compete()
+    assert retry.json()["binding"]["worker_id"] == other[0]["X-Judge-Node-ID"]
+    assert retry.json()["binding"]["evaluation_id"] == str(next_job.evaluation_id)
+    await fail(other, retry)
+    await fail(fast, await take(fast))
+    ordinary = await create()
+    await fail(fast, await take(fast))
+    opened = await status()
+    assert opened["circuit"] == "open" and opened["failures"] == 3 and opened["ready_slots"] == 0
+    assert (await take(fast)).status_code == 204
+    url = f"/api/v1/admin/judge-nodes/{opened['worker_id']}/reset-circuit"
+    change = dict(
+        request_id=str(uuid4()),
+        session_epoch=1,
+        policy_revision=2,
+        health_revision=opened["health_revision"],
+        reason="controlled recovery",
+    )
+    assert (await api.post(url, json=change | {"health_revision": 1})).status_code == 409
+    for _ in range(2):
+        result = await api.post(url, json=change)
+        assert result.status_code == 204, result.text
+    assert (await status())["circuit"] == "half_open"
+    await strategy("fair")
+    # The existing priority test exercises all eight increments. Here we check
+    # consumption by the new path while a second, compatible contest job is due.
+    app = client.fixture_app
+    actor = await app.state.identity.create_account("urgent_owner", secrets.token_urlsafe(24))
+    urgent = await app.state.submissions.create(
+        actor,
+        CreateSubmission(
+            problem_version_id=client.fixture_version,
+            language="c17",
+            idempotency_key=uuid4(),
+            source="synthetic priority fixture",
+        ),
+    )
+    await db.execute("UPDATE evaluations SET priority=7 WHERE id=$1", urgent.evaluation_id)
+    await db.execute("UPDATE judge_dispatch_lanes SET skipped=8 WHERE priority=4")
+    probe, blocked = await asyncio.gather(take(fast), take(fast, 1))
+    assert (probe.status_code, blocked.status_code) == (200, 204)
+    assert (await status())["probe_busy"]
+    grant = probe.json()
+    assert grant["binding"]["evaluation_id"] == str(ordinary.evaluation_id)
+    assert await db.fetchval("SELECT skipped FROM judge_dispatch_lanes WHERE priority=4") == 0
+    assert (
+        await db.fetchval(
+            "SELECT attempts_count FROM evaluations WHERE id=$1", urgent.evaluation_id
+        )
+        == 0
+    )
+    headers = fast[0] | {"X-Lease-Token": grant["lease_token"]}
+    for seq, stage, index in [(1, "compiling", None), (2, "running", 0), (3, "running", 1)]:
+        result = await client.post(
+            "/internal/stage",
+            headers=headers,
+            json=dict(
+                schema_version=1,
+                kind="judge.stage",
+                binding=grant["binding"],
+                sequence=seq,
+                stage=stage,
+                case_index=index,
+            ),
+        )
+        assert result.status_code == 204, result.text
+    report = synthetic_report(grant, await manifest(db, grant), "wrong_answer")
+    result = await client.post("/internal/report", headers=headers, json=report)
+    assert result.status_code == 204, result.text
+    restored = await status()
+    assert restored["circuit"] == "closed" and restored["health_score"] == 50
+    assert restored["reservations"] == 0 and restored["ready_slots"] == 2

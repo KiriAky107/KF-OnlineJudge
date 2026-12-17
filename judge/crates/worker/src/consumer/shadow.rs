@@ -422,6 +422,7 @@ pub(super) fn pull(
     managed: &Managed,
     session: &NodeRegistered,
     slot: u32,
+    control_timeout_ms: u64,
     uncertain: &mut Option<Identifier>,
 ) -> io::Result<Option<reqwest::blocking::Response>> {
     let policy = managed
@@ -460,7 +461,8 @@ pub(super) fn pull(
         applied_policy_revision: policy.policy_revision,
         slot_index: slot,
         claim_request_id: *uncertain.get_or_insert_with(id),
-        wait_ms: 0,
+        // Leave a full second for connect, RTT, dispatch and commit.
+        wait_ms: control_timeout_ms.saturating_sub(1000).min(500) as u32,
     };
     let response = remote.post("/internal/router/pull", &request, None)?;
     if response.status().as_u16() == 204 {

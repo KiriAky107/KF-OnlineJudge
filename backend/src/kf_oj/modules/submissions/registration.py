@@ -10,6 +10,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
 
 from kf_oj.contracts.judge_control import (
+    NodeCommand,
     NodePolicy,
     NodePulse,
     NodeRegister,
@@ -21,7 +22,9 @@ from kf_oj.contracts.judge_registry import (
     EnrollmentTemplate,
     EnrollmentTicket,
     IssueEnrollment,
+    ResetCircuit,
     UpdateNodePolicy,
+    UpdateStrategy,
 )
 from kf_oj.contracts.judging_v2 import AdmissionPolicy
 
@@ -340,7 +343,7 @@ async def update_node_policy(db, actor, node_id, change: UpdateNodePolicy):
     if not node or node.control_version != 2:
         raise NodeConflict
     previous = _policy(node).model_dump(mode="json")
-    request = change.model_dump(mode="json")
+    request = change.model_dump(mode="json", exclude_none=True)
 
     async def record(action, result=None):
         db.add(
@@ -389,6 +392,12 @@ async def update_node_policy(db, actor, node_id, change: UpdateNodePolicy):
         not change.reason.strip()
         or not safe
         or change.max_concurrency > safe
+        or (
+            change.weight is not None
+            and not node.resource_template.get("min_weight", 100)
+            <= change.weight
+            <= node.resource_template.get("max_weight", 100)
+        )
         or not set(change.tags) <= set(node.resource_template["tags"])
         or not set(change.allowed_languages) <= set(session.snapshot["supported_languages"])
     ):
@@ -400,6 +409,8 @@ async def update_node_policy(db, actor, node_id, change: UpdateNodePolicy):
     node.max_concurrency = change.max_concurrency
     node.active_jobs = min(node.active_jobs, node.max_concurrency)
     node.trusted_tags = change.tags
+    if change.weight is not None:
+        node.weight = change.weight
     node.workload = change.workload
     node.allowed_languages = change.allowed_languages
     node.policy_revision += 1
@@ -407,3 +418,106 @@ async def update_node_policy(db, actor, node_id, change: UpdateNodePolicy):
     result = _policy(node)
     await record("policy", result.model_dump(mode="json"))
     return result
+
+
+async def _router_action(db, actor, action, change, node_id=None):
+    if not change.reason.strip():
+        raise UnauthorizedConfiguration
+    row = await db.scalar(
+        select(JudgeNodeAudit).where(
+            JudgeNodeAudit.request_id == change.request_id,
+            JudgeNodeAudit.action.in_(("reset_circuit", "strategy")),
+        )
+    )
+    if row and (
+        row.actor_id != actor
+        or row.action != action
+        or row.node_id != node_id
+        or row.details["request"] != change.model_dump(mode="json")
+    ):
+        raise NodeConflict
+    return row
+
+
+async def _save_action(db, actor, action, change, node_id=None, epoch=None, **details):
+    db.add(
+        JudgeNodeAudit(
+            id=uuid4(),
+            actor_id=actor,
+            action=action,
+            request_id=change.request_id,
+            node_id=node_id,
+            epoch=epoch,
+            details={"request": change.model_dump(mode="json"), **details},
+        )
+    )
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        raise NodeConflict from None
+
+
+async def update_strategy(db, actor, change: UpdateStrategy):
+    await db.execute(text("SELECT pg_advisory_xact_lock(1262907471,0)"))
+    if await _router_action(db, actor, "strategy", change):
+        return
+    before = await db.scalar(text("SELECT strategy FROM judge_router"))
+    result = await db.execute(
+        text("""UPDATE judge_router SET strategy=:strategy
+        WHERE mode='dynamic' AND revision=:revision RETURNING revision"""),
+        {"strategy": change.strategy, "revision": change.expected_revision},
+    )
+    if result.scalar_one_or_none() is None:
+        raise NodeConflict
+    await _save_action(db, actor, "strategy", change, before=before)
+
+
+async def prepare_reset(db, actor, node_id, change: ResetCircuit):
+    node = await _locked(db, node_id)
+    if not node or node.control_version != 2:
+        raise NodeConflict
+    existing = await _router_action(db, actor, "reset_circuit", change, node_id)
+    if existing:
+        command = NodeCommand.model_validate(existing.details["command"])
+        await db.commit()
+        return command
+    health = (
+        await db.execute(
+            text("""SELECT health_revision,circuit FROM judge_router_capacity
+        WHERE node_id=:id"""),
+            {"id": node_id},
+        )
+    ).one_or_none()
+    if (
+        node.session_epoch != change.session_epoch
+        or node.policy_revision != change.policy_revision
+        or not health
+        or health.health_revision != change.health_revision
+        or health.circuit != "open"
+    ):
+        raise NodeConflict
+    now = await db.scalar(select(func.clock_timestamp()))
+    command = NodeCommand(
+        control_version=2,
+        node_id=node_id,
+        session_epoch=node.session_epoch,
+        policy_revision=node.policy_revision,
+        command_id=change.request_id,
+        command_seq=change.health_revision,
+        action="reset_circuit",
+        expires_at_ms=int(now.timestamp() * 1000) + 30000,
+        language=None,
+        health_revision=change.health_revision,
+        cleanup=None,
+    )
+    await _save_action(
+        db,
+        actor,
+        "reset_circuit",
+        change,
+        node_id,
+        node.session_epoch,
+        command=command.model_dump(mode="json"),
+    )
+    return command

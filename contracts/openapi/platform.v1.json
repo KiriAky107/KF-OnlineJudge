@@ -7495,6 +7495,37 @@
         "title": "GeneratedAccountRow",
         "type": "object"
       },
+      "GroupQueue": {
+        "additionalProperties": false,
+        "properties": {
+          "group": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group"
+          },
+          "oldest_wait_seconds": {
+            "title": "Oldest Wait Seconds",
+            "type": "integer"
+          },
+          "queued": {
+            "title": "Queued",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "group",
+          "queued",
+          "oldest_wait_seconds"
+        ],
+        "title": "GroupQueue",
+        "type": "object"
+      },
       "GuidedHelpResult": {
         "additionalProperties": false,
         "properties": {
@@ -15324,6 +15355,50 @@
         "title": "RejudgeSample",
         "type": "object"
       },
+      "ResetCircuit": {
+        "additionalProperties": false,
+        "properties": {
+          "health_revision": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 1.0,
+            "title": "Health Revision",
+            "type": "integer"
+          },
+          "policy_revision": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 1.0,
+            "title": "Policy Revision",
+            "type": "integer"
+          },
+          "reason": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+            "title": "Reason",
+            "type": "string"
+          },
+          "request_id": {
+            "format": "uuid",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "session_epoch": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 1.0,
+            "title": "Session Epoch",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "request_id",
+          "reason",
+          "session_epoch",
+          "policy_revision",
+          "health_revision"
+        ],
+        "title": "ResetCircuit",
+        "type": "object"
+      },
       "ResourceBudget": {
         "additionalProperties": false,
         "properties": {
@@ -16662,6 +16737,13 @@
             "title": "Free Slots",
             "type": "integer"
           },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/GroupQueue"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
           "mode": {
             "enum": [
               "compat",
@@ -16689,13 +16771,30 @@
             "title": "Recent Faults",
             "type": "array"
           },
+          "router_revision": {
+            "title": "Router Revision",
+            "type": "integer"
+          },
           "sampled_at": {
             "format": "date-time",
             "title": "Sampled At",
             "type": "string"
+          },
+          "strategy": {
+            "enum": [
+              "observe",
+              "score",
+              "fair",
+              "immediate"
+            ],
+            "title": "Strategy",
+            "type": "string"
           }
         },
         "required": [
+          "strategy",
+          "router_revision",
+          "groups",
           "mode",
           "sampled_at",
           "ready_slots",
@@ -16736,6 +16835,8 @@
             "anyOf": [
               {
                 "enum": [
+                  "circuit_open",
+                  "probe_busy",
                   "stale",
                   "shadow",
                   "unconfigured",
@@ -16766,6 +16867,15 @@
             "title": "Capacity Slots",
             "type": "integer"
           },
+          "circuit": {
+            "enum": [
+              "open",
+              "half_open",
+              "closed"
+            ],
+            "title": "Circuit",
+            "type": "string"
+          },
           "desired_mode": {
             "enum": [
               "online",
@@ -16779,6 +16889,10 @@
           "display_name": {
             "title": "Display Name",
             "type": "string"
+          },
+          "failures": {
+            "title": "Failures",
+            "type": "integer"
           },
           "free_cpu_millicores": {
             "anyOf": [
@@ -16816,6 +16930,14 @@
           "free_slots": {
             "title": "Free Slots",
             "type": "integer"
+          },
+          "health_revision": {
+            "title": "Health Revision",
+            "type": "integer"
+          },
+          "health_score": {
+            "title": "Health Score",
+            "type": "number"
           },
           "heartbeat_age_ms": {
             "anyOf": [
@@ -16857,9 +16979,37 @@
             "title": "Max Concurrency",
             "type": "integer"
           },
+          "max_weight": {
+            "maximum": 200.0,
+            "minimum": 10.0,
+            "title": "Max Weight",
+            "type": "integer"
+          },
+          "min_weight": {
+            "maximum": 200.0,
+            "minimum": 10.0,
+            "title": "Min Weight",
+            "type": "integer"
+          },
+          "open_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Open Until"
+          },
           "policy_revision": {
             "title": "Policy Revision",
             "type": "integer"
+          },
+          "probe_busy": {
+            "title": "Probe Busy",
+            "type": "boolean"
           },
           "ready_slots": {
             "title": "Ready Slots",
@@ -16955,6 +17105,14 @@
           "max_concurrency",
           "policy_revision",
           "weight",
+          "min_weight",
+          "max_weight",
+          "health_revision",
+          "circuit",
+          "open_until",
+          "probe_busy",
+          "failures",
+          "health_score",
           "desired_mode",
           "status",
           "blocked_by",
@@ -21798,6 +21956,19 @@
             "title": "Tags",
             "type": "array"
           },
+          "weight": {
+            "anyOf": [
+              {
+                "maximum": 200.0,
+                "minimum": 10.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weight"
+          },
           "workload": {
             "enum": [
               "any",
@@ -21940,6 +22111,47 @@
           "document"
         ],
         "title": "UpdateSkillDraft",
+        "type": "object"
+      },
+      "UpdateStrategy": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_revision": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 1.0,
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "reason": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+            "title": "Reason",
+            "type": "string"
+          },
+          "request_id": {
+            "format": "uuid",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "strategy": {
+            "enum": [
+              "observe",
+              "score",
+              "fair",
+              "immediate"
+            ],
+            "title": "Strategy",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "reason",
+          "expected_revision",
+          "strategy"
+        ],
+        "title": "UpdateStrategy",
         "type": "object"
       },
       "UpdateTeamMember": {
@@ -23895,6 +24107,52 @@
         ]
       }
     },
+    "/api/v1/admin/judge-nodes/{node_id}/reset-circuit": {
+      "post": {
+        "operationId": "reset_circuit_api_v1_admin_judge_nodes__node_id__reset_circuit_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Node Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResetCircuit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reset Circuit",
+        "tags": [
+          "admin-judges"
+        ]
+      }
+    },
     "/api/v1/admin/judge-nodes/{node_id}/snapshot": {
       "get": {
         "operationId": "node_snapshot_api_v1_admin_judge_nodes__node_id__snapshot_get",
@@ -23933,6 +24191,40 @@
           }
         },
         "summary": "Node Snapshot",
+        "tags": [
+          "admin-judges"
+        ]
+      }
+    },
+    "/api/v1/admin/judge-router/strategy": {
+      "patch": {
+        "operationId": "update_router_strategy_api_v1_admin_judge_router_strategy_patch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateStrategy"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Router Strategy",
         "tags": [
           "admin-judges"
         ]

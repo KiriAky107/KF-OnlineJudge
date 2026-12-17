@@ -1214,6 +1214,7 @@ fn managed_slot(
     let mut uncertain = None;
     // A slot excluded by a smaller policy must not consume a sibling's poll.
     // Only the legacy endpoint needs a shared throttle across slots.
+    let mut backoff = 100u64;
     let local_poll = Mutex::new(None);
     let throttle = if managed.session.get().is_some() {
         &local_poll
@@ -1240,25 +1241,51 @@ fn managed_slot(
             {
                 return Ok(false);
             }
-            let response = if let Some(session) = managed.session.get() {
-                let Some(response) = shadow::pull(remote, managed, session, slot, &mut uncertain)?
+            // A dynamic wait owns no cleanup gate. A committed grant still
+            // has to pass immediate renew before any staging or execution.
+            let (response, active) = if let Some(session) = managed.session.get() {
+                drop(active);
+                drop(next);
+                let Some(response) = shadow::pull(
+                    remote,
+                    managed,
+                    session,
+                    slot,
+                    config.control_timeout_ms,
+                    &mut uncertain,
+                )?
                 else {
                     return Ok(false);
                 };
-                response
+                (response, gate.read().map_err(|_| error())?)
             } else {
-                remote.post("/internal/claim-next", &config.admission, None)?
+                let response = remote.post("/internal/claim-next", &config.admission, None)?;
+                drop(next);
+                (response, active)
             };
             match response.status().as_u16() {
-                204 | 429 => return Ok(false),
+                401 | 403 => {
+                    eprintln!("judge pull authentication failed");
+                    stop.store(true, Ordering::Release);
+                    return Err(error());
+                }
+                204 | 429 => {
+                    if managed.session.get().is_some() {
+                        let jitter = uuid::Uuid::new_v4().as_u128() as u64 % backoff;
+                        *throttle.lock().map_err(|_| error())? =
+                            Some(Instant::now() + Duration::from_millis(backoff + jitter));
+                        backoff = (backoff * 2).min(500);
+                    }
+                    return Ok(false);
+                }
                 200 => {}
                 _ => return Err(error()),
             }
             let grant: versions::LeaseGrant =
                 decode_wire(&Remote::bytes(response, MAX_WIRE_BYTES)?).map_err(|_| error())?;
             uncertain = None;
-            *next = None;
-            drop(next);
+            *throttle.lock().map_err(|_| error())? = None;
+            backoff = 100;
             let job = managed.active_job();
             let result = execute(config, remote, grant.into(), &running);
             drop(job);

@@ -5,6 +5,7 @@ from uuid import UUID
 
 import httpx
 
+from kf_oj.contracts.judge_control import NodeCommand
 from kf_oj.contracts.judge_status import JudgeStatus
 from kf_oj.contracts.judging import decode_wire
 
@@ -49,6 +50,23 @@ class CoordinatorControl:
                     return response.status_code == 204
         except httpx.HTTPError:
             return False
+
+    async def reset_circuit(self, command: NodeCommand) -> bool:
+        try:
+            async with httpx.AsyncClient(timeout=3, trust_env=False) as client:
+                async with client.stream(
+                    "POST",
+                    f"{self.url}/internal/operations/router/nodes/{command.node_id}/commands",
+                    headers={"Authorization": "Bearer " + self.token},
+                    json=command.model_dump(mode="json"),
+                ) as response:
+                    if response.status_code == 409:
+                        return False
+                    if response.status_code == 204:
+                        return True
+        except httpx.HTTPError:
+            pass
+        raise JudgeStatusUnavailable("judge_status_unreachable")
 
     async def consumer_ready(self) -> bool:
         # Only the explicit readiness HEAD returns 204. An older GET-only

@@ -25,10 +25,12 @@ from .cluster import create_node as create_node
 from .cluster import record_heartbeat as record_heartbeat
 from .registration import UnauthorizedConfiguration as UnauthorizedConfiguration
 from .registration import issue_enrollment as issue_enrollment
+from .registration import prepare_reset as prepare_reset
 from .registration import record_pulse as record_pulse
 from .registration import register_node as register_node
 from .registration import revoke_enrollment as revoke_enrollment
 from .registration import update_node_policy as update_node_policy
+from .registration import update_strategy as update_strategy
 from .shadow import shadow_cluster as shadow_cluster
 
 

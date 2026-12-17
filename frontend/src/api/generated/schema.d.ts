@@ -431,6 +431,23 @@ export interface paths {
         patch: operations["update_node_policy_api_v1_admin_judge_nodes__node_id__policy_patch"];
         trace?: never;
     };
+    "/api/v1/admin/judge-nodes/{node_id}/reset-circuit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reset Circuit */
+        post: operations["reset_circuit_api_v1_admin_judge_nodes__node_id__reset_circuit_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/judge-nodes/{node_id}/snapshot": {
         parameters: {
             query?: never;
@@ -446,6 +463,23 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/judge-router/strategy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Router Strategy */
+        patch: operations["update_router_strategy_api_v1_admin_judge_router_strategy_patch"];
         trace?: never;
     };
     "/api/v1/admin/judge-status": {
@@ -6915,6 +6949,15 @@ export interface components {
             /** Username */
             username?: string | null;
         };
+        /** GroupQueue */
+        GroupQueue: {
+            /** Group */
+            group: string | null;
+            /** Oldest Wait Seconds */
+            oldest_wait_seconds: number;
+            /** Queued */
+            queued: number;
+        };
         /** GuidedHelpResult */
         GuidedHelpResult: {
             code?: components["schemas"]["SubmissionCodeEvidence"] | null;
@@ -9757,6 +9800,22 @@ export interface components {
             submitted_at: string;
             verdict: components["schemas"]["Verdict"] | null;
         };
+        /** ResetCircuit */
+        ResetCircuit: {
+            /** Health Revision */
+            health_revision: number;
+            /** Policy Revision */
+            policy_revision: number;
+            /** Reason */
+            reason: string;
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
+            /** Session Epoch */
+            session_epoch: number;
+        };
         /** ResourceBudget */
         ResourceBudget: {
             /** Cpu Millicores */
@@ -10251,6 +10310,8 @@ export interface components {
         ShadowCluster: {
             /** Free Slots */
             free_slots: number;
+            /** Groups */
+            groups: components["schemas"]["GroupQueue"][];
             /**
              * Mode
              * @enum {string}
@@ -10262,11 +10323,18 @@ export interface components {
             ready_slots: number;
             /** Recent Faults */
             recent_faults: components["schemas"]["NodeFault"][];
+            /** Router Revision */
+            router_revision: number;
             /**
              * Sampled At
              * Format: date-time
              */
             sampled_at: string;
+            /**
+             * Strategy
+             * @enum {string}
+             */
+            strategy: "observe" | "score" | "fair" | "immediate";
         };
         /** ShadowNode */
         ShadowNode: {
@@ -10275,12 +10343,17 @@ export interface components {
             /** Approved Tags */
             approved_tags: string[];
             /** Blocked By */
-            blocked_by: ("stale" | "shadow" | "unconfigured" | "disabled" | "maintenance" | "drain" | "unconfirmed" | "not_ready" | "cleanup_pending" | "invalidated") | null;
+            blocked_by: ("circuit_open" | "probe_busy" | "stale" | "shadow" | "unconfigured" | "disabled" | "maintenance" | "drain" | "unconfirmed" | "not_ready" | "cleanup_pending" | "invalidated") | null;
             capabilities: components["schemas"]["WorkerCapabilities-Output"];
             /** Capability Digest */
             capability_digest: string;
             /** Capacity Slots */
             capacity_slots: number;
+            /**
+             * Circuit
+             * @enum {string}
+             */
+            circuit: "open" | "half_open" | "closed";
             /**
              * Desired Mode
              * @enum {string}
@@ -10288,6 +10361,8 @@ export interface components {
             desired_mode: "online" | "drain" | "maintenance" | "disabled";
             /** Display Name */
             display_name: string;
+            /** Failures */
+            failures: number;
             /** Free Cpu Millicores */
             free_cpu_millicores: number | null;
             /** Free Helpers */
@@ -10296,6 +10371,10 @@ export interface components {
             free_memory_bytes: number | null;
             /** Free Slots */
             free_slots: number;
+            /** Health Revision */
+            health_revision: number;
+            /** Health Score */
+            health_score: number;
             /** Heartbeat Age Ms */
             heartbeat_age_ms: number | null;
             /** Heartbeat At */
@@ -10311,8 +10390,16 @@ export interface components {
             instance_id: string;
             /** Max Concurrency */
             max_concurrency: number;
+            /** Max Weight */
+            max_weight: number;
+            /** Min Weight */
+            min_weight: number;
+            /** Open Until */
+            open_until: string | null;
             /** Policy Revision */
             policy_revision: number;
+            /** Probe Busy */
+            probe_busy: boolean;
             /** Ready Slots */
             ready_slots: number;
             /** Region */
@@ -12115,6 +12202,8 @@ export interface components {
             session_epoch: number;
             /** Tags */
             tags: string[];
+            /** Weight */
+            weight?: number | null;
             /**
              * Workload
              * @enum {string}
@@ -12152,6 +12241,23 @@ export interface components {
             document: components["schemas"]["SkillDraftDocument"];
             /** Revision */
             revision: number;
+        };
+        /** UpdateStrategy */
+        UpdateStrategy: {
+            /** Expected Revision */
+            expected_revision: number;
+            /** Reason */
+            reason: string;
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
+            /**
+             * Strategy
+             * @enum {string}
+             */
+            strategy: "observe" | "score" | "fair" | "immediate";
         };
         /** UpdateTeamMember */
         UpdateTeamMember: {
@@ -13454,6 +13560,39 @@ export interface operations {
             };
         };
     };
+    reset_circuit_api_v1_admin_judge_nodes__node_id__reset_circuit_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                node_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResetCircuit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     node_snapshot_api_v1_admin_judge_nodes__node_id__snapshot_get: {
         parameters: {
             query?: never;
@@ -13473,6 +13612,37 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ShadowCluster"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_router_strategy_api_v1_admin_judge_router_strategy_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateStrategy"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

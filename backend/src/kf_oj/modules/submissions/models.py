@@ -230,7 +230,21 @@ class JudgeRouter(Base):
     __tablename__ = "judge_router"
     singleton: Mapped[bool] = mapped_column(primary_key=True, server_default=text("true"))
     mode: Mapped[str] = mapped_column(Text)
+    strategy: Mapped[str] = mapped_column(Text, server_default="observe")
     revision: Mapped[int] = mapped_column(BigInteger, server_default="1")
+
+
+class JudgeNodeHealth(Base):
+    __tablename__ = "judge_node_health"
+    node_id: Mapped[UUID] = mapped_column(ForeignKey("judge_nodes.node_id"), primary_key=True)
+    revision: Mapped[int] = mapped_column(BigInteger, server_default="1")
+    failures: Mapped[int] = mapped_column(server_default="0")
+    open_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    cooldown: Mapped[int] = mapped_column(server_default="30")
+    probe_id: Mapped[UUID | None] = mapped_column(ForeignKey("judge_attempts.id"))
+    recovery: Mapped[int] = mapped_column(server_default="0")
+    last_grant: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_reset: Mapped[UUID | None]
 
 
 class JudgeNode(CreatedAt, Base):
@@ -333,6 +347,12 @@ class JudgeNodeAudit(CreatedAt, Base):
     __tablename__ = "judge_node_audit"
     __table_args__ = (
         Index(
+            "uq_router_action",
+            "request_id",
+            unique=True,
+            postgresql_where=text("action IN ('reset_circuit','strategy')"),
+        ),
+        Index(
             "uq_judge_policy_request",
             "request_id",
             unique=True,
@@ -384,6 +404,21 @@ class JudgeAttempt(CreatedAt, Base):
         ),
         CheckConstraint("sequence >= 0", name="sequence"),
         Index("ix_judge_attempts_expiry", "expires_at", "evaluation_id"),
+        Index(
+            "ix_route_samples",
+            "worker_id",
+            "route_class",
+            "health_at",
+            postgresql_where=text("health_event='clean' AND ack_at IS NOT NULL"),
+        ),
+        Index(
+            "ix_route_failures",
+            "health_at",
+            "worker_id",
+            postgresql_where=text(
+                "health_event IN ('grant_unacked','acked_no_stage','renew_lost','shared')"
+            ),
+        ),
         Index("ix_judge_attempts_worker_claim", "worker_id", "created_at"),
         Index(
             "ix_judge_attempts_outstanding",
@@ -411,6 +446,10 @@ class JudgeAttempt(CreatedAt, Base):
     reserved_helpers: Mapped[int | None]
     reserved_cpu_millicores: Mapped[int | None] = mapped_column(BigInteger)
     reserved_memory_bytes: Mapped[int | None] = mapped_column(BigInteger)
+    route_class: Mapped[str | None] = mapped_column(Text)
+    granted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    health_event: Mapped[str | None] = mapped_column(Text)
+    health_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     ack_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_renew_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     first_stage_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

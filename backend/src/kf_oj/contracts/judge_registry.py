@@ -43,7 +43,27 @@ class RoutingPolicy(WireModel):
     tags: Tags
 
 
+Strategy = Literal["observe", "score", "fair", "immediate"]
+
+
+class RouterAction(WireModel):
+    request_id: Identifier
+    reason: str = Field(min_length=1, max_length=200, pattern=r"^[^\x00-\x1f\x7f]+$")
+
+
+class UpdateStrategy(RouterAction):
+    expected_revision: Counter
+    strategy: Strategy
+
+
+class ResetCircuit(RouterAction):
+    session_epoch: Counter
+    policy_revision: Counter
+    health_revision: Counter
+
+
 class UpdateNodePolicy(RoutingPolicy):
+    weight: Weight | None = None
     session_epoch: Counter
     expected_revision: Counter
     request_id: Identifier
@@ -71,10 +91,20 @@ class ShadowNode(RoutingPolicy):
     max_concurrency: int
     policy_revision: int
     weight: int
+    min_weight: Weight
+    max_weight: Weight
+    health_revision: int
+    circuit: Literal["open", "half_open", "closed"]
+    open_until: datetime | None
+    probe_busy: bool
+    failures: int
+    health_score: float
     desired_mode: Mode
     status: NodeStatus
     blocked_by: (
         Literal[
+            "circuit_open",
+            "probe_busy",
             "stale",
             "shadow",
             "unconfigured",
@@ -106,7 +136,16 @@ class NodeFault(WireModel):
     cleanup_complete: bool | None
 
 
+class GroupQueue(WireModel):
+    group: str | None
+    queued: int
+    oldest_wait_seconds: int
+
+
 class ShadowCluster(WireModel):
+    strategy: Strategy
+    router_revision: int
+    groups: list[GroupQueue]
     mode: Literal["compat", "shadow", "dynamic"]
     sampled_at: datetime
     ready_slots: int

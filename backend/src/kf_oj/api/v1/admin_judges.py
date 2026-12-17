@@ -25,8 +25,10 @@ from kf_oj.contracts.judge_nodes import (
 from kf_oj.contracts.judge_registry import (
     EnrollmentTicket,
     IssueEnrollment,
+    ResetCircuit,
     ShadowCluster,
     UpdateNodePolicy,
+    UpdateStrategy,
 )
 from kf_oj.contracts.judge_status import JudgeStatus
 from kf_oj.contracts.judging import decode_wire
@@ -211,6 +213,39 @@ async def update_node_policy(
     response.headers["Cache-Control"] = "no-store"
     async with _registry(request) as db:
         return await cluster.update_node_policy(db, principal.account_id, node_id, body)
+
+
+@router.patch("/judge-router/strategy", status_code=204)
+async def update_router_strategy(
+    request: Request,
+    body: UpdateStrategy,
+    principal: Annotated[Principal, Depends(unsafe_principal)],
+):
+    _administrator(principal)
+    async with _registry(request) as db:
+        await cluster.update_strategy(db, principal.account_id, body)
+    return Response(status_code=204, headers={"Cache-Control": "no-store"})
+
+
+@router.post("/judge-nodes/{node_id}/reset-circuit", status_code=204)
+async def reset_circuit(
+    request: Request,
+    node_id: UUID,
+    body: ResetCircuit,
+    principal: Annotated[Principal, Depends(unsafe_principal)],
+):
+    _administrator(principal)
+    control = request.app.state.coordinator
+    if not control:
+        raise HTTPException(503, "coordinator unavailable")
+    async with _registry(request) as db:
+        command = await cluster.prepare_reset(db, principal.account_id, node_id, body)
+    try:
+        if not await control.reset_circuit(command):
+            raise HTTPException(409, "circuit state conflict")
+    except JudgeStatusUnavailable:
+        raise HTTPException(503, "coordinator unavailable") from None
+    return Response(status_code=204, headers={"Cache-Control": "no-store"})
 
 
 @router.get("/judge-nodes/v2", response_model=ShadowCluster)

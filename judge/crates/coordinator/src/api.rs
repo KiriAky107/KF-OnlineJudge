@@ -1,4 +1,4 @@
-use crate::repository::router::Session;
+use crate::repository::router::{RouterChannel, Session};
 use crate::{config::Config, database::Error, repository::Repository};
 use axum::{
     Json, Router,
@@ -22,6 +22,8 @@ pub struct App {
     pub repository: Repository,
     pub config: Arc<Config>,
     slots: Arc<Semaphore>,
+    pulls: Arc<Semaphore>,
+    channel: RouterChannel,
     last_legacy_ready: Arc<Mutex<Option<Instant>>>,
 }
 impl App {
@@ -41,6 +43,8 @@ impl App {
     }
     pub fn new(repository: Repository, config: Config) -> Self {
         Self {
+            pulls: Arc::new(Semaphore::new(256)),
+            channel: RouterChannel::new(repository.clone()),
             repository,
             config: Arc::new(config),
             last_legacy_ready: Arc::default(),
@@ -60,10 +64,17 @@ impl IntoResponse for ApiError {
         let (status, code) = match self.0 {
             Error::Busy => (StatusCode::TOO_MANY_REQUESTS, "capacity"),
             Error::Unavailable => (StatusCode::SERVICE_UNAVAILABLE, "unavailable"),
+            Error::Unauthorized => (StatusCode::UNAUTHORIZED, "service_identity_required"),
             Error::Rejected => (StatusCode::CONFLICT, "stale_or_foreign_authority"),
             Error::Invalid => (StatusCode::UNPROCESSABLE_ENTITY, "invalid_request"),
         };
-        (status, Json(json!({"error":code}))).into_response()
+        let mut response = (status, Json(json!({"error":code}))).into_response();
+        if matches!(self.0, Error::Busy) {
+            response
+                .headers_mut()
+                .insert("retry-after", axum::http::HeaderValue::from_static("1"));
+        }
+        response
     }
 }
 fn token(headers: &HeaderMap) -> Option<&str> {
@@ -183,7 +194,12 @@ async fn guard(State(app): State<App>, req: Request, next: Next) -> Response {
         )
             .into_response();
     }
-    let Ok(_slot) = app.slots.clone().try_acquire_owned() else {
+    let slots = if req.uri().path() == "/internal/router/pull" {
+        &app.pulls
+    } else {
+        &app.slots
+    };
+    let Ok(_slot) = slots.clone().try_acquire_owned() else {
         return ApiError(Error::Busy).into_response();
     };
     match tokio::time::timeout(Duration::from_secs(10), next.run(req)).await {
@@ -288,7 +304,11 @@ async fn claim_next(State(app): State<App>, h: HeaderMap, body: Bytes) -> ApiRes
 async fn pull(State(app): State<App>, h: HeaderMap, b: Bytes) -> ApiResult<Response> {
     let (id, _) = node_credentials(&h)?;
     Ok(
-        match app.repository.pull(id, session(&h)?, decode(&b)?).await? {
+        match app
+            .channel
+            .pull(&app.repository, id, session(&h)?, decode(&b)?)
+            .await?
+        {
             Some(grant) => Json(grant).into_response(),
             None => StatusCode::NO_CONTENT.into_response(),
         },
@@ -338,6 +358,9 @@ async fn stopped(State(app): State<App>, h: HeaderMap, b: Bytes) -> ApiResult<St
 async fn pending(State(app): State<App>, h: HeaderMap) -> ApiResult<Json<Value>> {
     let (worker_id, ready) = worker(&app, &h).await?;
     let pending = app.repository.pending_stops(worker_id).await?;
+    if pending.as_array().is_some_and(|items| !items.is_empty()) {
+        app.channel.withdraw(worker_id)?;
+    }
     if !h.contains_key("x-judge-node-id")
         && ready
         && h.get("x-judge-consumer-ready")
@@ -347,6 +370,16 @@ async fn pending(State(app): State<App>, h: HeaderMap) -> ApiResult<Json<Value>>
         app.touch_ready();
     }
     Ok(Json(pending))
+}
+async fn reset_circuit(
+    State(app): State<App>,
+    axum::extract::Path(id): axum::extract::Path<uuid::Uuid>,
+    h: HeaderMap,
+    b: Bytes,
+) -> ApiResult<StatusCode> {
+    platform(&app, &h)?;
+    app.repository.reset_circuit(id, decode(&b)?).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 async fn cancel(State(app): State<App>, h: HeaderMap, b: Bytes) -> ApiResult<StatusCode> {
     platform(&app, &h)?;
@@ -384,6 +417,10 @@ pub fn application(app: App) -> Router {
         .route("/internal/report", post(report))
         .route("/internal/stopped", post(stopped))
         .route("/internal/pending-stops", get(pending))
+        .route(
+            "/internal/operations/router/nodes/{node_id}/commands",
+            post(reset_circuit),
+        )
         .route("/internal/cancel", post(cancel))
         .layer(DefaultBodyLimit::max(MAX_WIRE_BYTES))
         .layer(middleware::from_fn_with_state(app.clone(), guard))

@@ -32,6 +32,8 @@ type ShadowNode = components['schemas']['ShadowNode']
 const shadow = ref<components['schemas']['ShadowCluster']>()
 const shadowUnavailable = ref(false)
 const reasons = computed(() => ({
+  circuit_open: t('已熔断'),
+  probe_busy: t('等待试单或清理完成'),
   shadow: t('只读观测，不参与派单'),
   stale: t('心跳已过期'),
   unconfigured: t('未配置资源模板'),
@@ -78,6 +80,73 @@ const editing = ref<{ node: ShadowNode; change: PolicyChange }>()
 const policyError = useFeedback()
 const confirming = ref(false)
 const dynamic = computed(() => shadow.value?.mode === 'dynamic')
+const strategies = computed(() => ({
+  observe: t('只记录排序，公平轮转'),
+  score: t('动态评分'),
+  fair: t('公平轮转'),
+  immediate: t('即时拉取'),
+}))
+const circuits = computed(() => ({ open: t('已熔断'), half_open: t('半开'), closed: t('未熔断') }))
+type Strategy = components['schemas']['UpdateStrategy']['strategy']
+const routing = ref<{
+  node?: ShadowNode
+  strategy: Strategy
+  revision: number
+  reason: string
+  id: string
+}>()
+const routingError = useFeedback()
+function configureRouting(node?: ShadowNode) {
+  if (!shadow.value) return
+  routingError.value = ''
+  routing.value = {
+    node,
+    strategy: shadow.value.strategy,
+    revision: shadow.value.router_revision,
+    reason: '',
+    id: crypto.randomUUID(),
+  }
+}
+async function applyRouting() {
+  const target = routing.value
+  if (!target || saving.value || !target.reason.trim()) return
+  const node = target.node
+  const body = { request_id: target.id, reason: target.reason.trim() }
+  saving.value = true
+  try {
+    if (node) {
+      assertResponse(
+        await api.POST('/api/v1/admin/judge-nodes/{node_id}/reset-circuit', {
+          headers: csrfHeaders(),
+          params: { path: { node_id: node.worker_id } },
+          body: {
+            ...body,
+            session_epoch: node.session_epoch,
+            policy_revision: node.policy_revision,
+            health_revision: node.health_revision,
+          },
+        }),
+      )
+    } else {
+      assertResponse(
+        await api.PATCH('/api/v1/admin/judge-router/strategy', {
+          headers: csrfHeaders(),
+          body: { ...body, expected_revision: target.revision, strategy: target.strategy },
+        }),
+      )
+    }
+    if (routing.value === target) routing.value = undefined
+  } catch (cause) {
+    if (routing.value === target)
+      routingError.value =
+        cause instanceof ApiError && cause.status === 409
+          ? () => t('状态已变化，请关闭后重新确认。')
+          : () => errorText(cause)
+  } finally {
+    saving.value = false
+    void refresh(true)
+  }
+}
 const workloads = computed(() => ({
   any: t('全部任务'),
   daily_only: t('仅日常'),
@@ -93,6 +162,7 @@ function editPolicy(node: ShadowNode) {
       session_epoch: node.session_epoch,
       expected_revision: node.policy_revision,
       reason: '',
+      weight: node.weight,
       max_concurrency: Math.min(node.max_concurrency, node.safe_slots),
       desired_mode: node.desired_mode === 'drain' ? 'draining' : node.desired_mode,
       allowed_languages: [...node.allowed_languages],
@@ -286,6 +356,7 @@ watch(
     request?.abort()
     cluster.value = undefined
     editing.value = undefined
+    routing.value = undefined
     shadow.value = undefined
     shadowUnavailable.value = false
     closeRegistration()
@@ -463,6 +534,20 @@ function memory(node: JudgeNode) {
           {{ displayTime(shadow.sampled_at) }}</span
         >
       </header>
+      <div v-if="dynamic" class="nodes-header">
+        <span>{{ t('调度策略') }} · {{ strategies[shadow.strategy] }}</span>
+        <el-button size="small" :disabled="saving" @click="configureRouting()">{{
+          t('切换调度策略')
+        }}</el-button>
+      </div>
+      <p v-if="dynamic && shadow.ready_slots === 0" role="status">{{ t('暂无可接单节点') }}</p>
+      <details v-if="dynamic && shadow.groups.length">
+        <summary>{{ t('各组排队情况') }}</summary>
+        <p v-for="group in shadow.groups" :key="group.group ?? ''" class="admin-muted">
+          {{ group.group ?? t('通用队列') }} · {{ t('排队任务') }} {{ group.queued }} ·
+          {{ t('最长等待') }} {{ group.oldest_wait_seconds }} s
+        </p>
+      </details>
       <dl class="dispatch-metrics">
         <div>
           <dt>{{ t('会话节点') }}</dt>
@@ -576,6 +661,24 @@ function memory(node: JudgeNode) {
                 <small
                   >{{ t('策略版本') }} {{ node.telemetry?.applied_policy_revision ?? '—' }} /
                   {{ node.policy_revision }}</small
+                >
+                <small
+                  >{{ t('节点权重') }} {{ node.weight }} · {{ t('健康分') }}
+                  {{ node.health_score }} / 100</small
+                >
+                <small
+                  >{{ circuits[node.circuit] }} · {{ t('连续故障') }} {{ node.failures }}</small
+                >
+                <small v-if="node.circuit === 'open' && node.open_until"
+                  >{{ t('冷却至') }} {{ displayTime(node.open_until) }}</small
+                >
+                <small v-if="node.probe_busy">{{ t('试单执行中') }}</small>
+                <el-button
+                  v-if="node.circuit === 'open'"
+                  size="small"
+                  :disabled="saving"
+                  @click="configureRouting(node)"
+                  >{{ t('复位熔断') }}</el-button
                 >
                 <el-button
                   size="small"
@@ -814,6 +917,53 @@ function memory(node: JudgeNode) {
     </template>
 
     <el-dialog
+      :model-value="!!routing"
+      :title="routing?.node ? t('复位熔断') : t('切换调度策略')"
+      width="min(480px, calc(100vw - 32px))"
+      :close-on-click-modal="false"
+      :show-close="!saving"
+      :close-on-press-escape="!saving"
+      @update:model-value="
+        (open) => {
+          if (!open) routing = undefined
+        }
+      "
+    >
+      <form v-if="routing" class="registration-form" @submit.prevent="applyRouting">
+        <template v-if="routing.node">
+          <strong
+            >{{ routing.node.display_name }} · {{ t('会话代次') }}
+            {{ routing.node.session_epoch }} · {{ t('健康版本') }}
+            {{ routing.node.health_revision }}</strong
+          >
+          <p>{{ t('复位后仅允许一次真实试单，排空和清理限制仍生效。') }}</p>
+        </template>
+        <label v-else class="registration-field"
+          >{{ t('调度策略') }}
+          <el-select v-model="routing.strategy" :disabled="saving">
+            <el-option v-for="(label, key) in strategies" :key="key" :value="key" :label="label" />
+          </el-select>
+        </label>
+        <label class="registration-field"
+          >{{ t('变更原因') }}
+          <el-input v-model="routing.reason" :disabled="saving" maxlength="200" show-word-limit />
+        </label>
+        <p v-if="routingError" role="alert">{{ routingError }}</p>
+        <div class="dialog-actions">
+          <el-button :disabled="saving" @click="routing = undefined">{{ t('取消') }}</el-button>
+          <el-button
+            native-type="submit"
+            type="primary"
+            :loading="saving"
+            :disabled="
+              !routing.reason.trim() || (!routing.node && routing.strategy === shadow?.strategy)
+            "
+            >{{ routing.node ? t('确认复位') : t('确认保存策略') }}</el-button
+          >
+        </div>
+      </form>
+    </el-dialog>
+    <el-dialog
       :model-value="!!editing"
       :title="t('节点策略')"
       width="min(580px, calc(100vw - 32px))"
@@ -853,6 +1003,19 @@ function memory(node: JudgeNode) {
               :max="editing.node.safe_slots"
               :precision="0"
             />
+          </label>
+          <label class="registration-field"
+            >{{ t('节点权重') }} ({{ editing.node.min_weight }}–{{ editing.node.max_weight }})
+            <el-input-number
+              v-model="editing.change.weight"
+              :min="editing.node.min_weight"
+              :max="editing.node.max_weight"
+              :precision="0"
+              :disabled="confirming || editing.node.min_weight === editing.node.max_weight"
+            />
+            <small v-if="!dynamic || shadow?.strategy !== 'score'">{{
+              t('权重仅在动态评分时生效。')
+            }}</small>
           </label>
           <label class="registration-field"
             >{{ t('任务亲和性') }}
@@ -911,7 +1074,11 @@ function memory(node: JudgeNode) {
             type="primary"
             native-type="submit"
             :loading="saving"
-            :disabled="!editing.change.reason.trim() || !editing.change.max_concurrency"
+            :disabled="
+              !editing.change.reason.trim() ||
+              !editing.change.max_concurrency ||
+              !editing.change.weight
+            "
             >{{ confirming ? t('确认保存策略') : t('保存策略') }}</el-button
           >
         </div>

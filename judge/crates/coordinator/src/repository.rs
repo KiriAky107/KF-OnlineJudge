@@ -1,4 +1,5 @@
 //! Execution authority is applied under row locks, using database clock and fencing.
+mod health;
 pub mod router;
 use crate::admission::{AdmissionRefusal, ResourceBudget, WorkerCapacity};
 use crate::database::{Database, Error, Result};
@@ -492,9 +493,9 @@ impl Repository {
             id,evaluation_id,worker_id,number,fencing_version,lease_token_hash,expires_at,
             manifest,manifest_digest,measurement_epoch,node_id,session_epoch,slot_index,
             claim_request_id,capability_digest,policy_revision,reserved_helpers,
-            reserved_cpu_millicores,reserved_memory_bytes)
+            reserved_cpu_millicores,reserved_memory_bytes,route_class,granted_at)
             VALUES($1,$2,$3,$4,$5,$6,clock_timestamp()+$7::bigint*interval '1 second',
-                $8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
+                $8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,CASE WHEN $20::text IS NOT NULL THEN clock_timestamp() END)
             RETURNING floor(extract(epoch from expires_at)*1000)::bigint",
                 &[
                     &attempt,
@@ -516,6 +517,7 @@ impl Repository {
                     &r.map(|v| v.helpers),
                     &r.map(|v| v.cpu),
                     &r.map(|v| v.memory),
+                    &r.map(|_| router::task_class(m)),
                 ],
             )
             .await?;
@@ -740,6 +742,22 @@ impl Repository {
             &[&evaluation, &state, &v, &code, &delay],
         )
         .await?;
+        if e.get::<_, Option<i64>>("session_epoch").is_some() {
+            let outcome = match (cancelled, clean, verdict, failure) {
+                (true, ..) => "neutral",
+                (_, false, ..) => "cleanup_failed",
+                (_, _, "system_error", Some("sandbox_unavailable")) => "sandbox_unavailable",
+                (
+                    _,
+                    _,
+                    "system_error",
+                    Some("artifact_unavailable" | "control_plane_unavailable"),
+                ) => "shared",
+                (_, _, "system_error" | "cancelled", _) => "neutral",
+                _ => "clean",
+            };
+            health::settle(t, attempt, outcome).await?;
+        }
         if delay.is_some() {
             t.execute("UPDATE evaluations SET verdict=NULL,failure_code=NULL,final_report=NULL,final_report_digest=NULL WHERE id=$1",&[&evaluation]).await?;
             Self::schedule_retry(t, evaluation, attempt).await?;
@@ -1031,6 +1049,7 @@ impl Repository {
         for r in &rows {
             t.execute("UPDATE evaluations SET state='cancelling',failure_code='lease_lost',updated_at=clock_timestamp() WHERE id=$1",&[&r.get::<_,Uuid>("id")]).await?;
             t.execute("UPDATE judge_attempts SET revoked_at=coalesce(revoked_at,clock_timestamp()) WHERE id=$1",&[&r.get::<_,Uuid>("current_attempt_id")]).await?;
+            health::settle(&t, r.get("current_attempt_id"), "expired").await?;
         }
         // Re-notify queued rows if an earlier delivery was acknowledged without a claim.
         // This is periodic bounded compensation, never execution authority or a busy loop.
@@ -1091,6 +1110,7 @@ impl Repository {
                 &[&attempt],
             )
             .await?;
+            health::settle(t, attempt, if cancelled { "neutral" } else { "expired" }).await?;
             // Clearing the current attempt fences every old write and artifact read.
             // The old node's local reservation remains until it proves cleanup.
             t.execute(
