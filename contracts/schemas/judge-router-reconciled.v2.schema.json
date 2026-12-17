@@ -1,0 +1,87 @@
+{
+  "$comment": "Control v2. Validate cross-field constraints with the wire models.",
+  "$defs": {
+    "LeaseBinding": {
+      "additionalProperties": false,
+      "properties": {
+        "attempt_id": {
+          "format": "uuid",
+          "title": "Attempt Id",
+          "type": "string"
+        },
+        "evaluation_id": {
+          "format": "uuid",
+          "title": "Evaluation Id",
+          "type": "string"
+        },
+        "fencing_version": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Fencing Version",
+          "type": "integer"
+        },
+        "worker_id": {
+          "format": "uuid",
+          "title": "Worker Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "evaluation_id",
+        "attempt_id",
+        "worker_id",
+        "fencing_version"
+      ],
+      "title": "LeaseBinding",
+      "type": "object"
+    }
+  },
+  "$id": "urn:kf-oj:judge-router-reconciled:v2",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "binding": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/LeaseBinding"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "claim_request_id": {
+      "format": "uuid",
+      "title": "Claim Request Id",
+      "type": "string"
+    },
+    "control_version": {
+      "const": 2,
+      "title": "Control Version",
+      "type": "integer"
+    },
+    "instance_id": {
+      "format": "uuid",
+      "title": "Instance Id",
+      "type": "string"
+    },
+    "state": {
+      "enum": [
+        "committed",
+        "unknown",
+        "closed"
+      ],
+      "title": "State",
+      "type": "string"
+    }
+  },
+  "required": [
+    "control_version",
+    "instance_id",
+    "claim_request_id",
+    "state",
+    "binding"
+  ],
+  "title": "RouterReconciled",
+  "type": "object"
+}

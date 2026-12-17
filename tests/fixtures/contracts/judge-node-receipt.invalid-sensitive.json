@@ -1,0 +1,22 @@
+{
+  "control_version": 2,
+  "node_id": "aaaaaaaa-aaaa-4aaa-8aaa-000000000002",
+  "session_epoch": 1,
+  "policy_revision": 1,
+  "command_id": "aaaaaaaa-aaaa-4aaa-8aaa-000000000005",
+  "command_seq": 1,
+  "action": "factory_health",
+  "executor": "worker",
+  "status": "succeeded",
+  "diagnostic": {
+    "control_version": 2,
+    "stage": "factory",
+    "elapsed_ms": 12,
+    "error_code": null,
+    "language": null,
+    "image_matches": null,
+    "remaining_requests": 1200,
+    "remaining_lifetime_seconds": 1500,
+    "token": "forbidden"
+  }
+}

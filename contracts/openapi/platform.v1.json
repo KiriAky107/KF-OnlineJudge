@@ -424,6 +424,82 @@
         "title": "AdminSmtp",
         "type": "object"
       },
+      "AdmissionRegistry-Input": {
+        "additionalProperties": false,
+        "description": "Explicit operator opt-in for both protocol generations; no silent conversion.",
+        "properties": {
+          "legacy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/kf_oj__contracts__judging__AdmissionPolicy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "multi_runtime": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/kf_oj__contracts__judging_v2__AdmissionPolicy-Input"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "schema_version": {
+            "const": 2,
+            "title": "Schema Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "schema_version",
+          "legacy",
+          "multi_runtime"
+        ],
+        "title": "AdmissionRegistry",
+        "type": "object"
+      },
+      "AdmissionRegistry-Output": {
+        "additionalProperties": false,
+        "description": "Explicit operator opt-in for both protocol generations; no silent conversion.",
+        "properties": {
+          "legacy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/kf_oj__contracts__judging__AdmissionPolicy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "multi_runtime": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/kf_oj__contracts__judging_v2__AdmissionPolicy-Output"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "schema_version": {
+            "const": 2,
+            "title": "Schema Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "schema_version",
+          "legacy",
+          "multi_runtime"
+        ],
+        "title": "AdmissionRegistry",
+        "type": "object"
+      },
       "AgentConversationPage": {
         "additionalProperties": false,
         "properties": {
@@ -6819,6 +6895,87 @@
         "title": "EditorCompletionRequest",
         "type": "object"
       },
+      "EnrollmentTemplate": {
+        "additionalProperties": false,
+        "properties": {
+          "capabilities": {
+            "$ref": "#/components/schemas/WorkerCapabilities-Input"
+          },
+          "max_weight": {
+            "default": 100,
+            "maximum": 200.0,
+            "minimum": 10.0,
+            "title": "Max Weight",
+            "type": "integer"
+          },
+          "min_weight": {
+            "default": 100,
+            "maximum": 200.0,
+            "minimum": 10.0,
+            "title": "Min Weight",
+            "type": "integer"
+          },
+          "region": {
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$",
+            "title": "Region",
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$",
+              "type": "string"
+            },
+            "maxItems": 16,
+            "title": "Tags",
+            "type": "array"
+          },
+          "worker_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Worker Id"
+          }
+        },
+        "required": [
+          "region",
+          "tags",
+          "capabilities"
+        ],
+        "title": "EnrollmentTemplate",
+        "type": "object"
+      },
+      "EnrollmentTicket": {
+        "additionalProperties": false,
+        "properties": {
+          "enrollment_id": {
+            "format": "uuid",
+            "title": "Enrollment Id",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "ticket": {
+            "title": "Ticket",
+            "type": "string"
+          }
+        },
+        "required": [
+          "enrollment_id",
+          "ticket",
+          "expires_at"
+        ],
+        "title": "EnrollmentTicket",
+        "type": "object"
+      },
       "EvaluationState": {
         "enum": [
           "queued",
@@ -7596,6 +7753,26 @@
           "truncated"
         ],
         "title": "InteractionTurn",
+        "type": "object"
+      },
+      "IssueEnrollment": {
+        "additionalProperties": false,
+        "properties": {
+          "template": {
+            "$ref": "#/components/schemas/EnrollmentTemplate"
+          },
+          "ttl_seconds": {
+            "default": 600,
+            "maximum": 600.0,
+            "minimum": 1.0,
+            "title": "Ttl Seconds",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "template"
+        ],
+        "title": "IssueEnrollment",
         "type": "object"
       },
       "JobManifest": {
@@ -10333,6 +10510,68 @@
         "title": "NodeCapabilities",
         "type": "object"
       },
+      "NodeFault": {
+        "additionalProperties": false,
+        "properties": {
+          "attempt_id": {
+            "format": "uuid",
+            "title": "Attempt Id",
+            "type": "string"
+          },
+          "cleanup_complete": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cleanup Complete"
+          },
+          "event": {
+            "enum": [
+              "interrupted",
+              "retry_scheduled",
+              "revoked",
+              "lease_expired"
+            ],
+            "title": "Event",
+            "type": "string"
+          },
+          "observed_at": {
+            "format": "date-time",
+            "title": "Observed At",
+            "type": "string"
+          },
+          "stage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stage"
+          },
+          "worker_id": {
+            "format": "uuid",
+            "title": "Worker Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "worker_id",
+          "attempt_id",
+          "observed_at",
+          "stage",
+          "event",
+          "cleanup_complete"
+        ],
+        "title": "NodeFault",
+        "type": "object"
+      },
       "NodeHeartbeat": {
         "additionalProperties": false,
         "properties": {
@@ -10454,6 +10693,442 @@
           "status"
         ],
         "title": "NodeHeartbeatReply",
+        "type": "object"
+      },
+      "NodePolicy": {
+        "additionalProperties": false,
+        "properties": {
+          "allowed_languages": {
+            "items": {
+              "enum": [
+                "c17",
+                "cpp20",
+                "python313",
+                "java21"
+              ],
+              "type": "string"
+            },
+            "maxItems": 4,
+            "title": "Allowed Languages",
+            "type": "array"
+          },
+          "control_version": {
+            "const": 2,
+            "title": "Control Version",
+            "type": "integer"
+          },
+          "desired_mode": {
+            "enum": [
+              "online",
+              "drain",
+              "maintenance",
+              "disabled"
+            ],
+            "title": "Desired Mode",
+            "type": "string"
+          },
+          "max_concurrency": {
+            "maximum": 64.0,
+            "minimum": 1.0,
+            "title": "Max Concurrency",
+            "type": "integer"
+          },
+          "node_id": {
+            "format": "uuid",
+            "title": "Node Id",
+            "type": "string"
+          },
+          "policy_revision": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 1.0,
+            "title": "Policy Revision",
+            "type": "integer"
+          },
+          "session_epoch": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 1.0,
+            "title": "Session Epoch",
+            "type": "integer"
+          },
+          "tags": {
+            "items": {
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$",
+              "type": "string"
+            },
+            "maxItems": 16,
+            "title": "Tags",
+            "type": "array"
+          },
+          "weight": {
+            "maximum": 200.0,
+            "minimum": 10.0,
+            "title": "Weight",
+            "type": "integer"
+          },
+          "workload": {
+            "enum": [
+              "any",
+              "contest_only",
+              "daily_only"
+            ],
+            "title": "Workload",
+            "type": "string"
+          }
+        },
+        "required": [
+          "control_version",
+          "node_id",
+          "session_epoch",
+          "policy_revision",
+          "desired_mode",
+          "weight",
+          "max_concurrency",
+          "tags",
+          "workload",
+          "allowed_languages"
+        ],
+        "title": "NodePolicy",
+        "type": "object"
+      },
+      "NodePulse": {
+        "additionalProperties": false,
+        "properties": {
+          "active_jobs": {
+            "maximum": 64.0,
+            "minimum": 0.0,
+            "title": "Active Jobs",
+            "type": "integer"
+          },
+          "applied_policy_revision": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 0.0,
+            "title": "Applied Policy Revision",
+            "type": "integer"
+          },
+          "cache_hit_pct": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cache Hit Pct"
+          },
+          "capability_digest": {
+            "maxLength": 64,
+            "minLength": 64,
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Capability Digest",
+            "type": "string"
+          },
+          "control_version": {
+            "const": 2,
+            "title": "Control Version",
+            "type": "integer"
+          },
+          "cpu_usage_pct": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cpu Usage Pct"
+          },
+          "disk_free_mb": {
+            "anyOf": [
+              {
+                "maximum": 9.223372036854776e+18,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disk Free Mb"
+          },
+          "heartbeat_rtt_ms": {
+            "anyOf": [
+              {
+                "maximum": 9.223372036854776e+18,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Heartbeat Rtt Ms"
+          },
+          "heartbeat_seq": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 1.0,
+            "title": "Heartbeat Seq",
+            "type": "integer"
+          },
+          "idle_slots": {
+            "maximum": 64.0,
+            "minimum": 0.0,
+            "title": "Idle Slots",
+            "type": "integer"
+          },
+          "instance_id": {
+            "format": "uuid",
+            "title": "Instance Id",
+            "type": "string"
+          },
+          "local_draining": {
+            "title": "Local Draining",
+            "type": "boolean"
+          },
+          "memory_total_mb": {
+            "anyOf": [
+              {
+                "maximum": 9.223372036854776e+18,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memory Total Mb"
+          },
+          "memory_used_mb": {
+            "anyOf": [
+              {
+                "maximum": 9.223372036854776e+18,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memory Used Mb"
+          },
+          "ready": {
+            "title": "Ready",
+            "type": "boolean"
+          },
+          "session_epoch": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 1.0,
+            "title": "Session Epoch",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "control_version",
+          "instance_id",
+          "session_epoch",
+          "heartbeat_seq",
+          "capability_digest",
+          "ready",
+          "local_draining",
+          "active_jobs",
+          "idle_slots",
+          "applied_policy_revision",
+          "heartbeat_rtt_ms",
+          "cpu_usage_pct",
+          "cache_hit_pct",
+          "memory_used_mb",
+          "memory_total_mb",
+          "disk_free_mb"
+        ],
+        "title": "NodePulse",
+        "type": "object"
+      },
+      "NodeRegister": {
+        "additionalProperties": false,
+        "properties": {
+          "auth_mode": {
+            "enum": [
+              "enroll",
+              "resume"
+            ],
+            "title": "Auth Mode",
+            "type": "string"
+          },
+          "capabilities": {
+            "$ref": "#/components/schemas/WorkerCapabilities-Input"
+          },
+          "control_version": {
+            "const": 2,
+            "title": "Control Version",
+            "type": "integer"
+          },
+          "hostname": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,252}$",
+            "title": "Hostname",
+            "type": "string"
+          },
+          "instance_id": {
+            "format": "uuid",
+            "title": "Instance Id",
+            "type": "string"
+          },
+          "new_token_hash": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 64,
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "New Token Hash"
+          },
+          "previous_epoch": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 0.0,
+            "title": "Previous Epoch",
+            "type": "integer"
+          },
+          "region": {
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$",
+            "title": "Region",
+            "type": "string"
+          },
+          "registration_id": {
+            "format": "uuid",
+            "title": "Registration Id",
+            "type": "string"
+          },
+          "requested_weight": {
+            "default": 100,
+            "maximum": 200.0,
+            "minimum": 10.0,
+            "title": "Requested Weight",
+            "type": "integer"
+          },
+          "tags": {
+            "items": {
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$",
+              "type": "string"
+            },
+            "maxItems": 16,
+            "title": "Tags",
+            "type": "array"
+          },
+          "worker_id": {
+            "format": "uuid",
+            "title": "Worker Id",
+            "type": "string"
+          },
+          "worker_version": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.+-]{0,63}$",
+            "title": "Worker Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "control_version",
+          "auth_mode",
+          "registration_id",
+          "worker_id",
+          "instance_id",
+          "previous_epoch",
+          "hostname",
+          "region",
+          "worker_version",
+          "capabilities",
+          "tags"
+        ],
+        "title": "NodeRegister",
+        "type": "object"
+      },
+      "NodeRegistered": {
+        "additionalProperties": false,
+        "properties": {
+          "capability_digest": {
+            "maxLength": 64,
+            "minLength": 64,
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Capability Digest",
+            "type": "string"
+          },
+          "control_version": {
+            "const": 2,
+            "title": "Control Version",
+            "type": "integer"
+          },
+          "heartbeat_interval_ms": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 1.0,
+            "title": "Heartbeat Interval Ms",
+            "type": "integer"
+          },
+          "heartbeat_ttl_ms": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 1.0,
+            "title": "Heartbeat Ttl Ms",
+            "type": "integer"
+          },
+          "instance_id": {
+            "format": "uuid",
+            "title": "Instance Id",
+            "type": "string"
+          },
+          "node_id": {
+            "format": "uuid",
+            "title": "Node Id",
+            "type": "string"
+          },
+          "policy_revision": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 1.0,
+            "title": "Policy Revision",
+            "type": "integer"
+          },
+          "server_time_ms": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 1.0,
+            "title": "Server Time Ms",
+            "type": "integer"
+          },
+          "session_epoch": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 1.0,
+            "title": "Session Epoch",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "online",
+              "draining",
+              "offline",
+              "disabled"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "control_version",
+          "node_id",
+          "session_epoch",
+          "policy_revision",
+          "instance_id",
+          "capability_digest",
+          "status",
+          "heartbeat_interval_ms",
+          "heartbeat_ttl_ms",
+          "server_time_ms"
+        ],
+        "title": "NodeRegistered",
         "type": "object"
       },
       "NotificationItem": {
@@ -13556,6 +14231,48 @@
         "title": "PublishedSkillPage",
         "type": "object"
       },
+      "PulseReply": {
+        "additionalProperties": false,
+        "properties": {
+          "control_version": {
+            "const": 2,
+            "title": "Control Version",
+            "type": "integer"
+          },
+          "policy": {
+            "$ref": "#/components/schemas/NodePolicy"
+          },
+          "reregister": {
+            "title": "Reregister",
+            "type": "boolean"
+          },
+          "server_time_ms": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 1.0,
+            "title": "Server Time Ms",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "online",
+              "draining",
+              "offline",
+              "disabled"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "control_version",
+          "policy",
+          "status",
+          "server_time_ms",
+          "reregister"
+        ],
+        "title": "PulseReply",
+        "type": "object"
+      },
       "QueueSubmissionRejudge": {
         "additionalProperties": false,
         "properties": {
@@ -14602,6 +15319,29 @@
         "title": "RejudgeSample",
         "type": "object"
       },
+      "ResourceBudget": {
+        "additionalProperties": false,
+        "properties": {
+          "cpu_millicores": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 1.0,
+            "title": "Cpu Millicores",
+            "type": "integer"
+          },
+          "memory_bytes": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 1.0,
+            "title": "Memory Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cpu_millicores",
+          "memory_bytes"
+        ],
+        "title": "ResourceBudget",
+        "type": "object"
+      },
       "ReviewComparison": {
         "additionalProperties": false,
         "properties": {
@@ -15153,6 +15893,103 @@
         ],
         "title": "RunState",
         "type": "string"
+      },
+      "RuntimeCapability-Input": {
+        "additionalProperties": false,
+        "properties": {
+          "compile_ceiling": {
+            "$ref": "#/components/schemas/RunLimits"
+          },
+          "language": {
+            "$ref": "#/components/schemas/Language-Input"
+          },
+          "run_ceiling": {
+            "$ref": "#/components/schemas/RunLimits"
+          },
+          "toolchain": {
+            "$ref": "#/components/schemas/RuntimeIdentity"
+          }
+        },
+        "required": [
+          "language",
+          "toolchain",
+          "compile_ceiling",
+          "run_ceiling"
+        ],
+        "title": "RuntimeCapability",
+        "type": "object"
+      },
+      "RuntimeCapability-Output": {
+        "additionalProperties": false,
+        "properties": {
+          "compile_ceiling": {
+            "$ref": "#/components/schemas/RunLimits"
+          },
+          "language": {
+            "$ref": "#/components/schemas/kf_oj__contracts__judging_v2__Language"
+          },
+          "run_ceiling": {
+            "$ref": "#/components/schemas/RunLimits"
+          },
+          "toolchain": {
+            "$ref": "#/components/schemas/RuntimeIdentity"
+          }
+        },
+        "required": [
+          "language",
+          "toolchain",
+          "compile_ceiling",
+          "run_ceiling"
+        ],
+        "title": "RuntimeCapability",
+        "type": "object"
+      },
+      "RuntimeIdentity": {
+        "additionalProperties": false,
+        "description": "An exact identity matched against trusted configuration, never a host path.",
+        "properties": {
+          "image_digest": {
+            "maxLength": 64,
+            "minLength": 64,
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Image Digest",
+            "type": "string"
+          },
+          "image_kind": {
+            "enum": [
+              "linux_gnu_cxx_x86_64_v1",
+              "linux_cpython313_x86_64_v1",
+              "linux_openjdk21_x86_64_v1"
+            ],
+            "title": "Image Kind",
+            "type": "string"
+          },
+          "image_revision": {
+            "maximum": 4294967295.0,
+            "minimum": 1.0,
+            "title": "Image Revision",
+            "type": "integer"
+          },
+          "runtime_version": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.+-]{0,63}$",
+            "title": "Runtime Version",
+            "type": "string"
+          },
+          "toolchain_id": {
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+            "title": "Toolchain Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "toolchain_id",
+          "image_kind",
+          "image_revision",
+          "image_digest",
+          "runtime_version"
+        ],
+        "title": "RuntimeIdentity",
+        "type": "object"
       },
       "SaveAssistantApi": {
         "additionalProperties": false,
@@ -15811,6 +16648,263 @@
           "ended_at"
         ],
         "title": "SettleContest",
+        "type": "object"
+      },
+      "ShadowCluster": {
+        "additionalProperties": false,
+        "properties": {
+          "free_slots": {
+            "title": "Free Slots",
+            "type": "integer"
+          },
+          "mode": {
+            "const": "shadow",
+            "default": "shadow",
+            "title": "Mode",
+            "type": "string"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/ShadowNode"
+            },
+            "title": "Nodes",
+            "type": "array"
+          },
+          "ready_slots": {
+            "title": "Ready Slots",
+            "type": "integer"
+          },
+          "recent_faults": {
+            "items": {
+              "$ref": "#/components/schemas/NodeFault"
+            },
+            "title": "Recent Faults",
+            "type": "array"
+          },
+          "sampled_at": {
+            "format": "date-time",
+            "title": "Sampled At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sampled_at",
+          "ready_slots",
+          "free_slots",
+          "nodes",
+          "recent_faults"
+        ],
+        "title": "ShadowCluster",
+        "type": "object"
+      },
+      "ShadowNode": {
+        "additionalProperties": false,
+        "properties": {
+          "blocked_by": {
+            "anyOf": [
+              {
+                "enum": [
+                  "stale",
+                  "unconfigured",
+                  "disabled",
+                  "maintenance",
+                  "drain",
+                  "unconfirmed",
+                  "not_ready",
+                  "cleanup_pending",
+                  "invalidated"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Blocked By"
+          },
+          "capabilities": {
+            "$ref": "#/components/schemas/WorkerCapabilities-Output"
+          },
+          "capability_digest": {
+            "title": "Capability Digest",
+            "type": "string"
+          },
+          "capacity_slots": {
+            "title": "Capacity Slots",
+            "type": "integer"
+          },
+          "desired_mode": {
+            "enum": [
+              "online",
+              "drain",
+              "maintenance",
+              "disabled"
+            ],
+            "title": "Desired Mode",
+            "type": "string"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "free_cpu_millicores": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Free Cpu Millicores"
+          },
+          "free_memory_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Free Memory Bytes"
+          },
+          "free_slots": {
+            "title": "Free Slots",
+            "type": "integer"
+          },
+          "heartbeat_age_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Heartbeat Age Ms"
+          },
+          "heartbeat_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Heartbeat At"
+          },
+          "hostname": {
+            "title": "Hostname",
+            "type": "string"
+          },
+          "inflight": {
+            "title": "Inflight",
+            "type": "integer"
+          },
+          "instance_id": {
+            "format": "uuid",
+            "title": "Instance Id",
+            "type": "string"
+          },
+          "max_concurrency": {
+            "title": "Max Concurrency",
+            "type": "integer"
+          },
+          "policy_revision": {
+            "title": "Policy Revision",
+            "type": "integer"
+          },
+          "ready_slots": {
+            "title": "Ready Slots",
+            "type": "integer"
+          },
+          "region": {
+            "title": "Region",
+            "type": "string"
+          },
+          "reservations": {
+            "title": "Reservations",
+            "type": "integer"
+          },
+          "session_epoch": {
+            "title": "Session Epoch",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "online",
+              "draining",
+              "offline",
+              "disabled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$",
+              "type": "string"
+            },
+            "maxItems": 16,
+            "title": "Tags",
+            "type": "array"
+          },
+          "telemetry": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NodePulse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "weight": {
+            "title": "Weight",
+            "type": "integer"
+          },
+          "worker_id": {
+            "format": "uuid",
+            "title": "Worker Id",
+            "type": "string"
+          },
+          "worker_version": {
+            "title": "Worker Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "worker_id",
+          "display_name",
+          "hostname",
+          "region",
+          "worker_version",
+          "session_epoch",
+          "instance_id",
+          "heartbeat_at",
+          "heartbeat_age_ms",
+          "telemetry",
+          "capability_digest",
+          "capacity_slots",
+          "max_concurrency",
+          "policy_revision",
+          "weight",
+          "tags",
+          "desired_mode",
+          "status",
+          "blocked_by",
+          "ready_slots",
+          "free_slots",
+          "reservations",
+          "inflight",
+          "free_cpu_millicores",
+          "free_memory_bytes",
+          "capabilities"
+        ],
+        "title": "ShadowNode",
         "type": "object"
       },
       "SiteBranding": {
@@ -20856,6 +21950,315 @@
         "title": "Verdict",
         "type": "string"
       },
+      "WorkerCapabilities-Input": {
+        "additionalProperties": false,
+        "properties": {
+          "admission": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/kf_oj__contracts__judging__AdmissionPolicy"
+              },
+              {
+                "$ref": "#/components/schemas/kf_oj__contracts__judging_v2__AdmissionPolicy-Input"
+              },
+              {
+                "$ref": "#/components/schemas/AdmissionRegistry-Input"
+              }
+            ],
+            "title": "Admission"
+          },
+          "capacity_slots": {
+            "maximum": 64.0,
+            "minimum": 1.0,
+            "title": "Capacity Slots",
+            "type": "integer"
+          },
+          "checker_modes": {
+            "items": {
+              "enum": [
+                "spj",
+                "interactive"
+              ],
+              "type": "string"
+            },
+            "maxItems": 2,
+            "title": "Checker Modes",
+            "type": "array"
+          },
+          "factory_config_digest": {
+            "maxLength": 64,
+            "minLength": 64,
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Factory Config Digest",
+            "type": "string"
+          },
+          "factory_max_runs": {
+            "maximum": 32.0,
+            "minimum": 1.0,
+            "title": "Factory Max Runs",
+            "type": "integer"
+          },
+          "file_io": {
+            "title": "File Io",
+            "type": "boolean"
+          },
+          "manifest_versions": {
+            "items": {
+              "enum": [
+                1,
+                2
+              ],
+              "type": "integer"
+            },
+            "maxItems": 2,
+            "minItems": 1,
+            "title": "Manifest Versions",
+            "type": "array"
+          },
+          "resource_budget": {
+            "$ref": "#/components/schemas/ResourceBudget"
+          },
+          "runtime_catalog_digest": {
+            "maxLength": 64,
+            "minLength": 64,
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Runtime Catalog Digest",
+            "type": "string"
+          },
+          "supported_actions": {
+            "items": {
+              "enum": [
+                "factory_health",
+                "runtime_mount",
+                "sandbox_smoke",
+                "config_summary"
+              ],
+              "type": "string"
+            },
+            "maxItems": 4,
+            "title": "Supported Actions",
+            "type": "array"
+          },
+          "supported_languages": {
+            "items": {
+              "enum": [
+                "c17",
+                "cpp20",
+                "python313",
+                "java21"
+              ],
+              "type": "string"
+            },
+            "maxItems": 4,
+            "title": "Supported Languages",
+            "type": "array"
+          },
+          "task_cpu_millicores": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 1.0,
+            "title": "Task Cpu Millicores",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "capacity_slots",
+          "factory_max_runs",
+          "task_cpu_millicores",
+          "resource_budget",
+          "admission",
+          "manifest_versions",
+          "supported_languages",
+          "checker_modes",
+          "file_io",
+          "factory_config_digest",
+          "runtime_catalog_digest"
+        ],
+        "title": "WorkerCapabilities",
+        "type": "object"
+      },
+      "WorkerCapabilities-Output": {
+        "additionalProperties": false,
+        "properties": {
+          "admission": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/kf_oj__contracts__judging__AdmissionPolicy"
+              },
+              {
+                "$ref": "#/components/schemas/kf_oj__contracts__judging_v2__AdmissionPolicy-Output"
+              },
+              {
+                "$ref": "#/components/schemas/AdmissionRegistry-Output"
+              }
+            ],
+            "title": "Admission"
+          },
+          "capacity_slots": {
+            "maximum": 64.0,
+            "minimum": 1.0,
+            "title": "Capacity Slots",
+            "type": "integer"
+          },
+          "checker_modes": {
+            "items": {
+              "enum": [
+                "spj",
+                "interactive"
+              ],
+              "type": "string"
+            },
+            "maxItems": 2,
+            "title": "Checker Modes",
+            "type": "array"
+          },
+          "factory_config_digest": {
+            "maxLength": 64,
+            "minLength": 64,
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Factory Config Digest",
+            "type": "string"
+          },
+          "factory_max_runs": {
+            "maximum": 32.0,
+            "minimum": 1.0,
+            "title": "Factory Max Runs",
+            "type": "integer"
+          },
+          "file_io": {
+            "title": "File Io",
+            "type": "boolean"
+          },
+          "manifest_versions": {
+            "items": {
+              "enum": [
+                1,
+                2
+              ],
+              "type": "integer"
+            },
+            "maxItems": 2,
+            "minItems": 1,
+            "title": "Manifest Versions",
+            "type": "array"
+          },
+          "resource_budget": {
+            "$ref": "#/components/schemas/ResourceBudget"
+          },
+          "runtime_catalog_digest": {
+            "maxLength": 64,
+            "minLength": 64,
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Runtime Catalog Digest",
+            "type": "string"
+          },
+          "supported_actions": {
+            "items": {
+              "enum": [
+                "factory_health",
+                "runtime_mount",
+                "sandbox_smoke",
+                "config_summary"
+              ],
+              "type": "string"
+            },
+            "maxItems": 4,
+            "title": "Supported Actions",
+            "type": "array"
+          },
+          "supported_languages": {
+            "items": {
+              "enum": [
+                "c17",
+                "cpp20",
+                "python313",
+                "java21"
+              ],
+              "type": "string"
+            },
+            "maxItems": 4,
+            "title": "Supported Languages",
+            "type": "array"
+          },
+          "task_cpu_millicores": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 1.0,
+            "title": "Task Cpu Millicores",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "capacity_slots",
+          "factory_max_runs",
+          "task_cpu_millicores",
+          "resource_budget",
+          "admission",
+          "manifest_versions",
+          "supported_languages",
+          "checker_modes",
+          "file_io",
+          "factory_config_digest",
+          "runtime_catalog_digest"
+        ],
+        "title": "WorkerCapabilities",
+        "type": "object"
+      },
+      "kf_oj__contracts__judging__AdmissionPolicy": {
+        "additionalProperties": false,
+        "description": "Trusted node policy. A manifest never supplies or replaces this policy.",
+        "properties": {
+          "compile_ceiling": {
+            "$ref": "#/components/schemas/RunLimits"
+          },
+          "max_concurrent_jobs": {
+            "default": 1,
+            "maximum": 64.0,
+            "minimum": 1.0,
+            "title": "Max Concurrent Jobs",
+            "type": "integer"
+          },
+          "max_job_wall_time_us": {
+            "maximum": 3600000000.0,
+            "minimum": 1000.0,
+            "title": "Max Job Wall Time Us",
+            "type": "integer"
+          },
+          "max_package_bytes": {
+            "maximum": 67108864.0,
+            "minimum": 1.0,
+            "title": "Max Package Bytes",
+            "type": "integer"
+          },
+          "max_retries": {
+            "default": 2,
+            "maximum": 4.0,
+            "minimum": 0.0,
+            "title": "Max Retries",
+            "type": "integer"
+          },
+          "prefetch": {
+            "default": 1,
+            "maximum": 64.0,
+            "minimum": 1.0,
+            "title": "Prefetch",
+            "type": "integer"
+          },
+          "run_ceiling": {
+            "$ref": "#/components/schemas/RunLimits"
+          },
+          "toolchain": {
+            "$ref": "#/components/schemas/Toolchain"
+          }
+        },
+        "required": [
+          "max_job_wall_time_us",
+          "max_package_bytes",
+          "toolchain",
+          "compile_ceiling",
+          "run_ceiling"
+        ],
+        "title": "AdmissionPolicy",
+        "type": "object"
+      },
       "kf_oj__contracts__judging__Language": {
         "enum": [
           "c17",
@@ -20863,6 +22266,152 @@
         ],
         "title": "Language",
         "type": "string"
+      },
+      "kf_oj__contracts__judging_v2__AdmissionPolicy-Input": {
+        "additionalProperties": false,
+        "properties": {
+          "capabilities": {
+            "items": {
+              "$ref": "#/components/schemas/RuntimeCapability-Input"
+            },
+            "maxItems": 4,
+            "minItems": 1,
+            "title": "Capabilities",
+            "type": "array"
+          },
+          "checker_modes": {
+            "default": [],
+            "items": {
+              "enum": [
+                "spj",
+                "interactive"
+              ],
+              "type": "string"
+            },
+            "maxItems": 2,
+            "title": "Checker Modes",
+            "type": "array"
+          },
+          "max_concurrent_jobs": {
+            "default": 1,
+            "maximum": 64.0,
+            "minimum": 1.0,
+            "title": "Max Concurrent Jobs",
+            "type": "integer"
+          },
+          "max_job_wall_time_us": {
+            "maximum": 3600000000.0,
+            "minimum": 1000.0,
+            "title": "Max Job Wall Time Us",
+            "type": "integer"
+          },
+          "max_package_bytes": {
+            "maximum": 67108864.0,
+            "minimum": 1.0,
+            "title": "Max Package Bytes",
+            "type": "integer"
+          },
+          "max_retries": {
+            "default": 2,
+            "maximum": 4.0,
+            "minimum": 0.0,
+            "title": "Max Retries",
+            "type": "integer"
+          },
+          "prefetch": {
+            "default": 1,
+            "maximum": 64.0,
+            "minimum": 1.0,
+            "title": "Prefetch",
+            "type": "integer"
+          },
+          "schema_version": {
+            "const": 2,
+            "title": "Schema Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "schema_version",
+          "max_job_wall_time_us",
+          "max_package_bytes",
+          "capabilities"
+        ],
+        "title": "AdmissionPolicy",
+        "type": "object"
+      },
+      "kf_oj__contracts__judging_v2__AdmissionPolicy-Output": {
+        "additionalProperties": false,
+        "properties": {
+          "capabilities": {
+            "items": {
+              "$ref": "#/components/schemas/RuntimeCapability-Output"
+            },
+            "maxItems": 4,
+            "minItems": 1,
+            "title": "Capabilities",
+            "type": "array"
+          },
+          "checker_modes": {
+            "default": [],
+            "items": {
+              "enum": [
+                "spj",
+                "interactive"
+              ],
+              "type": "string"
+            },
+            "maxItems": 2,
+            "title": "Checker Modes",
+            "type": "array"
+          },
+          "max_concurrent_jobs": {
+            "default": 1,
+            "maximum": 64.0,
+            "minimum": 1.0,
+            "title": "Max Concurrent Jobs",
+            "type": "integer"
+          },
+          "max_job_wall_time_us": {
+            "maximum": 3600000000.0,
+            "minimum": 1000.0,
+            "title": "Max Job Wall Time Us",
+            "type": "integer"
+          },
+          "max_package_bytes": {
+            "maximum": 67108864.0,
+            "minimum": 1.0,
+            "title": "Max Package Bytes",
+            "type": "integer"
+          },
+          "max_retries": {
+            "default": 2,
+            "maximum": 4.0,
+            "minimum": 0.0,
+            "title": "Max Retries",
+            "type": "integer"
+          },
+          "prefetch": {
+            "default": 1,
+            "maximum": 64.0,
+            "minimum": 1.0,
+            "title": "Prefetch",
+            "type": "integer"
+          },
+          "schema_version": {
+            "const": 2,
+            "title": "Schema Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "schema_version",
+          "max_job_wall_time_us",
+          "max_package_bytes",
+          "capabilities"
+        ],
+        "title": "AdmissionPolicy",
+        "type": "object"
       },
       "kf_oj__contracts__judging_v2__Language": {
         "enum": [
@@ -21886,6 +23435,83 @@
         ]
       }
     },
+    "/api/v1/admin/judge-node-enrollments": {
+      "post": {
+        "operationId": "issue_enrollment_api_v1_admin_judge_node_enrollments_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IssueEnrollment"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnrollmentTicket"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Issue Enrollment",
+        "tags": [
+          "admin-judges"
+        ]
+      }
+    },
+    "/api/v1/admin/judge-node-enrollments/{enrollment_id}": {
+      "delete": {
+        "operationId": "revoke_enrollment_api_v1_admin_judge_node_enrollments__enrollment_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "enrollment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Enrollment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Revoke Enrollment",
+        "tags": [
+          "admin-judges"
+        ]
+      }
+    },
     "/api/v1/admin/judge-nodes": {
       "get": {
         "operationId": "judge_nodes_api_v1_admin_judge_nodes_get",
@@ -21941,6 +23567,27 @@
           }
         },
         "summary": "Create Judge Node",
+        "tags": [
+          "admin-judges"
+        ]
+      }
+    },
+    "/api/v1/admin/judge-nodes/v2": {
+      "get": {
+        "operationId": "shadow_cluster_api_v1_admin_judge_nodes_v2_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShadowCluster"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Shadow Cluster",
         "tags": [
           "admin-judges"
         ]
@@ -22038,6 +23685,49 @@
           }
         },
         "summary": "Change Judge Node",
+        "tags": [
+          "admin-judges"
+        ]
+      }
+    },
+    "/api/v1/admin/judge-nodes/{node_id}/snapshot": {
+      "get": {
+        "operationId": "node_snapshot_api_v1_admin_judge_nodes__node_id__snapshot_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Node Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShadowCluster"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Node Snapshot",
         "tags": [
           "admin-judges"
         ]
@@ -28836,6 +30526,62 @@
         ]
       }
     },
+    "/api/v1/internal/judge-nodes/register": {
+      "post": {
+        "operationId": "register_node_api_v1_internal_judge_nodes_register_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NodeRegister"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NodeRegistered"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NodeRegistered"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "JudgeNodeToken": []
+          }
+        ],
+        "summary": "Register Node",
+        "tags": [
+          "judge node heartbeat"
+        ]
+      }
+    },
     "/api/v1/internal/judge-nodes/{node_id}/heartbeat": {
       "post": {
         "operationId": "judge_node_heartbeat_api_v1_internal_judge_nodes__node_id__heartbeat_post",
@@ -28889,6 +30635,64 @@
           }
         ],
         "summary": "Judge Node Heartbeat",
+        "tags": [
+          "judge node heartbeat"
+        ]
+      }
+    },
+    "/api/v1/internal/judge-nodes/{node_id}/heartbeat-v2": {
+      "post": {
+        "operationId": "judge_node_pulse_api_v1_internal_judge_nodes__node_id__heartbeat_v2_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Node Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NodePulse"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PulseReply"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "JudgeNodeToken": []
+          }
+        ],
+        "summary": "Judge Node Pulse",
         "tags": [
           "judge node heartbeat"
         ]

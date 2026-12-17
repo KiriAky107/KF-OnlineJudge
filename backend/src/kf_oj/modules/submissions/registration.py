@@ -1,0 +1,300 @@
+"""Node identity and session transitions. Node row locks serialize all changes."""
+
+import hashlib
+import hmac
+import secrets
+from datetime import timedelta
+from uuid import uuid4
+
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
+
+from kf_oj.contracts.judge_control import (
+    NodePolicy,
+    NodePulse,
+    NodeRegister,
+    NodeRegistered,
+    PulseReply,
+    canonical,
+)
+from kf_oj.contracts.judge_registry import EnrollmentTemplate, EnrollmentTicket, IssueEnrollment
+from kf_oj.contracts.judging_v2 import AdmissionPolicy
+
+from .cluster import HEARTBEAT_TTL, NodeConflict, NodeRejected, _fresh, _locked, token_digest
+from .models import JudgeEnrollment, JudgeNode, JudgeNodeAudit, JudgeNodeSession
+
+TTL = timedelta(seconds=HEARTBEAT_TTL)
+
+
+class UnauthorizedConfiguration(Exception):
+    pass
+
+
+def audit(db, action, *, actor=None, ticket=None, node=None):
+    db.add(
+        JudgeNodeAudit(
+            id=uuid4(),
+            actor_id=actor,
+            action=action,
+            enrollment_id=ticket.id if ticket else None,
+            node_id=node.node_id if node else None,
+            epoch=node.session_epoch if node else None,
+        )
+    )
+
+
+async def issue_enrollment(db, actor, body: IssueEnrollment):
+    now = await db.scalar(select(func.clock_timestamp()))
+    token = secrets.token_hex(32)
+    ticket = JudgeEnrollment(
+        id=uuid4(),
+        ticket_hash=token_digest(token),
+        actor_id=actor,
+        template=body.template.model_dump(mode="json"),
+        expires_at=now + timedelta(seconds=body.ttl_seconds),
+    )
+    db.add(ticket)
+    await db.flush()
+    audit(db, "issue", actor=actor, ticket=ticket)
+    await db.commit()
+    return EnrollmentTicket(enrollment_id=ticket.id, ticket=token, expires_at=ticket.expires_at)
+
+
+async def revoke_enrollment(db, actor, enrollment_id):
+    ticket = await db.get(JudgeEnrollment, enrollment_id, with_for_update=True)
+    if not ticket or ticket.consumed_at or ticket.revoked_at:
+        raise NodeConflict
+    ticket.revoked_at = await db.scalar(select(func.clock_timestamp()))
+    audit(db, "revoke", actor=actor, ticket=ticket)
+    await db.commit()
+
+
+def _fits(actual, limit):
+    return bool(
+        limit
+        and actual.toolchain == limit.toolchain
+        and actual.compile_ceiling.fits(limit.compile_ceiling)
+        and actual.run_ceiling.fits(limit.run_ceiling)
+    )
+
+
+def _authorize(template: EnrollmentTemplate, body: NodeRegister):
+    cap = body.capabilities
+    limit = template.capabilities
+    if (
+        (template.worker_id and template.worker_id != body.worker_id)
+        or template.region != body.region
+        or not set(body.tags) <= set(template.tags)
+        or not template.min_weight <= body.requested_weight <= template.max_weight
+        or cap.factory_config_digest != limit.factory_config_digest
+        or cap.runtime_catalog_digest != limit.runtime_catalog_digest
+        or cap.factory_max_runs > limit.factory_max_runs
+        or cap.capacity_slots > limit.capacity_slots
+        or cap.task_cpu_millicores != limit.task_cpu_millicores
+        or cap.resource_budget.cpu_millicores > limit.resource_budget.cpu_millicores
+        or cap.resource_budget.memory_bytes > limit.resource_budget.memory_bytes
+        or (cap.file_io and not limit.file_io)
+        or not set(cap.checker_modes) <= set(limit.checker_modes)
+        or not set(cap.supported_actions) <= set(limit.supported_actions)
+    ):
+        raise UnauthorizedConfiguration
+    for policy, allowed in zip(cap.policies, limit.policies, strict=True):
+        if not policy:
+            continue
+        if not allowed or any(
+            getattr(policy, key) > getattr(allowed, key)
+            for key in (
+                "max_concurrent_jobs",
+                "prefetch",
+                "max_retries",
+                "max_job_wall_time_us",
+                "max_package_bytes",
+            )
+        ):
+            raise UnauthorizedConfiguration
+        if isinstance(policy, AdmissionPolicy):
+            languages = {item.language: item for item in allowed.capabilities}
+            if not all(_fits(item, languages.get(item.language)) for item in policy.capabilities):
+                raise UnauthorizedConfiguration
+        elif not _fits(policy, allowed):
+            raise UnauthorizedConfiguration
+
+
+def _registered(s: JudgeNodeSession):
+    return NodeRegistered(
+        control_version=2,
+        node_id=s.node_id,
+        instance_id=s.instance_id,
+        session_epoch=s.epoch,
+        policy_revision=s.registered_policy_revision,
+        capability_digest=s.capability_digest,
+        status="offline",
+        heartbeat_interval_ms=5000,
+        heartbeat_ttl_ms=HEARTBEAT_TTL * 1000,
+        server_time_ms=int(s.created_at.timestamp() * 1000),
+    )
+
+
+async def register_node(db, token: str, body: NodeRegister):
+    digest = token_digest(token)
+    if not digest:
+        raise NodeRejected
+    ticket = None
+    if body.auth_mode == "enroll":
+        ticket = await db.scalar(
+            select(JudgeEnrollment).where(JudgeEnrollment.ticket_hash == digest).with_for_update()
+        )
+        if not ticket or ticket.revoked_at:
+            raise NodeRejected
+    node = await _locked(db, body.worker_id)
+    now = await db.scalar(select(func.clock_timestamp()))
+    if ticket:
+        if ticket.expires_at <= now or (
+            ticket.consumed_at
+            and (
+                ticket.worker_id != body.worker_id or ticket.registration_id != body.registration_id
+            )
+        ):
+            raise NodeRejected
+        if bool(node) != bool(ticket.consumed_at):
+            raise NodeConflict
+        if digest == body.new_token_hash:
+            raise UnauthorizedConfiguration
+        _authorize(EnrollmentTemplate.model_validate(ticket.template), body)
+    elif not node or not hmac.compare_digest(node.token_hash, digest):
+        raise NodeRejected
+
+    # A lost enrollment reply may be queried with the matching long-term token.
+    # Bind the credential hash, even when the caller switches to resume.
+    request = body.model_dump(mode="json", exclude={"auth_mode", "new_token_hash"})
+    request["token_hash"] = body.new_token_hash or digest
+    fingerprint = hashlib.sha256(canonical(request)).hexdigest()
+    current = None
+    if node and node.session_epoch:
+        current = await db.get(JudgeNodeSession, (node.node_id, node.session_epoch))
+        if current.registration_id == body.registration_id:
+            if (
+                current.invalidated_at
+                or current.request_digest != fingerprint
+                or now - (current.heartbeat_at or current.created_at) >= TTL
+            ):
+                raise NodeConflict
+            return _registered(current), False
+        if not current.invalidated_at and now - (current.heartbeat_at or current.created_at) < TTL:
+            raise NodeConflict
+    if node:
+        if ticket or body.previous_epoch != node.session_epoch or _fresh(node, now):
+            raise NodeConflict
+        if node.resource_template:
+            _authorize(EnrollmentTemplate.model_validate(node.resource_template), body)
+    else:
+        node = JudgeNode(
+            node_id=body.worker_id,
+            token_hash=body.new_token_hash,
+            session_epoch=0,
+            display_name=body.hostname[:80],
+            max_concurrency=ticket.template["capabilities"]["capacity_slots"],
+            resource_template=ticket.template,
+            trusted_tags=body.tags,
+            weight=body.requested_weight,
+            policy_revision=1,
+        )
+        db.add(node)
+
+    if current and not current.invalidated_at:
+        current.invalidated_at = now
+    node.control_version = 2
+    node.session_epoch += 1
+    # Shadow readiness never enters the old Coordinator's capability predicate.
+    node.capabilities = {}
+    node.last_heartbeat_at = None
+    node.active_jobs = 0
+    if node.status != "disabled":
+        node.status = "offline"
+    node.updated_at = now
+    session = JudgeNodeSession(
+        node_id=node.node_id,
+        epoch=node.session_epoch,
+        instance_id=body.instance_id,
+        registration_id=body.registration_id,
+        request_digest=fingerprint,
+        created_at=now,
+        hostname=body.hostname,
+        region=body.region,
+        worker_version=body.worker_version,
+        registered_policy_revision=node.policy_revision,
+        capacity_slots=body.capabilities.capacity_slots,
+        snapshot=body.capabilities.snapshot(),
+        capability_digest=body.capabilities.digest(),
+    )
+    try:
+        await db.flush()
+        if ticket:
+            ticket.consumed_at = now
+            ticket.worker_id = node.node_id
+            ticket.registration_id = body.registration_id
+        db.add(session)
+        audit(db, body.auth_mode, ticket=ticket, node=node)
+        await db.commit()
+    except IntegrityError:
+        # Includes concurrent UUID collisions and previously consumed request IDs.
+        await db.rollback()
+        raise NodeConflict from None
+    return _registered(session), bool(ticket)
+
+
+async def record_pulse(db, node_id, token: str, body: NodePulse):
+    digest = token_digest(token)
+    if not digest:
+        raise NodeRejected
+    node = await _locked(db, node_id)
+    if not node or not hmac.compare_digest(node.token_hash, digest):
+        raise NodeRejected
+    if node.control_version != 2 or node.session_epoch != body.session_epoch:
+        raise NodeConflict
+    s = await db.get(JudgeNodeSession, (node_id, node.session_epoch))
+    now = await db.scalar(select(func.clock_timestamp()))
+    sample = body.model_dump(mode="json")
+    if (
+        s.invalidated_at
+        or s.instance_id != body.instance_id
+        or s.capability_digest != body.capability_digest
+        or now - (s.heartbeat_at or s.created_at) >= TTL
+        or body.heartbeat_seq < s.heartbeat_seq
+        or (body.heartbeat_seq == s.heartbeat_seq and sample != s.telemetry)
+        or body.applied_policy_revision > node.policy_revision
+        or (s.telemetry and body.applied_policy_revision < s.telemetry["applied_policy_revision"])
+    ):
+        raise NodeConflict
+    if body.active_jobs + body.idle_slots > s.capacity_slots:
+        raise UnauthorizedConfiguration
+    if body.heartbeat_seq > s.heartbeat_seq:
+        s.heartbeat_at = now
+        s.heartbeat_seq = body.heartbeat_seq
+        s.telemetry = sample
+    policy = NodePolicy(
+        control_version=2,
+        node_id=node_id,
+        session_epoch=s.epoch,
+        policy_revision=node.policy_revision,
+        desired_mode=node.desired_mode,
+        weight=node.weight,
+        max_concurrency=node.max_concurrency,
+        tags=node.trusted_tags,
+        workload="any",
+        allowed_languages=[],
+    )
+    status = (
+        "disabled"
+        if node.desired_mode == "disabled"
+        else ("draining" if body.local_draining or node.desired_mode != "online" else "online")
+    )
+    result = PulseReply(
+        control_version=2,
+        policy=policy,
+        status=status,
+        reregister=False,
+        server_time_ms=int(s.heartbeat_at.timestamp() * 1000),
+    )
+    await db.commit()
+    return result

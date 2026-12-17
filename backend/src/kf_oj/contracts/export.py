@@ -18,6 +18,7 @@ from kf_oj.contracts.diagnostic_batch import (
     DiagnosticBoundaryReport,
 )
 from kf_oj.contracts.judge import JudgeTaskNotification
+from kf_oj.contracts.judge_control import CONTROL_MODELS
 from kf_oj.contracts.judge_nodes import NodeHeartbeat, NodeHeartbeatReply
 from kf_oj.contracts.judge_status import JudgeStatus
 from kf_oj.contracts.judging import WIRE_MODELS
@@ -98,6 +99,12 @@ def main() -> None:
             "Multi-runtime protocol. Also validate runtime/source/attempt bindings, startup "
             "and node budgets, canonical bounded class sets and result consistency."
         )
+        outputs[root / f"contracts/schemas/{name}.v2.schema.json"] = document
+    for name, model in CONTROL_MODELS.items():
+        document = model.model_json_schema()
+        document["$schema"] = "https://json-schema.org/draft/2020-12/schema"
+        document["$id"] = f"urn:kf-oj:{name}:v2"
+        document["$comment"] = "Control v2. Validate cross-field constraints with the wire models."
         outputs[root / f"contracts/schemas/{name}.v2.schema.json"] = document
     stale = []
     for path, document in outputs.items():

@@ -28,6 +28,50 @@ type Action = components['schemas']['JudgeNodeAction']['action'] | 'delete'
 
 const { user } = useSession()
 const cluster = ref<Cluster>()
+type ShadowNode = components['schemas']['ShadowNode']
+const shadow = ref<components['schemas']['ShadowCluster']>()
+const shadowUnavailable = ref(false)
+const reasons = computed(() => ({
+  stale: t('心跳已过期'),
+  unconfigured: t('未配置资源模板'),
+  disabled: t('已禁用'),
+  maintenance: t('维护中'),
+  drain: t('排空中'),
+  unconfirmed: t('等待心跳或策略确认'),
+  not_ready: t('节点尚未就绪'),
+  cleanup_pending: t('等待清理证明'),
+  invalidated: t('会话已失效'),
+}))
+const faultLabels = computed(() => ({
+  interrupted: t('执行中断'),
+  retry_scheduled: t('已安排重试'),
+  revoked: t('租约已撤销'),
+  lease_expired: t('租约已过期'),
+}))
+
+function runtimeLimits(node: ShadowNode) {
+  const policy = node.capabilities.admission
+  const legacy = 'legacy' in policy ? policy.legacy : 'toolchain' in policy ? policy : null
+  const multi =
+    'multi_runtime' in policy ? policy.multi_runtime : 'capabilities' in policy ? policy : null
+  return [
+    ...(legacy ? [{ name: 'v1 · C17 / C++20', ...legacy }] : []),
+    ...(multi?.capabilities.map((cap) => ({ name: 'v2 · ' + cap.language, ...cap })) ?? []),
+  ]
+}
+
+async function refreshShadow(signal: AbortSignal) {
+  try {
+    const result = unwrap(await api.GET('/api/v1/admin/judge-nodes/v2', { signal }))
+    if (!signal.aborted) {
+      shadow.value = result
+      shadowUnavailable.value = false
+    }
+  } catch {
+    if (!signal.aborted) shadowUnavailable.value = true
+  }
+}
+
 const loading = ref(false)
 const error = useFeedback()
 const dialogError = useFeedback()
@@ -159,6 +203,7 @@ async function refresh(force = false) {
   request?.abort()
   const current = new AbortController()
   request = current
+  const projection = refreshShadow(current.signal)
   loading.value = true
   try {
     const result = unwrap(await api.GET(endpoint, { signal: current.signal }))
@@ -169,6 +214,7 @@ async function refresh(force = false) {
   } catch (cause) {
     if (!current.signal.aborted) error.value = () => errorText(cause)
   } finally {
+    await projection
     if (!current.signal.aborted) loading.value = false
   }
 }
@@ -178,6 +224,8 @@ watch(
   () => {
     request?.abort()
     cluster.value = undefined
+    shadow.value = undefined
+    shadowUnavailable.value = false
     closeRegistration()
     confirmation.value = undefined
     error.value = ''
@@ -334,6 +382,125 @@ function memory(node: JudgeNode) {
     <p v-if="error" role="alert" class="admin-muted">{{ error }}</p>
     <p v-if="loading && !cluster" role="status">{{ t('正在读取协调器记录…') }}</p>
 
+    <p v-if="shadowUnavailable" class="admin-muted" role="status">
+      {{ t('影子容量暂不可用') }}
+      <span v-if="shadow">{{ t('上次采样') }} {{ displayTime(shadow.sampled_at) }}</span>
+    </p>
+    <section
+      v-else-if="shadow?.nodes.length"
+      class="admin-real-panel queue-panel"
+      aria-labelledby="shadow-title"
+    >
+      <header class="nodes-header">
+        <h2 id="shadow-title">{{ t('影子容量') }}</h2>
+        <span>{{ t('只读观测，不参与派单') }} · {{ displayTime(shadow.sampled_at) }}</span>
+      </header>
+      <dl class="dispatch-metrics">
+        <div>
+          <dt>{{ t('会话节点') }}</dt>
+          <dd>{{ shadow.nodes.length }}</dd>
+        </div>
+        <div>
+          <dt>{{ t('就绪槽位') }}</dt>
+          <dd>{{ shadow.ready_slots }}</dd>
+        </div>
+        <div>
+          <dt>{{ t('空槽上界') }}</dt>
+          <dd>{{ shadow.free_slots }}</dd>
+        </div>
+      </dl>
+      <div class="admin-table-scroll">
+        <table class="node-table">
+          <thead>
+            <tr>
+              <th>{{ t('节点名称') }}</th>
+              <th>{{ t('状态') }}</th>
+              <th>{{ t('申报 / 管理 / 有效槽位') }}</th>
+              <th>{{ t('遥测忙碌 / 在途 / 未清理') }}</th>
+              <th>{{ t('心跳年龄 / 往返耗时') }}</th>
+              <th>{{ t('预算余量') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="node in shadow.nodes" :key="node.worker_id">
+              <td>
+                <details>
+                  <summary>{{ node.display_name }} · {{ node.region }}</summary>
+                  <small>{{ node.hostname }} · {{ node.worker_version }}</small>
+                  <small>{{ node.worker_id }}</small>
+                  <small
+                    >{{ t('会话代次') }} {{ node.session_epoch }} · {{ node.instance_id }}</small
+                  >
+                  <small
+                    >{{ t('策略版本') }} {{ node.telemetry?.applied_policy_revision ?? '—' }} /
+                    {{ node.policy_revision }} · {{ node.desired_mode }}</small
+                  >
+                  <small
+                    >{{ t('节点权重') }} {{ node.weight }} ·
+                    {{ node.tags.join(', ') || '—' }}</small
+                  >
+                  <small
+                    >{{ t('能力摘要') }} <code>{{ node.capability_digest }}</code></small
+                  >
+                  <small>{{ t('编译 / 运行内存上限') }}</small>
+                  <small v-for="cap in runtimeLimits(node)" :key="cap.name">
+                    {{ cap.name }} · {{ cap.toolchain.toolchain_id }} ·
+                    {{ cap.compile_ceiling.memory_bytes / 1048576 }} /
+                    {{ cap.run_ceiling.memory_bytes / 1048576 }} MiB
+                  </small>
+                  <small
+                    >{{ node.capabilities.checker_modes.join(', ') || '—' }} ·
+                    {{ node.capabilities.file_io ? t('支持文件 IO') : 'stdio' }}</small
+                  >
+                </details>
+              </td>
+              <td>
+                <span class="node-status" :class="node.status">{{ statusLabel[node.status] }}</span>
+                <small>{{ node.blocked_by ? reasons[node.blocked_by] : t('观测就绪') }}</small>
+              </td>
+              <td>
+                {{ node.capacity_slots }} / {{ node.max_concurrency }} / {{ node.ready_slots }}
+                <small>{{ t('空槽上界') }} {{ node.free_slots }}</small>
+              </td>
+              <td>
+                {{ node.telemetry?.active_jobs ?? '—' }} / {{ node.inflight }} /
+                {{ node.reservations }}
+                <small v-if="node.telemetry"
+                  >CPU {{ node.telemetry.cpu_usage_pct ?? '—' }}% ·
+                  {{ node.telemetry.memory_used_mb ?? '—' }} /
+                  {{ node.telemetry.memory_total_mb ?? '—' }} MiB</small
+                >
+              </td>
+              <td>
+                {{ milliseconds(node.heartbeat_age_ms) }} /
+                {{ milliseconds(node.telemetry?.heartbeat_rtt_ms ?? null) }}
+                <small v-if="node.heartbeat_at"
+                  >{{ displayTime(node.heartbeat_at) }} · #{{
+                    node.telemetry?.heartbeat_seq
+                  }}</small
+                >
+              </td>
+              <td>
+                {{ node.free_cpu_millicores === null ? '—' : node.free_cpu_millicores + 'm' }} /
+                {{
+                  node.free_memory_bytes === null
+                    ? '—'
+                    : Math.floor(node.free_memory_bytes / 1048576) + ' MiB'
+                }}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <details v-if="shadow.recent_faults.length">
+        <summary>{{ t('近期故障') }}</summary>
+        <p v-for="fault in shadow.recent_faults" :key="fault.attempt_id" class="admin-muted">
+          {{ displayTime(fault.observed_at) }} · {{ fault.worker_id }} ·
+          {{ faultLabels[fault.event] }} · {{ fault.stage ?? '—' }} · {{ fault.attempt_id }} ·
+          {{ fault.cleanup_complete ? t('清理已确认') : t('等待清理证明') }}
+        </p>
+      </details>
+    </section>
     <template v-if="cluster">
       <dl class="cluster-metrics" :aria-label="t('集群概览')">
         <div>
@@ -534,7 +701,9 @@ function memory(node: JudgeNode) {
             </tbody>
           </table>
         </div>
-        <p v-else class="admin-empty">{{ t('还没有注册判题节点。') }}</p>
+        <p v-else class="admin-empty">
+          {{ shadow?.nodes.length ? t('暂无兼容模式节点。') : t('还没有注册判题节点。') }}
+        </p>
       </section>
     </template>
 
@@ -802,6 +971,15 @@ function memory(node: JudgeNode) {
 }
 .node-table {
   min-width: 840px;
+}
+summary {
+  cursor: pointer;
+}
+details {
+  overflow-wrap: anywhere;
+}
+.node-table details {
+  max-width: 330px;
 }
 .node-table td {
   vertical-align: top;

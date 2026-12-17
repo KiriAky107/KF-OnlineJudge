@@ -1,10 +1,13 @@
+from contextlib import asynccontextmanager
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, Security
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy.exc import SQLAlchemyError
 
 from kf_oj.api.dependencies import current_principal, unsafe_principal
+from kf_oj.contracts.judge_control import NodePulse, NodeRegister, NodeRegistered, PulseReply
 from kf_oj.contracts.judge_nodes import (
     CreateJudgeNode,
     JudgeClusterView,
@@ -13,11 +16,13 @@ from kf_oj.contracts.judge_nodes import (
     NodeHeartbeat,
     NodeHeartbeatReply,
 )
+from kf_oj.contracts.judge_registry import EnrollmentTicket, IssueEnrollment, ShadowCluster
 from kf_oj.contracts.judge_status import JudgeStatus
+from kf_oj.contracts.judging import decode_wire
 from kf_oj.contracts.judging_v2 import AdmissionRegistry
 from kf_oj.infra.coordinator import JudgeStatusUnavailable
 from kf_oj.modules.identity.public import Principal
-from kf_oj.modules.submissions import cluster
+from kf_oj.modules.submissions import public as cluster
 
 router = APIRouter(prefix="/admin", tags=["admin-judges"])
 worker_router = APIRouter(prefix="/internal/judge-nodes", tags=["judge node heartbeat"])
@@ -138,7 +143,109 @@ async def judge_node_heartbeat(
             result = await cluster.record_heartbeat(session, node_id, credentials.credentials, body)
         except cluster.NodeRejected:
             raise HTTPException(401, "judge node credential rejected") from None
+        except cluster.NodeConflict:
+            raise HTTPException(409, "session heartbeat required") from None
     if (redis := getattr(request.app.state, "redis", None)) is not None:
         await redis.judge_heartbeat(node_id, body.model_dump_json(), ttl=cluster.HEARTBEAT_TTL)
     response.headers["Cache-Control"] = "no-store"
     return result
+
+
+@asynccontextmanager
+async def _registry(request: Request):
+    try:
+        async with _sessions(request)() as db:
+            yield db
+    except cluster.NodeRejected:
+        raise HTTPException(401, "judge node credential rejected") from None
+    except cluster.NodeConflict:
+        raise HTTPException(409, "judge node state conflict") from None
+    except cluster.UnauthorizedConfiguration:
+        raise HTTPException(422, "unauthorized node configuration") from None
+    except (SQLAlchemyError, OSError, TimeoutError):
+        raise HTTPException(503, "judge registry unavailable") from None
+
+
+@router.post("/judge-node-enrollments", response_model=EnrollmentTicket, status_code=201)
+async def issue_enrollment(
+    request: Request,
+    body: IssueEnrollment,
+    principal: Annotated[Principal, Depends(unsafe_principal)],
+):
+    _administrator(principal)
+    async with _registry(request) as db:
+        return await cluster.issue_enrollment(db, principal.account_id, body)
+
+
+@router.delete("/judge-node-enrollments/{enrollment_id}", status_code=204)
+async def revoke_enrollment(
+    request: Request,
+    enrollment_id: UUID,
+    principal: Annotated[Principal, Depends(unsafe_principal)],
+):
+    _administrator(principal)
+    async with _registry(request) as db:
+        await cluster.revoke_enrollment(db, principal.account_id, enrollment_id)
+
+
+@router.get("/judge-nodes/v2", response_model=ShadowCluster)
+async def shadow_cluster(
+    request: Request, principal: Annotated[Principal, Depends(current_principal)]
+):
+    _administrator(principal)
+    async with _registry(request) as db:
+        return await cluster.shadow_cluster(db)
+
+
+@router.get("/judge-nodes/{node_id}/snapshot", response_model=ShadowCluster)
+async def node_snapshot(
+    request: Request, node_id: UUID, principal: Annotated[Principal, Depends(current_principal)]
+):
+    _administrator(principal)
+    async with _registry(request) as db:
+        result = await cluster.shadow_cluster(db, node_id)
+        if not result.nodes:
+            raise HTTPException(404, "judge node not found")
+        return result
+
+
+async def _wire(request, body, credentials):
+    if not credentials:
+        raise HTTPException(401, "judge node credential required")
+    try:
+        # FastAPI has already parsed the model. Reject duplicate keys and oversized wire bodies too.
+        decode_wire(type(body), await request.body())
+    except ValueError:
+        raise HTTPException(422, "invalid control message") from None
+    return credentials.credentials
+
+
+@worker_router.post(
+    "/register", response_model=NodeRegistered, responses={201: {"model": NodeRegistered}}
+)
+async def register_node(
+    request: Request,
+    response: Response,
+    body: NodeRegister,
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Security(node_bearer)],
+):
+    token = await _wire(request, body, credentials)
+    async with _registry(request) as db:
+        await request.app.state.redis.require_budget(
+            "judge-register", str(body.worker_id), limit=10, seconds=60
+        )
+        result, created = await cluster.register_node(db, token, body)
+        response.status_code = 201 if created else 200
+        return result
+
+
+@worker_router.post("/{node_id}/heartbeat-v2", response_model=PulseReply)
+async def judge_node_pulse(
+    request: Request,
+    node_id: UUID,
+    body: NodePulse,
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Security(node_bearer)],
+):
+    token = await _wire(request, body, credentials)
+    async with _registry(request) as db:
+        return await cluster.record_pulse(db, node_id, token, body)

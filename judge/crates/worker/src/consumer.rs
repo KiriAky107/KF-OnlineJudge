@@ -29,6 +29,7 @@ use std::{
     },
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
+mod shadow;
 const QUEUE: &str = "kf.judge.evaluations.v2";
 // A job can compile the submission and checker, then use two helpers per case.
 const FACTORY_JOB_REQUESTS: u32 = (2 + 2 * MAX_CASES) as u32;
@@ -95,6 +96,9 @@ pub struct Config {
     pub node_token: Option<LeaseToken>,
     pub max_concurrency: Option<u32>,
     pub heartbeat_url: Option<String>,
+    shadow_registration: Option<shadow::Settings>,
+    #[serde(skip)]
+    identity: Option<shadow::PrivateIdentity>,
     #[serde(default)]
     pub node_tags: Vec<String>,
     pub coordinator_url: String,
@@ -163,7 +167,7 @@ impl Config {
         {
             return Err(error());
         }
-        let c: Self = serde_json::from_slice(&fs::read(path)?).map_err(|_| error())?;
+        let c = shadow::load(&fs::read(path)?)?;
         endpoint(&c.coordinator_url, false, c.allow_insecure_http)?;
         endpoint(&c.platform_url, false, c.allow_insecure_http)?;
         if c.node_token.is_some() == c.service_token.is_some() {
@@ -1039,6 +1043,9 @@ async fn consume(
 pub fn run(c: Config, stop: Arc<AtomicBool>, drain: Arc<AtomicBool>) -> io::Result<()> {
     StagePublication::recover(&c.staging)?;
     let remote = Remote::new(&c)?;
+    if let Some(settings) = &c.shadow_registration {
+        return shadow::observe(&c, settings, &remote, &stop, &drain);
+    }
     let gate = RwLock::new(());
     let runtime = tokio::runtime::Handle::current();
     let heartbeat_done = AtomicBool::new(false);
@@ -1342,6 +1349,44 @@ mod tests {
             assert!(serde_json::from_value::<Config>(v).is_err());
         }
     }
+    #[test]
+    fn shadow_identity_is_private_exclusive_and_survives_restart() {
+        use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
+        let dir = std::env::temp_dir().join(format!("kf-node-{}", uuid::Uuid::new_v4()));
+        fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
+        let mut value = config_value();
+        for key in ["worker_id", "service_token", "amqp_url"] {
+            value.as_object_mut().unwrap().remove(key);
+        }
+        value["shadow_registration"] = serde_json::json!({
+            "identity_dir": dir, "hostname":"demo","region":"east",
+            "task_cpu_millicores":1000,"requested_weight":100,
+            "resource_budget":{"cpu_millicores":1000,"memory_bytes":536870912},
+            "runtime_catalog_digest":"a".repeat(64)
+        });
+        let bytes = serde_json::to_vec(&value).unwrap();
+        assert!(shadow::load(&bytes).is_err());
+        fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(dir.join("ticket"))
+            .unwrap();
+        let first = shadow::load(&bytes).unwrap();
+        assert!(shadow::load(&bytes).is_err());
+        assert_eq!(
+            fs::metadata(dir.join("identity.json")).unwrap().mode() & 0o777,
+            0o600
+        );
+        let id = first.worker_id;
+        let secret = first.node_token.clone().unwrap();
+        drop(first);
+        let resumed = shadow::load(&bytes).unwrap();
+        assert_eq!(resumed.worker_id, id);
+        assert_eq!(resumed.node_token, Some(secret));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn private_config_loader_enforces_control_allowance_before_startup() {
         use std::io::{Seek, Write};

@@ -19,7 +19,6 @@ from kf_oj.contracts.judge_nodes import (
     NodeHeartbeat,
     NodeHeartbeatReply,
 )
-from kf_oj.modules.submissions.admission import Priority
 from kf_oj.modules.submissions.models import Evaluation, JudgeAttempt, JudgeNode
 
 ACTIVE = ("claimed", "compiling", "running", "cancelling")
@@ -106,6 +105,9 @@ async def change_node(session, node_id: UUID, action: str):
     if node is None:
         raise NodeRejected
     now = await session.scalar(select(func.clock_timestamp()))
+    if node.control_version != 1:
+        # Only read-only observation is enabled for session-bound nodes.
+        raise NodeConflict
     result = None
     if action == "rotate":
         result = _issue(node)
@@ -138,6 +140,9 @@ async def change_node(session, node_id: UUID, action: str):
         node.token_hash = secrets.token_hex(32)
     else:
         raise ValueError("unknown node action")
+    if action in ("enable", "disable", "drain"):
+        node.desired_mode = {"enable": "online", "disable": "disabled", "drain": "drain"}[action]
+        node.policy_revision += 1
     node.updated_at = now
     await session.commit()
     return result
@@ -150,6 +155,8 @@ async def record_heartbeat(session, node_id: UUID, token: str, body: NodeHeartbe
     node = await _locked(session, node_id)
     if node is None or not hmac.compare_digest(node.token_hash, digest):
         raise NodeRejected
+    if node.control_version != 1:
+        raise NodeConflict
     if node.status != "disabled":
         node.status = "draining" if node.drain_requested or body.draining else "online"
     node.last_heartbeat_at = node.updated_at = await session.scalar(select(func.clock_timestamp()))
@@ -168,9 +175,13 @@ async def record_heartbeat(session, node_id: UUID, token: str, body: NodeHeartbe
 
 
 async def cluster_view(session, *, slot_limit: int | None = None):
+    from .admission import Priority
+
     nodes = (
         await session.scalars(
-            select(JudgeNode).where(JudgeNode.deleted_at.is_(None)).order_by(JudgeNode.created_at)
+            select(JudgeNode)
+            .where(JudgeNode.deleted_at.is_(None), JudgeNode.control_version == 1)
+            .order_by(JudgeNode.created_at)
         )
     ).all()
     now = await session.scalar(select(func.clock_timestamp()))

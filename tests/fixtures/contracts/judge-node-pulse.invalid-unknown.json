@@ -1,0 +1,19 @@
+{
+  "control_version": 2,
+  "instance_id": "aaaaaaaa-aaaa-4aaa-8aaa-000000000003",
+  "session_epoch": 1,
+  "heartbeat_seq": 1,
+  "capability_digest": "d5d58e6751b52a28fbba20fb79aad430ccb3d81f8acf466b71a250a1f939a3b1",
+  "ready": true,
+  "local_draining": false,
+  "active_jobs": 0,
+  "idle_slots": 1,
+  "applied_policy_revision": 1,
+  "heartbeat_rtt_ms": null,
+  "cpu_usage_pct": 2,
+  "cache_hit_pct": null,
+  "memory_used_mb": 2048,
+  "memory_total_mb": 4096,
+  "disk_free_mb": 8192,
+  "budget": 1
+}

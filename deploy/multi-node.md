@@ -113,3 +113,27 @@ Worker 保持原有安全取消、请求超时和重试次数，不再把所有�
 Worker 每 5 秒上报心跳。已启用 Redis 时，平台写入 15 秒 TTL 的节点心跳键。PostgreSQL 保存节点和任务权威状态，Redis 故障时心跳与任务继续工作。注册节点每 10 秒尝试续租，续租期限至少 30 秒。Coordinator 在节点心跳超时且租约到期后作废旧领取，同一评测最多重派两次。原节点恢复时仍要取得本地停止与清理证明，才能释放该节点原占用的槽位。
 
 后台排空立即关闭领取。轮换会吊销正在使用的 Token，应先排空并等待在途数归零。Worker 可以用 `SIGUSR1` 停止领取，用 `SIGUSR2` 恢复本地领取许可。后台设置的排空或禁用继续由管理员解除。启用注册模式的 Worker 收到 `SIGTERM` 后先等待在途评测收尾。后台删除只对离线且无在途评测的节点开放，历史归属保留。更换节点 ID 时使用独立 staging 和对应的 factory。
+
+### 控制协议 v2 的影子节点
+
+先将 Backend 数据库升级到 `0123_worker_registration`，使用支持 `shadow_registration` 的 Worker。此模式只观测新节点，**不会启动领取循环或增加生产并发**。原安装方式、旧心跳和 Coordinator 总槽配置保持原义。每个身份独占一套 factory、staging 和 UID 池。
+
+1. 使用目标发布包的原始 `images/lock.json` 离线生成签发请求。安装时使用同一版本的部署脚本、jq、标签和 SPJ 选项，避免配置字节变化导致摘要不符。
+
+   ```bash
+   bash deploy/install-judge-node.sh --template-lock /path/to/images/lock.json \
+     --region east --node-tags default
+   ```
+
+2. 管理员审核模板后，在受信平台通道携带管理员会话和 CSRF 保护，将该 JSON 提交到 `POST /api/v1/admin/judge-node-enrollments`。票据默认且最长有效 600 秒。将响应中的 `ticket` 单独注入新机器的 0600 私有文件，避免写入命令行和日志。未消费时可用 `DELETE /api/v1/admin/judge-node-enrollments/{enrollment_id}` 撤销。
+3. 在新机器上执行以下命令。示例沿用安装器的单槽限制。
+
+   ```bash
+   sudo bash deploy/install-judge-node.sh --image "$KF_JUDGE_IMAGE" \
+     --enrollment-file /run/secrets/kf-enrollment --region east --node-tags default \
+     --platform-url https://control.example:8444/ \
+     --coordinator-url https://control.example:8443/
+   ```
+
+4. 安装器把票据复制至 `/var/lib/kf-judge/identity/ticket`。部署系统应及时移除原注入文件。Worker 在该独立目录内以 0600 原子保存 `identity.json`，注册成功后删除工作票据。保留身份目录用于重启恢复，禁止复制给第二台机器。当前实例心跳失效前，其他实例无法接管。
+5. 在管理端查看影子容量，或读取 `GET /api/v1/admin/judge-nodes/v2` 和 `GET /api/v1/admin/judge-nodes/{node_id}/snapshot`。心跳周期 5 秒，15 秒过期。等待首份策略确认、未绑定模板或有未清理预留时均不计容。预建身份只有显式通过 resume 切换后才使用新心跳，缺少授权模板时只显示遥测。切换前先排空旧进程。观测就绪不证明隔离通过。

@@ -228,6 +228,12 @@ class Evaluation(CreatedAt, Base):
 class JudgeNode(CreatedAt, Base):
     __tablename__ = "judge_nodes"
     __table_args__ = (
+        CheckConstraint(
+            "control_version IN (1,2) AND session_epoch >= 0 AND policy_revision > 0 AND "
+            "weight BETWEEN 10 AND 200 AND desired_mode IN "
+            "('online','drain','maintenance','disabled')",
+            name="control",
+        ),
         CheckConstraint("status IN ('online','draining','offline','disabled')", name="status"),
         CheckConstraint("token_hash ~ '^[0-9a-f]{64}$'", name="token_digest"),
         CheckConstraint(
@@ -236,6 +242,14 @@ class JudgeNode(CreatedAt, Base):
         ),
     )
 
+    # node_id is also the immutable worker_id used by judge_attempts.
+    control_version: Mapped[int] = mapped_column(server_default="1")
+    session_epoch: Mapped[int] = mapped_column(BigInteger, server_default="0")
+    desired_mode: Mapped[str] = mapped_column(String(16), server_default="online")
+    policy_revision: Mapped[int] = mapped_column(BigInteger, server_default="1")
+    weight: Mapped[int] = mapped_column(server_default="100")
+    trusted_tags: Mapped[list] = mapped_column(JSONB, server_default="[]")
+    resource_template: Mapped[dict | None] = mapped_column(JSONB)
     node_id: Mapped[UUID] = mapped_column(primary_key=True)
     display_name: Mapped[str] = mapped_column(String(80))
     token_hash: Mapped[str] = mapped_column(String(64))
@@ -254,6 +268,65 @@ class JudgeNode(CreatedAt, Base):
     version: Mapped[str | None] = mapped_column(String(64))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class JudgeEnrollment(CreatedAt, Base):
+    __tablename__ = "judge_node_enrollments"
+    __table_args__ = (
+        CheckConstraint(
+            "ticket_hash ~ '^[0-9a-f]{64}$' AND ((consumed_at IS NULL AND worker_id IS NULL "
+            "AND registration_id IS NULL) OR (consumed_at IS NOT NULL AND worker_id IS NOT "
+            "NULL AND registration_id IS NOT NULL AND revoked_at IS NULL))",
+            name="binding",
+        ),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    ticket_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    actor_id: Mapped[UUID] = mapped_column(ForeignKey("accounts.id"))
+    template: Mapped[dict] = mapped_column(JSONB)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    worker_id: Mapped[UUID | None] = mapped_column(ForeignKey("judge_nodes.node_id"))
+    registration_id: Mapped[UUID | None]
+
+
+class JudgeNodeSession(CreatedAt, Base):
+    __tablename__ = "judge_node_sessions"
+    __table_args__ = (
+        CheckConstraint(
+            "epoch>0 AND capacity_slots BETWEEN 1 AND 64 AND heartbeat_seq>=0 AND "
+            "capability_digest ~ '^[0-9a-f]{64}$' AND request_digest ~ '^[0-9a-f]{64}$'",
+            name="identity",
+        ),
+        UniqueConstraint("node_id", "instance_id"),
+    )
+    node_id: Mapped[UUID] = mapped_column(ForeignKey("judge_nodes.node_id"), primary_key=True)
+    epoch: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    instance_id: Mapped[UUID]
+    registration_id: Mapped[UUID] = mapped_column(unique=True)
+    request_digest: Mapped[str] = mapped_column(String(64))
+    hostname: Mapped[str] = mapped_column(String(253))
+    region: Mapped[str] = mapped_column(String(32))
+    worker_version: Mapped[str] = mapped_column(String(64))
+    capacity_slots: Mapped[int]
+    capability_digest: Mapped[str] = mapped_column(String(64))
+    snapshot: Mapped[dict] = mapped_column(JSONB)
+    registered_policy_revision: Mapped[int] = mapped_column(BigInteger)
+    heartbeat_seq: Mapped[int] = mapped_column(BigInteger, server_default="0")
+    heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    telemetry: Mapped[dict | None] = mapped_column(JSONB)
+    invalidated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class JudgeNodeAudit(CreatedAt, Base):
+    __tablename__ = "judge_node_audit"
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    actor_id: Mapped[UUID | None] = mapped_column(ForeignKey("accounts.id"))
+    enrollment_id: Mapped[UUID | None] = mapped_column(ForeignKey("judge_node_enrollments.id"))
+    node_id: Mapped[UUID | None] = mapped_column(ForeignKey("judge_nodes.node_id"))
+    epoch: Mapped[int | None] = mapped_column(BigInteger)
+    action: Mapped[str] = mapped_column(String(24))
 
 
 class JudgeAttempt(CreatedAt, Base):

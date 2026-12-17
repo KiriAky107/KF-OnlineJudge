@@ -1,0 +1,142 @@
+{
+  "$comment": "Control v2. Validate cross-field constraints with the wire models.",
+  "$defs": {
+    "NodePolicy": {
+      "additionalProperties": false,
+      "properties": {
+        "allowed_languages": {
+          "items": {
+            "enum": [
+              "c17",
+              "cpp20",
+              "python313",
+              "java21"
+            ],
+            "type": "string"
+          },
+          "maxItems": 4,
+          "title": "Allowed Languages",
+          "type": "array"
+        },
+        "control_version": {
+          "const": 2,
+          "title": "Control Version",
+          "type": "integer"
+        },
+        "desired_mode": {
+          "enum": [
+            "online",
+            "drain",
+            "maintenance",
+            "disabled"
+          ],
+          "title": "Desired Mode",
+          "type": "string"
+        },
+        "max_concurrency": {
+          "maximum": 64,
+          "minimum": 1,
+          "title": "Max Concurrency",
+          "type": "integer"
+        },
+        "node_id": {
+          "format": "uuid",
+          "title": "Node Id",
+          "type": "string"
+        },
+        "policy_revision": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Policy Revision",
+          "type": "integer"
+        },
+        "session_epoch": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Session Epoch",
+          "type": "integer"
+        },
+        "tags": {
+          "items": {
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$",
+            "type": "string"
+          },
+          "maxItems": 16,
+          "title": "Tags",
+          "type": "array"
+        },
+        "weight": {
+          "maximum": 200,
+          "minimum": 10,
+          "title": "Weight",
+          "type": "integer"
+        },
+        "workload": {
+          "enum": [
+            "any",
+            "contest_only",
+            "daily_only"
+          ],
+          "title": "Workload",
+          "type": "string"
+        }
+      },
+      "required": [
+        "control_version",
+        "node_id",
+        "session_epoch",
+        "policy_revision",
+        "desired_mode",
+        "weight",
+        "max_concurrency",
+        "tags",
+        "workload",
+        "allowed_languages"
+      ],
+      "title": "NodePolicy",
+      "type": "object"
+    }
+  },
+  "$id": "urn:kf-oj:judge-node-pulse-reply:v2",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "control_version": {
+      "const": 2,
+      "title": "Control Version",
+      "type": "integer"
+    },
+    "policy": {
+      "$ref": "#/$defs/NodePolicy"
+    },
+    "reregister": {
+      "title": "Reregister",
+      "type": "boolean"
+    },
+    "server_time_ms": {
+      "maximum": 9223372036854775807,
+      "minimum": 1,
+      "title": "Server Time Ms",
+      "type": "integer"
+    },
+    "status": {
+      "enum": [
+        "online",
+        "draining",
+        "offline",
+        "disabled"
+      ],
+      "title": "Status",
+      "type": "string"
+    }
+  },
+  "required": [
+    "control_version",
+    "policy",
+    "status",
+    "server_time_ms",
+    "reregister"
+  ],
+  "title": "PulseReply",
+  "type": "object"
+}

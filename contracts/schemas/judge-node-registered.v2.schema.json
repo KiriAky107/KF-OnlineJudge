@@ -1,0 +1,84 @@
+{
+  "$comment": "Control v2. Validate cross-field constraints with the wire models.",
+  "$id": "urn:kf-oj:judge-node-registered:v2",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "capability_digest": {
+      "maxLength": 64,
+      "minLength": 64,
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Capability Digest",
+      "type": "string"
+    },
+    "control_version": {
+      "const": 2,
+      "title": "Control Version",
+      "type": "integer"
+    },
+    "heartbeat_interval_ms": {
+      "maximum": 9223372036854775807,
+      "minimum": 1,
+      "title": "Heartbeat Interval Ms",
+      "type": "integer"
+    },
+    "heartbeat_ttl_ms": {
+      "maximum": 9223372036854775807,
+      "minimum": 1,
+      "title": "Heartbeat Ttl Ms",
+      "type": "integer"
+    },
+    "instance_id": {
+      "format": "uuid",
+      "title": "Instance Id",
+      "type": "string"
+    },
+    "node_id": {
+      "format": "uuid",
+      "title": "Node Id",
+      "type": "string"
+    },
+    "policy_revision": {
+      "maximum": 9223372036854775807,
+      "minimum": 1,
+      "title": "Policy Revision",
+      "type": "integer"
+    },
+    "server_time_ms": {
+      "maximum": 9223372036854775807,
+      "minimum": 1,
+      "title": "Server Time Ms",
+      "type": "integer"
+    },
+    "session_epoch": {
+      "maximum": 9223372036854775807,
+      "minimum": 1,
+      "title": "Session Epoch",
+      "type": "integer"
+    },
+    "status": {
+      "enum": [
+        "online",
+        "draining",
+        "offline",
+        "disabled"
+      ],
+      "title": "Status",
+      "type": "string"
+    }
+  },
+  "required": [
+    "control_version",
+    "node_id",
+    "session_epoch",
+    "policy_revision",
+    "instance_id",
+    "capability_digest",
+    "status",
+    "heartbeat_interval_ms",
+    "heartbeat_ttl_ms",
+    "server_time_ms"
+  ],
+  "title": "NodeRegistered",
+  "type": "object"
+}

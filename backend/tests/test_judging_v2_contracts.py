@@ -262,7 +262,11 @@ def test_operator_registry_example_preserves_old_protocol_and_binds_managed_runt
                 "job_wall_time_us": policy.multi_runtime.max_job_wall_time_us,
             }
         )
+        assert cap.compile_ceiling.memory_bytes == cap.run_ceiling.memory_bytes == 512 * v1.MIB
         policy.admit(manifest, 1)
+        over = cap.run_ceiling.model_copy(update={"memory_bytes": 512 * v1.MIB + 1})
+        with pytest.raises(ValueError, match="exceeds trusted runtime"):
+            policy.admit(manifest.model_copy(update={"run_limits": over}), 1)
         with pytest.raises(ValueError, match="job deadline cannot cover execution budgets"):
             policy.admit(
                 manifest.model_copy(update={"job_wall_time_us": cap.compile_ceiling.wall_time_us}),
@@ -278,7 +282,8 @@ def test_operator_registry_example_preserves_old_protocol_and_binds_managed_runt
     spj = policy.multi_runtime.model_copy(update={"checker_modes": ("spj",)})
     cpp = checker_capability(spj, v2.JudgeMode.SPJ)
     defaults = checker_policy(cpp)
-    assert defaults.default_memory_mb == defaults.max_memory_mb == 128
+    assert defaults.default_memory_mb == 256
+    assert defaults.max_memory_mb == 512
     sample = fixture("judge-manifest.valid-spj", v2.JobManifest)
     checker = v2.checker_configuration(
         sample.checker.source, cpp.toolchain, defaults.default_time_ms, defaults.default_memory_mb

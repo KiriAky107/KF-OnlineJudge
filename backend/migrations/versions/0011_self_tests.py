@@ -28,7 +28,9 @@ def upgrade():
             ),
             nullable=False,
         ),
-        sa.Column("artifact_state", sa.String(8), sa.Computed("'ready'", persisted=True), nullable=False),
+        sa.Column(
+            "artifact_state", sa.String(8), sa.Computed("'ready'", persisted=True), nullable=False
+        ),
         sa.Column("idempotency_key", sa.Uuid(), nullable=False),
         sa.Column("request_digest", sa.String(64), nullable=False),
         sa.Column(

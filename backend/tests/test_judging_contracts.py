@@ -6,6 +6,7 @@ import pytest
 from jsonschema import Draft202012Validator, FormatChecker
 from pydantic import ValidationError
 
+from kf_oj.contracts.judge_control import CONTROL_MODELS, canonical
 from kf_oj.contracts.judge_state import (
     RETRYABLE_FAILURES,
     EvaluationState,
@@ -25,7 +26,7 @@ from kf_oj.contracts.judging import (
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = ROOT / "tests/fixtures/contracts"
-EXAMPLE_MODELS = {**WIRE_MODELS, "judge-status": JudgeStatus}
+EXAMPLE_MODELS = {**CONTROL_MODELS, **WIRE_MODELS, "judge-status": JudgeStatus}
 PATHS = sorted(p for name in EXAMPLE_MODELS for p in FIXTURES.glob(f"{name}.*.json"))
 
 
@@ -34,7 +35,8 @@ def test_shared_judging_examples(path: Path) -> None:
     name = path.name.split(".")[0]
     model = EXAMPLE_MODELS[name]
     payload = json.loads(path.read_text())
-    schema = json.loads((ROOT / f"contracts/schemas/{name}.v1.schema.json").read_text())
+    version = 2 if name in CONTROL_MODELS else 1
+    schema = json.loads((ROOT / f"contracts/schemas/{name}.v{version}.schema.json").read_text())
     validator = Draft202012Validator(schema, format_checker=FormatChecker())
     if ".invalid-" in path.name:
         with pytest.raises(ValueError):
@@ -46,6 +48,17 @@ def test_shared_judging_examples(path: Path) -> None:
     else:
         decoded = decode_wire(model, path.read_bytes())
         validator.validate(payload)
+        if name == "judge-node-register":
+            assert (
+                canonical(decoded.capabilities.snapshot())
+                == (FIXTURES / "canonical-worker-capabilities.v2.txt").read_bytes()
+            )
+            assert (
+                decoded.capabilities.digest()
+                == fixture(
+                    "judge-node-registered", CONTROL_MODELS["judge-node-registered"]
+                ).capability_digest
+            )
         if name == "judge-admission" and "defaults" in path.name:
             assert decoded.max_concurrent_jobs == decoded.prefetch == 1
             assert decoded.max_retries == 2
