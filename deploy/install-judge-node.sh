@@ -5,10 +5,12 @@ umask 077
 
 usage() {
     echo 'Usage: install-judge-node.sh --image IMAGE --node-id UUID --node-token TOKEN --platform-url HTTPS_ORIGIN --coordinator-url HTTPS_ORIGIN [--amqp-url AMQPS_URL] [--tls-ca-file PEM] [--enable-spj] [--node-tags TAG,TAG,...]'
-    echo 'For shadow observation replace --node-id/--node-token with --enrollment-file FILE --region LABEL.'
+    echo 'For v2 registration replace node credentials and AMQP with --enrollment-file FILE (0600) --region LABEL.'
     echo 'Add --dynamic-pull to enrollment to activate session-bound pulls when cluster mode is dynamic.'
+    echo 'Without it the node only observes. Select observe, score, fair or immediate in the admin panel.'
     echo 'Use --diagnostics off|read|maintenance for both template and enrollment (default off).'
     echo 'Render an enrollment request offline with --template-lock LOCK_JSON --region LABEL [--enable-spj] [--node-tags TAG,...].'
+    echo 'See deploy/multi-node.md for proxy rules, readiness checks and rollback.'
     echo 'Inputs can also be supplied as KF_JUDGE_IMAGE, KF_NODE_ID, KF_NODE_TOKEN, KF_PLATFORM_URL, KF_COORDINATOR_URL, KF_AMQP_URL, KF_TLS_CA_FILE and KF_NODE_TAGS.'
 }
 image=${KF_JUDGE_IMAGE:-}
@@ -143,7 +145,7 @@ origin='^https://(\[[0-9A-Fa-f:]+\]|[a-zA-Z0-9.-]+)(:[0-9]+)?/?$'
 if [[ -n $ticket_file ]]; then
     [[ -f $ticket_file && ! -L $ticket_file && $(stat -c %a -- "$ticket_file") == 600 &&
        -z $node_id && -z $node_token && -z $amqp_url ]] ||
-        die 'Use only a private enrollment ticket for a new observation node'
+        die 'Use a regular 0600 enrollment file without node credentials or AMQP'
     jq -eRs 'test("^[0-9a-f]{64}\\n?$")' < "$ticket_file" >/dev/null || die 'Invalid ticket file'
 elif [[ ! $node_id =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ||
     ! $node_token =~ ^[0-9a-f]{64}$ ]]; then
@@ -151,7 +153,7 @@ elif [[ ! $node_id =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 fi
 if [[ -z $image || ! $platform_url =~ $origin || ! $coordinator_url =~ $origin ||
     ( -n $amqp_url && $amqp_url != amqps://* ) || ( -n $tls_ca && ! -f $tls_ca ) ]]; then
-    die 'Supply the approved image, registered node ID/token and HTTPS origins for both control services'
+    die 'Check the approved image, both HTTPS origins, optional AMQPS URL and TLS CA file'
 fi
 
 config=/etc/kf-judge
@@ -321,7 +323,12 @@ systemctl daemon-reload
 systemctl enable --now kf-sandbox-factory.service kf-worker.service
 systemctl enable --now kf-sandbox-factory-maintenance.timer
 if [[ -n $ticket_file ]]; then
-    echo 'Shadow observation started. Verify registration in the administrator snapshot. No jobs will be claimed.'
+    if [[ $pull_enabled == true ]]; then
+        echo 'Dynamic pull enabled. This node can claim jobs as soon as it is eligible in dynamic mode.'
+    else
+        echo 'Shadow observation only. No jobs will be claimed.'
+    fi
+    echo "Verify the session, policy and diagnostic scope ($diagnostics) in the administrator snapshot."
     exit 0
 fi
 echo 'Judge services started. Confirm ready status and run the isolated acceptance checks for this host.'
