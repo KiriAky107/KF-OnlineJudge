@@ -29,6 +29,7 @@ from kf_oj.contracts.judge_registry import (
 from kf_oj.contracts.judging_v2 import AdmissionPolicy
 
 from .cluster import HEARTBEAT_TTL, NodeConflict, NodeRejected, _fresh, _locked, token_digest
+from .commands import audit_event, deliver, safe_reason
 from .models import JudgeEnrollment, JudgeNode, JudgeNodeAudit, JudgeNodeSession
 
 TTL = timedelta(seconds=HEARTBEAT_TTL)
@@ -313,6 +314,7 @@ async def record_pulse(db, node_id, token: str, body: NodePulse):
     )
     node.status = status
     result = PulseReply(
+        command=await deliver(db, node, s, now),
         control_version=2,
         policy=policy,
         status=status,
@@ -344,6 +346,19 @@ async def update_node_policy(db, actor, node_id, change: UpdateNodePolicy):
         raise NodeConflict
     previous = _policy(node).model_dump(mode="json")
     request = change.model_dump(mode="json", exclude_none=True)
+
+    if not safe_reason(change.reason):
+        audit_event(
+            db,
+            node,
+            actor,
+            "policy_rejected",
+            change.request_id,
+            code="invalid_reason",
+            revision=node.policy_revision,
+        )
+        await db.commit()
+        raise UnauthorizedConfiguration
 
     async def record(action, result=None):
         db.add(
@@ -421,7 +436,7 @@ async def update_node_policy(db, actor, node_id, change: UpdateNodePolicy):
 
 
 async def _router_action(db, actor, action, change, node_id=None):
-    if not change.reason.strip():
+    if not safe_reason(change.reason):
         raise UnauthorizedConfiguration
     row = await db.scalar(
         select(JudgeNodeAudit).where(
@@ -477,10 +492,28 @@ async def prepare_reset(db, actor, node_id, change: ResetCircuit):
     node = await _locked(db, node_id)
     if not node or node.control_version != 2:
         raise NodeConflict
-    existing = await _router_action(db, actor, "reset_circuit", change, node_id)
+
+    async def log(event):
+        audit_event(
+            db,
+            node,
+            actor,
+            event,
+            change.request_id,
+            operation="reset_circuit",
+            revision=change.policy_revision,
+            reason=safe_reason(change.reason),
+        )
+        await db.commit()
+
+    try:
+        existing = await _router_action(db, actor, "reset_circuit", change, node_id)
+    except (NodeConflict, UnauthorizedConfiguration):
+        await log("reset_rejected")
+        raise
     if existing:
         command = NodeCommand.model_validate(existing.details["command"])
-        await db.commit()
+        await log("reset_replay")
         return command
     health = (
         await db.execute(
@@ -496,6 +529,7 @@ async def prepare_reset(db, actor, node_id, change: ResetCircuit):
         or health.health_revision != change.health_revision
         or health.circuit != "open"
     ):
+        await log("reset_rejected")
         raise NodeConflict
     now = await db.scalar(select(func.clock_timestamp()))
     command = NodeCommand(

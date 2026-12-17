@@ -164,3 +164,12 @@ Worker 每 5 秒上报心跳。已启用 Redis 时，平台写入 15 秒 TTL 的
 节点权重限于注册模板的 `min_weight` 到 `max_weight`，两项默认均为 100。调权后等待策略确认。健康分反映近期租约异常、连续基础设施故障和恢复折扣。任务打分还使用空闲比例、同类任务耗时、控制往返耗时和重试避让。调度采样与选手成绩隔离。组队列显示当前到期任务数和最长等待秒数。
 
 连续三次节点基础设施故障或五分钟内两次可归因的租约失效会停止新授权 30 秒。熔断期间可在管理端填写原因并确认「复位熔断」。仅 Backend 使用平台凭据调用 Coordinator 的复位接口，禁止向 Worker 代理开放该接口。复位和冷却到期都只进入半开，心跳、清理及策略须仍有效。唯一一次真实试单正常终结后以半权恢复，连续三次正常终结恢复全权。试单失败使冷却时间翻倍，最长五分钟。复位不会清除旧预留。
+
+### 阶段 4 的远程诊断和清理
+
+先迁移至 `0126_node_commands`，再发布 Backend、Coordinator、管理端、factory 和 Worker。安装器在离线生成模板和使用票据安装时都接受 `--diagnostics`，默认 `off`。选择 `read` 只声明 `config_summary` 和 `factory_health`。逐台确认维护条件后，选择 `maintenance` 还可声明 `runtime_mount` 和 `sandbox_smoke`。授权上限来自票据模板，实际动作取 Worker 的 `shadow_registration.supported_actions`。可在模板批准范围内减少动作或设为空数组，排空并重启 Worker 后按新代次生效。没有协商的动作不下发。无须开放 Worker 入站端口。
+
+- 只经受信 HTTPS 出站访问平台的 `heartbeat-v2`、同节点下的 `control/poll` 和 `control/receipts`。保留 Bearer 和 `X-Judge-Instance-ID`，代理读超时应大于 4 秒的等待上限。轮询不续心跳。对 Coordinator 仅增加 `POST /internal/diagnostics/start`、`GET /internal/diagnostics/pending` 和 `POST /internal/diagnostics/finish`，保留节点身份与会话头。禁止向 Worker 暴露平台操作接口。
+- 在节点列表打开「远程诊断」，填写无敏感信息的原因。配置读取用当前配置重算能力摘要，一致时展示注册值和模板。factory 健康响应不授予执行权。挂载校验和固定样例要求维护策略已应用、无任务或遗留预留，且具备对应语言的 v2 镜像身份。挂载检查由本机 root factory 复核已注册镜像和只读属性。冒烟编译和运行仍分别通过沙箱隔离门禁，结果不进入评测或评分。自检后须单独恢复上线。
+- 平台受理后按请求 ID 查看回执与审计。超时或断线时先对账，禁止自动换 ID 重跑。保留身份目录中的 `control.json` 用于去重和重启对账。独占探针必须清空 staging，并通过原配置绑定的 factory 停止检查。证明缺失时即使换代或切回在线也不会恢复容量。回退时先停发，保留心跳、回执和清理接口直至占用归零。
+- 强制清理前先停止派单，核对原评测、attempt、代次、fence 与到期时间，再二次确认。续租或目标变化时刷新重查。Coordinator 只撤销该绑定并沿用停止对账流程。管理员确认不构成停止证明，未清理的原预留继续保留。

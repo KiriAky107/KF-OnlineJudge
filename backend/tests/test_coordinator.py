@@ -1236,13 +1236,14 @@ def test_priority_dispatch_quota_and_managed_language_route(postgres_url, tmp_pa
     asyncio.run(run())
 
 
-@pytest.mark.parametrize("central", [False, True], ids=["capacity", "central"])
+@pytest.mark.parametrize("scenario", ["capacity", "central", "diagnostics"])
 def test_dynamic_pull_reserves_each_node_and_fences_policy(
-    postgres_url, tmp_path, monkeypatch, central
+    postgres_url, tmp_path, monkeypatch, scenario
 ):
     """One real Coordinator and restricted PG roles. Only lease overlap, no sandbox execution."""
     import hashlib
 
+    central = scenario == "central"
     from kf_oj.api.dependencies import current_principal, unsafe_principal
     from kf_oj.modules.identity.public import Principal
 
@@ -1307,7 +1308,7 @@ def test_dynamic_pull_reserves_each_node_and_fences_policy(
                 transport=httpx.ASGITransport(app=app), base_url="http://testserver"
             ) as api:
 
-                async def enroll(slots=1, *, small=False):
+                async def enroll(slots=1, *, small=False, diagnostics=False):
                     reg = json.loads((fixtures / "judge-node-register.valid.json").read_text())
                     token = secrets.token_hex(32)
                     reg.update(
@@ -1322,6 +1323,19 @@ def test_dynamic_pull_reserves_each_node_and_fences_policy(
                         factory_max_runs=slots,
                         admission=admission | dict(max_concurrent_jobs=slots, prefetch=slots),
                     )
+                    if diagnostics:
+                        multi = json.loads(
+                            (
+                                fixtures.parent / "contracts-v2/judge-admission.valid.json"
+                            ).read_text()
+                        )
+                        multi["capabilities"] = multi["capabilities"][:2]
+                        multi["checker_modes"] = []
+                        cap.update(
+                            admission=multi,
+                            manifest_versions=[2],
+                            supported_actions=["sandbox_smoke", "config_summary"],
+                        )
                     if small:
                         cap["admission"]["compile_ceiling"] = admission["compile_ceiling"] | {
                             "memory_bytes": 536870911
@@ -1406,10 +1420,13 @@ def test_dynamic_pull_reserves_each_node_and_fences_policy(
                     assert res.status_code == 200, res.text
                     return res.json()
 
-                if central:
+                if scenario != "capacity":
                     from kf_oj.infra.coordinator import CoordinatorControl
 
                     app.state.coordinator = CoordinatorControl(str(client.base_url), platform)
+                    if scenario == "diagnostics":
+                        await _remote_controls(client, db, api, enroll, heartbeat, pull, policy)
+                        return
                     await _central_matching(
                         client,
                         db,
@@ -1780,3 +1797,184 @@ async def _central_matching(
     restored = await status()
     assert restored["circuit"] == "closed" and restored["health_score"] == 50
     assert restored["reservations"] == 0 and restored["ready_slots"] == 2
+
+
+async def _remote_controls(client, db, api, enroll, heartbeat, pull, policy):
+    # Real restricted roles, synthetic control receipts only. Never invoke the factory.
+    async def snapshot(node):
+        response = await api.get(f"/api/v1/admin/judge-nodes/{node[0]['X-Judge-Node-ID']}/snapshot")
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    legacy = await enroll()
+    await heartbeat(legacy, 1, 1)
+    grant = (await pull(legacy)).json()
+    await policy(legacy, 1, "draining")
+    target = (await snapshot(legacy))["outstanding"][0]
+    base = f"/api/v1/admin/judge-nodes/{legacy[0]['X-Judge-Node-ID']}"
+    change = dict(
+        request_id=str(uuid4()), session_epoch=1, expected_revision=2, reason="maintenance"
+    )
+    assert (
+        await api.post(base + "/commands", json=change | dict(action="factory_health"))
+    ).status_code == 422
+    cleanup = change | dict(
+        request_id=str(uuid4()),
+        action="force_cleanup",
+        confirm_cleanup=True,
+        cleanup=target["target"],
+        expected_expiry=target["expires_at"],
+    )
+    res = await api.post(base + "/commands", json=cleanup)
+    assert res.status_code == 202, res.text
+    assert res.json()["status"] == "running"
+    assert (await snapshot(legacy))["nodes"][0]["reservations"] == 1
+    stop = dict(
+        schema_version=1, kind="judge.stopped", binding=grant["binding"], cleanup_complete=True
+    )
+    assert (await client.post("/internal/stopped", headers=legacy[0], json=stop)).status_code == 204
+    assert (await snapshot(legacy))["commands"][0]["status"] == "succeeded"
+
+    # The wait owns no transaction or slot. The same command can be delivered by
+    # heartbeat and poll, but a second waiter may not enter this session.
+    reader = await enroll(diagnostics=True)
+    await heartbeat(reader, 1, 1)
+    h, registration = reader
+    node_id = h["X-Judge-Node-ID"]
+    path = f"/api/v1/internal/judge-nodes/{node_id}"
+    admin = f"/api/v1/admin/judge-nodes/{node_id}"
+    query = dict(
+        control_version=2,
+        session_epoch=1,
+        received_seq=0,
+        wait_ms=4000,
+        instance_id=registration["instance_id"],
+    )
+    waiter = asyncio.create_task(api.post(path + "/control/poll", headers=h, json=query))
+    async with asyncio.timeout(3):
+        while not await db.fetchval(
+            "SELECT poll_id FROM judge_node_sessions WHERE node_id=$1", UUID(node_id)
+        ):
+            await asyncio.sleep(0)
+    assert (await api.post(path + "/control/poll", headers=h, json=query)).status_code == 409
+    change_id = str(uuid4())
+    result = await api.post(
+        admin + "/commands",
+        json=dict(
+            request_id=change_id,
+            session_epoch=1,
+            expected_revision=1,
+            action="config_summary",
+            reason="check limits",
+        ),
+    )
+    assert result.status_code == 202, result.text
+    command = result.json()["command"]
+    assert (await waiter).json() == command
+    pulse = json.loads(
+        (ROOT / "tests/fixtures/contracts/judge-node-pulse.valid-dynamic.json").read_text()
+    )
+    pulse.update(
+        heartbeat_seq=2,
+        instance_id=query["instance_id"],
+        capability_digest=registration["capability_digest"],
+    )
+    assert (await api.post(path + "/heartbeat-v2", headers=h, json=pulse)).json()[
+        "command"
+    ] == command
+    ack = {
+        k: v
+        for k, v in command.items()
+        if k not in ("language", "expires_at_ms", "health_revision", "cleanup")
+    }
+    ack.update(executor="worker", status="running", diagnostic=None)
+    sender = h | {"X-Judge-Instance-ID": query["instance_id"]}
+    assert (await api.post(path + "/control/receipts", headers=sender, json=ack)).status_code == 204
+    ack.update(
+        status="succeeded",
+        diagnostic=dict(
+            control_version=2,
+            stage="config",
+            elapsed_ms=1,
+            error_code=None,
+            language=None,
+            image_matches=None,
+            remaining_lifetime_seconds=None,
+            remaining_requests=None,
+        ),
+    )
+    assert (await api.post(path + "/control/receipts", headers=sender, json=ack)).status_code == 204
+    response = await api.get(admin + "/commands/" + change_id)
+    assert response.json()["configuration"]["capacity_slots"] == 1
+    assert "token" not in response.text and h["Authorization"].split()[1] not in response.text
+    await policy(reader, 1, "disabled")
+
+    node = await enroll(diagnostics=True)
+    headers, p = node
+    worker = headers["X-Judge-Node-ID"]
+    base = f"/api/v1/admin/judge-nodes/{worker}"
+    channel = f"/api/v1/internal/judge-nodes/{worker}/control"
+    await heartbeat(node, 1, 1)
+    await policy(node, 1, "maintenance")
+    await heartbeat(node, 2, 2)
+    change.update(request_id=str(uuid4()), action="sandbox_smoke", language="c17")
+    assert (
+        await api.post(base + "/commands", json=change | dict(action="shell"))
+    ).status_code == 422
+    response = await api.post(base + "/commands", json=change)
+    assert response.status_code == 202, response.text
+    cmd = response.json()["command"]
+    assert (await api.post(base + "/commands", json=change)).json()["command"] == cmd
+    poll = dict(
+        control_version=2, instance_id=p["instance_id"], session_epoch=1, received_seq=0, wait_ms=0
+    )
+    assert (
+        await api.post(channel + "/poll", headers=headers, json=poll | dict(session_epoch=2))
+    ).status_code == 409
+    assert (await api.post(channel + "/poll", headers=headers, json=poll)).json() == cmd
+    assert (
+        await api.post(channel + "/poll", headers=headers, json=poll | dict(received_seq=1))
+    ).status_code == 204
+    receipt = {
+        k: v
+        for k, v in cmd.items()
+        if k not in ("language", "expires_at_ms", "health_revision", "cleanup")
+    }
+    receipt.update(executor="worker", status="running", diagnostic=None)
+    sender = headers | {"X-Judge-Instance-ID": p["instance_id"]}
+    for expected in (204, 409):
+        assert (
+            await api.post(channel + "/receipts", headers=sender, json=receipt)
+        ).status_code == expected
+    for expected in (204, 409):
+        res = await client.post("/internal/diagnostics/start", headers=headers, json=cmd)
+        assert res.status_code == expected, res.text
+    proof = dict(
+        control_version=2, command=cmd, factory_config_digest="d" * 64, cleanup_complete=False
+    )
+    assert (
+        await client.post("/internal/diagnostics/finish", headers=headers, json=proof)
+    ).status_code == 409
+    await policy(node, 2, "online")
+    await heartbeat(node, 3, 3)
+    view = await snapshot(node)
+    assert view["nodes"][0]["blocked_by"] == "diagnostic_busy" and view["ready_slots"] == 0
+    assert (await client.get("/internal/diagnostics/pending", headers=headers)).json() == cmd
+    proof["cleanup_complete"] = True
+    assert (
+        await client.post("/internal/diagnostics/finish", headers=headers, json=proof)
+    ).status_code == 204
+    assert (await snapshot(node))["ready_slots"] == 1
+    assert (await api.post(channel + "/receipts", headers=sender, json=receipt)).status_code == 409
+    audit = await api.get(base + "/audit")
+    assert "shell" not in audit.text and headers["Authorization"].split()[1] not in audit.text
+    assert any(e["code"] == "invalid_request" for e in audit.json())
+    events = {e["action"] for e in audit.json() if e["request_id"] == cmd["command_id"]}
+    assert {
+        "command_accepted",
+        "command_replay",
+        "command_delivered",
+        "command_running",
+        "receipt_replay",
+        "command_unknown",
+    } <= events

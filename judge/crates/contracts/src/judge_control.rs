@@ -370,7 +370,9 @@ validated_struct!(PulseReply {
     policy: NodePolicy,
     status: NodeStatus,
     server_time_ms: u64,
-    reregister: bool
+    reregister: bool,
+    #[serde(default, skip_serializing_if="Option::is_none")]
+    command: Option<NodeCommand>
 });
 impl PulseReply {
     fn validate(&self) -> Validation {
@@ -552,5 +554,39 @@ impl NodeReceipt {
             return Err("inconsistent diagnostic");
         }
         Ok(())
+    }
+}
+
+validated_struct!(ControlPoll {
+    control_version: ControlVersion,
+    instance_id: Identifier,
+    session_epoch: u64,
+    received_seq: u64,
+    wait_ms: u32
+});
+impl ControlPoll {
+    fn validate(&self) -> Validation {
+        positive(self.session_epoch)?;
+        bounded(self.received_seq, 0, I64_MAX)?;
+        bounded(self.wait_ms.into(), 0, 4000)
+    }
+}
+
+validated_struct!(DiagnosticStop {
+    control_version: ControlVersion,
+    command: NodeCommand,
+    factory_config_digest: Digest,
+    cleanup_complete: bool
+});
+impl DiagnosticStop {
+    fn validate(&self) -> Validation {
+        if matches!(
+            self.command.action,
+            Action::SandboxSmoke | Action::RuntimeMount
+        ) {
+            Ok(())
+        } else {
+            Err("exclusive probe required")
+        }
     }
 }

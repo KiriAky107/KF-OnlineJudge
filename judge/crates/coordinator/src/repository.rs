@@ -1,4 +1,5 @@
 //! Execution authority is applied under row locks, using database clock and fencing.
+mod diagnostics;
 mod health;
 pub mod router;
 use crate::admission::{AdmissionRefusal, ResourceBudget, WorkerCapacity};

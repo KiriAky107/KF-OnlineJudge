@@ -1375,6 +1375,136 @@
         "title": "AssistantPageContext",
         "type": "object"
       },
+      "AuditEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "actor_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actor Id"
+          },
+          "after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "epoch": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Epoch"
+          },
+          "operation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operation"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Id"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
+          }
+        },
+        "required": [
+          "created_at",
+          "request_id",
+          "actor_id",
+          "epoch",
+          "action",
+          "operation",
+          "revision",
+          "reason",
+          "before",
+          "after",
+          "code"
+        ],
+        "title": "AuditEntry",
+        "type": "object"
+      },
       "AuditLogs": {
         "additionalProperties": false,
         "properties": {
@@ -2196,6 +2326,26 @@
         "title": "CheckerPolicy",
         "type": "object"
       },
+      "CleanupTarget": {
+        "additionalProperties": false,
+        "properties": {
+          "attempt_epoch": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 1.0,
+            "title": "Attempt Epoch",
+            "type": "integer"
+          },
+          "binding": {
+            "$ref": "#/components/schemas/LeaseBinding"
+          }
+        },
+        "required": [
+          "binding",
+          "attempt_epoch"
+        ],
+        "title": "CleanupTarget",
+        "type": "object"
+      },
       "CodeBoundaryChange": {
         "additionalProperties": false,
         "properties": {
@@ -2447,6 +2597,124 @@
           "language"
         ],
         "title": "CodeSubmissionRef",
+        "type": "object"
+      },
+      "CommandView": {
+        "additionalProperties": false,
+        "properties": {
+          "cleanup_requested_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cleanup Requested At"
+          },
+          "command": {
+            "$ref": "#/components/schemas/NodeCommand"
+          },
+          "configuration": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkerCapabilities-Output"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "diagnostic": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NodeDiagnostic"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "status": {
+            "enum": [
+              "accepted",
+              "delivered",
+              "running",
+              "succeeded",
+              "failed",
+              "rejected",
+              "expired",
+              "unknown"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "stopped_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stopped At"
+          },
+          "template": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkerCapabilities-Output"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "worker_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Worker Version"
+          }
+        },
+        "required": [
+          "command",
+          "status",
+          "updated_at",
+          "started_at",
+          "stopped_at",
+          "cleanup_requested_at",
+          "diagnostic",
+          "configuration",
+          "template",
+          "worker_version"
+        ],
+        "title": "CommandView",
         "type": "object"
       },
       "CompilationStatus": {
@@ -4517,6 +4785,48 @@
           "unfrozen_at"
         ],
         "title": "ContestUnfreeze",
+        "type": "object"
+      },
+      "ControlPoll": {
+        "additionalProperties": false,
+        "properties": {
+          "control_version": {
+            "const": 2,
+            "title": "Control Version",
+            "type": "integer"
+          },
+          "instance_id": {
+            "format": "uuid",
+            "title": "Instance Id",
+            "type": "string"
+          },
+          "received_seq": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 0.0,
+            "title": "Received Seq",
+            "type": "integer"
+          },
+          "session_epoch": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 1.0,
+            "title": "Session Epoch",
+            "type": "integer"
+          },
+          "wait_ms": {
+            "maximum": 4000.0,
+            "minimum": 0.0,
+            "title": "Wait Ms",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "control_version",
+          "instance_id",
+          "session_epoch",
+          "received_seq",
+          "wait_ms"
+        ],
+        "title": "ControlPoll",
         "type": "object"
       },
       "ConversationMessage": {
@@ -9079,6 +9389,40 @@
         "title": "LearningSessionView",
         "type": "object"
       },
+      "LeaseBinding": {
+        "additionalProperties": false,
+        "properties": {
+          "attempt_id": {
+            "format": "uuid",
+            "title": "Attempt Id",
+            "type": "string"
+          },
+          "evaluation_id": {
+            "format": "uuid",
+            "title": "Evaluation Id",
+            "type": "string"
+          },
+          "fencing_version": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 1.0,
+            "title": "Fencing Version",
+            "type": "integer"
+          },
+          "worker_id": {
+            "format": "uuid",
+            "title": "Worker Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "evaluation_id",
+          "attempt_id",
+          "worker_id",
+          "fencing_version"
+        ],
+        "title": "LeaseBinding",
+        "type": "object"
+      },
       "LegacyImportBudget": {
         "additionalProperties": false,
         "properties": {
@@ -10541,6 +10885,231 @@
         "title": "NodeCapabilities",
         "type": "object"
       },
+      "NodeCommand": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "factory_health",
+              "runtime_mount",
+              "sandbox_smoke",
+              "config_summary",
+              "reset_circuit",
+              "force_cleanup"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "cleanup": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CleanupTarget"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "command_id": {
+            "format": "uuid",
+            "title": "Command Id",
+            "type": "string"
+          },
+          "command_seq": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 1.0,
+            "title": "Command Seq",
+            "type": "integer"
+          },
+          "control_version": {
+            "const": 2,
+            "title": "Control Version",
+            "type": "integer"
+          },
+          "expires_at_ms": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 1.0,
+            "title": "Expires At Ms",
+            "type": "integer"
+          },
+          "health_revision": {
+            "anyOf": [
+              {
+                "maximum": 9.223372036854776e+18,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Health Revision"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "enum": [
+                  "c17",
+                  "cpp20",
+                  "python313",
+                  "java21"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language"
+          },
+          "node_id": {
+            "format": "uuid",
+            "title": "Node Id",
+            "type": "string"
+          },
+          "policy_revision": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 1.0,
+            "title": "Policy Revision",
+            "type": "integer"
+          },
+          "session_epoch": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 1.0,
+            "title": "Session Epoch",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "control_version",
+          "node_id",
+          "session_epoch",
+          "policy_revision",
+          "command_id",
+          "command_seq",
+          "action",
+          "expires_at_ms",
+          "language",
+          "health_revision",
+          "cleanup"
+        ],
+        "title": "NodeCommand",
+        "type": "object"
+      },
+      "NodeDiagnostic": {
+        "additionalProperties": false,
+        "properties": {
+          "control_version": {
+            "const": 2,
+            "title": "Control Version",
+            "type": "integer"
+          },
+          "elapsed_ms": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 0.0,
+            "title": "Elapsed Ms",
+            "type": "integer"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "enum": [
+                  "unavailable",
+                  "timeout",
+                  "identity_mismatch",
+                  "isolation_failed",
+                  "cleanup_pending",
+                  "policy_conflict"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "image_matches": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Matches"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "enum": [
+                  "c17",
+                  "cpp20",
+                  "python313",
+                  "java21"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language"
+          },
+          "remaining_lifetime_seconds": {
+            "anyOf": [
+              {
+                "maximum": 9.223372036854776e+18,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remaining Lifetime Seconds"
+          },
+          "remaining_requests": {
+            "anyOf": [
+              {
+                "maximum": 9.223372036854776e+18,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remaining Requests"
+          },
+          "stage": {
+            "enum": [
+              "factory",
+              "mount",
+              "compile",
+              "run",
+              "cleanup",
+              "config",
+              "circuit"
+            ],
+            "title": "Stage",
+            "type": "string"
+          }
+        },
+        "required": [
+          "control_version",
+          "stage",
+          "elapsed_ms",
+          "error_code",
+          "language",
+          "image_matches",
+          "remaining_requests",
+          "remaining_lifetime_seconds"
+        ],
+        "title": "NodeDiagnostic",
+        "type": "object"
+      },
       "NodeFault": {
         "additionalProperties": false,
         "properties": {
@@ -10570,6 +11139,17 @@
             "title": "Event",
             "type": "string"
           },
+          "health_event": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Health Event"
+          },
           "observed_at": {
             "format": "date-time",
             "title": "Observed At",
@@ -10593,6 +11173,7 @@
           }
         },
         "required": [
+          "health_event",
           "worker_id",
           "attempt_id",
           "observed_at",
@@ -10984,6 +11565,102 @@
         "title": "NodePulse",
         "type": "object"
       },
+      "NodeReceipt": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "factory_health",
+              "runtime_mount",
+              "sandbox_smoke",
+              "config_summary",
+              "reset_circuit",
+              "force_cleanup"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "command_id": {
+            "format": "uuid",
+            "title": "Command Id",
+            "type": "string"
+          },
+          "command_seq": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 1.0,
+            "title": "Command Seq",
+            "type": "integer"
+          },
+          "control_version": {
+            "const": 2,
+            "title": "Control Version",
+            "type": "integer"
+          },
+          "diagnostic": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NodeDiagnostic"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "executor": {
+            "enum": [
+              "worker",
+              "coordinator"
+            ],
+            "title": "Executor",
+            "type": "string"
+          },
+          "node_id": {
+            "format": "uuid",
+            "title": "Node Id",
+            "type": "string"
+          },
+          "policy_revision": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 1.0,
+            "title": "Policy Revision",
+            "type": "integer"
+          },
+          "session_epoch": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 1.0,
+            "title": "Session Epoch",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "accepted",
+              "delivered",
+              "running",
+              "succeeded",
+              "failed",
+              "rejected",
+              "expired",
+              "unknown"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "control_version",
+          "node_id",
+          "session_epoch",
+          "policy_revision",
+          "command_id",
+          "command_seq",
+          "action",
+          "executor",
+          "status",
+          "diagnostic"
+        ],
+        "title": "NodeReceipt",
+        "type": "object"
+      },
       "NodeRegister": {
         "additionalProperties": false,
         "properties": {
@@ -11165,6 +11842,109 @@
           "server_time_ms"
         ],
         "title": "NodeRegistered",
+        "type": "object"
+      },
+      "NodeSnapshot": {
+        "additionalProperties": false,
+        "properties": {
+          "commands": {
+            "items": {
+              "$ref": "#/components/schemas/CommandView"
+            },
+            "title": "Commands",
+            "type": "array"
+          },
+          "control_rtt_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Control Rtt Ms"
+          },
+          "free_slots": {
+            "title": "Free Slots",
+            "type": "integer"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/GroupQueue"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "mode": {
+            "enum": [
+              "compat",
+              "shadow",
+              "dynamic"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/ShadowNode"
+            },
+            "title": "Nodes",
+            "type": "array"
+          },
+          "outstanding": {
+            "items": {
+              "$ref": "#/components/schemas/ReservationView"
+            },
+            "title": "Outstanding",
+            "type": "array"
+          },
+          "ready_slots": {
+            "title": "Ready Slots",
+            "type": "integer"
+          },
+          "recent_faults": {
+            "items": {
+              "$ref": "#/components/schemas/NodeFault"
+            },
+            "title": "Recent Faults",
+            "type": "array"
+          },
+          "router_revision": {
+            "title": "Router Revision",
+            "type": "integer"
+          },
+          "sampled_at": {
+            "format": "date-time",
+            "title": "Sampled At",
+            "type": "string"
+          },
+          "strategy": {
+            "enum": [
+              "observe",
+              "score",
+              "fair",
+              "immediate"
+            ],
+            "title": "Strategy",
+            "type": "string"
+          }
+        },
+        "required": [
+          "strategy",
+          "router_revision",
+          "groups",
+          "mode",
+          "sampled_at",
+          "ready_slots",
+          "free_slots",
+          "nodes",
+          "recent_faults",
+          "outstanding",
+          "control_rtt_ms",
+          "commands"
+        ],
+        "title": "NodeSnapshot",
         "type": "object"
       },
       "NotificationItem": {
@@ -14270,6 +15050,16 @@
       "PulseReply": {
         "additionalProperties": false,
         "properties": {
+          "command": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NodeCommand"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "control_version": {
             "const": 2,
             "title": "Control Version",
@@ -15353,6 +16143,173 @@
           "submitted_at"
         ],
         "title": "RejudgeSample",
+        "type": "object"
+      },
+      "RequestCommand": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "config_summary",
+              "factory_health",
+              "runtime_mount",
+              "sandbox_smoke",
+              "force_cleanup"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "cleanup": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CleanupTarget"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "confirm_cleanup": {
+            "anyOf": [
+              {
+                "const": true,
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirm Cleanup"
+          },
+          "expected_expiry": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Expiry"
+          },
+          "expected_revision": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 1.0,
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "enum": [
+                  "c17",
+                  "cpp20",
+                  "python313",
+                  "java21"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language"
+          },
+          "reason": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+            "title": "Reason",
+            "type": "string"
+          },
+          "request_id": {
+            "format": "uuid",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "session_epoch": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 1.0,
+            "title": "Session Epoch",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "request_id",
+          "reason",
+          "session_epoch",
+          "expected_revision",
+          "action"
+        ],
+        "title": "RequestCommand",
+        "type": "object"
+      },
+      "ReservationView": {
+        "additionalProperties": false,
+        "properties": {
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "last_renew_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Renew At"
+          },
+          "reserved_cpu_millicores": {
+            "title": "Reserved Cpu Millicores",
+            "type": "integer"
+          },
+          "reserved_memory_bytes": {
+            "title": "Reserved Memory Bytes",
+            "type": "integer"
+          },
+          "revoked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoked At"
+          },
+          "stage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stage"
+          },
+          "target": {
+            "$ref": "#/components/schemas/CleanupTarget"
+          }
+        },
+        "required": [
+          "target",
+          "expires_at",
+          "stage",
+          "last_renew_at",
+          "revoked_at",
+          "reserved_cpu_millicores",
+          "reserved_memory_bytes"
+        ],
+        "title": "ReservationView",
         "type": "object"
       },
       "ResetCircuit": {
@@ -16837,6 +17794,7 @@
                 "enum": [
                   "circuit_open",
                   "probe_busy",
+                  "diagnostic_busy",
                   "stale",
                   "shadow",
                   "unconfigured",
@@ -16885,6 +17843,18 @@
             ],
             "title": "Desired Mode",
             "type": "string"
+          },
+          "diagnostic_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Diagnostic Id"
           },
           "display_name": {
             "title": "Display Name",
@@ -17111,6 +18081,7 @@
           "circuit",
           "open_until",
           "probe_busy",
+          "diagnostic_id",
           "failures",
           "health_score",
           "desired_mode",
@@ -24054,6 +25025,188 @@
         ]
       }
     },
+    "/api/v1/admin/judge-nodes/{node_id}/audit": {
+      "get": {
+        "operationId": "node_audit_api_v1_admin_judge_nodes__node_id__audit_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Node Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "request_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Request Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 10000,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AuditEntry"
+                  },
+                  "title": "Response Node Audit Api V1 Admin Judge Nodes  Node Id  Audit Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Node Audit",
+        "tags": [
+          "admin-judges"
+        ]
+      }
+    },
+    "/api/v1/admin/judge-nodes/{node_id}/commands": {
+      "post": {
+        "operationId": "issue_command_api_v1_admin_judge_nodes__node_id__commands_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Node Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RequestCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Issue Command",
+        "tags": [
+          "admin-judges"
+        ]
+      }
+    },
+    "/api/v1/admin/judge-nodes/{node_id}/commands/{command_id}": {
+      "get": {
+        "operationId": "command_view_api_v1_admin_judge_nodes__node_id__commands__command_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Node Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "command_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Command Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Command View",
+        "tags": [
+          "admin-judges"
+        ]
+      }
+    },
     "/api/v1/admin/judge-nodes/{node_id}/policy": {
       "patch": {
         "operationId": "update_node_policy_api_v1_admin_judge_nodes__node_id__policy_patch",
@@ -24166,6 +25319,18 @@
               "title": "Node Id",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "fault_offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 10000,
+              "minimum": 0,
+              "title": "Fault Offset",
+              "type": "integer"
+            }
           }
         ],
         "responses": {
@@ -24173,7 +25338,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ShadowCluster"
+                  "$ref": "#/components/schemas/NodeSnapshot"
                 }
               }
             },
@@ -31110,6 +32275,128 @@
           }
         ],
         "summary": "Register Node",
+        "tags": [
+          "judge node heartbeat"
+        ]
+      }
+    },
+    "/api/v1/internal/judge-nodes/{node_id}/control/poll": {
+      "post": {
+        "operationId": "control_poll_api_v1_internal_judge_nodes__node_id__control_poll_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Node Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ControlPoll"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NodeCommand"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "204": {
+            "description": "No pending command"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "JudgeNodeToken": []
+          }
+        ],
+        "summary": "Control Poll",
+        "tags": [
+          "judge node heartbeat"
+        ]
+      }
+    },
+    "/api/v1/internal/judge-nodes/{node_id}/control/receipts": {
+      "post": {
+        "operationId": "control_receipt_api_v1_internal_judge_nodes__node_id__control_receipts_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Node Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Judge-Instance-ID",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "X-Judge-Instance-Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NodeReceipt"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "JudgeNodeToken": []
+          }
+        ],
+        "summary": "Control Receipt",
         "tags": [
           "judge node heartbeat"
         ]

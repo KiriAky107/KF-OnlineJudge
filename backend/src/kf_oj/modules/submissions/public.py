@@ -16,6 +16,7 @@ from kf_oj.contracts.profiles import ProfileAchievement, ProfileSolvedProblem, P
 from kf_oj.contracts.submission_evidence import SubmissionCodeEvidence, SubmissionSourceExcerpt
 from kf_oj.contracts.submissions import SubmissionActivity
 
+from . import commands as commands
 from .cluster import HEARTBEAT_TTL as HEARTBEAT_TTL
 from .cluster import NodeConflict as NodeConflict
 from .cluster import NodeRejected as NodeRejected

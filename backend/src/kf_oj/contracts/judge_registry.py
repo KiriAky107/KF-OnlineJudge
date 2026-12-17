@@ -4,10 +4,21 @@ from datetime import datetime
 from typing import Literal, Self
 from uuid import UUID
 
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 
-from .judge_control import Languages, Mode, NodePulse, Slots, Tags, Weight, WorkerCapabilities
-from .judge_nodes import Label, NodeStatus
+from .judge_control import (
+    CleanupTarget,
+    Languages,
+    Mode,
+    NodeCommand,
+    NodeDiagnostic,
+    NodePulse,
+    Slots,
+    Tags,
+    Weight,
+    WorkerCapabilities,
+)
+from .judge_nodes import Label, Language, NodeStatus
 from .judging import Counter, Identifier, WireModel
 
 
@@ -97,6 +108,7 @@ class ShadowNode(RoutingPolicy):
     circuit: Literal["open", "half_open", "closed"]
     open_until: datetime | None
     probe_busy: bool
+    diagnostic_id: UUID | None
     failures: int
     health_score: float
     desired_mode: Mode
@@ -105,6 +117,7 @@ class ShadowNode(RoutingPolicy):
         Literal[
             "circuit_open",
             "probe_busy",
+            "diagnostic_busy",
             "stale",
             "shadow",
             "unconfigured",
@@ -128,6 +141,7 @@ class ShadowNode(RoutingPolicy):
 
 
 class NodeFault(WireModel):
+    health_event: str | None
     worker_id: UUID
     attempt_id: UUID
     observed_at: datetime
@@ -152,3 +166,81 @@ class ShadowCluster(WireModel):
     free_slots: int
     nodes: list[ShadowNode]
     recent_faults: list[NodeFault]
+
+
+class RequestCommand(RouterAction):
+    session_epoch: Counter
+    expected_revision: Counter
+    action: Literal[
+        "config_summary", "factory_health", "runtime_mount", "sandbox_smoke", "force_cleanup"
+    ]
+    language: Language | None = None
+    cleanup: CleanupTarget | None = None
+    confirm_cleanup: Literal[True] | None = None
+    expected_expiry: datetime | None = None
+
+    @field_validator("confirm_cleanup", mode="before")
+    @classmethod
+    def strict_confirmation(cls, value):
+        if value is not None and value is not True:
+            raise ValueError("explicit cleanup confirmation required")
+        return value
+
+    @model_validator(mode="after")
+    def target(self) -> Self:
+        cleanup = self.action == "force_cleanup"
+        if self.expected_expiry and self.expected_expiry.tzinfo is None:
+            raise ValueError("lease expiry must include time zone")
+        if (self.language is not None) != (
+            self.action in ("runtime_mount", "sandbox_smoke")
+        ) or any(
+            (value is not None) != cleanup
+            for value in (self.cleanup, self.confirm_cleanup, self.expected_expiry)
+        ):
+            raise ValueError("invalid command parameters")
+        return self
+
+
+class CommandView(WireModel):
+    command: NodeCommand
+    status: Literal[
+        "accepted", "delivered", "running", "succeeded", "failed", "rejected", "expired", "unknown"
+    ]
+    updated_at: datetime
+    started_at: datetime | None
+    stopped_at: datetime | None
+    cleanup_requested_at: datetime | None
+    diagnostic: NodeDiagnostic | None
+    configuration: WorkerCapabilities | None
+    template: WorkerCapabilities | None
+    worker_version: str | None
+
+
+class AuditEntry(WireModel):
+    created_at: datetime
+    request_id: UUID | None
+    actor_id: UUID | None
+    epoch: int | None
+    action: str
+    operation: str | None
+    revision: int | None
+    reason: str | None
+    before: str | None
+    after: str | None
+    code: str | None
+
+
+class ReservationView(WireModel):
+    target: CleanupTarget
+    expires_at: datetime
+    stage: str | None
+    last_renew_at: datetime | None
+    revoked_at: datetime | None
+    reserved_cpu_millicores: int
+    reserved_memory_bytes: int
+
+
+class NodeSnapshot(ShadowCluster):
+    outstanding: list[ReservationView]
+    control_rtt_ms: int | None
+    commands: list[CommandView]

@@ -7,6 +7,7 @@ usage() {
     echo 'Usage: install-judge-node.sh --image IMAGE --node-id UUID --node-token TOKEN --platform-url HTTPS_ORIGIN --coordinator-url HTTPS_ORIGIN [--amqp-url AMQPS_URL] [--tls-ca-file PEM] [--enable-spj] [--node-tags TAG,TAG,...]'
     echo 'For shadow observation replace --node-id/--node-token with --enrollment-file FILE --region LABEL.'
     echo 'Add --dynamic-pull to enrollment to activate session-bound pulls when cluster mode is dynamic.'
+    echo 'Use --diagnostics off|read|maintenance for both template and enrollment (default off).'
     echo 'Render an enrollment request offline with --template-lock LOCK_JSON --region LABEL [--enable-spj] [--node-tags TAG,...].'
     echo 'Inputs can also be supplied as KF_JUDGE_IMAGE, KF_NODE_ID, KF_NODE_TOKEN, KF_PLATFORM_URL, KF_COORDINATOR_URL, KF_AMQP_URL, KF_TLS_CA_FILE and KF_NODE_TAGS.'
 }
@@ -22,15 +23,17 @@ ticket_file=
 template_lock=
 region=
 pull_enabled=false
+diagnostics=off
 spj=false
 while (($#)); do
     case $1 in
-        --image|--node-id|--node-token|--platform-url|--coordinator-url|--amqp-url|--tls-ca-file|--node-tags|--enrollment-file|--template-lock|--region)
+        --image|--node-id|--node-token|--platform-url|--coordinator-url|--amqp-url|--tls-ca-file|--node-tags|--enrollment-file|--template-lock|--region|--diagnostics)
             (($# >= 2)) || { usage >&2; exit 2; }
             case $1 in
                 --enrollment-file) ticket_file=$2 ;;
                 --template-lock) template_lock=$2 ;;
                 --region) region=$2 ;;
+                --diagnostics) diagnostics=$2 ;;
                 --node-tags) node_tags=$2 ;;
                 --image) image=$2 ;;
                 --node-id) node_id=$2 ;;
@@ -54,6 +57,16 @@ require_maintained_worker() {
     help=$("$1/bin/kf-worker" serve --help) && [[ $help == *--maintained-factory* ]] ||
         die 'The judge image must support managed factory renewal'
 }
+
+case $diagnostics in
+    off) actions='[]' ;;
+    read) actions='["config_summary","factory_health"]' ;;
+    maintenance) actions='["config_summary","factory_health","runtime_mount","sandbox_smoke"]' ;;
+    *) die 'Unknown diagnostic scope' ;;
+esac
+if [[ $diagnostics != off && -z $template_lock && -z $ticket_file ]]; then
+    die 'Remote diagnostics require an enrollment template and session credentials'
+fi
 
 tags=$(jq -cen --arg tags "$node_tags" '
     $tags | split(",")
@@ -83,6 +96,7 @@ render_settings() {
     ' "$source_dir/sandbox.managed.runtime.example.json" > "$tmp/runtime.json"
     if [[ -z $template_lock && -z $ticket_file ]]; then return; fi
     jq -en --slurpfile runtime "$tmp/runtime.json" --slurpfile admission "$tmp/admission.json" \
+        --argjson actions "$actions" \
         --arg catalog "$(sha256sum < "$lock" | cut -d' ' -f1)" \
         --arg factory "$(sha256sum < "$tmp/runtime.json" | cut -d' ' -f1)" '
         $runtime[0].aggregate as $a | $admission[0] as $p |
@@ -94,6 +108,7 @@ render_settings() {
          supported_languages: [$p.multi_runtime.capabilities[].language],
          checker_modes: ($p.multi_runtime.checker_modes // []), file_io: true,
          factory_config_digest: $factory, runtime_catalog_digest: $catalog}
+        | if $actions == [] then . else .supported_actions = $actions end
     ' > "$tmp/capabilities.json"
 }
 
@@ -213,6 +228,7 @@ if [[ -n $ticket_file ]]; then
         del(.node_id,.node_token,.amqp_url)
         | .shadow_registration = ($caps[0] | {task_cpu_millicores,resource_budget,runtime_catalog_digest,
             region:$region,hostname:$host,requested_weight:100,identity_dir:"/var/lib/kf-judge/identity"})
+        | if $caps[0].supported_actions then .shadow_registration.supported_actions=$caps[0].supported_actions else . end
         | if $pull then .shadow_registration.pull_enabled = true else . end
     ' "$tmp/worker.json" > "$tmp/shadow.json"
     mv "$tmp/shadow.json" "$tmp/worker.json"

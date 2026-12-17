@@ -47,6 +47,7 @@ def _project(node, s, now, capacity):
         circuit=capacity.circuit,
         open_until=capacity.open_until,
         probe_busy=capacity.probe_id is not None,
+        diagnostic_id=capacity.diagnostic_id,
         tags=node.trusted_tags,
         desired_mode=mode,
         status=status,
@@ -66,7 +67,7 @@ def _project(node, s, now, capacity):
     )
 
 
-async def shadow_cluster(db, node_id=None):
+async def shadow_cluster(db, node_id=None, fault_offset=0):
     # The API uses a dedicated transaction. All projections share one MVCC snapshot.
     await db.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"))
     now = await db.scalar(select(func.clock_timestamp()))
@@ -98,7 +99,7 @@ async def shadow_cluster(db, node_id=None):
         counts = {row.node_id: row for row in capacities}
         timeline = await db.execute(
             text("""
-            SELECT worker_id, id AS attempt_id, stage, cleanup_complete,
+            SELECT worker_id, id AS attempt_id, stage, cleanup_complete,health_event,
                 coalesce(interrupted_at,retry_scheduled_at,revoked_at,expires_at) AS observed_at,
                 CASE WHEN interrupted_at IS NOT NULL THEN 'interrupted'
                      WHEN retry_scheduled_at IS NOT NULL THEN 'retry_scheduled'
@@ -108,8 +109,8 @@ async def shadow_cluster(db, node_id=None):
                 (interrupted_at IS NOT NULL OR retry_scheduled_at IS NOT NULL
                 OR (cleanup_complete IS DISTINCT FROM TRUE AND
                     (revoked_at IS NOT NULL OR expires_at<=:now)))
-            ORDER BY observed_at DESC,id DESC LIMIT 20"""),
-            {"workers": workers, "now": now},
+            ORDER BY observed_at DESC,id DESC LIMIT 20 OFFSET :offset"""),
+            {"workers": workers, "now": now, "offset": fault_offset},
         )
         faults = [NodeFault.model_validate(r) for r in timeline.mappings()]
     views = [_project(n, s, now, counts[n.node_id]) for n, s in rows]

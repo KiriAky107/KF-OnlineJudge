@@ -19,6 +19,7 @@ import { useSession } from '../composables/useSession'
 import { locale, t } from '../i18n'
 import { useFeedback } from '../i18n/feedback'
 import { displayTime } from '../lib/presentation'
+import NodeDiagnostics from './NodeDiagnostics.vue'
 import { canOpenSection } from './roles'
 
 type Cluster = components['schemas']['JudgeClusterView']
@@ -30,9 +31,11 @@ const { user } = useSession()
 const cluster = ref<Cluster>()
 type ShadowNode = components['schemas']['ShadowNode']
 const shadow = ref<components['schemas']['ShadowCluster']>()
+const inspecting = ref<string>()
 const shadowUnavailable = ref(false)
 const reasons = computed(() => ({
   circuit_open: t('已熔断'),
+  diagnostic_busy: t('独占诊断，等待停止证明'),
   probe_busy: t('等待试单或清理完成'),
   shadow: t('只读观测，不参与派单'),
   stale: t('心跳已过期'),
@@ -686,6 +689,12 @@ function memory(node: JudgeNode) {
                   @click="editPolicy(node)"
                   >{{ t('编辑策略') }}</el-button
                 >
+                <el-button size="small" @click="inspecting = node.worker_id">{{
+                  t('远程诊断')
+                }}</el-button>
+                <small v-if="!node.capabilities.supported_actions?.length"
+                  >{{ t('远程自检') }} · {{ t('不支持') }}</small
+                >
               </td>
             </tr>
           </tbody>
@@ -801,6 +810,7 @@ function memory(node: JudgeNode) {
               <tr v-for="node in cluster.nodes" :key="node.node_id">
                 <td>
                   <strong>{{ node.display_name }}</strong>
+                  <small>{{ t('远程自检') }} · {{ t('不支持') }}</small>
                   <small class="node-id" :title="node.node_id"
                     >{{ node.node_id.slice(0, 8)
                     }}<template v-if="node.version"> · v{{ node.version }}</template></small
@@ -916,6 +926,12 @@ function memory(node: JudgeNode) {
       </section>
     </template>
 
+    <NodeDiagnostics
+      v-if="inspecting"
+      :key="inspecting"
+      :node-id="inspecting"
+      @close="inspecting = undefined"
+    />
     <el-dialog
       :model-value="!!routing"
       :title="routing?.node ? t('复位熔断') : t('切换调度策略')"

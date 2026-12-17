@@ -414,6 +414,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/judge-nodes/{node_id}/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Node Audit */
+        get: operations["node_audit_api_v1_admin_judge_nodes__node_id__audit_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/judge-nodes/{node_id}/commands": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Issue Command */
+        post: operations["issue_command_api_v1_admin_judge_nodes__node_id__commands_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/judge-nodes/{node_id}/commands/{command_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Command View */
+        get: operations["command_view_api_v1_admin_judge_nodes__node_id__commands__command_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/judge-nodes/{node_id}/policy": {
         parameters: {
             query?: never;
@@ -2390,6 +2441,40 @@ export interface paths {
         put?: never;
         /** Register Node */
         post: operations["register_node_api_v1_internal_judge_nodes_register_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/internal/judge-nodes/{node_id}/control/poll": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Control Poll */
+        post: operations["control_poll_api_v1_internal_judge_nodes__node_id__control_poll_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/internal/judge-nodes/{node_id}/control/receipts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Control Receipt */
+        post: operations["control_receipt_api_v1_internal_judge_nodes__node_id__control_receipts_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4686,6 +4771,34 @@ export interface components {
             /** Training Id */
             training_id?: string | null;
         };
+        /** AuditEntry */
+        AuditEntry: {
+            /** Action */
+            action: string;
+            /** Actor Id */
+            actor_id: string | null;
+            /** After */
+            after: string | null;
+            /** Before */
+            before: string | null;
+            /** Code */
+            code: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Epoch */
+            epoch: number | null;
+            /** Operation */
+            operation: string | null;
+            /** Reason */
+            reason: string | null;
+            /** Request Id */
+            request_id: string | null;
+            /** Revision */
+            revision: number | null;
+        };
         /** AuditLogs */
         AuditLogs: {
             /** Entries */
@@ -5006,6 +5119,12 @@ export interface components {
             /** Max Time Ms */
             max_time_ms: number;
         };
+        /** CleanupTarget */
+        CleanupTarget: {
+            /** Attempt Epoch */
+            attempt_epoch: number;
+            binding: components["schemas"]["LeaseBinding"];
+        };
         /** CodeBoundaryChange */
         CodeBoundaryChange: {
             /** After Line */
@@ -5098,6 +5217,31 @@ export interface components {
              * Format: uuid
              */
             submission_id: string;
+        };
+        /** CommandView */
+        CommandView: {
+            /** Cleanup Requested At */
+            cleanup_requested_at: string | null;
+            command: components["schemas"]["NodeCommand"];
+            configuration: components["schemas"]["WorkerCapabilities-Output"] | null;
+            diagnostic: components["schemas"]["NodeDiagnostic"] | null;
+            /** Started At */
+            started_at: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "accepted" | "delivered" | "running" | "succeeded" | "failed" | "rejected" | "expired" | "unknown";
+            /** Stopped At */
+            stopped_at: string | null;
+            template: components["schemas"]["WorkerCapabilities-Output"] | null;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Worker Version */
+            worker_version: string | null;
         };
         /**
          * CompilationStatus
@@ -5909,6 +6053,25 @@ export interface components {
              * Format: date-time
              */
             unfrozen_at: string;
+        };
+        /** ControlPoll */
+        ControlPoll: {
+            /**
+             * Control Version
+             * @constant
+             */
+            control_version: 2;
+            /**
+             * Instance Id
+             * Format: uuid
+             */
+            instance_id: string;
+            /** Received Seq */
+            received_seq: number;
+            /** Session Epoch */
+            session_epoch: number;
+            /** Wait Ms */
+            wait_ms: number;
         };
         /** ConversationMessage */
         ConversationMessage: {
@@ -7515,6 +7678,26 @@ export interface components {
              */
             session_id: string;
         };
+        /** LeaseBinding */
+        LeaseBinding: {
+            /**
+             * Attempt Id
+             * Format: uuid
+             */
+            attempt_id: string;
+            /**
+             * Evaluation Id
+             * Format: uuid
+             */
+            evaluation_id: string;
+            /** Fencing Version */
+            fencing_version: number;
+            /**
+             * Worker Id
+             * Format: uuid
+             */
+            worker_id: string;
+        };
         /** LegacyImportBudget */
         LegacyImportBudget: {
             compile_limits: components["schemas"]["RunLimits"];
@@ -7997,6 +8180,67 @@ export interface components {
             /** Worker Slots */
             worker_slots?: number | null;
         };
+        /** NodeCommand */
+        NodeCommand: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "factory_health" | "runtime_mount" | "sandbox_smoke" | "config_summary" | "reset_circuit" | "force_cleanup";
+            cleanup: components["schemas"]["CleanupTarget"] | null;
+            /**
+             * Command Id
+             * Format: uuid
+             */
+            command_id: string;
+            /** Command Seq */
+            command_seq: number;
+            /**
+             * Control Version
+             * @constant
+             */
+            control_version: 2;
+            /** Expires At Ms */
+            expires_at_ms: number;
+            /** Health Revision */
+            health_revision: number | null;
+            /** Language */
+            language: ("c17" | "cpp20" | "python313" | "java21") | null;
+            /**
+             * Node Id
+             * Format: uuid
+             */
+            node_id: string;
+            /** Policy Revision */
+            policy_revision: number;
+            /** Session Epoch */
+            session_epoch: number;
+        };
+        /** NodeDiagnostic */
+        NodeDiagnostic: {
+            /**
+             * Control Version
+             * @constant
+             */
+            control_version: 2;
+            /** Elapsed Ms */
+            elapsed_ms: number;
+            /** Error Code */
+            error_code: ("unavailable" | "timeout" | "identity_mismatch" | "isolation_failed" | "cleanup_pending" | "policy_conflict") | null;
+            /** Image Matches */
+            image_matches: boolean | null;
+            /** Language */
+            language: ("c17" | "cpp20" | "python313" | "java21") | null;
+            /** Remaining Lifetime Seconds */
+            remaining_lifetime_seconds: number | null;
+            /** Remaining Requests */
+            remaining_requests: number | null;
+            /**
+             * Stage
+             * @enum {string}
+             */
+            stage: "factory" | "mount" | "compile" | "run" | "cleanup" | "config" | "circuit";
+        };
         /** NodeFault */
         NodeFault: {
             /**
@@ -8011,6 +8255,8 @@ export interface components {
              * @enum {string}
              */
             event: "interrupted" | "retry_scheduled" | "revoked" | "lease_expired";
+            /** Health Event */
+            health_event: string | null;
             /**
              * Observed At
              * Format: date-time
@@ -8140,6 +8386,46 @@ export interface components {
             /** Session Epoch */
             session_epoch: number;
         };
+        /** NodeReceipt */
+        NodeReceipt: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "factory_health" | "runtime_mount" | "sandbox_smoke" | "config_summary" | "reset_circuit" | "force_cleanup";
+            /**
+             * Command Id
+             * Format: uuid
+             */
+            command_id: string;
+            /** Command Seq */
+            command_seq: number;
+            /**
+             * Control Version
+             * @constant
+             */
+            control_version: 2;
+            diagnostic: components["schemas"]["NodeDiagnostic"] | null;
+            /**
+             * Executor
+             * @enum {string}
+             */
+            executor: "worker" | "coordinator";
+            /**
+             * Node Id
+             * Format: uuid
+             */
+            node_id: string;
+            /** Policy Revision */
+            policy_revision: number;
+            /** Session Epoch */
+            session_epoch: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "accepted" | "delivered" | "running" | "succeeded" | "failed" | "rejected" | "expired" | "unknown";
+        };
         /** NodeRegister */
         NodeRegister: {
             /**
@@ -8220,6 +8506,42 @@ export interface components {
              * @enum {string}
              */
             status: "online" | "draining" | "offline" | "disabled";
+        };
+        /** NodeSnapshot */
+        NodeSnapshot: {
+            /** Commands */
+            commands: components["schemas"]["CommandView"][];
+            /** Control Rtt Ms */
+            control_rtt_ms: number | null;
+            /** Free Slots */
+            free_slots: number;
+            /** Groups */
+            groups: components["schemas"]["GroupQueue"][];
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "compat" | "shadow" | "dynamic";
+            /** Nodes */
+            nodes: components["schemas"]["ShadowNode"][];
+            /** Outstanding */
+            outstanding: components["schemas"]["ReservationView"][];
+            /** Ready Slots */
+            ready_slots: number;
+            /** Recent Faults */
+            recent_faults: components["schemas"]["NodeFault"][];
+            /** Router Revision */
+            router_revision: number;
+            /**
+             * Sampled At
+             * Format: date-time
+             */
+            sampled_at: string;
+            /**
+             * Strategy
+             * @enum {string}
+             */
+            strategy: "observe" | "score" | "fair" | "immediate";
         };
         /** NotificationItem */
         NotificationItem: {
@@ -9455,6 +9777,7 @@ export interface components {
         };
         /** PulseReply */
         PulseReply: {
+            command?: components["schemas"]["NodeCommand"] | null;
             /**
              * Control Version
              * @constant
@@ -9799,6 +10122,51 @@ export interface components {
              */
             submitted_at: string;
             verdict: components["schemas"]["Verdict"] | null;
+        };
+        /** RequestCommand */
+        RequestCommand: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "config_summary" | "factory_health" | "runtime_mount" | "sandbox_smoke" | "force_cleanup";
+            cleanup?: components["schemas"]["CleanupTarget"] | null;
+            /** Confirm Cleanup */
+            confirm_cleanup?: true | null;
+            /** Expected Expiry */
+            expected_expiry?: string | null;
+            /** Expected Revision */
+            expected_revision: number;
+            /** Language */
+            language?: ("c17" | "cpp20" | "python313" | "java21") | null;
+            /** Reason */
+            reason: string;
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
+            /** Session Epoch */
+            session_epoch: number;
+        };
+        /** ReservationView */
+        ReservationView: {
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Last Renew At */
+            last_renew_at: string | null;
+            /** Reserved Cpu Millicores */
+            reserved_cpu_millicores: number;
+            /** Reserved Memory Bytes */
+            reserved_memory_bytes: number;
+            /** Revoked At */
+            revoked_at: string | null;
+            /** Stage */
+            stage: string | null;
+            target: components["schemas"]["CleanupTarget"];
         };
         /** ResetCircuit */
         ResetCircuit: {
@@ -10343,7 +10711,7 @@ export interface components {
             /** Approved Tags */
             approved_tags: string[];
             /** Blocked By */
-            blocked_by: ("circuit_open" | "probe_busy" | "stale" | "shadow" | "unconfigured" | "disabled" | "maintenance" | "drain" | "unconfirmed" | "not_ready" | "cleanup_pending" | "invalidated") | null;
+            blocked_by: ("circuit_open" | "probe_busy" | "diagnostic_busy" | "stale" | "shadow" | "unconfigured" | "disabled" | "maintenance" | "drain" | "unconfirmed" | "not_ready" | "cleanup_pending" | "invalidated") | null;
             capabilities: components["schemas"]["WorkerCapabilities-Output"];
             /** Capability Digest */
             capability_digest: string;
@@ -10359,6 +10727,8 @@ export interface components {
              * @enum {string}
              */
             desired_mode: "online" | "drain" | "maintenance" | "disabled";
+            /** Diagnostic Id */
+            diagnostic_id: string | null;
             /** Display Name */
             display_name: string;
             /** Failures */
@@ -13525,6 +13895,107 @@ export interface operations {
             };
         };
     };
+    node_audit_api_v1_admin_judge_nodes__node_id__audit_get: {
+        parameters: {
+            query?: {
+                request_id?: string | null;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                node_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditEntry"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    issue_command_api_v1_admin_judge_nodes__node_id__commands_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                node_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RequestCommand"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommandView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    command_view_api_v1_admin_judge_nodes__node_id__commands__command_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                node_id: string;
+                command_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommandView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     update_node_policy_api_v1_admin_judge_nodes__node_id__policy_patch: {
         parameters: {
             query?: never;
@@ -13595,7 +14066,9 @@ export interface operations {
     };
     node_snapshot_api_v1_admin_judge_nodes__node_id__snapshot_get: {
         parameters: {
-            query?: never;
+            query?: {
+                fault_offset?: number;
+            };
             header?: never;
             path: {
                 node_id: string;
@@ -13610,7 +14083,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ShadowCluster"];
+                    "application/json": components["schemas"]["NodeSnapshot"];
                 };
             };
             /** @description Validation Error */
@@ -18502,6 +18975,83 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["NodeRegistered"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    control_poll_api_v1_internal_judge_nodes__node_id__control_poll_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                node_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ControlPoll"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeCommand"];
+                };
+            };
+            /** @description No pending command */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    control_receipt_api_v1_internal_judge_nodes__node_id__control_receipts_post: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Judge-Instance-ID": string;
+            };
+            path: {
+                node_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NodeReceipt"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

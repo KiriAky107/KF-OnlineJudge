@@ -1,0 +1,18 @@
+{
+  "control_version": 2,
+  "command": {
+    "control_version": 2,
+    "node_id": "aaaaaaaa-aaaa-4aaa-8aaa-000000000002",
+    "session_epoch": 1,
+    "policy_revision": 1,
+    "command_id": "aaaaaaaa-aaaa-4aaa-8aaa-000000000005",
+    "command_seq": 1,
+    "action": "factory_health",
+    "expires_at_ms": 123460,
+    "language": null,
+    "health_revision": null,
+    "cleanup": null
+  },
+  "factory_config_digest": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+  "cleanup_complete": true
+}

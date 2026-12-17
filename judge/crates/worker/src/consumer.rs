@@ -458,9 +458,20 @@ impl Remote {
             return Ok(true);
         }
         StagePublication::recover(&c.staging)?;
-        let clean = FactoryClient::new(c.socket.clone())
-            .stopped()
-            .unwrap_or(false);
+        let factory = FactoryClient::new(c.socket.clone());
+        let clean = if c.shadow_registration.is_some() {
+            let (digest, _) = self
+                .managed
+                .as_ref()
+                .and_then(|m| m.factory.get())
+                .ok_or_else(error)?;
+            fs::read_dir(&c.staging)?.next().is_none()
+                && factory
+                    .stopped_for_configuration(digest.as_str())
+                    .unwrap_or(false)
+        } else {
+            factory.stopped().unwrap_or(false)
+        };
         for p in pending {
             if p.binding.worker_id != c.worker_id {
                 return Err(error());

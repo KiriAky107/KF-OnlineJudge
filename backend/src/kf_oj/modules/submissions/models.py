@@ -10,6 +10,7 @@ from sqlalchemy import (
     CheckConstraint,
     Computed,
     DateTime,
+    FetchedValue,
     ForeignKey,
     ForeignKeyConstraint,
     Index,
@@ -328,6 +329,8 @@ class JudgeNodeSession(CreatedAt, Base):
     node_id: Mapped[UUID] = mapped_column(ForeignKey("judge_nodes.node_id"), primary_key=True)
     epoch: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     instance_id: Mapped[UUID]
+    poll_id: Mapped[UUID | None]
+    poll_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     registration_id: Mapped[UUID] = mapped_column(unique=True)
     request_digest: Mapped[str] = mapped_column(String(64))
     hostname: Mapped[str] = mapped_column(String(253))
@@ -346,6 +349,7 @@ class JudgeNodeSession(CreatedAt, Base):
 class JudgeNodeAudit(CreatedAt, Base):
     __tablename__ = "judge_node_audit"
     __table_args__ = (
+        Index("ix_node_audit_time", "node_id", "created_at"),
         Index(
             "uq_router_action",
             "request_id",
@@ -555,3 +559,41 @@ class CaseResult(Base):
     memory_peak_bytes: Mapped[int | None] = mapped_column(BigInteger)
     checker_message: Mapped[str | None] = mapped_column(String(256))
     partial_score_ratio: Mapped[Decimal | None] = mapped_column(Numeric())
+
+
+class JudgeNodeCommand(CreatedAt, Base):
+    __tablename__ = "judge_node_commands"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["node_id", "session_epoch"],
+            ["judge_node_sessions.node_id", "judge_node_sessions.epoch"],
+        ),
+        UniqueConstraint("node_id", "session_epoch", "command_seq"),
+        Index(
+            "uq_exclusive_diagnostic",
+            "node_id",
+            unique=True,
+            postgresql_where=text("started_at IS NOT NULL AND stopped_at IS NULL"),
+        ),
+    )
+    command_id: Mapped[UUID] = mapped_column(primary_key=True)
+    node_id: Mapped[UUID]
+    session_epoch: Mapped[int] = mapped_column(BigInteger)
+    command_seq: Mapped[int] = mapped_column(BigInteger)
+    actor_id: Mapped[UUID] = mapped_column(ForeignKey("accounts.id"))
+    reason: Mapped[str] = mapped_column(String(200))
+    command: Mapped[dict] = mapped_column(JSONB)
+    status: Mapped[str] = mapped_column(String(16))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expected_expiry: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    diagnostic: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
+    started_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), server_default=FetchedValue()
+    )
+    stopped_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), server_default=FetchedValue()
+    )
+    cleanup_requested_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), server_default=FetchedValue()
+    )

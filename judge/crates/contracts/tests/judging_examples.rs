@@ -68,6 +68,10 @@ fn shared_judging_examples_match_python() {
             roundtrip::<RouterReconciled>(&bytes, invalid, &name);
         } else if name.starts_with("judge-route-memory.") {
             roundtrip::<RouteMemory>(&bytes, invalid, &name);
+        } else if name.starts_with("judge-control-poll.") {
+            roundtrip::<ControlPoll>(&bytes, invalid, &name);
+        } else if name.starts_with("judge-diagnostic-stop.") {
+            roundtrip::<DiagnosticStop>(&bytes, invalid, &name);
         } else if name.starts_with("judge-node-command.") {
             roundtrip::<NodeCommand>(&bytes, invalid, &name);
         } else if name.starts_with("judge-node-diagnostic.") {

@@ -199,13 +199,6 @@ class NodePulse(Control):
         return self
 
 
-class PulseReply(Control):
-    policy: NodePolicy
-    status: NodeStatus
-    server_time_ms: Counter
-    reregister: StrictBool
-
-
 class RouterPull(Control):
     instance_id: Identifier
     capability_digest: Digest
@@ -281,6 +274,33 @@ class NodeCommand(CommandBinding):
         return self
 
 
+class PulseReply(Control):
+    policy: NodePolicy
+    status: NodeStatus
+    server_time_ms: Counter
+    reregister: StrictBool
+    command: NodeCommand | None = Field(default=None, exclude_if=lambda value: value is None)
+
+
+class ControlPoll(Control):
+    instance_id: Identifier
+    session_epoch: Counter
+    received_seq: Measurement
+    wait_ms: int = Field(strict=True, ge=0, le=4000)
+
+
+class DiagnosticStop(Control):
+    command: NodeCommand
+    factory_config_digest: Digest
+    cleanup_complete: StrictBool
+
+    @model_validator(mode="after")
+    def exclusive(self) -> Self:
+        if self.command.action not in ("sandbox_smoke", "runtime_mount"):
+            raise ValueError("exclusive probe required")
+        return self
+
+
 class NodeDiagnostic(Control):
     stage: Literal["factory", "mount", "compile", "run", "cleanup", "config", "circuit"]
     elapsed_ms: Measurement
@@ -336,6 +356,8 @@ class NodeReceipt(CommandBinding):
 
 
 CONTROL_MODELS = {
+    "judge-control-poll": ControlPoll,
+    "judge-diagnostic-stop": DiagnosticStop,
     "judge-node-register": NodeRegister,
     "judge-node-registered": NodeRegistered,
     "judge-node-pulse": NodePulse,

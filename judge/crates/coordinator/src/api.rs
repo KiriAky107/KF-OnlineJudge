@@ -9,6 +9,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
+use kf_contracts::judge_control::{Action, NodeCommand};
 use kf_contracts::judging_versions::{JudgementReport, StageReport, StoppedReport};
 use kf_contracts::{JudgeTaskNotification, judging::*};
 use serde_json::{Value, json};
@@ -371,14 +372,19 @@ async fn pending(State(app): State<App>, h: HeaderMap) -> ApiResult<Json<Value>>
     }
     Ok(Json(pending))
 }
-async fn reset_circuit(
+async fn node_command(
     State(app): State<App>,
     axum::extract::Path(id): axum::extract::Path<uuid::Uuid>,
     h: HeaderMap,
     b: Bytes,
 ) -> ApiResult<StatusCode> {
     platform(&app, &h)?;
-    app.repository.reset_circuit(id, decode(&b)?).await?;
+    let command: NodeCommand = decode(&b)?;
+    match command.action {
+        Action::ResetCircuit => app.repository.reset_circuit(id, command).await?,
+        Action::ForceCleanup => app.repository.force_cleanup(id, command).await?,
+        _ => return Err(ApiError(Error::Rejected)),
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 async fn cancel(State(app): State<App>, h: HeaderMap, b: Bytes) -> ApiResult<StatusCode> {
@@ -409,6 +415,9 @@ pub fn application(app: App) -> Router {
         .route("/internal/operations/probe-id", get(notification_probe_id))
         .route("/internal/claim", post(claim))
         .route("/internal/claim-next", post(claim_next))
+        .route("/internal/diagnostics/pending", get(diagnostic_pending))
+        .route("/internal/diagnostics/start", post(diagnostic_start))
+        .route("/internal/diagnostics/finish", post(diagnostic_finish))
         .route("/internal/router/pull", post(pull))
         .route("/internal/router/reconcile", post(reconcile))
         .route("/internal/renew", post(renew))
@@ -419,10 +428,40 @@ pub fn application(app: App) -> Router {
         .route("/internal/pending-stops", get(pending))
         .route(
             "/internal/operations/router/nodes/{node_id}/commands",
-            post(reset_circuit),
+            post(node_command),
         )
         .route("/internal/cancel", post(cancel))
         .layer(DefaultBodyLimit::max(MAX_WIRE_BYTES))
         .layer(middleware::from_fn_with_state(app.clone(), guard))
         .with_state(app)
+}
+
+async fn diagnostic_start(State(app): State<App>, h: HeaderMap, b: Bytes) -> ApiResult<StatusCode> {
+    app.repository
+        .diagnostic_start(node_credentials(&h)?.0, session(&h)?, decode(&b)?)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+async fn diagnostic_finish(
+    State(app): State<App>,
+    h: HeaderMap,
+    b: Bytes,
+) -> ApiResult<StatusCode> {
+    app.repository
+        .diagnostic_finish(node_credentials(&h)?.0, session(&h)?, decode(&b)?)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn diagnostic_pending(State(app): State<App>, h: HeaderMap) -> ApiResult<Response> {
+    Ok(
+        match app
+            .repository
+            .diagnostic_pending(node_credentials(&h)?.0, session(&h)?)
+            .await?
+        {
+            Some(command) => Json(command).into_response(),
+            None => StatusCode::NO_CONTENT.into_response(),
+        },
+    )
 }

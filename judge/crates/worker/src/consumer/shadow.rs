@@ -1,9 +1,11 @@
 //! Session registration. Observation is the default. Dynamic pulls require explicit opt-in.
+mod control;
+mod smoke;
 use super::{Config, Managed, Remote, Telemetry, error};
 use kf_contracts::{
     judge_control::{
-        AuthMode, ClaimState, ControlVersion, Mode, NodePulse, NodeRegister, NodeRegistered,
-        PulseReply, ResourceBudget, RouterPull, RouterReconcile, RouterReconciled,
+        Action, AuthMode, ClaimState, ControlVersion, Mode, NodeCommand, NodePulse, NodeRegister,
+        NodeRegistered, PulseReply, ResourceBudget, RouterPull, RouterReconcile, RouterReconciled,
         WorkerCapabilities,
     },
     judging::{Digest, Identifier, LeaseToken, decode_wire},
@@ -26,6 +28,8 @@ use std::{
 pub(super) struct Settings {
     #[serde(default)]
     pull_enabled: bool,
+    #[serde(default)]
+    supported_actions: Vec<Action>,
     identity_dir: PathBuf,
     hostname: String,
     region: String,
@@ -64,6 +68,10 @@ fn private(path: &Path) -> io::Result<Vec<u8>> {
 }
 
 fn save(directory: &File, dir: &Path, state: &Identity) -> io::Result<()> {
+    persist(directory, dir, "identity.json", state)
+}
+
+fn persist(directory: &File, dir: &Path, name: &str, state: &impl Serialize) -> io::Result<()> {
     let temp = dir.join("identity.tmp");
     if temp.try_exists()? {
         fs::remove_file(&temp)?;
@@ -75,7 +83,7 @@ fn save(directory: &File, dir: &Path, state: &Identity) -> io::Result<()> {
         .open(&temp)?;
     file.write_all(&serde_json::to_vec(state).map_err(|_| error())?)?;
     file.sync_all()?;
-    fs::rename(temp, dir.join("identity.json"))?;
+    fs::rename(temp, dir.join(name))?;
     directory.sync_all()
 }
 
@@ -150,7 +158,19 @@ pub(super) fn load(bytes: &[u8]) -> io::Result<Config> {
     }
     value["node_token"] = serde_json::json!(state.token);
     let mut config: Config = serde_json::from_value(value).map_err(|_| error())?;
-    if config.allow_insecure_http || dir.starts_with(&config.staging) {
+    if config.allow_insecure_http
+        || dir.starts_with(&config.staging)
+        || (!settings.supported_actions.is_empty()
+            && [
+                config
+                    .heartbeat_url
+                    .as_ref()
+                    .unwrap_or(&config.platform_url),
+                &config.coordinator_url,
+            ]
+            .iter()
+            .any(|url| !url.starts_with("https://")))
+    {
         return Err(error());
     }
     config.identity = Some(PrivateIdentity { directory, state });
@@ -186,7 +206,7 @@ fn capabilities(
         manifest_versions: sample.capabilities.manifest_versions,
         supported_languages: sample.supported_languages,
         checker_modes: modes,
-        supported_actions: Vec::new(),
+        supported_actions: settings.supported_actions.clone(),
         file_io: sample.capabilities.file_io,
         factory_config_digest: health
             .configuration_sha256
@@ -309,9 +329,20 @@ pub(super) fn observe(
     let session = register(c, settings, remote, &base, cap)?;
     managed.factory.set((factory, runs)).map_err(|_| error())?;
     managed.session.set(session).map_err(|_| error())?;
-    let url = format!("{base}/{}/heartbeat-v2", c.worker_id.as_uuid());
+    let node_url = format!("{base}/{}", c.worker_id.as_uuid());
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
     let gate = std::sync::RwLock::new(());
     let runtime = tokio::runtime::Handle::current();
+    let channel = control::Channel {
+        c,
+        remote,
+        managed,
+        settings,
+        gate: &gate,
+        stop,
+        drain,
+        url: &node_url,
+    };
     let result = std::thread::scope(|scope| {
         if settings.pull_enabled {
             for slot in 0..c.slots() {
@@ -323,7 +354,12 @@ pub(super) fn observe(
                 });
             }
         }
-        let result = heartbeat(c, remote, managed, &url, stop, drain, settings.pull_enabled);
+        if !settings.supported_actions.is_empty()
+            || settings.identity_dir.join("control.json").exists()
+        {
+            scope.spawn(|| channel.listen(rx));
+        }
+        let result = heartbeat(&channel, &tx);
         managed.online.store(false, Ordering::Release);
         stop.store(true, Ordering::Release);
         result
@@ -335,14 +371,20 @@ pub(super) fn observe(
 }
 
 fn heartbeat(
-    c: &Config,
-    remote: &Remote,
-    managed: &Managed,
-    url: &str,
-    stop: &AtomicBool,
-    drain: &AtomicBool,
-    pull_enabled: bool,
+    channel: &control::Channel<'_>,
+    commands: &std::sync::mpsc::SyncSender<NodeCommand>,
 ) -> io::Result<()> {
+    let control::Channel {
+        c,
+        remote,
+        managed,
+        url,
+        stop,
+        drain,
+        gate,
+        settings,
+    } = *channel;
+    let pull_enabled = settings.pull_enabled;
     let session = managed.session.get().ok_or_else(error)?;
     let mut telemetry = Telemetry::default();
     let mut rtt = None;
@@ -351,8 +393,16 @@ fn heartbeat(
         if stop.load(Ordering::Acquire) {
             break;
         }
-        let ready =
-            remote.pending(false).is_ok_and(|p| p.is_empty()) && remote.factory_available(c, false);
+        // A restarted node may have disabled pulls with an old stop still
+        // outstanding. Only reconcile without a slot loop, under the same gate.
+        let clear = match remote.pending(false) {
+            Ok(pending) if pending.is_empty() => true,
+            Ok(_) if !pull_enabled => gate
+                .try_write()
+                .is_ok_and(|_guard| remote.reconcile(c).unwrap_or(false)),
+            _ => false,
+        };
+        let ready = clear && remote.factory_available(c, false);
         let local_draining = drain.load(Ordering::Acquire);
         let sample = telemetry.sample(c, managed, ready, local_draining);
         let body = NodePulse {
@@ -377,7 +427,7 @@ fn heartbeat(
         let start = Instant::now();
         let response = remote
             .client
-            .post(url)
+            .post(format!("{url}/heartbeat-v2"))
             .bearer_auth(&remote.service)
             .json(&body)
             .send()
@@ -403,6 +453,9 @@ fn heartbeat(
                 && reply.status == kf_contracts::judge_nodes::NodeStatus::Online;
             *applied = Some(reply.policy);
             managed.online.store(online, Ordering::Release);
+        }
+        if let Some(command) = reply.command {
+            let _ = commands.try_send(command);
         }
         rtt = Some(start.elapsed().as_millis() as u64);
         for _ in 0..session.heartbeat_interval_ms / 100 {

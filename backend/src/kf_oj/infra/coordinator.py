@@ -51,7 +51,7 @@ class CoordinatorControl:
         except httpx.HTTPError:
             return False
 
-    async def reset_circuit(self, command: NodeCommand) -> bool:
+    async def node_command(self, command: NodeCommand) -> bool:
         try:
             async with httpx.AsyncClient(timeout=3, trust_env=False) as client:
                 async with client.stream(
