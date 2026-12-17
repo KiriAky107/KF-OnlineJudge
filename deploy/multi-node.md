@@ -137,3 +137,13 @@ Worker 每 5 秒上报心跳。已启用 Redis 时，平台写入 15 秒 TTL 的
 
 4. 安装器把票据复制至 `/var/lib/kf-judge/identity/ticket`。部署系统应及时移除原注入文件。Worker 在该独立目录内以 0600 原子保存 `identity.json`，注册成功后删除工作票据。保留身份目录用于重启恢复，禁止复制给第二台机器。当前实例心跳失效前，其他实例无法接管。
 5. 在管理端查看影子容量，或读取 `GET /api/v1/admin/judge-nodes/v2` 和 `GET /api/v1/admin/judge-nodes/{node_id}/snapshot`。心跳周期 5 秒，15 秒过期。等待首份策略确认、未绑定模板或有未清理预留时均不计容。预建身份只有显式通过 resume 切换后才使用新心跳，缺少授权模板时只显示遥测。切换前先排空旧进程。观测就绪不证明隔离通过。
+
+### 阶段 2 的托管即时领取
+
+先升级到 `0124_dynamic_router`，并发布配套的 Backend、Coordinator、Worker 和管理端。默认 `compat` 保留原领取入口和静态总闸。`shadow` 也只通过旧入口发放。两种模式都可以在管理端查看 v2 容量估算。维护单个活动 Coordinator，核对静态与托管 Worker ID 无交集，同一工厂、staging 和 UID 池只能登记一次。
+
+1. 审核资源模板并按上节签发票据。准备参与动态调度的节点在安装时增加 `--dynamic-pull`。已有影子节点在停机后可将私有配置中的 `shadow_registration.pull_enabled` 设为 `true`，保留原身份目录。未显式启用的节点仍只观测。安装器的 maintained factory 继续限单槽。
+2. 暂停新提交，排空旧队列，停止旧消费者的认领。通过数据库运维身份在独立事务中执行 `UPDATE judge_router SET mode='dynamic' WHERE singleton;`。切换与授权共用事务锁，存在未清理预留时切换会失败。此时检查 `judge_attempts` 中 `cleanup_complete IS DISTINCT FROM TRUE` 的记录，等待对应 Worker 按原绑定完成清理。不得手改清理标记。
+3. 动态模式只开放带会话头的 `/internal/router/pull` 和 `/internal/router/reconcile` 用于领取及对账。旧控制链路保留收尾能力。内网代理须转发 `X-Judge-Session-Epoch` 至两个服务。检查管理端模式、就绪槽位、策略回执和平台认证的 `HEAD /internal/operations/judges`，收到 204 后恢复提交。新增合格节点不需要重启 Coordinator。全忙时仍可就绪，全部排空或过期时返回 503。
+4. 管理端的节点策略要求当前会话代次、策略版本和原因。路由标签须在入网模板内。空语言列表表示节点已核验的全部语言。维护、禁用和排空均停止新授权，缩容保留已有租约。策略更新后等 Worker 确认再接单。管理接口提交的 `draining` 对应 v2 策略快照的 `drain`。未清理数包含失联和被接管的旧任务，不能按心跳忙碌数判断排空。
+5. 回退前暂停提交并排空队列，停止动态认领，核对未清理数为零、旧身份和容量约束有效。确保旧入口不会绕过专属组、维护或亲和性限制，再由运维身份将同一行改回 `compat`，启动兼容消费者并检查就绪。保留会话、预留历史和审计数据。

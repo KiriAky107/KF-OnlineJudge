@@ -12,7 +12,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import admissionExample from '../../../deploy/judge.admission.example.json'
 import { api } from '../api/client'
 import type { components } from '../api/generated/schema'
-import { assertResponse, csrfHeaders, errorText, unwrap } from '../api/transport'
+import { ApiError, assertResponse, csrfHeaders, errorText, unwrap } from '../api/transport'
 import PageHeading from '../components/PageHeading.vue'
 import UiIcon from '../components/UiIcon.vue'
 import { useSession } from '../composables/useSession'
@@ -32,6 +32,7 @@ type ShadowNode = components['schemas']['ShadowNode']
 const shadow = ref<components['schemas']['ShadowCluster']>()
 const shadowUnavailable = ref(false)
 const reasons = computed(() => ({
+  shadow: t('只读观测，不参与派单'),
   stale: t('心跳已过期'),
   unconfigured: t('未配置资源模板'),
   disabled: t('已禁用'),
@@ -69,6 +70,65 @@ async function refreshShadow(signal: AbortSignal) {
     }
   } catch {
     if (!signal.aborted) shadowUnavailable.value = true
+  }
+}
+
+type PolicyChange = components['schemas']['UpdateNodePolicy']
+const editing = ref<{ node: ShadowNode; change: PolicyChange }>()
+const policyError = useFeedback()
+const confirming = ref(false)
+const dynamic = computed(() => shadow.value?.mode === 'dynamic')
+const workloads = computed(() => ({
+  any: t('全部任务'),
+  daily_only: t('仅日常'),
+  contest_only: t('仅比赛'),
+}))
+function editPolicy(node: ShadowNode) {
+  confirming.value = false
+  policyError.value = ''
+  editing.value = {
+    node,
+    change: {
+      request_id: crypto.randomUUID(),
+      session_epoch: node.session_epoch,
+      expected_revision: node.policy_revision,
+      reason: '',
+      max_concurrency: Math.min(node.max_concurrency, node.safe_slots),
+      desired_mode: node.desired_mode === 'drain' ? 'draining' : node.desired_mode,
+      allowed_languages: [...node.allowed_languages],
+      tags: [...node.tags],
+      workload: node.workload,
+    },
+  }
+}
+
+async function savePolicy() {
+  const target = editing.value
+  if (!target || saving.value || !target.change.reason.trim()) return
+  if (!confirming.value) {
+    confirming.value = true
+    return
+  }
+  saving.value = true
+  try {
+    unwrap(
+      await api.PATCH('/api/v1/admin/judge-nodes/{node_id}/policy', {
+        headers: csrfHeaders(),
+        params: { path: { node_id: target.node.worker_id } },
+        body: target.change,
+      }),
+    )
+    if (editing.value === target) editing.value = undefined
+    void refresh(true)
+  } catch (cause) {
+    if (editing.value !== target) return
+    confirming.value = false
+    if (cause instanceof ApiError && cause.status === 409) {
+      policyError.value = () => t('策略或会话已变化，请关闭后重新编辑。')
+      void refresh(true)
+    } else policyError.value = () => errorText(cause)
+  } finally {
+    saving.value = false
   }
 }
 
@@ -123,6 +183,7 @@ function retryPercentage(value: number | null): string {
 }
 
 const statusLabel = computed(() => ({
+  maintenance: t('维护中'),
   online: t('在线'),
   draining: t('排空中'),
   offline: t('离线'),
@@ -224,6 +285,7 @@ watch(
   () => {
     request?.abort()
     cluster.value = undefined
+    editing.value = undefined
     shadow.value = undefined
     shadowUnavailable.value = false
     closeRegistration()
@@ -376,24 +438,30 @@ function memory(node: JudgeNode) {
   <div class="admin-management judge-cluster">
     <PageHeading :title="t('判题节点')" :description="t('查看节点心跳、评测容量和队列积压。')">
       <el-button :loading="loading" @click="refresh(true)">{{ t('刷新观测') }}</el-button>
-      <el-button type="primary" @click="openRegistration">{{ t('注册新节点') }}</el-button>
+      <el-button v-if="!dynamic" type="primary" @click="openRegistration">{{
+        t('注册新节点')
+      }}</el-button>
     </PageHeading>
 
     <p v-if="error" role="alert" class="admin-muted">{{ error }}</p>
     <p v-if="loading && !cluster" role="status">{{ t('正在读取协调器记录…') }}</p>
 
     <p v-if="shadowUnavailable" class="admin-muted" role="status">
-      {{ t('影子容量暂不可用') }}
+      {{ t('调度数据暂不可用') }}
       <span v-if="shadow">{{ t('上次采样') }} {{ displayTime(shadow.sampled_at) }}</span>
     </p>
     <section
-      v-else-if="shadow?.nodes.length"
+      v-else-if="shadow && (dynamic || shadow.nodes.length)"
       class="admin-real-panel queue-panel"
       aria-labelledby="shadow-title"
     >
       <header class="nodes-header">
-        <h2 id="shadow-title">{{ t('影子容量') }}</h2>
-        <span>{{ t('只读观测，不参与派单') }} · {{ displayTime(shadow.sampled_at) }}</span>
+        <h2 id="shadow-title">{{ dynamic ? t('动态容量') : t('影子容量') }}</h2>
+        <span
+          >{{ shadow.mode }} ·
+          <template v-if="!dynamic">{{ t('只读观测，不参与派单') }} · </template>
+          {{ displayTime(shadow.sampled_at) }}</span
+        >
       </header>
       <dl class="dispatch-metrics">
         <div>
@@ -419,6 +487,7 @@ function memory(node: JudgeNode) {
               <th>{{ t('遥测忙碌 / 在途 / 未清理') }}</th>
               <th>{{ t('心跳年龄 / 往返耗时') }}</th>
               <th>{{ t('预算余量') }}</th>
+              <th>{{ t('节点策略') }}</th>
             </tr>
           </thead>
           <tbody>
@@ -455,12 +524,22 @@ function memory(node: JudgeNode) {
                 </details>
               </td>
               <td>
-                <span class="node-status" :class="node.status">{{ statusLabel[node.status] }}</span>
-                <small>{{ node.blocked_by ? reasons[node.blocked_by] : t('观测就绪') }}</small>
+                <span class="node-status" :class="node.status">{{
+                  node.desired_mode === 'maintenance'
+                    ? statusLabel.maintenance
+                    : statusLabel[node.status]
+                }}</span>
+                <small>{{
+                  node.blocked_by ? reasons[node.blocked_by] : dynamic ? t('就绪') : t('观测就绪')
+                }}</small>
               </td>
               <td>
                 {{ node.capacity_slots }} / {{ node.max_concurrency }} / {{ node.ready_slots }}
-                <small>{{ t('空槽上界') }} {{ node.free_slots }}</small>
+                <small
+                  >{{ t('空槽上界') }} {{ node.free_slots }} · {{ t('安全上限') }}
+                  {{ node.safe_slots }}</small
+                >
+                <small v-if="node.reservations > node.max_concurrency">{{ t('缩容中') }}</small>
               </td>
               <td>
                 {{ node.telemetry?.active_jobs ?? '—' }} / {{ node.inflight }} /
@@ -487,6 +566,23 @@ function memory(node: JudgeNode) {
                     ? '—'
                     : Math.floor(node.free_memory_bytes / 1048576) + ' MiB'
                 }}
+                <small>helper · {{ node.free_helpers ?? '—' }}</small>
+              </td>
+              <td>
+                <small
+                  >{{ workloads[node.workload] }} ·
+                  {{ node.allowed_languages.join(', ') || t('不限语言') }}</small
+                >
+                <small
+                  >{{ t('策略版本') }} {{ node.telemetry?.applied_policy_revision ?? '—' }} /
+                  {{ node.policy_revision }}</small
+                >
+                <el-button
+                  size="small"
+                  :disabled="!node.safe_slots || saving"
+                  @click="editPolicy(node)"
+                  >{{ t('编辑策略') }}</el-button
+                >
               </td>
             </tr>
           </tbody>
@@ -505,11 +601,21 @@ function memory(node: JudgeNode) {
       <dl class="cluster-metrics" :aria-label="t('集群概览')">
         <div>
           <dt>{{ t('在线节点') }}</dt>
-          <dd>{{ cluster.online_nodes }}</dd>
+          <dd>
+            {{
+              shadowUnavailable
+                ? '—'
+                : dynamic
+                  ? shadow?.nodes.filter((n) => n.status === 'online').length
+                  : cluster.online_nodes
+            }}
+          </dd>
         </div>
         <div>
           <dt>{{ t('总并发槽位') }}</dt>
-          <dd>{{ cluster.total_slots }}</dd>
+          <dd>
+            {{ shadowUnavailable ? '—' : dynamic ? shadow?.ready_slots : cluster.total_slots }}
+          </dd>
         </div>
         <div>
           <dt>{{ t('在途评测') }}</dt>
@@ -571,7 +677,7 @@ function memory(node: JudgeNode) {
         </dl>
       </section>
 
-      <section class="admin-real-panel" aria-labelledby="node-list-title">
+      <section v-if="!dynamic" class="admin-real-panel" aria-labelledby="node-list-title">
         <header class="nodes-header">
           <h2 id="node-list-title">{{ t('节点列表') }}</h2>
           <span class="admin-muted">{{ t('每 5 秒刷新') }}</span>
@@ -706,6 +812,111 @@ function memory(node: JudgeNode) {
         </p>
       </section>
     </template>
+
+    <el-dialog
+      :model-value="!!editing"
+      :title="t('节点策略')"
+      width="min(580px, calc(100vw - 32px))"
+      :close-on-click-modal="false"
+      :show-close="!saving"
+      :close-on-press-escape="!saving"
+      @update:model-value="
+        (open) => {
+          if (!open) editing = undefined
+        }
+      "
+    >
+      <form v-if="editing" class="registration-form" @submit.prevent="savePolicy">
+        <strong
+          >{{ editing.node.display_name }} · {{ t('会话代次') }}
+          {{ editing.change.session_epoch }} · {{ t('策略版本') }}
+          {{ editing.change.expected_revision }}</strong
+        >
+        <div class="registration-fields">
+          <label class="registration-field"
+            >{{ t('状态') }}
+            <el-select v-model="editing.change.desired_mode" :disabled="confirming">
+              <el-option
+                v-for="mode in ['online', 'draining', 'maintenance', 'disabled'] as const"
+                :key="mode"
+                :label="statusLabel[mode]"
+                :value="mode"
+              />
+            </el-select>
+          </label>
+          <label class="registration-field"
+            >{{ t('安全上限') }} {{ editing.node.safe_slots }}
+            <el-input-number
+              v-model="editing.change.max_concurrency"
+              :disabled="confirming"
+              :min="1"
+              :max="editing.node.safe_slots"
+              :precision="0"
+            />
+          </label>
+          <label class="registration-field"
+            >{{ t('任务亲和性') }}
+            <el-select v-model="editing.change.workload" :disabled="confirming">
+              <el-option v-for="(label, key) in workloads" :key="key" :label="label" :value="key" />
+            </el-select>
+          </label>
+          <label class="registration-field"
+            >{{ t('路由标签') }}
+            <el-select v-model="editing.change.tags" multiple :disabled="confirming">
+              <el-option
+                v-for="tag in editing.node.approved_tags"
+                :key="tag"
+                :value="tag"
+                :label="tag"
+              />
+            </el-select>
+          </label>
+        </div>
+        <label class="registration-field"
+          >{{ t('允许语言') }}
+          <el-select
+            v-model="editing.change.allowed_languages"
+            multiple
+            :placeholder="t('不限语言')"
+            :disabled="confirming"
+          >
+            <el-option
+              v-for="language in editing.node.capabilities.supported_languages"
+              :key="language"
+              :value="language"
+              :label="language"
+            />
+          </el-select>
+        </label>
+        <label class="registration-field"
+          >{{ t('变更原因') }}
+          <el-input
+            v-model="editing.change.reason"
+            :disabled="confirming"
+            maxlength="200"
+            show-word-limit
+          />
+        </label>
+        <p v-if="confirming" class="admin-muted">
+          {{ t('限制立即生效。在途任务继续执行，恢复接单需节点确认。') }}
+        </p>
+        <p v-if="policyError" role="alert">{{ policyError }}</p>
+        <div class="dialog-actions">
+          <el-button
+            :disabled="saving"
+            @click="confirming ? (confirming = false) : (editing = undefined)"
+            >{{ t('取消') }}</el-button
+          >
+          <el-button
+            type="primary"
+            native-type="submit"
+            :loading="saving"
+            :disabled="!editing.change.reason.trim() || !editing.change.max_concurrency"
+            >{{ confirming ? t('确认保存策略') : t('保存策略') }}</el-button
+          >
+        </div>
+      </form>
+    </el-dialog>
 
     <el-dialog
       :model-value="registration"

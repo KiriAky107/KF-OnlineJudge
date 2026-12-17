@@ -6,6 +6,7 @@ umask 077
 usage() {
     echo 'Usage: install-judge-node.sh --image IMAGE --node-id UUID --node-token TOKEN --platform-url HTTPS_ORIGIN --coordinator-url HTTPS_ORIGIN [--amqp-url AMQPS_URL] [--tls-ca-file PEM] [--enable-spj] [--node-tags TAG,TAG,...]'
     echo 'For shadow observation replace --node-id/--node-token with --enrollment-file FILE --region LABEL.'
+    echo 'Add --dynamic-pull to enrollment to activate session-bound pulls when cluster mode is dynamic.'
     echo 'Render an enrollment request offline with --template-lock LOCK_JSON --region LABEL [--enable-spj] [--node-tags TAG,...].'
     echo 'Inputs can also be supplied as KF_JUDGE_IMAGE, KF_NODE_ID, KF_NODE_TOKEN, KF_PLATFORM_URL, KF_COORDINATOR_URL, KF_AMQP_URL, KF_TLS_CA_FILE and KF_NODE_TAGS.'
 }
@@ -20,6 +21,7 @@ node_tags=${KF_NODE_TAGS:-}
 ticket_file=
 template_lock=
 region=
+pull_enabled=false
 spj=false
 while (($#)); do
     case $1 in
@@ -40,6 +42,7 @@ while (($#)); do
             esac
             shift ;;
         --enable-spj) spj=true ;;
+        --dynamic-pull) pull_enabled=true ;;
         -h|--help) usage; exit 0 ;;
         *) usage >&2; exit 2 ;;
     esac
@@ -94,6 +97,9 @@ render_settings() {
     ' > "$tmp/capabilities.json"
 }
 
+if [[ $pull_enabled == true && ( -z $ticket_file || -n $template_lock ) ]]; then
+    die '--dynamic-pull requires --enrollment-file'
+fi
 if [[ -n $ticket_file || -n $template_lock ]]; then
     [[ $region =~ ^[a-z0-9][a-z0-9_-]{0,31}$ ]] || die 'Supply an approved region'
 fi
@@ -203,10 +209,11 @@ printf '%s\n' "$node_token" "$amqp_url" | jq -nR \
 ' > "$tmp/worker.json"
 
 if [[ -n $ticket_file ]]; then
-    jq --arg region "$region" --arg host "$(hostname)" --slurpfile caps "$tmp/capabilities.json" '
+    jq --argjson pull "$pull_enabled" --arg region "$region" --arg host "$(hostname)" --slurpfile caps "$tmp/capabilities.json" '
         del(.node_id,.node_token,.amqp_url)
         | .shadow_registration = ($caps[0] | {task_cpu_millicores,resource_budget,runtime_catalog_digest,
             region:$region,hostname:$host,requested_weight:100,identity_dir:"/var/lib/kf-judge/identity"})
+        | if $pull then .shadow_registration.pull_enabled = true else . end
     ' "$tmp/worker.json" > "$tmp/shadow.json"
     mv "$tmp/shadow.json" "$tmp/worker.json"
 fi

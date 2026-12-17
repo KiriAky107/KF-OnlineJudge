@@ -5,13 +5,18 @@ from kf_oj.modules.submissions.models import (
     Evaluation,
     JudgeAttempt,
     JudgeNode,
+    JudgeNodeSession,
     SelfTest,
     Submission,
 )
 
 
 async def leased_submission(
-    session, binding: LeaseBinding, token_hash: str, node_hash: str | None = None
+    session,
+    binding: LeaseBinding,
+    token_hash: str,
+    node_hash: str | None = None,
+    session_epoch: int | None = None,
 ):
     return (
         await session.execute(
@@ -32,6 +37,20 @@ async def leased_submission(
                 JudgeAttempt.lease_token_hash == token_hash,
                 JudgeAttempt.expires_at > func.clock_timestamp(),
                 JudgeAttempt.revoked_at.is_(None),
+                JudgeAttempt.session_epoch == session_epoch,
+                or_(
+                    JudgeAttempt.session_epoch.is_(None),
+                    and_(
+                        JudgeNode.session_epoch == JudgeAttempt.session_epoch,
+                        select(JudgeNodeSession.node_id)
+                        .where(
+                            JudgeNodeSession.node_id == JudgeNode.node_id,
+                            JudgeNodeSession.epoch == JudgeAttempt.session_epoch,
+                            JudgeNodeSession.invalidated_at.is_(None),
+                        )
+                        .exists(),
+                    ),
+                ),
                 or_(
                     JudgeAttempt.node_id.is_(None),
                     and_(

@@ -10,13 +10,24 @@ const ACTIVE: &str = "state IN ('claimed','compiling','running','cancelling')";
 pub async fn candidates(
     t: &Transaction<'_>,
     capabilities: &Value,
-    slots: u32,
+    slots: i64,
     worker_slots: u32,
     worker_id: Uuid,
     max_attempts: i32,
     requested: Option<Uuid>,
 ) -> Result<Vec<Row>> {
-    let slots = i64::from(slots);
+    let dynamic = capabilities["dynamic"] == true;
+    let locking = if dynamic && requested.is_none() {
+        ""
+    } else {
+        "FOR UPDATE OF e SKIP LOCKED"
+    };
+    let eligible = if dynamic {
+        "WHERE worker_id IN (SELECT node_id FROM judge_router_capacity WHERE ready_slots>0)"
+    } else {
+        ""
+    };
+    let gate = if dynamic { "" } else { "AND p.occupied<$4" };
     let owner_limit = ((slots + 1) / 2).clamp(1, 3);
     let p3_limit = (slots - 1).max(1);
     let p3_node_limit = i64::from(worker_slots.saturating_sub(1).max(1));
@@ -36,7 +47,7 @@ pub async fn candidates(
                   count(*) FILTER (WHERE priority=1 AND worker_id=$2) AS node_batch,
                   EXISTS (SELECT 1 FROM evaluations WHERE state='queued'
                           AND priority>=7 AND not_before<=statement_timestamp()) AS urgent
-           FROM active
+           FROM active {eligible}
          ), reserved AS (
            SELECT key,judge_node_group FROM scheduled_contests
            WHERE judge_node_group IS NOT NULL
@@ -54,7 +65,7 @@ pub async fn candidates(
          WHERE e.state='queued' AND e.not_before<=statement_timestamp()
            AND ($10::uuid IS NULL OR e.id=$10)
            AND e.cancel_requested_at IS NULL AND e.attempts_count<LEAST(e.max_attempts,$3)
-           AND p.occupied<$4 AND COALESCE(owners.jobs,0)<$5
+           {gate} AND COALESCE(owners.jobs,0)<$5
            AND (e.priority<>1 OR (p.node_batch<$6 AND p.batch<
                 CASE WHEN p.urgent OR p.occupied*2 >= $4 THEN $7::bigint ELSE $8::bigint END))
            AND (
@@ -62,6 +73,12 @@ pub async fn candidates(
              OR (affinity.key IS NULL AND NOT EXISTS (
                  SELECT 1 FROM reserved WHERE ($1::jsonb->'tags') ? judge_node_group)))
            AND (NOT ($1::jsonb ? 'languages') OR ($1->'languages') ? COALESCE(s.language,st.language))
+           AND (COALESCE($1->>'workload','any')='any'
+                OR (($1->>'workload'='contest_only') =
+                    ((s.contest_key IS NOT NULL AND NOT s.upsolving)
+                    OR st.contest_key IS NOT NULL)))
+           AND (NOT ($1::jsonb ? 'allowed') OR $1->'allowed'='[]'::jsonb
+                OR ($1->'allowed') ? COALESCE(s.language,st.language))
            AND (v.judge_mode='standard'
                 OR (v.judge_mode='spj' AND
                     (e.self_test_id IS NOT NULL OR COALESCE(($1->>'spj')::boolean,true)))
@@ -70,7 +87,7 @@ pub async fn candidates(
            AND (NOT ($1::jsonb ? 'manifest_versions')
                 OR ($1->'manifest_versions') @> to_jsonb(v.judging_schema_version::integer))
          ORDER BY (lane.skipped >= $9) DESC,e.priority DESC,e.not_before,e.created_at,e.id
-         FOR UPDATE OF e SKIP LOCKED"
+         {locking}"
     );
     Ok(t.query(
         &sql,

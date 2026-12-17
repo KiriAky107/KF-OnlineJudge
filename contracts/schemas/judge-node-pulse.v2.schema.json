@@ -127,6 +127,11 @@
       ],
       "title": "Memory Used Mb"
     },
+    "pull_enabled": {
+      "default": false,
+      "title": "Pull Enabled",
+      "type": "boolean"
+    },
     "ready": {
       "title": "Ready",
       "type": "boolean"

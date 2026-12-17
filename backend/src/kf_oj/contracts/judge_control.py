@@ -176,6 +176,7 @@ class NodePulse(Control):
     heartbeat_seq: Counter
     capability_digest: Digest
     ready: StrictBool
+    pull_enabled: StrictBool = Field(default=False, exclude_if=lambda value: not value)
     local_draining: StrictBool
     active_jobs: Load
     idle_slots: Load

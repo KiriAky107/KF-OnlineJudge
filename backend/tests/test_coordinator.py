@@ -1233,3 +1233,337 @@ def test_priority_dispatch_quota_and_managed_language_route(postgres_url, tmp_pa
             await take(high)
 
     asyncio.run(run())
+
+
+def test_dynamic_pull_reserves_each_node_and_fences_policy(postgres_url, tmp_path, monkeypatch):
+    """One real Coordinator and restricted PG roles. Only lease overlap, no sandbox execution."""
+    import hashlib
+
+    from kf_oj.api.dependencies import current_principal, unsafe_principal
+    from kf_oj.modules.identity.public import Principal
+
+    async def run():
+        async with fixture(postgres_url, tmp_path, monkeypatch) as (
+            client,
+            db,
+            workers,
+            platform,
+            create,
+        ):
+            app = client.fixture_app
+
+            def coordinator_pid():
+                return int(
+                    subprocess.check_output(
+                        [
+                            "systemctl",
+                            "--user",
+                            "show",
+                            client.coordinator_unit,
+                            "--property=MainPID",
+                            "--value",
+                        ]
+                    )
+                )
+
+            pid = coordinator_pid()
+            config = client.coordinator_config.read_bytes()
+            admission = json.loads(config)["admission"]
+            assert admission["max_concurrent_jobs"] == 1
+            admin = Principal(
+                client.fixture_account.account_id, "coordinator_fixture", role="admin"
+            )
+            app.dependency_overrides[current_principal] = lambda: admin
+            app.dependency_overrides[unsafe_principal] = lambda: admin
+            owner = await app.state.identity.create_account(
+                "second_owner", secrets.token_urlsafe(24)
+            )
+            await create()
+            await app.state.submissions.create(
+                owner,
+                CreateSubmission(
+                    problem_version_id=client.fixture_version,
+                    language="c17",
+                    idempotency_key=uuid4(),
+                    source="lease overlap fixture",
+                ),
+            )
+            await db.execute("UPDATE judge_router SET mode='dynamic'")
+            head = "/internal/operations/judges"
+            operator = {"Authorization": "Bearer " + platform}
+            assert (await client.head(head, headers=operator)).status_code == 503
+            assert (
+                await client.post(
+                    "/internal/claim-next", headers=worker_headers(workers[0]), json=admission
+                )
+            ).status_code == 409
+            fixtures = ROOT / "tests/fixtures/contracts"
+            path = "/api/v1/admin/judge-nodes"
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url="http://testserver"
+            ) as api:
+
+                async def enroll(slots=1):
+                    reg = json.loads((fixtures / "judge-node-register.valid.json").read_text())
+                    token = secrets.token_hex(32)
+                    reg.update(
+                        worker_id=str(uuid4()),
+                        instance_id=str(uuid4()),
+                        registration_id=str(uuid4()),
+                        new_token_hash=hashlib.sha256(token.encode()).hexdigest(),
+                    )
+                    cap = reg["capabilities"]
+                    cap.update(
+                        capacity_slots=slots,
+                        factory_max_runs=slots,
+                        admission=admission | dict(max_concurrent_jobs=slots, prefetch=slots),
+                    )
+                    cap["resource_budget"].update(
+                        cpu_millicores=1000 * slots, memory_bytes=536870912 * slots
+                    )
+                    ticket = await api.post(
+                        "/api/v1/admin/judge-node-enrollments",
+                        json={"template": {k: reg[k] for k in ("region", "tags", "capabilities")}},
+                    )
+                    assert ticket.status_code == 201, ticket.text
+                    result = await api.post(
+                        "/api/v1/internal/judge-nodes/register",
+                        json=reg,
+                        headers={"Authorization": "Bearer " + ticket.json()["ticket"]},
+                    )
+                    assert result.status_code == 201, result.text
+                    headers = {
+                        "Authorization": "Bearer " + token,
+                        "X-Judge-Node-ID": reg["worker_id"],
+                        "X-Judge-Session-Epoch": "1",
+                    }
+                    pull = dict(
+                        control_version=2,
+                        instance_id=reg["instance_id"],
+                        capability_digest=result.json()["capability_digest"],
+                        applied_policy_revision=1,
+                        slot_index=0,
+                        claim_request_id=str(uuid4()),
+                        wait_ms=0,
+                    )
+                    return headers, pull
+
+                async def heartbeat(node, seq, rev):
+                    h, p = node
+                    pulse = json.loads(
+                        (fixtures / "judge-node-pulse.valid-dynamic.json").read_text()
+                    )
+                    pulse.update(
+                        heartbeat_seq=seq,
+                        applied_policy_revision=rev,
+                        instance_id=p["instance_id"],
+                        capability_digest=p["capability_digest"],
+                    )
+                    res = await api.post(
+                        f"/api/v1/internal/judge-nodes/{h['X-Judge-Node-ID']}/heartbeat-v2",
+                        json=pulse,
+                        headers=h,
+                    )
+                    assert res.status_code == 200, res.text
+                    return res.json()["policy"]
+
+                async def pull(node, **changes):
+                    return await client.post(
+                        "/internal/router/pull", headers=node[0], json=node[1] | changes
+                    )
+
+                async def policy(node, revision, mode, expected=200, **changes):
+                    body = (
+                        dict(
+                            session_epoch=1,
+                            request_id=str(uuid4()),
+                            expected_revision=revision,
+                            desired_mode=mode,
+                            max_concurrency=1,
+                            tags=["red"],
+                            workload="any",
+                            allowed_languages=[],
+                            reason="controlled dispatch check",
+                        )
+                        | changes
+                    )
+                    res = await api.patch(f"{path}/{node[0]['X-Judge-Node-ID']}/policy", json=body)
+                    assert res.status_code == expected, res.text
+
+                async def capacity():
+                    res = await api.get(path + "/v2")
+                    assert res.status_code == 200, res.text
+                    return res.json()
+
+                a = await enroll()
+                await heartbeat(a, 1, 1)
+                assert (await capacity())["ready_slots"] == 1
+                first = await pull(a)
+                assert first.status_code == 200, first.text
+                assert (await pull(a)).status_code == 409
+                request_key = {
+                    k: a[1][k] for k in ("control_version", "instance_id", "claim_request_id")
+                }
+                reconciled = await client.post(
+                    "/internal/router/reconcile", headers=a[0], json=request_key
+                )
+                assert reconciled.json()["binding"] == first.json()["binding"]
+                assert "lease_token" not in reconciled.text
+                binding = first.json()["binding"]
+                manifest_url = (
+                    f"/api/v1/internal/evaluations/{binding['evaluation_id']}"
+                    f"/attempts/{binding['attempt_id']}/manifest"
+                )
+                access = {
+                    "X-Worker-ID": binding["worker_id"],
+                    "X-Fencing-Version": str(binding["fencing_version"]),
+                    "Authorization": "Bearer " + first.json()["lease_token"],
+                    "X-Node-Token": a[0]["Authorization"].split()[1],
+                }
+                assert (await api.get(manifest_url, headers=access)).status_code == 404
+                access["X-Judge-Session-Epoch"] = "1"
+                assert (await api.get(manifest_url, headers=access)).status_code == 200
+                assert (await client.head(head, headers=operator)).status_code == 204
+                b = await enroll()
+                await heartbeat(b, 1, 1)
+                assert (await capacity())["ready_slots"] == 2
+                await policy(a, 1, "draining")
+                await policy(a, 1, "online", 409)
+                assert (await heartbeat(a, 2, 1))["desired_mode"] == "drain"
+                assert (await capacity())["ready_slots"] == 1
+                await policy(b, 1, "online", 422, max_concurrency=2)
+                await policy(b, 1, "online", 422, tags=["unapproved"])
+                await policy(b, 1, "online", workload="contest_only")
+                assert (await pull(b)).status_code == 409
+                await heartbeat(b, 2, 2)
+                assert (await pull(b, applied_policy_revision=2)).status_code == 204
+                await policy(b, 2, "online", allowed_languages=["cpp20"])
+                await heartbeat(b, 3, 3)
+                assert (await pull(b, applied_policy_revision=3)).status_code == 204
+                await policy(b, 3, "online", allowed_languages=["c17"])
+                await heartbeat(b, 4, 4)
+                second = await pull(b, applied_policy_revision=4)
+                assert second.status_code == 200, second.text
+                assert (
+                    await db.fetchval("""SELECT count(DISTINCT worker_id) FROM judge_attempts
+                    WHERE expires_at>now() AND revoked_at IS NULL
+                    AND cleanup_complete IS DISTINCT FROM true
+                    AND reserved_helpers=1 AND reserved_cpu_millicores=1000
+                    AND reserved_memory_bytes=536870912""")
+                    == 2
+                )
+                assert client.coordinator_config.read_bytes() == config
+                assert pid == coordinator_pid() > 0
+                print("overlap", pid, hashlib.sha256(config).hexdigest())
+                assert (await capacity())["free_slots"] == 0
+                await policy(b, 4, "maintenance")
+                assert (await client.head(head, headers=operator)).status_code == 503
+                assert (
+                    await pull(b, applied_policy_revision=4, claim_request_id=str(uuid4()))
+                ).status_code == 409
+                grant = first.json()
+                h = a[0] | {"X-Lease-Token": grant["lease_token"]}
+                assert (
+                    await client.post("/internal/renew", headers=h, json=grant["binding"])
+                ).status_code == 200
+                assert (
+                    await client.post(
+                        "/internal/renew",
+                        headers=h | {"X-Judge-Session-Epoch": "2"},
+                        json=grant["binding"],
+                    )
+                ).status_code == 409
+                assert (
+                    await db.fetchval(
+                        "SELECT count(*) FROM judge_node_audit WHERE action='policy'"
+                        " AND actor_id=$1",
+                        admin.account_id,
+                    )
+                    == 5
+                )
+                assert (
+                    await db.fetchval(
+                        "SELECT count(*) FROM judge_node_audit WHERE action='policy_applied'"
+                    )
+                    == 3
+                )
+                c = await enroll(2)
+                await heartbeat(c, 1, 1)
+                third_owner = await app.state.identity.create_account(
+                    "third_owner", secrets.token_urlsafe(24)
+                )
+                await app.state.submissions.create(
+                    third_owner,
+                    CreateSubmission(
+                        problem_version_id=client.fixture_version,
+                        language="c17",
+                        idempotency_key=uuid4(),
+                        source="shrink fixture",
+                    ),
+                )
+                third = await pull(c, slot_index=1)
+                assert third.status_code == 200, third.text
+                await policy(c, 1, "online")
+                await heartbeat(c, 2, 2)
+                assert (await capacity())["free_slots"] == 0
+                assert (
+                    await pull(c, applied_policy_revision=2, claim_request_id=str(uuid4()))
+                ).status_code == 204
+                # A disconnected, expired attempt leaves its original reservation behind
+                # even after recovery has detached it from the evaluation.
+                await db.execute(
+                    "UPDATE judge_node_sessions SET heartbeat_at=now()-interval '16 seconds' "
+                    "WHERE node_id=$1",
+                    UUID(binding["worker_id"]),
+                )
+                await db.execute(
+                    "UPDATE judge_nodes SET last_heartbeat_at=now()-interval '16 seconds' "
+                    "WHERE node_id=$1",
+                    UUID(binding["worker_id"]),
+                )
+                await db.execute(
+                    "UPDATE judge_attempts SET expires_at=now()-interval '1 second' WHERE id=$1",
+                    UUID(binding["attempt_id"]),
+                )
+                for _ in range(100):
+                    if await db.fetchval(
+                        "SELECT interrupted_at FROM judge_attempts WHERE id=$1",
+                        UUID(binding["attempt_id"]),
+                    ):
+                        break
+                    await asyncio.sleep(0.05)
+                old = next(
+                    n for n in (await capacity())["nodes"] if n["worker_id"] == binding["worker_id"]
+                )
+                assert old["inflight"] == 0 and old["reservations"] == 1
+                assert old["free_memory_bytes"] == old["free_cpu_millicores"] == 0
+                assert (await api.get(manifest_url, headers=access)).status_code == 404
+                await policy(c, 2, "disabled")
+                for node, response in ((a, first), (b, second), (c, third)):
+                    binding = response.json()["binding"]
+                    assert (
+                        await client.post(
+                            "/internal/cancel",
+                            json=notice(binding["evaluation_id"]),
+                            headers=operator,
+                        )
+                    ).status_code == 204
+                    assert (
+                        await client.post(
+                            "/internal/stopped",
+                            headers=node[0],
+                            json={
+                                "schema_version": 1,
+                                "kind": "judge.stopped",
+                                "binding": binding,
+                                "cleanup_complete": True,
+                            },
+                        )
+                    ).status_code == 204
+                assert not await db.fetchval(
+                    "SELECT count(*) FROM judge_attempts WHERE cleanup_complete IS NOT TRUE"
+                )
+
+                assert (await capacity())["ready_slots"] == 0
+
+    asyncio.run(run())

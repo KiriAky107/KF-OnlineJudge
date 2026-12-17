@@ -1,15 +1,15 @@
-"""Read only. No claims, attempt writes, or changes to legacy capacity."""
+"""Administrator projection over the same reservation view used for dispatch."""
 
 from sqlalchemy import and_, func, select, text
 
 from kf_oj.contracts.judge_control import NodePulse, WorkerCapabilities
 from kf_oj.contracts.judge_registry import NodeFault, ShadowCluster, ShadowNode
 
-from .cluster import ACTIVE, HEARTBEAT_TTL
-from .models import Evaluation, JudgeAttempt, JudgeNode, JudgeNodeSession
+from .cluster import HEARTBEAT_TTL
+from .models import JudgeNode, JudgeNodeSession
 
 
-def _project(node, s, now, reservations, inflight):
+def _project(node, s, now, capacity):
     cap = WorkerCapabilities.model_validate(s.snapshot)
     pulse = NodePulse.model_validate(s.telemetry) if s.telemetry else None
     age = int((now - s.heartbeat_at).total_seconds() * 1000) if s.heartbeat_at else None
@@ -23,40 +23,6 @@ def _project(node, s, now, reservations, inflight):
     elif mode != "online" or pulse.local_draining:
         status = "draining"
 
-    blocked = None
-    if s.invalidated_at:
-        blocked = "invalidated"
-    elif not pulse:
-        blocked = "unconfirmed"
-    elif not fresh:
-        blocked = "stale"
-    elif mode != "online":
-        blocked = mode
-    elif pulse.local_draining:
-        blocked = "drain"
-    elif not node.resource_template:
-        blocked = "unconfigured"
-    elif pulse.applied_policy_revision != node.policy_revision:
-        blocked = "unconfirmed"
-    elif not pulse.ready:
-        blocked = "not_ready"
-    elif reservations:
-        # Pre-router attempts have no immutable helper/CPU/memory reservation.
-        # Neither age nor an idle heartbeat proves cleanup across generations.
-        blocked = "cleanup_pending"
-    budget = cap.resource_budget
-    slots = (
-        0
-        if blocked
-        else min(
-            cap.capacity_slots,
-            node.max_concurrency,
-            cap.factory_max_runs,
-            node.resource_template["capabilities"]["capacity_slots"],
-            budget.cpu_millicores // cap.task_cpu_millicores,
-        )
-    )
-    known = node.resource_template and not reservations
     return ShadowNode(
         worker_id=node.node_id,
         display_name=node.display_name,
@@ -76,13 +42,18 @@ def _project(node, s, now, reservations, inflight):
         tags=node.trusted_tags,
         desired_mode=mode,
         status=status,
-        blocked_by=blocked,
-        ready_slots=slots,
-        free_slots=max(0, slots - reservations),
-        reservations=reservations,
-        inflight=inflight,
-        free_cpu_millicores=budget.cpu_millicores if known else None,
-        free_memory_bytes=budget.memory_bytes if known else None,
+        blocked_by=capacity.blocked_by,
+        safe_slots=capacity.safe_slots,
+        approved_tags=(node.resource_template or {}).get("tags", []),
+        workload=node.workload,
+        allowed_languages=node.allowed_languages,
+        ready_slots=capacity.ready_slots,
+        free_slots=capacity.free_slots,
+        reservations=capacity.reservations,
+        inflight=capacity.inflight,
+        free_helpers=capacity.free_helpers if node.resource_template else None,
+        free_cpu_millicores=capacity.free_cpu if node.resource_template else None,
+        free_memory_bytes=capacity.free_memory if node.resource_template else None,
         capabilities=cap,
     )
 
@@ -110,25 +81,13 @@ async def shadow_cluster(db, node_id=None):
     counts = {}
     faults = []
     if workers:
-        outstanding = await db.execute(
-            select(
-                JudgeAttempt.worker_id,
-                func.count(),
-                func.count().filter(
-                    and_(
-                        Evaluation.current_attempt_id == JudgeAttempt.id,
-                        Evaluation.state.in_(ACTIVE),
-                    )
-                ),
-            )
-            .join(Evaluation, Evaluation.id == JudgeAttempt.evaluation_id)
-            .where(
-                JudgeAttempt.worker_id.in_(workers),
-                JudgeAttempt.cleanup_complete.is_distinct_from(True),
-            )
-            .group_by(JudgeAttempt.worker_id)
+        capacities = await db.execute(
+            text(
+                "SELECT * FROM judge_router_capacity WHERE node_id = ANY(CAST(:workers AS uuid[]))"
+            ),
+            {"workers": workers},
         )
-        counts = {worker: (total, active) for worker, total, active in outstanding}
+        counts = {row.node_id: row for row in capacities}
         timeline = await db.execute(
             text("""
             SELECT worker_id, id AS attempt_id, stage, cleanup_complete,
@@ -145,8 +104,9 @@ async def shadow_cluster(db, node_id=None):
             {"workers": workers, "now": now},
         )
         faults = [NodeFault.model_validate(r) for r in timeline.mappings()]
-    views = [_project(n, s, now, *counts.get(n.node_id, (0, 0))) for n, s in rows]
+    views = [_project(n, s, now, counts[n.node_id]) for n, s in rows]
     return ShadowCluster(
+        mode=await db.scalar(text("SELECT mode FROM judge_router")),
         sampled_at=now,
         nodes=views,
         ready_slots=sum(n.ready_slots for n in views),

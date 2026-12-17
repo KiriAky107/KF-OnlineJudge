@@ -1,9 +1,10 @@
-//! Explicitly opt-in observation process. Never starts consumers or requests grants.
-use super::{Config, FACTORY_JOB_REQUESTS, FACTORY_JOB_SECONDS, Managed, Remote, Telemetry, error};
+//! Session registration. Observation is the default. Dynamic pulls require explicit opt-in.
+use super::{Config, Managed, Remote, Telemetry, error};
 use kf_contracts::{
     judge_control::{
-        AuthMode, ControlVersion, NodePulse, NodeRegister, NodeRegistered, PulseReply,
-        ResourceBudget, WorkerCapabilities,
+        AuthMode, ClaimState, ControlVersion, Mode, NodePulse, NodeRegister, NodeRegistered,
+        PulseReply, ResourceBudget, RouterPull, RouterReconcile, RouterReconciled,
+        WorkerCapabilities,
     },
     judging::{Digest, Identifier, LeaseToken, decode_wire},
     judging_v2::JudgeMode,
@@ -23,6 +24,8 @@ use std::{
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Settings {
+    #[serde(default)]
+    pull_enabled: bool,
     identity_dir: PathBuf,
     hostname: String,
     region: String,
@@ -304,7 +307,43 @@ pub(super) fn observe(
     let factory = cap.factory_config_digest.clone();
     let runs = cap.factory_max_runs;
     let session = register(c, settings, remote, &base, cap)?;
+    managed.factory.set((factory, runs)).map_err(|_| error())?;
+    managed.session.set(session).map_err(|_| error())?;
     let url = format!("{base}/{}/heartbeat-v2", c.worker_id.as_uuid());
+    let gate = std::sync::RwLock::new(());
+    let runtime = tokio::runtime::Handle::current();
+    let result = std::thread::scope(|scope| {
+        if settings.pull_enabled {
+            for slot in 0..c.slots() {
+                let gate = &gate;
+                let runtime = &runtime;
+                scope.spawn(move || {
+                    let _entered = runtime.enter();
+                    super::managed_slot(c, remote, managed, stop, drain, gate, slot);
+                });
+            }
+        }
+        let result = heartbeat(c, remote, managed, &url, stop, drain, settings.pull_enabled);
+        managed.online.store(false, Ordering::Release);
+        stop.store(true, Ordering::Release);
+        result
+    });
+    if settings.pull_enabled {
+        let _ = remote.reconcile(c);
+    }
+    result
+}
+
+fn heartbeat(
+    c: &Config,
+    remote: &Remote,
+    managed: &Managed,
+    url: &str,
+    stop: &AtomicBool,
+    drain: &AtomicBool,
+    pull_enabled: bool,
+) -> io::Result<()> {
+    let session = managed.session.get().ok_or_else(error)?;
     let mut telemetry = Telemetry::default();
     let mut rtt = None;
     let mut revision = 0;
@@ -312,16 +351,8 @@ pub(super) fn observe(
         if stop.load(Ordering::Acquire) {
             break;
         }
-        let ready = remote.pending(false).is_ok_and(|p| p.is_empty())
-            && FactoryClient::new(c.socket.clone())
-                .health()
-                .is_ok_and(|h| {
-                    h.configuration_sha256 == factory.as_str()
-                        && h.max_concurrent_runs == runs
-                        && h.cleanup_complete
-                        && h.remaining_requests >= FACTORY_JOB_REQUESTS
-                        && h.remaining_lifetime_seconds >= FACTORY_JOB_SECONDS
-                });
+        let ready =
+            remote.pending(false).is_ok_and(|p| p.is_empty()) && remote.factory_available(c, false);
         let local_draining = drain.load(Ordering::Acquire);
         let sample = telemetry.sample(c, managed, ready, local_draining);
         let body = NodePulse {
@@ -331,6 +362,7 @@ pub(super) fn observe(
             heartbeat_seq: seq,
             capability_digest: session.capability_digest.clone(),
             ready,
+            pull_enabled,
             local_draining,
             active_jobs: sample.active_jobs,
             idle_slots: c.slots() - sample.active_jobs,
@@ -345,7 +377,7 @@ pub(super) fn observe(
         let start = Instant::now();
         let response = remote
             .client
-            .post(&url)
+            .post(url)
             .bearer_auth(&remote.service)
             .json(&body)
             .send()
@@ -359,7 +391,19 @@ pub(super) fn observe(
         {
             return Err(error());
         }
-        revision = reply.policy.policy_revision;
+        {
+            let mut applied = managed.policy.lock().map_err(|_| error())?;
+            if reply.policy.policy_revision == revision && applied.as_ref() != Some(&reply.policy) {
+                return Err(error());
+            }
+            revision = reply.policy.policy_revision;
+            let online = ready
+                && reply.policy.desired_mode == Mode::Online
+                && body.applied_policy_revision == revision
+                && reply.status == kf_contracts::judge_nodes::NodeStatus::Online;
+            *applied = Some(reply.policy);
+            managed.online.store(online, Ordering::Release);
+        }
         rtt = Some(start.elapsed().as_millis() as u64);
         for _ in 0..session.heartbeat_interval_ms / 100 {
             if stop.load(Ordering::Acquire) {
@@ -369,4 +413,58 @@ pub(super) fn observe(
         }
     }
     Ok(())
+}
+
+// On an ambiguous response never mint another request key for this slot
+// until the Coordinator confirms closure. A committed token cannot be reissued.
+pub(super) fn pull(
+    remote: &Remote,
+    managed: &Managed,
+    session: &NodeRegistered,
+    slot: u32,
+    uncertain: &mut Option<Identifier>,
+) -> io::Result<Option<reqwest::blocking::Response>> {
+    let policy = managed
+        .policy
+        .lock()
+        .map_err(|_| error())?
+        .clone()
+        .ok_or_else(error)?;
+    if policy.desired_mode != Mode::Online || slot >= policy.max_concurrency {
+        return Ok(None);
+    }
+    if let Some(key) = *uncertain {
+        let query = RouterReconcile {
+            control_version: ControlVersion,
+            instance_id: session.instance_id,
+            claim_request_id: key,
+        };
+        let reply: RouterReconciled = decode_wire(&Remote::bytes(
+            remote.post("/internal/router/reconcile", &query, None)?,
+            4096,
+        )?)
+        .map_err(|_| error())?;
+        if reply.instance_id != session.instance_id || reply.claim_request_id != key {
+            return Err(error());
+        }
+        match reply.state {
+            ClaimState::Committed => return Ok(None),
+            ClaimState::Closed => *uncertain = None,
+            ClaimState::Unknown => {}
+        }
+    }
+    let request = RouterPull {
+        control_version: ControlVersion,
+        instance_id: session.instance_id,
+        capability_digest: session.capability_digest.clone(),
+        applied_policy_revision: policy.policy_revision,
+        slot_index: slot,
+        claim_request_id: *uncertain.get_or_insert_with(id),
+        wait_ms: 0,
+    };
+    let response = remote.post("/internal/router/pull", &request, None)?;
+    if response.status().as_u16() == 204 {
+        *uncertain = None;
+    }
+    Ok(Some(response))
 }

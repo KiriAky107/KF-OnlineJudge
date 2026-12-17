@@ -10916,6 +10916,11 @@
             ],
             "title": "Memory Used Mb"
           },
+          "pull_enabled": {
+            "default": false,
+            "title": "Pull Enabled",
+            "type": "boolean"
+          },
           "ready": {
             "title": "Ready",
             "type": "boolean"
@@ -16658,8 +16663,11 @@
             "type": "integer"
           },
           "mode": {
-            "const": "shadow",
-            "default": "shadow",
+            "enum": [
+              "compat",
+              "shadow",
+              "dynamic"
+            ],
             "title": "Mode",
             "type": "string"
           },
@@ -16688,6 +16696,7 @@
           }
         },
         "required": [
+          "mode",
           "sampled_at",
           "ready_slots",
           "free_slots",
@@ -16700,11 +16709,35 @@
       "ShadowNode": {
         "additionalProperties": false,
         "properties": {
+          "allowed_languages": {
+            "items": {
+              "enum": [
+                "c17",
+                "cpp20",
+                "python313",
+                "java21"
+              ],
+              "type": "string"
+            },
+            "maxItems": 4,
+            "title": "Allowed Languages",
+            "type": "array"
+          },
+          "approved_tags": {
+            "items": {
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$",
+              "type": "string"
+            },
+            "maxItems": 16,
+            "title": "Approved Tags",
+            "type": "array"
+          },
           "blocked_by": {
             "anyOf": [
               {
                 "enum": [
                   "stale",
+                  "shadow",
                   "unconfigured",
                   "disabled",
                   "maintenance",
@@ -16757,6 +16790,17 @@
               }
             ],
             "title": "Free Cpu Millicores"
+          },
+          "free_helpers": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Free Helpers"
           },
           "free_memory_bytes": {
             "anyOf": [
@@ -16829,6 +16873,10 @@
             "title": "Reservations",
             "type": "integer"
           },
+          "safe_slots": {
+            "title": "Safe Slots",
+            "type": "integer"
+          },
           "session_epoch": {
             "title": "Session Epoch",
             "type": "integer"
@@ -16874,9 +16922,24 @@
           "worker_version": {
             "title": "Worker Version",
             "type": "string"
+          },
+          "workload": {
+            "enum": [
+              "any",
+              "contest_only",
+              "daily_only"
+            ],
+            "title": "Workload",
+            "type": "string"
           }
         },
         "required": [
+          "workload",
+          "allowed_languages",
+          "tags",
+          "safe_slots",
+          "approved_tags",
+          "free_helpers",
           "worker_id",
           "display_name",
           "hostname",
@@ -16892,7 +16955,6 @@
           "max_concurrency",
           "policy_revision",
           "weight",
-          "tags",
           "desired_mode",
           "status",
           "blocked_by",
@@ -21670,6 +21732,96 @@
         "title": "UpdateNickname",
         "type": "object"
       },
+      "UpdateNodePolicy": {
+        "additionalProperties": false,
+        "properties": {
+          "allowed_languages": {
+            "items": {
+              "enum": [
+                "c17",
+                "cpp20",
+                "python313",
+                "java21"
+              ],
+              "type": "string"
+            },
+            "maxItems": 4,
+            "title": "Allowed Languages",
+            "type": "array"
+          },
+          "desired_mode": {
+            "enum": [
+              "online",
+              "draining",
+              "maintenance",
+              "disabled"
+            ],
+            "title": "Desired Mode",
+            "type": "string"
+          },
+          "expected_revision": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 1.0,
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "max_concurrency": {
+            "maximum": 64.0,
+            "minimum": 1.0,
+            "title": "Max Concurrency",
+            "type": "integer"
+          },
+          "reason": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+            "title": "Reason",
+            "type": "string"
+          },
+          "request_id": {
+            "format": "uuid",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "session_epoch": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 1.0,
+            "title": "Session Epoch",
+            "type": "integer"
+          },
+          "tags": {
+            "items": {
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$",
+              "type": "string"
+            },
+            "maxItems": 16,
+            "title": "Tags",
+            "type": "array"
+          },
+          "workload": {
+            "enum": [
+              "any",
+              "contest_only",
+              "daily_only"
+            ],
+            "title": "Workload",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workload",
+          "allowed_languages",
+          "tags",
+          "session_epoch",
+          "expected_revision",
+          "request_id",
+          "reason",
+          "desired_mode",
+          "max_concurrency"
+        ],
+        "title": "UpdateNodePolicy",
+        "type": "object"
+      },
       "UpdatePersonalMistake": {
         "additionalProperties": false,
         "properties": {
@@ -23685,6 +23837,59 @@
           }
         },
         "summary": "Change Judge Node",
+        "tags": [
+          "admin-judges"
+        ]
+      }
+    },
+    "/api/v1/admin/judge-nodes/{node_id}/policy": {
+      "patch": {
+        "operationId": "update_node_policy_api_v1_admin_judge_nodes__node_id__policy_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Node Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateNodePolicy"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NodePolicy"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Node Policy",
         "tags": [
           "admin-judges"
         ]
@@ -30383,6 +30588,24 @@
           },
           {
             "in": "header",
+            "name": "X-Judge-Session-Epoch",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 9223372036854775807,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Judge-Session-Epoch"
+            }
+          },
+          {
+            "in": "header",
             "name": "X-Node-Token",
             "required": false,
             "schema": {
@@ -30474,6 +30697,24 @@
               "minimum": 1,
               "title": "X-Fencing-Version",
               "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Judge-Session-Epoch",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 9223372036854775807,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Judge-Session-Epoch"
             }
           },
           {

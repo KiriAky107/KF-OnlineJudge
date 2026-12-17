@@ -414,6 +414,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/judge-nodes/{node_id}/policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Node Policy */
+        patch: operations["update_node_policy_api_v1_admin_judge_nodes__node_id__policy_patch"];
+        trace?: never;
+    };
     "/api/v1/admin/judge-nodes/{node_id}/snapshot": {
         parameters: {
             query?: never;
@@ -8070,6 +8087,11 @@ export interface components {
             memory_total_mb: number | null;
             /** Memory Used Mb */
             memory_used_mb: number | null;
+            /**
+             * Pull Enabled
+             * @default false
+             */
+            pull_enabled: boolean;
             /** Ready */
             ready: boolean;
             /** Session Epoch */
@@ -10231,10 +10253,9 @@ export interface components {
             free_slots: number;
             /**
              * Mode
-             * @default shadow
-             * @constant
+             * @enum {string}
              */
-            mode: "shadow";
+            mode: "compat" | "shadow" | "dynamic";
             /** Nodes */
             nodes: components["schemas"]["ShadowNode"][];
             /** Ready Slots */
@@ -10249,8 +10270,12 @@ export interface components {
         };
         /** ShadowNode */
         ShadowNode: {
+            /** Allowed Languages */
+            allowed_languages: ("c17" | "cpp20" | "python313" | "java21")[];
+            /** Approved Tags */
+            approved_tags: string[];
             /** Blocked By */
-            blocked_by: ("stale" | "unconfigured" | "disabled" | "maintenance" | "drain" | "unconfirmed" | "not_ready" | "cleanup_pending" | "invalidated") | null;
+            blocked_by: ("stale" | "shadow" | "unconfigured" | "disabled" | "maintenance" | "drain" | "unconfirmed" | "not_ready" | "cleanup_pending" | "invalidated") | null;
             capabilities: components["schemas"]["WorkerCapabilities-Output"];
             /** Capability Digest */
             capability_digest: string;
@@ -10265,6 +10290,8 @@ export interface components {
             display_name: string;
             /** Free Cpu Millicores */
             free_cpu_millicores: number | null;
+            /** Free Helpers */
+            free_helpers: number | null;
             /** Free Memory Bytes */
             free_memory_bytes: number | null;
             /** Free Slots */
@@ -10292,6 +10319,8 @@ export interface components {
             region: string;
             /** Reservations */
             reservations: number;
+            /** Safe Slots */
+            safe_slots: number;
             /** Session Epoch */
             session_epoch: number;
             /**
@@ -10311,6 +10340,11 @@ export interface components {
             worker_id: string;
             /** Worker Version */
             worker_version: string;
+            /**
+             * Workload
+             * @enum {string}
+             */
+            workload: "any" | "contest_only" | "daily_only";
         };
         /** SiteBranding */
         SiteBranding: {
@@ -12057,6 +12091,36 @@ export interface components {
             /** Nickname */
             nickname: string | null;
         };
+        /** UpdateNodePolicy */
+        UpdateNodePolicy: {
+            /** Allowed Languages */
+            allowed_languages: ("c17" | "cpp20" | "python313" | "java21")[];
+            /**
+             * Desired Mode
+             * @enum {string}
+             */
+            desired_mode: "online" | "draining" | "maintenance" | "disabled";
+            /** Expected Revision */
+            expected_revision: number;
+            /** Max Concurrency */
+            max_concurrency: number;
+            /** Reason */
+            reason: string;
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
+            /** Session Epoch */
+            session_epoch: number;
+            /** Tags */
+            tags: string[];
+            /**
+             * Workload
+             * @enum {string}
+             */
+            workload: "any" | "contest_only" | "daily_only";
+        };
         /** UpdatePersonalMistake */
         UpdatePersonalMistake: {
             /** Note */
@@ -13342,6 +13406,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["JudgeNodeToken"] | null;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_node_policy_api_v1_admin_judge_nodes__node_id__policy_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                node_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateNodePolicy"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodePolicy"];
                 };
             };
             /** @description Validation Error */
@@ -18134,6 +18233,7 @@ export interface operations {
             header: {
                 "X-Worker-ID": string;
                 "X-Fencing-Version": number;
+                "X-Judge-Session-Epoch"?: number | null;
                 "X-Node-Token"?: string | null;
             };
             path: {
@@ -18171,6 +18271,7 @@ export interface operations {
             header: {
                 "X-Worker-ID": string;
                 "X-Fencing-Version": number;
+                "X-Judge-Session-Epoch"?: number | null;
                 "X-Node-Token"?: string | null;
             };
             path: {

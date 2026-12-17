@@ -7,7 +7,13 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.exc import SQLAlchemyError
 
 from kf_oj.api.dependencies import current_principal, unsafe_principal
-from kf_oj.contracts.judge_control import NodePulse, NodeRegister, NodeRegistered, PulseReply
+from kf_oj.contracts.judge_control import (
+    NodePolicy,
+    NodePulse,
+    NodeRegister,
+    NodeRegistered,
+    PulseReply,
+)
 from kf_oj.contracts.judge_nodes import (
     CreateJudgeNode,
     JudgeClusterView,
@@ -16,7 +22,12 @@ from kf_oj.contracts.judge_nodes import (
     NodeHeartbeat,
     NodeHeartbeatReply,
 )
-from kf_oj.contracts.judge_registry import EnrollmentTicket, IssueEnrollment, ShadowCluster
+from kf_oj.contracts.judge_registry import (
+    EnrollmentTicket,
+    IssueEnrollment,
+    ShadowCluster,
+    UpdateNodePolicy,
+)
 from kf_oj.contracts.judge_status import JudgeStatus
 from kf_oj.contracts.judging import decode_wire
 from kf_oj.contracts.judging_v2 import AdmissionRegistry
@@ -186,6 +197,20 @@ async def revoke_enrollment(
     _administrator(principal)
     async with _registry(request) as db:
         await cluster.revoke_enrollment(db, principal.account_id, enrollment_id)
+
+
+@router.patch("/judge-nodes/{node_id}/policy", response_model=NodePolicy)
+async def update_node_policy(
+    request: Request,
+    response: Response,
+    node_id: UUID,
+    body: UpdateNodePolicy,
+    principal: Annotated[Principal, Depends(unsafe_principal)],
+):
+    _administrator(principal)
+    response.headers["Cache-Control"] = "no-store"
+    async with _registry(request) as db:
+        return await cluster.update_node_policy(db, principal.account_id, node_id, body)
 
 
 @router.get("/judge-nodes/v2", response_model=ShadowCluster)

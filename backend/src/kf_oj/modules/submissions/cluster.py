@@ -64,6 +64,40 @@ def _status(node, now):
 
 
 async def group_available(session, group, requirements):
+    if await session.scalar(text("SELECT mode='dynamic' FROM judge_router")):
+        eligible = await session.execute(
+            text("""
+            SELECT s.snapshot,n.allowed_languages FROM judge_router_capacity c
+            JOIN judge_nodes n USING(node_id)
+            JOIN judge_node_sessions s ON s.node_id=n.node_id AND s.epoch=n.session_epoch
+            WHERE c.ready_slots>0 AND n.workload<>'daily_only'
+              AND jsonb_exists(n.trusted_tags,:group)
+        """),
+            {"group": group},
+        )
+        nodes = eligible.all()
+        return bool(nodes) and all(
+            any(
+                (not allowed or language in allowed)
+                and schema in cap["manifest_versions"]
+                and language
+                in (
+                    ("cpp20", "c17")
+                    if schema == 1
+                    else [
+                        entry["language"]
+                        for entry in (
+                            cap["admission"].get("multi_runtime") or cap["admission"]
+                        ).get("capabilities", [])
+                    ]
+                )
+                and (mode == "standard" or mode in cap["checker_modes"])
+                and (io == "stdio" or cap["file_io"])
+                for cap, allowed in nodes
+            )
+            for languages, schema, mode, io in requirements
+            for language in languages
+        )
     nodes = (
         await session.scalars(
             select(JudgeNode).where(
@@ -106,7 +140,7 @@ async def change_node(session, node_id: UUID, action: str):
         raise NodeRejected
     now = await session.scalar(select(func.clock_timestamp()))
     if node.control_version != 1:
-        # Only read-only observation is enabled for session-bound nodes.
+        # Session policies require a revision and audited administrator identity.
         raise NodeConflict
     result = None
     if action == "rotate":
@@ -226,6 +260,16 @@ async def cluster_view(session, *, slot_limit: int | None = None):
         node.max_concurrency for node in views if node.status in ("online", "draining")
     )
     effective_slots = slot_limit or total_slots
+    pressure_jobs = active
+    if await session.scalar(text("SELECT mode='dynamic' FROM judge_router")):
+        effective_slots, pressure_jobs = (
+            await session.execute(
+                text("""
+            SELECT coalesce(sum(ready_slots),0),coalesce(sum(inflight),0)
+            FROM judge_router_capacity WHERE ready_slots>0
+        """)
+            )
+        ).one()
     metrics = (
         await session.execute(
             text("""SELECT
@@ -260,7 +304,8 @@ async def cluster_view(session, *, slot_limit: int | None = None):
             rejudge=queued.get(Priority.REJUDGE, 0),
         ),
         dispatch=JudgeDispatchStatus(
-            rejudge_throttled=urgent or bool(effective_slots and active * 2 >= effective_slots),
+            rejudge_throttled=urgent
+            or bool(effective_slots and pressure_jobs * 2 >= effective_slots),
             waiting_for_retry=sum(row.backing_off for row in counts),
             retries_last_hour=metrics.retries,
             dead_letters_last_hour=metrics.dead_letters,

@@ -28,6 +28,7 @@ from .registration import issue_enrollment as issue_enrollment
 from .registration import record_pulse as record_pulse
 from .registration import register_node as register_node
 from .registration import revoke_enrollment as revoke_enrollment
+from .registration import update_node_policy as update_node_policy
 from .shadow import shadow_cluster as shadow_cluster
 
 

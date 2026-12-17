@@ -320,6 +320,8 @@ validated_struct!(NodePulse {
     heartbeat_seq: u64,
     capability_digest: Digest,
     ready: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pull_enabled: bool,
     local_draining: bool,
     active_jobs: u32,
     idle_slots: u32,

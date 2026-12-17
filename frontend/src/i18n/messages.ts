@@ -1,5 +1,24 @@
 // Chinese source messages form the zh-CN catalog. Each key has an en-US translation.
 export const enUS = {
+  调度数据暂不可用: 'Scheduling data unavailable',
+  '限制立即生效。在途任务继续执行，恢复接单需节点确认。':
+    'Restrictions take effect immediately. Active jobs continue. Resuming dispatch requires node confirmation.',
+  确认保存策略: 'Confirm policy change',
+  变更原因: 'Reason for change',
+  允许语言: 'Allowed languages',
+  路由标签: 'Routing tags',
+  任务亲和性: 'Workload affinity',
+  编辑策略: 'Edit policy',
+  不限语言: 'All supported languages',
+  安全上限: 'Safe slot limit',
+  缩容中: 'Scaling down',
+  就绪: 'Ready',
+  节点策略: 'Node policy',
+  动态容量: 'Dynamic capacity',
+  '策略或会话已变化，请关闭后重新编辑。':
+    'The policy or session changed. Close and reopen the editor.',
+  仅日常: 'Daily only',
+  全部任务: 'All workloads',
   '暂无兼容模式节点。': 'No legacy nodes registered.',
   心跳已过期: 'Heartbeat expired',
   未配置资源模板: 'Resource template missing',

@@ -16,6 +16,7 @@ from sqlalchemy import (
     Numeric,
     SmallInteger,
     String,
+    Text,
     UniqueConstraint,
     false,
     func,
@@ -225,6 +226,13 @@ class Evaluation(CreatedAt, Base):
     final_report_digest: Mapped[str | None] = mapped_column(String(64))
 
 
+class JudgeRouter(Base):
+    __tablename__ = "judge_router"
+    singleton: Mapped[bool] = mapped_column(primary_key=True, server_default=text("true"))
+    mode: Mapped[str] = mapped_column(Text)
+    revision: Mapped[int] = mapped_column(BigInteger, server_default="1")
+
+
 class JudgeNode(CreatedAt, Base):
     __tablename__ = "judge_nodes"
     __table_args__ = (
@@ -248,6 +256,8 @@ class JudgeNode(CreatedAt, Base):
     desired_mode: Mapped[str] = mapped_column(String(16), server_default="online")
     policy_revision: Mapped[int] = mapped_column(BigInteger, server_default="1")
     weight: Mapped[int] = mapped_column(server_default="100")
+    workload: Mapped[str] = mapped_column(String(16), server_default="any")
+    allowed_languages: Mapped[list] = mapped_column(JSONB, server_default="[]")
     trusted_tags: Mapped[list] = mapped_column(JSONB, server_default="[]")
     resource_template: Mapped[dict | None] = mapped_column(JSONB)
     node_id: Mapped[UUID] = mapped_column(primary_key=True)
@@ -321,12 +331,22 @@ class JudgeNodeSession(CreatedAt, Base):
 
 class JudgeNodeAudit(CreatedAt, Base):
     __tablename__ = "judge_node_audit"
+    __table_args__ = (
+        Index(
+            "uq_judge_policy_request",
+            "request_id",
+            unique=True,
+            postgresql_where=text("action='policy'"),
+        ),
+    )
     id: Mapped[UUID] = mapped_column(primary_key=True)
     actor_id: Mapped[UUID | None] = mapped_column(ForeignKey("accounts.id"))
     enrollment_id: Mapped[UUID | None] = mapped_column(ForeignKey("judge_node_enrollments.id"))
     node_id: Mapped[UUID | None] = mapped_column(ForeignKey("judge_nodes.node_id"))
     epoch: Mapped[int | None] = mapped_column(BigInteger)
     action: Mapped[str] = mapped_column(String(24))
+    request_id: Mapped[UUID | None]
+    details: Mapped[dict | None] = mapped_column(JSONB)
 
 
 class JudgeAttempt(CreatedAt, Base):
@@ -336,6 +356,23 @@ class JudgeAttempt(CreatedAt, Base):
         UniqueConstraint("evaluation_id", "number", name="uq_judge_attempts_evaluation_number"),
         UniqueConstraint(
             "evaluation_id", "fencing_version", name="uq_judge_attempts_evaluation_fence"
+        ),
+        Index(
+            "uq_router_request",
+            "worker_id",
+            "session_epoch",
+            "claim_request_id",
+            unique=True,
+            postgresql_where=text("claim_request_id IS NOT NULL"),
+        ),
+        Index(
+            "uq_router_slot",
+            "worker_id",
+            "slot_index",
+            unique=True,
+            postgresql_where=text(
+                "slot_index IS NOT NULL AND cleanup_complete IS DISTINCT FROM true"
+            ),
         ),
         CheckConstraint("number BETWEEN 1 AND 5", name="number"),
         CheckConstraint("fencing_version > 0", name="fence"),
@@ -366,6 +403,17 @@ class JudgeAttempt(CreatedAt, Base):
     evaluation_id: Mapped[UUID] = mapped_column(ForeignKey("evaluations.id"))
     worker_id: Mapped[UUID]
     node_id: Mapped[UUID | None] = mapped_column(ForeignKey("judge_nodes.node_id"))
+    session_epoch: Mapped[int | None] = mapped_column(BigInteger)
+    slot_index: Mapped[int | None]
+    claim_request_id: Mapped[UUID | None]
+    capability_digest: Mapped[str | None] = mapped_column(String(64))
+    policy_revision: Mapped[int | None] = mapped_column(BigInteger)
+    reserved_helpers: Mapped[int | None]
+    reserved_cpu_millicores: Mapped[int | None] = mapped_column(BigInteger)
+    reserved_memory_bytes: Mapped[int | None] = mapped_column(BigInteger)
+    ack_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_renew_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    first_stage_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     interrupted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     retry_scheduled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     number: Mapped[int]

@@ -325,7 +325,7 @@ impl Remote {
         &self,
         request: reqwest::blocking::RequestBuilder,
     ) -> reqwest::blocking::RequestBuilder {
-        let request = request.bearer_auth(&self.service);
+        let request = session_header(&self.managed, request.bearer_auth(&self.service));
         if let Some(node_id) = &self.node_id {
             request.header("x-judge-node-id", node_id)
         } else {
@@ -369,7 +369,7 @@ impl Remote {
     }
     fn factory_available(&self, config: &Config, for_claim: bool) -> bool {
         let mut cached = self.factory_status.lock().expect("factory status lock");
-        let ttl = if config.maintained_factory {
+        let ttl = if config.maintained_factory || config.shadow_registration.is_some() {
             // The factory rate-limits health probes to one per second.
             Duration::from_millis(1250)
         } else {
@@ -380,11 +380,36 @@ impl Remote {
             .is_none_or(|status| status.checked_at.elapsed() >= ttl)
         {
             let checked_at = Instant::now();
-            let health = FactoryClient::new(config.socket.clone()).health().ok();
+            let health = FactoryClient::new(config.socket.clone())
+                .health()
+                .ok()
+                .filter(|h| {
+                    self.managed
+                        .as_ref()
+                        .and_then(|m| m.factory.get())
+                        .is_none_or(|(digest, runs)| {
+                            h.configuration_sha256 == digest.as_str()
+                                && h.max_concurrent_runs == *runs
+                                && (h.cleanup_complete
+                                    || self
+                                        .managed
+                                        .as_ref()
+                                        .is_some_and(|m| m.active.load(Ordering::Acquire) > 0))
+                        })
+                });
             *cached = Some(FactoryReadiness {
                 checked_at,
                 available: health.as_ref().is_some_and(|health| {
-                    health.remaining_requests > 0 && health.remaining_lifetime_seconds > 0
+                    if config.shadow_registration.is_some() {
+                        // Busy nodes stay ready. Idle nodes need a full job's factory reserve.
+                        self.managed
+                            .as_ref()
+                            .is_some_and(|m| m.active.load(Ordering::Acquire) > 0)
+                            || (health.remaining_requests >= FACTORY_JOB_REQUESTS
+                                && health.remaining_lifetime_seconds >= FACTORY_JOB_SECONDS)
+                    } else {
+                        health.remaining_requests > 0 && health.remaining_lifetime_seconds > 0
+                    }
                 }),
                 claim_available: health.is_some_and(|health| {
                     health.remaining_requests >= FACTORY_JOB_REQUESTS
@@ -400,6 +425,7 @@ impl Remote {
                 && std::mem::take(&mut status.claim_available);
         }
         status.available
+            && (config.shadow_registration.is_none() || !for_claim || status.claim_available)
     }
     fn pending(&self, ready: bool) -> io::Result<Vec<Pending>> {
         let request = self
@@ -478,6 +504,17 @@ impl Pending {
         }
     }
 }
+fn session_header(
+    managed: &Option<Arc<Managed>>,
+    request: reqwest::blocking::RequestBuilder,
+) -> reqwest::blocking::RequestBuilder {
+    if let Some(session) = managed.as_ref().and_then(|m| m.session.get()) {
+        request.header("x-judge-session-epoch", session.session_epoch)
+    } else {
+        request
+    }
+}
+
 struct RemoteArtifacts {
     client: Client,
     base: String,
@@ -492,7 +529,8 @@ impl RemoteArtifacts {
         } else {
             r
         };
-        r.bearer_auth(self.grant.lease_token.expose_secret())
+        session_header(&self.managed, r)
+            .bearer_auth(self.grant.lease_token.expose_secret())
             .header(
                 "x-worker-id",
                 self.grant.binding.worker_id.as_uuid().to_string(),
@@ -668,6 +706,15 @@ fn execute(c: &Config, r: &Remote, g: Grant, stop: &AtomicBool) -> io::Result<()
     if g.binding.worker_id != c.worker_id {
         return Err(error());
     }
+    let initial = if r
+        .managed
+        .as_ref()
+        .is_some_and(|m| m.session.get().is_some())
+    {
+        renew_deadline(r, &g).map_err(|_| error())?
+    } else {
+        lease_deadline(g.expires_at_unix_ms)?
+    };
     let mut trace = AttemptTrace::start(&g.binding, g.version);
     let artifacts = RemoteArtifacts {
         client: r.artifact_client.clone(),
@@ -694,7 +741,6 @@ fn execute(c: &Config, r: &Remote, g: Grant, stop: &AtomicBool) -> io::Result<()
     let cancel = AtomicBool::new(false);
     let done = AtomicBool::new(false);
     let reason = Mutex::new(None);
-    let initial = lease_deadline(g.expires_at_unix_ms)?;
     std::thread::scope(|scope| {
         let renew = scope.spawn(|| {
             let mut deadline = initial;
@@ -1054,13 +1100,13 @@ pub fn run(c: Config, stop: Arc<AtomicBool>, drain: Arc<AtomicBool>) -> io::Resu
             scope.spawn(|| heartbeat_loop(&c, &remote, managed, &stop, &drain, &heartbeat_done));
         }
         let slots: Vec<_> = (0..c.slots())
-            .map(|_| {
+            .map(|slot| {
                 let (c, remote, stop, drain, gate, runtime) =
                     (&c, &remote, &stop, &drain, &gate, &runtime);
                 scope.spawn(move || {
                     let _runtime = runtime.enter();
                     if let Some(managed) = &remote.managed {
-                        managed_slot(c, remote, managed, stop, drain, gate);
+                        managed_slot(c, remote, managed, stop, drain, gate, slot);
                     } else {
                         run_slot(c, remote, stop, drain, gate);
                     }
@@ -1160,13 +1206,23 @@ fn managed_slot(
     stop: &AtomicBool,
     drain: &AtomicBool,
     gate: &RwLock<()>,
+    slot: u32,
 ) {
     // Process shutdown and Drain both close admission. The execution loop
     // still honours user cancellation, lease loss and sandbox deadlines.
     let running = AtomicBool::new(false);
+    let mut uncertain = None;
+    // A slot excluded by a smaller policy must not consume a sibling's poll.
+    // Only the legacy endpoint needs a shared throttle across slots.
+    let local_poll = Mutex::new(None);
+    let throttle = if managed.session.get().is_some() {
+        &local_poll
+    } else {
+        &managed.next_claim
+    };
     while !stop.load(Ordering::Acquire) {
         let result = (|| -> io::Result<bool> {
-            let mut next = managed.next_claim.lock().map_err(|_| error())?;
+            let mut next = throttle.lock().map_err(|_| error())?;
             if next.is_some_and(|deadline| deadline > Instant::now()) {
                 return Ok(false);
             }
@@ -1184,7 +1240,15 @@ fn managed_slot(
             {
                 return Ok(false);
             }
-            let response = remote.post("/internal/claim-next", &config.admission, None)?;
+            let response = if let Some(session) = managed.session.get() {
+                let Some(response) = shadow::pull(remote, managed, session, slot, &mut uncertain)?
+                else {
+                    return Ok(false);
+                };
+                response
+            } else {
+                remote.post("/internal/claim-next", &config.admission, None)?
+            };
             match response.status().as_u16() {
                 204 | 429 => return Ok(false),
                 200 => {}
@@ -1192,6 +1256,7 @@ fn managed_slot(
             }
             let grant: versions::LeaseGrant =
                 decode_wire(&Remote::bytes(response, MAX_WIRE_BYTES)?).map_err(|_| error())?;
+            uncertain = None;
             *next = None;
             drop(next);
             let job = managed.active_job();

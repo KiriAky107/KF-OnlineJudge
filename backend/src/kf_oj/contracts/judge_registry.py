@@ -1,4 +1,4 @@
-"""Administrator inputs and read-only shadow projections."""
+"""Administrator inputs and session-bound capacity projections."""
 
 from datetime import datetime
 from typing import Literal, Self
@@ -6,9 +6,9 @@ from uuid import UUID
 
 from pydantic import Field, model_validator
 
-from .judge_control import Mode, NodePulse, Tags, Weight, WorkerCapabilities
+from .judge_control import Languages, Mode, NodePulse, Slots, Tags, Weight, WorkerCapabilities
 from .judge_nodes import Label, NodeStatus
-from .judging import Identifier, WireModel
+from .judging import Counter, Identifier, WireModel
 
 
 class EnrollmentTemplate(WireModel):
@@ -37,7 +37,25 @@ class EnrollmentTicket(WireModel):
     expires_at: datetime
 
 
-class ShadowNode(WireModel):
+class RoutingPolicy(WireModel):
+    workload: Literal["any", "contest_only", "daily_only"]
+    allowed_languages: Languages
+    tags: Tags
+
+
+class UpdateNodePolicy(RoutingPolicy):
+    session_epoch: Counter
+    expected_revision: Counter
+    request_id: Identifier
+    reason: str = Field(min_length=1, max_length=200, pattern=r"^[^\x00-\x1f\x7f]+$")
+    desired_mode: Literal["online", "draining", "maintenance", "disabled"]
+    max_concurrency: Slots
+
+
+class ShadowNode(RoutingPolicy):
+    safe_slots: int
+    approved_tags: Tags
+    free_helpers: int | None
     worker_id: UUID
     display_name: str
     hostname: str
@@ -53,12 +71,12 @@ class ShadowNode(WireModel):
     max_concurrency: int
     policy_revision: int
     weight: int
-    tags: Tags
     desired_mode: Mode
     status: NodeStatus
     blocked_by: (
         Literal[
             "stale",
+            "shadow",
             "unconfigured",
             "disabled",
             "maintenance",
@@ -89,7 +107,7 @@ class NodeFault(WireModel):
 
 
 class ShadowCluster(WireModel):
-    mode: Literal["shadow"] = "shadow"
+    mode: Literal["compat", "shadow", "dynamic"]
     sampled_at: datetime
     ready_slots: int
     free_slots: int

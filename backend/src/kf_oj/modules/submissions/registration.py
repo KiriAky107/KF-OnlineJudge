@@ -6,7 +6,7 @@ import secrets
 from datetime import timedelta
 from uuid import uuid4
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
 
 from kf_oj.contracts.judge_control import (
@@ -17,7 +17,12 @@ from kf_oj.contracts.judge_control import (
     PulseReply,
     canonical,
 )
-from kf_oj.contracts.judge_registry import EnrollmentTemplate, EnrollmentTicket, IssueEnrollment
+from kf_oj.contracts.judge_registry import (
+    EnrollmentTemplate,
+    EnrollmentTicket,
+    IssueEnrollment,
+    UpdateNodePolicy,
+)
 from kf_oj.contracts.judging_v2 import AdmissionPolicy
 
 from .cluster import HEARTBEAT_TTL, NodeConflict, NodeRejected, _fresh, _locked, token_digest
@@ -183,7 +188,11 @@ async def register_node(db, token: str, body: NodeRegister):
         if not current.invalidated_at and now - (current.heartbeat_at or current.created_at) < TTL:
             raise NodeConflict
     if node:
-        if ticket or body.previous_epoch != node.session_epoch or _fresh(node, now):
+        if (
+            ticket
+            or body.previous_epoch != node.session_epoch
+            or (not current and _fresh(node, now))
+        ):
             raise NodeConflict
         if node.resource_template:
             _authorize(EnrollmentTemplate.model_validate(node.resource_template), body)
@@ -205,7 +214,7 @@ async def register_node(db, token: str, body: NodeRegister):
         current.invalidated_at = now
     node.control_version = 2
     node.session_epoch += 1
-    # Shadow readiness never enters the old Coordinator's capability predicate.
+    # Session readiness never enters the legacy Coordinator predicate.
     node.capabilities = {}
     node.last_heartbeat_at = None
     node.active_jobs = 0
@@ -269,26 +278,37 @@ async def record_pulse(db, node_id, token: str, body: NodePulse):
     if body.active_jobs + body.idle_slots > s.capacity_slots:
         raise UnauthorizedConfiguration
     if body.heartbeat_seq > s.heartbeat_seq:
+        # Keep a receipt when a changed policy is first acknowledged in this session.
+        # The pulse also carries the latest acknowledgement for the live projection.
+        if (
+            node.policy_revision > 1
+            and body.applied_policy_revision == node.policy_revision
+            and (s.telemetry or {}).get("applied_policy_revision") != node.policy_revision
+        ):
+            db.add(
+                JudgeNodeAudit(
+                    id=uuid4(),
+                    node_id=node_id,
+                    epoch=s.epoch,
+                    action="policy_applied",
+                    details={
+                        "policy_revision": node.policy_revision,
+                        "heartbeat_seq": body.heartbeat_seq,
+                    },
+                )
+            )
         s.heartbeat_at = now
         s.heartbeat_seq = body.heartbeat_seq
         s.telemetry = sample
-    policy = NodePolicy(
-        control_version=2,
-        node_id=node_id,
-        session_epoch=s.epoch,
-        policy_revision=node.policy_revision,
-        desired_mode=node.desired_mode,
-        weight=node.weight,
-        max_concurrency=node.max_concurrency,
-        tags=node.trusted_tags,
-        workload="any",
-        allowed_languages=[],
-    )
+        node.last_heartbeat_at = node.updated_at = now
+        node.active_jobs = min(body.active_jobs, node.max_concurrency)
+    policy = _policy(node)
     status = (
         "disabled"
         if node.desired_mode == "disabled"
         else ("draining" if body.local_draining or node.desired_mode != "online" else "online")
     )
+    node.status = status
     result = PulseReply(
         control_version=2,
         policy=policy,
@@ -297,4 +317,93 @@ async def record_pulse(db, node_id, token: str, body: NodePulse):
         server_time_ms=int(s.heartbeat_at.timestamp() * 1000),
     )
     await db.commit()
+    return result
+
+
+def _policy(node):
+    return NodePolicy(
+        control_version=2,
+        node_id=node.node_id,
+        session_epoch=node.session_epoch,
+        policy_revision=node.policy_revision,
+        desired_mode=node.desired_mode,
+        weight=node.weight,
+        max_concurrency=node.max_concurrency,
+        tags=node.trusted_tags,
+        workload=node.workload,
+        allowed_languages=node.allowed_languages,
+    )
+
+
+async def update_node_policy(db, actor, node_id, change: UpdateNodePolicy):
+    node = await _locked(db, node_id)
+    if not node or node.control_version != 2:
+        raise NodeConflict
+    previous = _policy(node).model_dump(mode="json")
+    request = change.model_dump(mode="json")
+
+    async def record(action, result=None):
+        db.add(
+            JudgeNodeAudit(
+                id=uuid4(),
+                actor_id=actor,
+                node_id=node_id,
+                epoch=node.session_epoch,
+                action=action,
+                request_id=change.request_id,
+                details={"request": request, "before": previous, "after": result},
+            )
+        )
+        try:
+            await db.commit()
+        except IntegrityError:
+            await db.rollback()
+            raise NodeConflict from None
+
+    receipt = await db.scalar(
+        select(JudgeNodeAudit).where(
+            JudgeNodeAudit.action == "policy", JudgeNodeAudit.request_id == change.request_id
+        )
+    )
+    if (
+        receipt
+        and receipt.actor_id == actor
+        and receipt.node_id == node_id
+        and receipt.details["request"] == request
+    ):
+        result = NodePolicy.model_validate(receipt.details["after"])
+        await record("policy_replay")
+        return result
+    if (
+        receipt
+        or node.session_epoch != change.session_epoch
+        or node.policy_revision != change.expected_revision
+    ):
+        await record("policy_conflict")
+        raise NodeConflict
+    safe = await db.scalar(
+        text("SELECT safe_slots FROM judge_router_capacity WHERE node_id=:id"), {"id": node_id}
+    )
+    session = await db.get(JudgeNodeSession, (node_id, node.session_epoch))
+    if (
+        not change.reason.strip()
+        or not safe
+        or change.max_concurrency > safe
+        or not set(change.tags) <= set(node.resource_template["tags"])
+        or not set(change.allowed_languages) <= set(session.snapshot["supported_languages"])
+    ):
+        await record("policy_rejected")
+        raise UnauthorizedConfiguration
+    node.desired_mode = "drain" if change.desired_mode == "draining" else change.desired_mode
+    node.drain_requested = node.desired_mode != "online"
+    node.status = "disabled" if node.desired_mode == "disabled" else "draining"
+    node.max_concurrency = change.max_concurrency
+    node.active_jobs = min(node.active_jobs, node.max_concurrency)
+    node.trusted_tags = change.tags
+    node.workload = change.workload
+    node.allowed_languages = change.allowed_languages
+    node.policy_revision += 1
+    node.updated_at = await db.scalar(select(func.clock_timestamp()))
+    result = _policy(node)
+    await record("policy", result.model_dump(mode="json"))
     return result
