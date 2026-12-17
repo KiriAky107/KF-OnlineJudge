@@ -1,4 +1,4 @@
-use kf_contracts::{judging::*, state::*};
+use kf_contracts::{judge_control::*, judging::*, state::*};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use std::{fs, path::PathBuf};
@@ -43,7 +43,42 @@ fn shared_judging_examples_match_python() {
         let name = path.file_name().unwrap().to_string_lossy();
         let bytes = fs::read(&path).unwrap();
         let invalid = name.contains(".invalid-");
-        if name.starts_with("judge-manifest.") {
+        if name == "judge-node-register.valid.json" {
+            let reg = decode_wire::<NodeRegister>(&bytes).unwrap();
+            assert_eq!(
+                reg.capabilities.canonical_bytes().unwrap(),
+                fs::read(fixtures().join("canonical-worker-capabilities.v2.txt")).unwrap()
+            );
+        }
+        if name.starts_with("judge-node-register.") {
+            roundtrip::<NodeRegister>(&bytes, invalid, &name);
+        } else if name.starts_with("judge-node-registered.") {
+            roundtrip::<NodeRegistered>(&bytes, invalid, &name);
+        } else if name.starts_with("judge-node-pulse.") {
+            roundtrip::<NodePulse>(&bytes, invalid, &name);
+        } else if name.starts_with("judge-node-pulse-reply.") {
+            roundtrip::<PulseReply>(&bytes, invalid, &name);
+        } else if name.starts_with("judge-node-policy.") {
+            roundtrip::<NodePolicy>(&bytes, invalid, &name);
+        } else if name.starts_with("judge-router-pull.") {
+            roundtrip::<RouterPull>(&bytes, invalid, &name);
+        } else if name.starts_with("judge-router-reconcile.") {
+            roundtrip::<RouterReconcile>(&bytes, invalid, &name);
+        } else if name.starts_with("judge-router-reconciled.") {
+            roundtrip::<RouterReconciled>(&bytes, invalid, &name);
+        } else if name.starts_with("judge-route-memory.") {
+            roundtrip::<RouteMemory>(&bytes, invalid, &name);
+        } else if name.starts_with("judge-control-poll.") {
+            roundtrip::<ControlPoll>(&bytes, invalid, &name);
+        } else if name.starts_with("judge-diagnostic-stop.") {
+            roundtrip::<DiagnosticStop>(&bytes, invalid, &name);
+        } else if name.starts_with("judge-node-command.") {
+            roundtrip::<NodeCommand>(&bytes, invalid, &name);
+        } else if name.starts_with("judge-node-diagnostic.") {
+            roundtrip::<NodeDiagnostic>(&bytes, invalid, &name);
+        } else if name.starts_with("judge-node-receipt.") {
+            roundtrip::<NodeReceipt>(&bytes, invalid, &name);
+        } else if name.starts_with("judge-manifest.") {
             roundtrip::<JobManifest>(&bytes, invalid, &name);
         } else if name.starts_with("judge-lease.") {
             roundtrip::<LeaseGrant>(&bytes, invalid, &name);

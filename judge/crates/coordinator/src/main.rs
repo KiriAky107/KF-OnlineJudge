@@ -78,10 +78,14 @@ async fn main() -> std::process::ExitCode {
                 .with_writer(std::io::stderr)
                 .json()
                 .with_filter(filter_fn(|event| {
-                    event.target() == "kf_coordinator::attempt"
+                    matches!(
+                        event.target(),
+                        "kf_coordinator::attempt" | "kf_coordinator::router"
+                    )
                 }))
                 .with_filter(
-                    EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("off")),
+                    EnvFilter::try_from_default_env()
+                        .unwrap_or_else(|_| EnvFilter::new("kf_coordinator::router=info")),
                 ),
         )
         .init();

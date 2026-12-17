@@ -1,10 +1,14 @@
 //! Execution authority is applied under row locks, using database clock and fencing.
+mod diagnostics;
+mod health;
+pub mod router;
 use crate::admission::{AdmissionRefusal, ResourceBudget, WorkerCapacity};
 use crate::database::{Database, Error, Result};
 use kf_contracts::judging_versions::{
     JobManifest, JudgementReport, LeaseGrant, NodeAdmission, StageReport, StoppedReport,
 };
 use kf_contracts::{SchemaVersion, judging::*, judging_v2 as v2};
+use router::{Reservation, Session, dispatch_mode};
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 use std::collections::HashMap;
@@ -245,8 +249,7 @@ impl Repository {
         let capacity = self.worker_capacities.get(&worker).ok_or(Error::Rejected)?;
         let mut session = self.database.session().await?;
         let t = session.client.transaction().await?;
-        t.execute("SELECT pg_advisory_xact_lock(1262907471,0)", &[])
-            .await?;
+        dispatch_mode(&t, false).await?;
         if let Some(eid) = notice {
             let row = t.query_opt(
                 "SELECT *,not_before<=clock_timestamp() due FROM evaluations WHERE id=$1 FOR UPDATE",
@@ -266,30 +269,41 @@ impl Repository {
         Ok(grant)
     }
 
-    pub async fn authenticate_node(&self, node_id: Identifier, digest: &str) -> Result<bool> {
+    pub async fn authenticate_node(
+        &self,
+        node_id: Identifier,
+        digest: &str,
+        epoch: Option<i64>,
+    ) -> Result<bool> {
         let session = self.database.session().await?;
         let node = session.client.query_opt(
             "SELECT COALESCE(status='online' AND last_heartbeat_at >
                  clock_timestamp()-interval '15 seconds' AND capabilities->'ready' = 'true'::jsonb,false)
-             FROM judge_nodes WHERE node_id=$1 AND token_hash=$2 AND deleted_at IS NULL",
-            &[&node_id.as_uuid(), &digest],
+             FROM judge_nodes n WHERE node_id=$1 AND token_hash=$2 AND deleted_at IS NULL
+             AND ((control_version=1 AND $3::bigint IS NULL) OR
+              (control_version=2 AND session_epoch=$3 AND EXISTS(
+                SELECT FROM judge_node_sessions s WHERE s.node_id=n.node_id
+                AND s.epoch=$3 AND s.invalidated_at IS NULL)))",
+            &[&node_id.as_uuid(), &digest,&epoch],
         ).await?;
         Ok(node.ok_or(Error::Rejected)?.get(0))
     }
 
-    pub async fn has_ready_node(&self) -> Result<bool> {
+    pub async fn has_ready_node(&self, legacy_ready: bool) -> Result<bool> {
         let session = self.database.session().await?;
         let ready: bool = session
             .client
             .query_one(
-                "SELECT EXISTS(
+                "SELECT CASE WHEN mode='dynamic' THEN EXISTS (
+                   SELECT FROM judge_router_capacity WHERE ready_slots>0
+                ) ELSE $1 OR EXISTS(
                 SELECT 1 FROM judge_nodes
-                WHERE status='online'
+                WHERE control_version=1 AND status='online'
                   AND last_heartbeat_at > clock_timestamp() - interval '15 seconds'
                   AND capabilities->'ready' = 'true'::jsonb
                   AND deleted_at IS NULL
-            )",
-                &[],
+            ) END FROM judge_router",
+                &[&legacy_ready],
             )
             .await?
             .get(0);
@@ -305,12 +319,11 @@ impl Repository {
         policy.validate().map_err(invalid)?;
         let mut session = self.database.session().await?;
         let t = session.client.transaction().await?;
-        t.execute("SELECT pg_advisory_xact_lock(1262907471,0)", &[])
-            .await?;
+        dispatch_mode(&t, false).await?;
         let node = t
             .query_opt(
                 "SELECT *, last_heartbeat_at > clock_timestamp() - interval '15 seconds' AS fresh
-             FROM judge_nodes WHERE node_id=$1 AND token_hash=$2 AND deleted_at IS NULL FOR UPDATE",
+             FROM judge_nodes WHERE node_id=$1 AND token_hash=$2 AND control_version=1 AND deleted_at IS NULL FOR UPDATE",
                 &[&node_id.as_uuid(), &digest],
             )
             .await?
@@ -373,7 +386,7 @@ impl Repository {
         let evaluations = crate::scheduling::candidates(
             t,
             &route.unwrap_or_else(|| json!({})),
-            self.admission.max_concurrent_jobs(),
+            i64::from(self.admission.max_concurrent_jobs()),
             capacity.slots,
             worker.as_uuid(),
             self.max_attempts().min(policy.max_retries() + 1) as i32,
@@ -416,9 +429,6 @@ impl Repository {
         m: &JobManifest,
         managed: bool,
     ) -> Result<LeaseGrant> {
-        let eid = identifier(e.get("id"));
-        let node_id = managed.then(|| worker.as_uuid());
-        let number = e.get::<_, i32>("attempts_count") + 1;
         // Expiry/revocation is not a cleanup proof. Keep the reservation until
         // an accepted report proves cleanup, including while cancelling.
         let rows = t.query(
@@ -449,6 +459,21 @@ impl Repository {
             });
         }
 
+        self.grant(t, e, worker, m, managed, None).await
+    }
+
+    async fn grant(
+        &self,
+        t: &Transaction<'_>,
+        e: &Row,
+        worker: Identifier,
+        m: &JobManifest,
+        managed: bool,
+        reservation: Option<Reservation>,
+    ) -> Result<LeaseGrant> {
+        let eid = identifier(e.get("id"));
+        let node_id = managed.then(|| worker.as_uuid());
+        let number = e.get::<_, i32>("attempts_count") + 1;
         let attempt = Uuid::new_v4();
         let token = secret();
         let fence = e
@@ -462,7 +487,41 @@ impl Repository {
         } else {
             self.lease_seconds
         };
-        let row=t.query_one("INSERT INTO judge_attempts(id,evaluation_id,worker_id,number,fencing_version,lease_token_hash,expires_at,manifest,manifest_digest,measurement_epoch,node_id) VALUES($1,$2,$3,$4,$5,$6,clock_timestamp()+$7::bigint*interval '1 second',$8,$9,$10,$11) RETURNING floor(extract(epoch from expires_at)*1000)::bigint",&[&attempt,&eid.as_uuid(),&worker.as_uuid(),&number,&fence,&hash(token.as_bytes()),&i64::from(lease_seconds),&as_value(m)?,&digest,&epoch,&node_id]).await?;
+        let r = reservation.as_ref();
+        let row = t
+            .query_one(
+                "INSERT INTO judge_attempts(
+            id,evaluation_id,worker_id,number,fencing_version,lease_token_hash,expires_at,
+            manifest,manifest_digest,measurement_epoch,node_id,session_epoch,slot_index,
+            claim_request_id,capability_digest,policy_revision,reserved_helpers,
+            reserved_cpu_millicores,reserved_memory_bytes,route_class,granted_at)
+            VALUES($1,$2,$3,$4,$5,$6,clock_timestamp()+$7::bigint*interval '1 second',
+                $8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,CASE WHEN $20::text IS NOT NULL THEN clock_timestamp() END)
+            RETURNING floor(extract(epoch from expires_at)*1000)::bigint",
+                &[
+                    &attempt,
+                    &eid.as_uuid(),
+                    &worker.as_uuid(),
+                    &number,
+                    &fence,
+                    &hash(token.as_bytes()),
+                    &i64::from(lease_seconds),
+                    &as_value(m)?,
+                    &digest,
+                    &epoch,
+                    &node_id,
+                    &r.map(|v| v.epoch),
+                    &r.map(|v| v.slot),
+                    &r.map(|v| v.request),
+                    &r.map(|v| &v.digest),
+                    &r.map(|v| v.revision),
+                    &r.map(|v| v.helpers),
+                    &r.map(|v| v.cpu),
+                    &r.map(|v| v.memory),
+                    &r.map(|_| router::task_class(m)),
+                ],
+            )
+            .await?;
         t.execute("UPDATE evaluations SET state='claimed',current_attempt_id=$2,attempts_count=$3,fencing_version=$4,updated_at=clock_timestamp() WHERE id=$1",&[&eid.as_uuid(),&attempt,&number,&fence]).await?;
         let binding = LeaseBinding {
             evaluation_id: eid,
@@ -485,12 +544,18 @@ impl Repository {
         t: &Transaction<'_>,
         b: &LeaseBinding,
         token: Option<&str>,
+        auth: Option<&Session>,
     ) -> Result<Row> {
         b.validate().map_err(invalid)?;
-        let row=t.query_opt("SELECT e.*,a.worker_id,a.node_id,a.fencing_version attempt_fence,a.expires_at>clock_timestamp() live,a.revoked_at,a.lease_token_hash,a.manifest,a.manifest_digest,a.sequence,a.stage,a.case_index,a.report_digest,a.cleanup_complete FROM evaluations e JOIN judge_attempts a ON a.id=e.current_attempt_id AND a.evaluation_id=e.id WHERE e.id=$1 AND a.id=$2 FOR UPDATE OF e,a",&[&b.evaluation_id.as_uuid(),&b.attempt_id.as_uuid()]).await?.ok_or(Error::Rejected)?;
+        if let Some(session) = auth {
+            session.lock(t, b.worker_id).await?;
+        }
+        let row=t.query_opt("SELECT e.*,a.worker_id,a.node_id,a.session_epoch,a.fencing_version attempt_fence,a.expires_at>clock_timestamp() live,a.revoked_at,a.lease_token_hash,a.manifest,a.manifest_digest,a.sequence,a.stage,a.case_index,a.report_digest,a.cleanup_complete FROM evaluations e JOIN judge_attempts a ON a.id=e.current_attempt_id AND a.evaluation_id=e.id WHERE e.id=$1 AND a.id=$2 FOR UPDATE OF e,a",&[&b.evaluation_id.as_uuid(),&b.attempt_id.as_uuid()]).await?.ok_or(Error::Rejected)?;
         if row.get::<_, Uuid>("worker_id") != b.worker_id.as_uuid()
             || row.get::<_, i64>("fencing_version") as u64 != b.fencing_version
             || row.get::<_, i64>("attempt_fence") as u64 != b.fencing_version
+            || (token.is_some()
+                && row.get::<_, Option<i64>>("session_epoch") != auth.map(|s| s.epoch))
             || token.is_some_and(|s| hash(s.as_bytes()) != row.get::<_, String>("lease_token_hash"))
         {
             return Err(Error::Rejected);
@@ -515,36 +580,46 @@ impl Repository {
             Ok(())
         }
     }
-    pub async fn renew(&self, b: &LeaseBinding, token: &str) -> Result<u64> {
+    pub async fn renew(&self, b: &LeaseBinding, token: &str, auth: Option<Session>) -> Result<u64> {
         let mut s = self.database.session().await?;
         let t = s.client.transaction().await?;
-        let e = self.bound(&t, b, Some(token)).await?;
+        let e = self.bound(&t, b, Some(token), auth.as_ref()).await?;
         Self::live(&e)?;
         let lease_seconds = if e.get::<_, Option<Uuid>>("node_id").is_some() {
             self.lease_seconds.max(30)
         } else {
             self.lease_seconds
         };
-        let row=t.query_one("UPDATE judge_attempts SET expires_at=clock_timestamp()+$2::bigint*interval '1 second' WHERE id=$1 RETURNING floor(extract(epoch from expires_at)*1000)::bigint",&[&b.attempt_id.as_uuid(),&i64::from(lease_seconds)]).await?;
+        let row=t.query_one("UPDATE judge_attempts SET ack_at=coalesce(ack_at,clock_timestamp()),last_renew_at=clock_timestamp(),expires_at=clock_timestamp()+$2::bigint*interval '1 second' WHERE id=$1 RETURNING floor(extract(epoch from expires_at)*1000)::bigint",&[&b.attempt_id.as_uuid(),&i64::from(lease_seconds)]).await?;
         let time = row.get::<_, i64>(0) as u64;
         t.commit().await?;
         Ok(time)
     }
-    pub async fn progress(&self, b: &LeaseBinding, token: &str) -> Result<Value> {
+    pub async fn progress(
+        &self,
+        b: &LeaseBinding,
+        token: &str,
+        auth: Option<Session>,
+    ) -> Result<Value> {
         let mut s = self.database.session().await?;
         let t = s.client.transaction().await?;
-        let e = self.bound(&t, b, Some(token)).await?;
+        let e = self.bound(&t, b, Some(token), auth.as_ref()).await?;
         Self::live(&e)?;
         Ok(
             json!({"state":e.get::<_,String>("state"),"sequence":e.get::<_,i64>("sequence"),"stage":e.get::<_,Option<String>>("stage"),"case_index":e.get::<_,Option<i32>>("case_index")}),
         )
     }
-    pub async fn stage(&self, report: &StageReport, token: &str) -> Result<()> {
+    pub async fn stage(
+        &self,
+        report: &StageReport,
+        token: &str,
+        auth: Option<Session>,
+    ) -> Result<()> {
         let fields = report.fields();
         let b = fields.binding;
         let mut s = self.database.session().await?;
         let t = s.client.transaction().await?;
-        let e = self.bound(&t, b, Some(token)).await?;
+        let e = self.bound(&t, b, Some(token), auth.as_ref()).await?;
         Self::live(&e)?;
         let m: JobManifest = as_wire(e.get("manifest"))?;
         report.validate_for_manifest(&m).map_err(invalid)?;
@@ -579,7 +654,7 @@ impl Repository {
             return Err(Error::Rejected);
         }
         t.execute(
-            "UPDATE judge_attempts SET sequence=$2,stage=$3,case_index=$4 WHERE id=$1",
+            "UPDATE judge_attempts SET sequence=$2,stage=$3,case_index=$4,first_stage_at=coalesce(first_stage_at,clock_timestamp()) WHERE id=$1",
             &[
                 &b.attempt_id.as_uuid(),
                 &(fields.sequence as i64),
@@ -668,18 +743,39 @@ impl Repository {
             &[&evaluation, &state, &v, &code, &delay],
         )
         .await?;
+        if e.get::<_, Option<i64>>("session_epoch").is_some() {
+            let outcome = match (cancelled, clean, verdict, failure) {
+                (true, ..) => "neutral",
+                (_, false, ..) => "cleanup_failed",
+                (_, _, "system_error", Some("sandbox_unavailable")) => "sandbox_unavailable",
+                (
+                    _,
+                    _,
+                    "system_error",
+                    Some("artifact_unavailable" | "control_plane_unavailable"),
+                ) => "shared",
+                (_, _, "system_error" | "cancelled", _) => "neutral",
+                _ => "clean",
+            };
+            health::settle(t, attempt, outcome).await?;
+        }
         if delay.is_some() {
             t.execute("UPDATE evaluations SET verdict=NULL,failure_code=NULL,final_report=NULL,final_report_digest=NULL WHERE id=$1",&[&evaluation]).await?;
             Self::schedule_retry(t, evaluation, attempt).await?;
         }
         Ok(state)
     }
-    pub async fn report(&self, r: &JudgementReport, token: &str) -> Result<()> {
+    pub async fn report(
+        &self,
+        r: &JudgementReport,
+        token: &str,
+        auth: Option<Session>,
+    ) -> Result<()> {
         let fields = r.fields();
         let b = fields.binding;
         let mut s = self.database.session().await?;
         let t = s.client.transaction().await?;
-        let e = self.bound(&t, b, Some(token)).await?;
+        let e = self.bound(&t, b, Some(token), auth.as_ref()).await?;
         let value = as_value(r)?;
         let digest = hash(&serde_json::to_vec(&value).map_err(invalid)?);
         if let Some(old) = e.get::<_, Option<String>>("report_digest") {
@@ -807,7 +903,7 @@ impl Repository {
         if b.evaluation_id != evaluation {
             return Err(Error::Rejected);
         }
-        let e = self.bound(&t, b, None).await?;
+        let e = self.bound(&t, b, None, None).await?;
         let manifest: JobManifest = as_wire(e.get("manifest"))?;
         let manifest_digest: Digest = e
             .get::<_, String>("manifest_digest")
@@ -850,10 +946,23 @@ impl Repository {
         t.commit().await?;
         Ok(())
     }
-    pub async fn stopped(&self, r: &StoppedReport) -> Result<()> {
+    pub async fn stopped(&self, r: &StoppedReport, auth: Option<Session>) -> Result<()> {
         let b = r.binding();
         let mut s = self.database.session().await?;
         let t = s.client.transaction().await?;
+        if let Some(session) = &auth {
+            session.lock(&t, b.worker_id).await?;
+        }
+        let dynamic: bool = t
+            .query_one(
+                "SELECT session_epoch IS NOT NULL FROM judge_attempts WHERE id=$1",
+                &[&b.attempt_id.as_uuid()],
+            )
+            .await?
+            .get(0);
+        if dynamic && auth.is_none() {
+            return Err(Error::Rejected);
+        }
         if let Some(interrupted) = t
             .query_opt(
                 "SELECT manifest,fencing_version,worker_id FROM judge_attempts
@@ -878,7 +987,7 @@ impl Repository {
             t.commit().await?;
             return Ok(());
         }
-        let e = self.bound(&t, b, None).await?;
+        let e = self.bound(&t, b, None, None).await?;
         let m: JobManifest = as_wire(e.get("manifest"))?;
         r.validate_for_manifest(&m).map_err(invalid)?;
         if e.get::<_, String>("state") != "cancelling" {
@@ -941,6 +1050,7 @@ impl Repository {
         for r in &rows {
             t.execute("UPDATE evaluations SET state='cancelling',failure_code='lease_lost',updated_at=clock_timestamp() WHERE id=$1",&[&r.get::<_,Uuid>("id")]).await?;
             t.execute("UPDATE judge_attempts SET revoked_at=coalesce(revoked_at,clock_timestamp()) WHERE id=$1",&[&r.get::<_,Uuid>("current_attempt_id")]).await?;
+            health::settle(&t, r.get("current_attempt_id"), "expired").await?;
         }
         // Re-notify queued rows if an earlier delivery was acknowledged without a claim.
         // This is periodic bounded compensation, never execution authority or a busy loop.
@@ -970,7 +1080,10 @@ impl Repository {
              JOIN judge_nodes n ON n.node_id=a.node_id
              WHERE e.state IN ('claimed','compiling','running','cancelling')
                AND a.expires_at<=clock_timestamp() AND (n.last_heartbeat_at IS NULL OR
-                 n.last_heartbeat_at<=clock_timestamp()-interval '15 seconds')
+                 n.last_heartbeat_at<=clock_timestamp()-interval '15 seconds' OR
+                 (a.session_epoch IS NOT NULL AND (a.session_epoch<>n.session_epoch OR NOT EXISTS(
+                    SELECT FROM judge_node_sessions s WHERE s.node_id=n.node_id AND
+                      s.epoch=a.session_epoch AND s.invalidated_at IS NULL))))
              ORDER BY a.expires_at,e.id LIMIT 16 FOR UPDATE OF e SKIP LOCKED",
             &[],
         ).await?;
@@ -998,6 +1111,7 @@ impl Repository {
                 &[&attempt],
             )
             .await?;
+            health::settle(t, attempt, if cancelled { "neutral" } else { "expired" }).await?;
             // Clearing the current attempt fences every old write and artifact read.
             // The old node's local reservation remains until it proves cleanup.
             t.execute(

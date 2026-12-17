@@ -1,0 +1,318 @@
+{
+  "$comment": "Control v2. Validate cross-field constraints with the wire models.",
+  "$defs": {
+    "CleanupTarget": {
+      "additionalProperties": false,
+      "properties": {
+        "attempt_epoch": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Attempt Epoch",
+          "type": "integer"
+        },
+        "binding": {
+          "$ref": "#/$defs/LeaseBinding"
+        }
+      },
+      "required": [
+        "binding",
+        "attempt_epoch"
+      ],
+      "title": "CleanupTarget",
+      "type": "object"
+    },
+    "LeaseBinding": {
+      "additionalProperties": false,
+      "properties": {
+        "attempt_id": {
+          "format": "uuid",
+          "title": "Attempt Id",
+          "type": "string"
+        },
+        "evaluation_id": {
+          "format": "uuid",
+          "title": "Evaluation Id",
+          "type": "string"
+        },
+        "fencing_version": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Fencing Version",
+          "type": "integer"
+        },
+        "worker_id": {
+          "format": "uuid",
+          "title": "Worker Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "evaluation_id",
+        "attempt_id",
+        "worker_id",
+        "fencing_version"
+      ],
+      "title": "LeaseBinding",
+      "type": "object"
+    },
+    "NodeCommand": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "enum": [
+            "factory_health",
+            "runtime_mount",
+            "sandbox_smoke",
+            "config_summary",
+            "reset_circuit",
+            "force_cleanup"
+          ],
+          "title": "Action",
+          "type": "string"
+        },
+        "cleanup": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CleanupTarget"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "command_id": {
+          "format": "uuid",
+          "title": "Command Id",
+          "type": "string"
+        },
+        "command_seq": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Command Seq",
+          "type": "integer"
+        },
+        "control_version": {
+          "const": 2,
+          "title": "Control Version",
+          "type": "integer"
+        },
+        "expires_at_ms": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Expires At Ms",
+          "type": "integer"
+        },
+        "health_revision": {
+          "anyOf": [
+            {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Health Revision"
+        },
+        "language": {
+          "anyOf": [
+            {
+              "enum": [
+                "c17",
+                "cpp20",
+                "python313",
+                "java21"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Language"
+        },
+        "node_id": {
+          "format": "uuid",
+          "title": "Node Id",
+          "type": "string"
+        },
+        "policy_revision": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Policy Revision",
+          "type": "integer"
+        },
+        "session_epoch": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Session Epoch",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "control_version",
+        "node_id",
+        "session_epoch",
+        "policy_revision",
+        "command_id",
+        "command_seq",
+        "action",
+        "expires_at_ms",
+        "language",
+        "health_revision",
+        "cleanup"
+      ],
+      "title": "NodeCommand",
+      "type": "object"
+    },
+    "NodePolicy": {
+      "additionalProperties": false,
+      "properties": {
+        "allowed_languages": {
+          "items": {
+            "enum": [
+              "c17",
+              "cpp20",
+              "python313",
+              "java21"
+            ],
+            "type": "string"
+          },
+          "maxItems": 4,
+          "title": "Allowed Languages",
+          "type": "array"
+        },
+        "control_version": {
+          "const": 2,
+          "title": "Control Version",
+          "type": "integer"
+        },
+        "desired_mode": {
+          "enum": [
+            "online",
+            "drain",
+            "maintenance",
+            "disabled"
+          ],
+          "title": "Desired Mode",
+          "type": "string"
+        },
+        "max_concurrency": {
+          "maximum": 64,
+          "minimum": 1,
+          "title": "Max Concurrency",
+          "type": "integer"
+        },
+        "node_id": {
+          "format": "uuid",
+          "title": "Node Id",
+          "type": "string"
+        },
+        "policy_revision": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Policy Revision",
+          "type": "integer"
+        },
+        "session_epoch": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Session Epoch",
+          "type": "integer"
+        },
+        "tags": {
+          "items": {
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$",
+            "type": "string"
+          },
+          "maxItems": 16,
+          "title": "Tags",
+          "type": "array"
+        },
+        "weight": {
+          "maximum": 200,
+          "minimum": 10,
+          "title": "Weight",
+          "type": "integer"
+        },
+        "workload": {
+          "enum": [
+            "any",
+            "contest_only",
+            "daily_only"
+          ],
+          "title": "Workload",
+          "type": "string"
+        }
+      },
+      "required": [
+        "control_version",
+        "node_id",
+        "session_epoch",
+        "policy_revision",
+        "desired_mode",
+        "weight",
+        "max_concurrency",
+        "tags",
+        "workload",
+        "allowed_languages"
+      ],
+      "title": "NodePolicy",
+      "type": "object"
+    }
+  },
+  "$id": "urn:kf-oj:judge-node-pulse-reply:v2",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "command": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/NodeCommand"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "control_version": {
+      "const": 2,
+      "title": "Control Version",
+      "type": "integer"
+    },
+    "policy": {
+      "$ref": "#/$defs/NodePolicy"
+    },
+    "reregister": {
+      "title": "Reregister",
+      "type": "boolean"
+    },
+    "server_time_ms": {
+      "maximum": 9223372036854775807,
+      "minimum": 1,
+      "title": "Server Time Ms",
+      "type": "integer"
+    },
+    "status": {
+      "enum": [
+        "online",
+        "draining",
+        "offline",
+        "disabled"
+      ],
+      "title": "Status",
+      "type": "string"
+    }
+  },
+  "required": [
+    "control_version",
+    "policy",
+    "status",
+    "server_time_ms",
+    "reregister"
+  ],
+  "title": "PulseReply",
+  "type": "object"
+}

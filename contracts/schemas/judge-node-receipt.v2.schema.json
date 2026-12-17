@@ -1,0 +1,215 @@
+{
+  "$comment": "Control v2. Validate cross-field constraints with the wire models.",
+  "$defs": {
+    "NodeDiagnostic": {
+      "additionalProperties": false,
+      "properties": {
+        "control_version": {
+          "const": 2,
+          "title": "Control Version",
+          "type": "integer"
+        },
+        "elapsed_ms": {
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "title": "Elapsed Ms",
+          "type": "integer"
+        },
+        "error_code": {
+          "anyOf": [
+            {
+              "enum": [
+                "unavailable",
+                "timeout",
+                "identity_mismatch",
+                "isolation_failed",
+                "cleanup_pending",
+                "policy_conflict"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Error Code"
+        },
+        "image_matches": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Image Matches"
+        },
+        "language": {
+          "anyOf": [
+            {
+              "enum": [
+                "c17",
+                "cpp20",
+                "python313",
+                "java21"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Language"
+        },
+        "remaining_lifetime_seconds": {
+          "anyOf": [
+            {
+              "maximum": 9223372036854775807,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Remaining Lifetime Seconds"
+        },
+        "remaining_requests": {
+          "anyOf": [
+            {
+              "maximum": 9223372036854775807,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Remaining Requests"
+        },
+        "stage": {
+          "enum": [
+            "factory",
+            "mount",
+            "compile",
+            "run",
+            "cleanup",
+            "config",
+            "circuit"
+          ],
+          "title": "Stage",
+          "type": "string"
+        }
+      },
+      "required": [
+        "control_version",
+        "stage",
+        "elapsed_ms",
+        "error_code",
+        "language",
+        "image_matches",
+        "remaining_requests",
+        "remaining_lifetime_seconds"
+      ],
+      "title": "NodeDiagnostic",
+      "type": "object"
+    }
+  },
+  "$id": "urn:kf-oj:judge-node-receipt:v2",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "action": {
+      "enum": [
+        "factory_health",
+        "runtime_mount",
+        "sandbox_smoke",
+        "config_summary",
+        "reset_circuit",
+        "force_cleanup"
+      ],
+      "title": "Action",
+      "type": "string"
+    },
+    "command_id": {
+      "format": "uuid",
+      "title": "Command Id",
+      "type": "string"
+    },
+    "command_seq": {
+      "maximum": 9223372036854775807,
+      "minimum": 1,
+      "title": "Command Seq",
+      "type": "integer"
+    },
+    "control_version": {
+      "const": 2,
+      "title": "Control Version",
+      "type": "integer"
+    },
+    "diagnostic": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/NodeDiagnostic"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "executor": {
+      "enum": [
+        "worker",
+        "coordinator"
+      ],
+      "title": "Executor",
+      "type": "string"
+    },
+    "node_id": {
+      "format": "uuid",
+      "title": "Node Id",
+      "type": "string"
+    },
+    "policy_revision": {
+      "maximum": 9223372036854775807,
+      "minimum": 1,
+      "title": "Policy Revision",
+      "type": "integer"
+    },
+    "session_epoch": {
+      "maximum": 9223372036854775807,
+      "minimum": 1,
+      "title": "Session Epoch",
+      "type": "integer"
+    },
+    "status": {
+      "enum": [
+        "accepted",
+        "delivered",
+        "running",
+        "succeeded",
+        "failed",
+        "rejected",
+        "expired",
+        "unknown"
+      ],
+      "title": "Status",
+      "type": "string"
+    }
+  },
+  "required": [
+    "control_version",
+    "node_id",
+    "session_epoch",
+    "policy_revision",
+    "command_id",
+    "command_seq",
+    "action",
+    "executor",
+    "status",
+    "diagnostic"
+  ],
+  "title": "NodeReceipt",
+  "type": "object"
+}

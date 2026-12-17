@@ -1,0 +1,465 @@
+<script setup lang="ts">
+import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
+import { api } from '../api/client'
+import type { components } from '../api/generated/schema'
+import { ApiError, csrfHeaders, errorText, unwrap } from '../api/transport'
+import { t } from '../i18n'
+import { displayTime } from '../lib/presentation'
+
+type Models = components['schemas']
+type Request = Models['RequestCommand']
+type Probe = Exclude<Request['action'], 'force_cleanup'>
+type Reservation = Models['ReservationView']
+const props = defineProps<{ nodeId: string }>()
+const emit = defineEmits<{ close: [] }>()
+const snapshot = ref<Models['NodeSnapshot']>()
+const node = computed(() => snapshot.value?.nodes[0])
+const audit = ref<Models['AuditEntry'][]>([])
+const reason = ref('')
+const filter = ref('')
+const offset = ref(0)
+const faultOffset = ref(0)
+const sending = ref(false)
+const problem = ref('')
+const unavailable = ref(false)
+const confirm = ref<Request>()
+const language = ref<Request['language']>()
+const languages = computed(() => {
+  const policy = node.value?.capabilities.admission
+  if (!policy) return []
+  const multi =
+    'multi_runtime' in policy ? policy.multi_runtime : 'capabilities' in policy ? policy : null
+  return multi?.capabilities.map((c) => c.language) ?? []
+})
+watch(languages, (options) => {
+  if (!language.value || !options.includes(language.value)) language.value = options[0]
+})
+const actions = computed(() => ({
+  config_summary: t('拉取脱敏配置'),
+  factory_health: t('检查 factory 连通性'),
+  runtime_mount: t('校验镜像挂载'),
+  sandbox_smoke: t('编译运行冒烟'),
+}))
+const states = computed(() => ({
+  accepted: t('已受理'),
+  delivered: t('已送达'),
+  running: t('执行中'),
+  succeeded: t('成功'),
+  failed: t('失败'),
+  rejected: t('已拒绝'),
+  expired: t('已过期'),
+  unknown: t('结果未知'),
+}))
+const pending = computed(() =>
+  snapshot.value?.commands.some(
+    (c) =>
+      c.command.session_epoch === node.value?.session_epoch &&
+      ['accepted', 'delivered', 'running'].includes(c.status),
+  ),
+)
+const stale = computed(
+  () =>
+    !node.value ||
+    node.value.heartbeat_age_ms === null ||
+    node.value.heartbeat_age_ms >= 15000 ||
+    node.value.status === 'offline',
+)
+function blocked(action: Probe) {
+  const n = node.value
+  if (!n?.capabilities.supported_actions?.includes(action)) return t('不支持')
+  if (stale.value) return t('心跳已过期')
+  if (n.desired_mode === 'disabled') return t('已禁用')
+  if (n.telemetry?.applied_policy_revision !== n.policy_revision) return t('等待心跳或策略确认')
+  if (action === 'runtime_mount' || action === 'sandbox_smoke') {
+    if (!language.value) return t('不支持')
+    if (n.diagnostic_id) return t('等待清理证明')
+    if (
+      n.desired_mode !== 'maintenance' ||
+      n.reservations ||
+      n.telemetry.active_jobs ||
+      !n.telemetry.ready ||
+      n.telemetry.local_draining
+    )
+      return t('需维护策略已生效、就绪且排空')
+  }
+  return ''
+}
+
+const path = { node_id: props.nodeId }
+let active: AbortController | undefined
+let timer: ReturnType<typeof setInterval>
+async function refresh() {
+  active?.abort()
+  const controller = new AbortController()
+  active = controller
+  const signal = controller.signal
+  try {
+    const [s, a] = await Promise.all([
+      api.GET('/api/v1/admin/judge-nodes/{node_id}/snapshot', {
+        params: { path, query: { fault_offset: faultOffset.value } },
+        signal,
+      }),
+      api.GET('/api/v1/admin/judge-nodes/{node_id}/audit', {
+        params: { path, query: { offset: offset.value, request_id: filter.value || undefined } },
+        signal,
+      }),
+    ])
+    if (signal.aborted) return
+    snapshot.value = unwrap(s)
+    audit.value = unwrap(a)
+    unavailable.value = false
+  } catch {
+    if (!signal.aborted) unavailable.value = true
+  }
+}
+watch([filter, offset, faultOffset], refresh)
+function visible() {
+  if (!document.hidden && !sending.value) void refresh()
+}
+onMounted(() => {
+  visible()
+  timer = setInterval(visible, 5000)
+  document.addEventListener('visibilitychange', visible)
+})
+onBeforeUnmount(() => {
+  clearInterval(timer)
+  active?.abort()
+  document.removeEventListener('visibilitychange', visible)
+})
+
+function selectAudit(id: string) {
+  filter.value = id
+  offset.value = 0
+}
+function request(action: Request['action'], row?: Reservation) {
+  const n = node.value
+  if (!n) return
+  const body: Request = {
+    action,
+    reason: reason.value.trim(),
+    request_id: crypto.randomUUID(),
+    session_epoch: n.session_epoch,
+    expected_revision: n.policy_revision,
+  }
+  if (row) {
+    confirm.value = {
+      ...body,
+      cleanup: row.target,
+      expected_expiry: row.expires_at,
+      confirm_cleanup: true,
+    }
+    return
+  }
+  if (action === 'runtime_mount' || action === 'sandbox_smoke') body.language = language.value
+  void send(body)
+}
+async function send(body: Request) {
+  if (sending.value || !body.reason) return
+  problem.value = ''
+  sending.value = true
+  try {
+    const result = unwrap(
+      await api.POST('/api/v1/admin/judge-nodes/{node_id}/commands', {
+        params: { path },
+        headers: csrfHeaders(),
+        body,
+      }),
+    )
+    selectAudit(result.command.command_id)
+    reason.value = ''
+  } catch (cause) {
+    problem.value =
+      cause instanceof ApiError && cause.status === 409
+        ? t('状态已变化或指令仍在处理，请刷新后核对。')
+        : errorText(cause)
+  } finally {
+    confirm.value = undefined
+    sending.value = false
+    void refresh()
+  }
+}
+</script>
+
+<template>
+  <el-dialog
+    :model-value="true"
+    :title="t('远程诊断') + ' · ' + (node?.display_name ?? nodeId)"
+    width="min(930px, calc(100vw - 32px))"
+    :close-on-click-modal="false"
+    @close="emit('close')"
+  >
+    <div class="diagnostics">
+      <p v-if="unavailable" role="alert">{{ t('调度数据暂不可用') }}</p>
+      <template v-if="node && snapshot">
+        <header>
+          <span
+            >{{ t('会话代次') }} {{ node.session_epoch }} · {{ t('策略版本') }}
+            {{ node.policy_revision }} · {{ node.desired_mode }}</span
+          >
+          <span
+            >{{ node.heartbeat_at ? displayTime(node.heartbeat_at) : '—' }} · #{{
+              node.telemetry?.heartbeat_seq ?? '—'
+            }}
+            <strong v-if="stale">{{ t('心跳已过期') }}</strong></span
+          >
+        </header>
+        <div class="metrics">
+          <div>
+            {{ t('心跳年龄 / 往返耗时')
+            }}<b
+              >{{ node.heartbeat_age_ms ?? '—' }} /
+              {{ node.telemetry?.heartbeat_rtt_ms ?? '—' }} ms</b
+            >
+          </div>
+          <div>
+            {{ t('最近一次授权至确认') }}<b>{{ snapshot.control_rtt_ms ?? '—' }} ms</b>
+          </div>
+          <div>
+            {{ t('遥测忙碌 / 在途 / 未清理')
+            }}<b
+              >{{ node.telemetry?.active_jobs ?? '—' }} / {{ node.inflight }} /
+              {{ node.reservations }}</b
+            >
+          </div>
+          <div>
+            {{ t('预算余量')
+            }}<b
+              >{{ node.free_cpu_millicores ?? '—' }}m ·
+              {{
+                node.free_memory_bytes == null ? '—' : Math.floor(node.free_memory_bytes / 1048576)
+              }}
+              MiB</b
+            >
+          </div>
+        </div>
+        <p v-if="node.diagnostic_id" role="status">
+          {{ t('独占诊断，等待停止证明') }} · {{ node.diagnostic_id }}
+        </p>
+        <div class="inputs">
+          <el-input
+            v-model="reason"
+            :disabled="sending || !!confirm"
+            maxlength="200"
+            :placeholder="t('填写操作原因，请勿输入敏感信息')"
+            :aria-label="t('变更原因')"
+          />
+          <el-select v-if="languages.length" v-model="language" :aria-label="t('允许语言')"
+            ><el-option v-for="l in languages" :key="l" :value="l" :label="l"
+          /></el-select>
+        </div>
+        <div class="metrics actions">
+          <div v-for="(label, action) in actions" :key="action">
+            <el-button
+              :disabled="
+                !!blocked(action) ||
+                unavailable ||
+                sending ||
+                !!confirm ||
+                !reason.trim() ||
+                pending
+              "
+              @click="request(action)"
+              >{{ label }}</el-button
+            ><small>{{ blocked(action) }}</small>
+          </div>
+        </div>
+        <p>{{ t('健康检查不证明隔离。自检完成后仍需手动恢复接单。') }}</p>
+        <p v-if="problem" role="alert">{{ problem }}</p>
+        <section v-if="snapshot.outstanding.length || confirm">
+          <h3>{{ t('活跃租约与清理') }}</h3>
+          <article v-for="r in snapshot.outstanding" :key="r.target.binding.attempt_id">
+            <b
+              >{{ r.stage ?? '—' }} · {{ r.reserved_cpu_millicores }}m ·
+              {{ r.reserved_memory_bytes / 1048576 }} MiB</b
+            >
+            <p>
+              {{ r.target.binding.attempt_id }} · epoch {{ r.target.attempt_epoch }} · fence
+              {{ r.target.binding.fencing_version }}
+            </p>
+            <p>
+              {{ t('续租 / 到期') }} {{ r.last_renew_at ? displayTime(r.last_renew_at) : '—' }} /
+              {{ displayTime(r.expires_at) }} · {{ r.revoked_at ? t('等待清理证明') : '' }}
+            </p>
+            <el-button
+              :disabled="
+                unavailable ||
+                node.desired_mode === 'online' ||
+                sending ||
+                !!confirm ||
+                pending ||
+                !reason.trim()
+              "
+              @click="request('force_cleanup', r)"
+              >{{ t('强制清理') }}</el-button
+            >
+            <small v-if="node.desired_mode === 'online'">{{ t('请先停止派单') }}</small>
+          </article>
+          <article v-if="confirm?.cleanup" role="alert">
+            <strong>{{ t('仅撤销以下租约，可能触发重试。未证明停止前保留资源。') }}</strong>
+            <pre>{{ JSON.stringify(confirm.cleanup, null, 2) }}</pre>
+            <p>{{ confirm.expected_expiry }} · {{ confirm.reason }}</p>
+            <el-button :disabled="sending" @click="confirm = undefined">{{ t('取消') }}</el-button>
+            <el-button type="danger" :disabled="unavailable || sending" @click="send(confirm)">{{
+              t('确认撤销并等待清理')
+            }}</el-button>
+          </article>
+        </section>
+        <section>
+          <h3>{{ t('指令回执') }}</h3>
+          <p v-if="!snapshot.commands.length">—</p>
+          <article v-for="r in snapshot.commands" :key="r.command.command_id">
+            <header>
+              <b>{{ r.command.action }} · {{ r.command.language }} {{ states[r.status] }}</b
+              ><span
+                >{{ displayTime(r.updated_at) }} · epoch {{ r.command.session_epoch }} / #{{
+                  r.command.command_seq
+                }}</span
+              >
+            </header>
+            <p v-if="r.diagnostic">
+              {{ r.diagnostic.stage }} · {{ r.diagnostic.elapsed_ms }} ms ·
+              {{ r.diagnostic.error_code ?? '—' }}
+              <span v-if="r.diagnostic.image_matches !== null">
+                · {{ t('镜像匹配') }} {{ r.diagnostic.image_matches }}</span
+              >
+              <span v-if="r.diagnostic.remaining_requests !== null">
+                · {{ t('剩余请求 / 寿命') }} {{ r.diagnostic.remaining_requests }} /
+                {{ r.diagnostic.remaining_lifetime_seconds }} s</span
+              >
+            </p>
+            <p v-if="r.started_at || r.cleanup_requested_at">
+              {{ r.stopped_at || r.status === 'succeeded' ? t('清理已确认') : t('等待清理证明') }}
+              {{ r.stopped_at ? displayTime(r.stopped_at) : '' }}
+            </p>
+            <details v-if="r.configuration">
+              <summary>{{ t('配置与准入摘要') }} · {{ r.worker_version }}</summary>
+              <div class="comparison">
+                <div v-for="(cap, index) in [r.template, r.configuration]" :key="index">
+                  <b>{{ index ? t('实际配置') : t('批准模板') }}</b>
+                  <p>
+                    {{ cap?.supported_languages.join(' · ') }} · {{ cap?.capacity_slots }} slots ·
+                    {{ cap?.resource_budget.cpu_millicores }}m ·
+                    {{ (cap?.resource_budget.memory_bytes ?? 0) / 1048576 }} MiB
+                  </p>
+                  <pre>{{ JSON.stringify(cap?.admission, null, 2) }}</pre>
+                </div>
+              </div>
+            </details>
+            <el-button link type="primary" @click="selectAudit(r.command.command_id)"
+              >{{ t('查询审计') }} · {{ r.command.command_id }}</el-button
+            >
+          </article>
+        </section>
+        <details>
+          <summary>{{ t('近期故障') }}</summary>
+          <p v-for="fault in snapshot.recent_faults" :key="fault.attempt_id">
+            {{ displayTime(fault.observed_at) }} · {{ fault.attempt_id }} ·
+            {{ fault.stage ?? '—' }} · {{ fault.health_event ?? fault.event }} ·
+            {{ fault.cleanup_complete ? t('清理已确认') : t('等待清理证明') }}
+          </p>
+          <el-button :disabled="!faultOffset" @click="faultOffset -= 20">{{
+            t('上一页')
+          }}</el-button>
+          <el-button
+            :disabled="snapshot.recent_faults.length < 20 || faultOffset >= 10000"
+            @click="faultOffset += 20"
+            >{{ t('下一页') }}</el-button
+          >
+        </details>
+        <section>
+          <header>
+            <h3>{{ t('管理员审计') }}</h3>
+            <el-button v-if="filter" @click="selectAudit('')">{{ t('显示全部记录') }}</el-button>
+          </header>
+          <small>{{ filter }}</small>
+          <article v-for="(e, i) in audit" :key="i">
+            <b>{{ e.action }} · {{ e.operation ?? '' }} {{ e.code ?? '' }}</b> {{ e.before ?? '' }}
+            {{ e.after ? '→ ' + e.after : '' }}
+            <p>
+              {{ displayTime(e.created_at) }} · epoch {{ e.epoch }} / v{{ e.revision ?? '—' }} ·
+              {{ t('操作人') }} {{ e.actor_id ?? '—' }}
+            </p>
+            <small>{{ e.request_id }} · {{ e.reason }}</small>
+          </article>
+          <el-button :disabled="!offset" @click="offset -= 40">{{ t('上一页') }}</el-button>
+          <el-button :disabled="audit.length < 40 || offset >= 10000" @click="offset += 40">{{
+            t('下一页')
+          }}</el-button>
+        </section>
+      </template>
+    </div>
+  </el-dialog>
+</template>
+
+<style scoped>
+.diagnostics {
+  display: grid;
+  gap: 14px;
+  overflow-wrap: anywhere;
+  max-height: 70vh;
+  overflow: auto;
+  padding-right: 6px;
+}
+.diagnostics > * {
+  min-width: 0;
+}
+header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+}
+.metrics,
+.comparison,
+.inputs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(165px, 100%), 1fr));
+  gap: 10px;
+}
+.inputs {
+  grid-template-columns: 3fr 1fr;
+}
+.metrics > div {
+  background: var(--accent-bg);
+  padding: 10px;
+  border-radius: 6px;
+}
+.metrics b,
+small {
+  display: block;
+  margin-top: 6px;
+}
+.actions > div {
+  background: transparent;
+  padding: 0;
+}
+.actions .el-button {
+  width: 100%;
+}
+small,
+p {
+  color: var(--secondary-ink);
+}
+p,
+h3 {
+  margin: 4px 0;
+}
+article {
+  border-top: 1px solid var(--accent-border);
+  padding: 12px 0;
+}
+summary {
+  cursor: pointer;
+  color: var(--strong-ink);
+}
+pre {
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 340px;
+  overflow: auto;
+}
+[role='alert'] {
+  color: var(--el-color-danger);
+}
+</style>

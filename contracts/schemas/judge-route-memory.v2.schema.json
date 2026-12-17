@@ -1,0 +1,48 @@
+{
+  "$comment": "Control v2. Validate cross-field constraints with the wire models.",
+  "$id": "urn:kf-oj:judge-route-memory:v2",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "One stage comparison only. The trusted policy supplies the actual ceiling.",
+  "properties": {
+    "ceiling_bytes": {
+      "maximum": 9223372036854775807,
+      "minimum": 1,
+      "title": "Ceiling Bytes",
+      "type": "integer"
+    },
+    "control_version": {
+      "const": 2,
+      "title": "Control Version",
+      "type": "integer"
+    },
+    "fits": {
+      "title": "Fits",
+      "type": "boolean"
+    },
+    "required_bytes": {
+      "maximum": 9223372036854775807,
+      "minimum": 1,
+      "title": "Required Bytes",
+      "type": "integer"
+    },
+    "stage": {
+      "enum": [
+        "compile",
+        "run",
+        "checker"
+      ],
+      "title": "Stage",
+      "type": "string"
+    }
+  },
+  "required": [
+    "control_version",
+    "stage",
+    "required_bytes",
+    "ceiling_bytes",
+    "fits"
+  ],
+  "title": "RouteMemory",
+  "type": "object"
+}

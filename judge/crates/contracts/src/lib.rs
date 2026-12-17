@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 pub mod diagnostic;
+pub mod judge_control;
 pub mod judge_nodes;
 pub mod judging;
 pub mod judging_v2;

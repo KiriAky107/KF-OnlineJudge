@@ -1,0 +1,11 @@
+{
+  "control_version": 2,
+  "stage": "factory",
+  "elapsed_ms": 12,
+  "error_code": null,
+  "language": null,
+  "image_matches": null,
+  "remaining_requests": 1200,
+  "remaining_lifetime_seconds": 1500,
+  "stdout": "unexpected"
+}

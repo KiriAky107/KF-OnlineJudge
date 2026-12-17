@@ -45,10 +45,10 @@ class WorkerAccess:
         return hashlib.sha256(token.encode("ascii")).hexdigest()
 
     async def _manifest(
-        self, session, binding: LeaseBinding, token: str, node_hash=None
+        self, session, binding: LeaseBinding, token: str, node_hash=None, session_epoch=None
     ) -> Manifest:
         row = await repository.leased_submission(
-            session, binding, self._token_hash(token), node_hash
+            session, binding, self._token_hash(token), node_hash, session_epoch
         )
         if row is None:
             raise WorkerAccessDenied("worker grant rejected")
@@ -112,16 +112,20 @@ class WorkerAccess:
             raise WorkerAccessDenied("worker snapshot rejected") from None
 
     async def manifest(
-        self, binding: LeaseBinding, token: str, node_token: str | None = None
+        self,
+        binding: LeaseBinding,
+        token: str,
+        node_token: str | None = None,
+        session_epoch: int | None = None,
     ) -> bytes:
         async with self._read_slot(), self.sessions() as session:
             node_hash = token_digest(node_token)
-            manifest = await self._manifest(session, binding, token, node_hash)
+            manifest = await self._manifest(session, binding, token, node_hash, session_epoch)
             payload = manifest_bytes(manifest)
             # READ COMMITTED: recheck after all preparation and just before releasing bytes.
             if (
                 await repository.leased_submission(
-                    session, binding, self._token_hash(token), node_hash
+                    session, binding, self._token_hash(token), node_hash, session_epoch
                 )
                 is None
             ):
@@ -129,11 +133,16 @@ class WorkerAccess:
             return payload
 
     async def artifact(
-        self, binding: LeaseBinding, token: str, digest: str, node_token: str | None = None
+        self,
+        binding: LeaseBinding,
+        token: str,
+        digest: str,
+        node_token: str | None = None,
+        session_epoch: int | None = None,
     ) -> bytes:
         async with self._read_slot(), self.sessions() as session:
             node_hash = token_digest(node_token)
-            manifest = await self._manifest(session, binding, token, node_hash)
+            manifest = await self._manifest(session, binding, token, node_hash, session_epoch)
             references = (manifest.source,) + tuple(
                 reference for case in manifest.cases for reference in (case.input, case.expected)
             )
@@ -148,7 +157,7 @@ class WorkerAccess:
                 raise WorkerAccessDenied("artifact unavailable") from None
             if (
                 await repository.leased_submission(
-                    session, binding, self._token_hash(token), node_hash
+                    session, binding, self._token_hash(token), node_hash, session_epoch
                 )
                 is None
             ):

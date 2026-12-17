@@ -29,6 +29,7 @@ use std::{
     },
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
+mod shadow;
 const QUEUE: &str = "kf.judge.evaluations.v2";
 // A job can compile the submission and checker, then use two helpers per case.
 const FACTORY_JOB_REQUESTS: u32 = (2 + 2 * MAX_CASES) as u32;
@@ -95,6 +96,9 @@ pub struct Config {
     pub node_token: Option<LeaseToken>,
     pub max_concurrency: Option<u32>,
     pub heartbeat_url: Option<String>,
+    shadow_registration: Option<shadow::Settings>,
+    #[serde(skip)]
+    identity: Option<shadow::PrivateIdentity>,
     #[serde(default)]
     pub node_tags: Vec<String>,
     pub coordinator_url: String,
@@ -163,7 +167,7 @@ impl Config {
         {
             return Err(error());
         }
-        let c: Self = serde_json::from_slice(&fs::read(path)?).map_err(|_| error())?;
+        let c = shadow::load(&fs::read(path)?)?;
         endpoint(&c.coordinator_url, false, c.allow_insecure_http)?;
         endpoint(&c.platform_url, false, c.allow_insecure_http)?;
         if c.node_token.is_some() == c.service_token.is_some() {
@@ -321,7 +325,7 @@ impl Remote {
         &self,
         request: reqwest::blocking::RequestBuilder,
     ) -> reqwest::blocking::RequestBuilder {
-        let request = request.bearer_auth(&self.service);
+        let request = session_header(&self.managed, request.bearer_auth(&self.service));
         if let Some(node_id) = &self.node_id {
             request.header("x-judge-node-id", node_id)
         } else {
@@ -365,7 +369,7 @@ impl Remote {
     }
     fn factory_available(&self, config: &Config, for_claim: bool) -> bool {
         let mut cached = self.factory_status.lock().expect("factory status lock");
-        let ttl = if config.maintained_factory {
+        let ttl = if config.maintained_factory || config.shadow_registration.is_some() {
             // The factory rate-limits health probes to one per second.
             Duration::from_millis(1250)
         } else {
@@ -376,11 +380,36 @@ impl Remote {
             .is_none_or(|status| status.checked_at.elapsed() >= ttl)
         {
             let checked_at = Instant::now();
-            let health = FactoryClient::new(config.socket.clone()).health().ok();
+            let health = FactoryClient::new(config.socket.clone())
+                .health()
+                .ok()
+                .filter(|h| {
+                    self.managed
+                        .as_ref()
+                        .and_then(|m| m.factory.get())
+                        .is_none_or(|(digest, runs)| {
+                            h.configuration_sha256 == digest.as_str()
+                                && h.max_concurrent_runs == *runs
+                                && (h.cleanup_complete
+                                    || self
+                                        .managed
+                                        .as_ref()
+                                        .is_some_and(|m| m.active.load(Ordering::Acquire) > 0))
+                        })
+                });
             *cached = Some(FactoryReadiness {
                 checked_at,
                 available: health.as_ref().is_some_and(|health| {
-                    health.remaining_requests > 0 && health.remaining_lifetime_seconds > 0
+                    if config.shadow_registration.is_some() {
+                        // Busy nodes stay ready. Idle nodes need a full job's factory reserve.
+                        self.managed
+                            .as_ref()
+                            .is_some_and(|m| m.active.load(Ordering::Acquire) > 0)
+                            || (health.remaining_requests >= FACTORY_JOB_REQUESTS
+                                && health.remaining_lifetime_seconds >= FACTORY_JOB_SECONDS)
+                    } else {
+                        health.remaining_requests > 0 && health.remaining_lifetime_seconds > 0
+                    }
                 }),
                 claim_available: health.is_some_and(|health| {
                     health.remaining_requests >= FACTORY_JOB_REQUESTS
@@ -396,6 +425,7 @@ impl Remote {
                 && std::mem::take(&mut status.claim_available);
         }
         status.available
+            && (config.shadow_registration.is_none() || !for_claim || status.claim_available)
     }
     fn pending(&self, ready: bool) -> io::Result<Vec<Pending>> {
         let request = self
@@ -428,9 +458,20 @@ impl Remote {
             return Ok(true);
         }
         StagePublication::recover(&c.staging)?;
-        let clean = FactoryClient::new(c.socket.clone())
-            .stopped()
-            .unwrap_or(false);
+        let factory = FactoryClient::new(c.socket.clone());
+        let clean = if c.shadow_registration.is_some() {
+            let (digest, _) = self
+                .managed
+                .as_ref()
+                .and_then(|m| m.factory.get())
+                .ok_or_else(error)?;
+            fs::read_dir(&c.staging)?.next().is_none()
+                && factory
+                    .stopped_for_configuration(digest.as_str())
+                    .unwrap_or(false)
+        } else {
+            factory.stopped().unwrap_or(false)
+        };
         for p in pending {
             if p.binding.worker_id != c.worker_id {
                 return Err(error());
@@ -474,6 +515,17 @@ impl Pending {
         }
     }
 }
+fn session_header(
+    managed: &Option<Arc<Managed>>,
+    request: reqwest::blocking::RequestBuilder,
+) -> reqwest::blocking::RequestBuilder {
+    if let Some(session) = managed.as_ref().and_then(|m| m.session.get()) {
+        request.header("x-judge-session-epoch", session.session_epoch)
+    } else {
+        request
+    }
+}
+
 struct RemoteArtifacts {
     client: Client,
     base: String,
@@ -488,7 +540,8 @@ impl RemoteArtifacts {
         } else {
             r
         };
-        r.bearer_auth(self.grant.lease_token.expose_secret())
+        session_header(&self.managed, r)
+            .bearer_auth(self.grant.lease_token.expose_secret())
             .header(
                 "x-worker-id",
                 self.grant.binding.worker_id.as_uuid().to_string(),
@@ -664,6 +717,15 @@ fn execute(c: &Config, r: &Remote, g: Grant, stop: &AtomicBool) -> io::Result<()
     if g.binding.worker_id != c.worker_id {
         return Err(error());
     }
+    let initial = if r
+        .managed
+        .as_ref()
+        .is_some_and(|m| m.session.get().is_some())
+    {
+        renew_deadline(r, &g).map_err(|_| error())?
+    } else {
+        lease_deadline(g.expires_at_unix_ms)?
+    };
     let mut trace = AttemptTrace::start(&g.binding, g.version);
     let artifacts = RemoteArtifacts {
         client: r.artifact_client.clone(),
@@ -690,7 +752,6 @@ fn execute(c: &Config, r: &Remote, g: Grant, stop: &AtomicBool) -> io::Result<()
     let cancel = AtomicBool::new(false);
     let done = AtomicBool::new(false);
     let reason = Mutex::new(None);
-    let initial = lease_deadline(g.expires_at_unix_ms)?;
     std::thread::scope(|scope| {
         let renew = scope.spawn(|| {
             let mut deadline = initial;
@@ -1039,6 +1100,9 @@ async fn consume(
 pub fn run(c: Config, stop: Arc<AtomicBool>, drain: Arc<AtomicBool>) -> io::Result<()> {
     StagePublication::recover(&c.staging)?;
     let remote = Remote::new(&c)?;
+    if let Some(settings) = &c.shadow_registration {
+        return shadow::observe(&c, settings, &remote, &stop, &drain);
+    }
     let gate = RwLock::new(());
     let runtime = tokio::runtime::Handle::current();
     let heartbeat_done = AtomicBool::new(false);
@@ -1047,13 +1111,13 @@ pub fn run(c: Config, stop: Arc<AtomicBool>, drain: Arc<AtomicBool>) -> io::Resu
             scope.spawn(|| heartbeat_loop(&c, &remote, managed, &stop, &drain, &heartbeat_done));
         }
         let slots: Vec<_> = (0..c.slots())
-            .map(|_| {
+            .map(|slot| {
                 let (c, remote, stop, drain, gate, runtime) =
                     (&c, &remote, &stop, &drain, &gate, &runtime);
                 scope.spawn(move || {
                     let _runtime = runtime.enter();
                     if let Some(managed) = &remote.managed {
-                        managed_slot(c, remote, managed, stop, drain, gate);
+                        managed_slot(c, remote, managed, stop, drain, gate, slot);
                     } else {
                         run_slot(c, remote, stop, drain, gate);
                     }
@@ -1153,13 +1217,24 @@ fn managed_slot(
     stop: &AtomicBool,
     drain: &AtomicBool,
     gate: &RwLock<()>,
+    slot: u32,
 ) {
     // Process shutdown and Drain both close admission. The execution loop
     // still honours user cancellation, lease loss and sandbox deadlines.
     let running = AtomicBool::new(false);
+    let mut uncertain = None;
+    // A slot excluded by a smaller policy must not consume a sibling's poll.
+    // Only the legacy endpoint needs a shared throttle across slots.
+    let mut backoff = 100u64;
+    let local_poll = Mutex::new(None);
+    let throttle = if managed.session.get().is_some() {
+        &local_poll
+    } else {
+        &managed.next_claim
+    };
     while !stop.load(Ordering::Acquire) {
         let result = (|| -> io::Result<bool> {
-            let mut next = managed.next_claim.lock().map_err(|_| error())?;
+            let mut next = throttle.lock().map_err(|_| error())?;
             if next.is_some_and(|deadline| deadline > Instant::now()) {
                 return Ok(false);
             }
@@ -1177,16 +1252,51 @@ fn managed_slot(
             {
                 return Ok(false);
             }
-            let response = remote.post("/internal/claim-next", &config.admission, None)?;
+            // A dynamic wait owns no cleanup gate. A committed grant still
+            // has to pass immediate renew before any staging or execution.
+            let (response, active) = if let Some(session) = managed.session.get() {
+                drop(active);
+                drop(next);
+                let Some(response) = shadow::pull(
+                    remote,
+                    managed,
+                    session,
+                    slot,
+                    config.control_timeout_ms,
+                    &mut uncertain,
+                )?
+                else {
+                    return Ok(false);
+                };
+                (response, gate.read().map_err(|_| error())?)
+            } else {
+                let response = remote.post("/internal/claim-next", &config.admission, None)?;
+                drop(next);
+                (response, active)
+            };
             match response.status().as_u16() {
-                204 | 429 => return Ok(false),
+                401 | 403 => {
+                    eprintln!("judge pull authentication failed");
+                    stop.store(true, Ordering::Release);
+                    return Err(error());
+                }
+                204 | 429 => {
+                    if managed.session.get().is_some() {
+                        let jitter = uuid::Uuid::new_v4().as_u128() as u64 % backoff;
+                        *throttle.lock().map_err(|_| error())? =
+                            Some(Instant::now() + Duration::from_millis(backoff + jitter));
+                        backoff = (backoff * 2).min(500);
+                    }
+                    return Ok(false);
+                }
                 200 => {}
                 _ => return Err(error()),
             }
             let grant: versions::LeaseGrant =
                 decode_wire(&Remote::bytes(response, MAX_WIRE_BYTES)?).map_err(|_| error())?;
-            *next = None;
-            drop(next);
+            uncertain = None;
+            *throttle.lock().map_err(|_| error())? = None;
+            backoff = 100;
             let job = managed.active_job();
             let result = execute(config, remote, grant.into(), &running);
             drop(job);
@@ -1342,6 +1452,44 @@ mod tests {
             assert!(serde_json::from_value::<Config>(v).is_err());
         }
     }
+    #[test]
+    fn shadow_identity_is_private_exclusive_and_survives_restart() {
+        use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
+        let dir = std::env::temp_dir().join(format!("kf-node-{}", uuid::Uuid::new_v4()));
+        fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
+        let mut value = config_value();
+        for key in ["worker_id", "service_token", "amqp_url"] {
+            value.as_object_mut().unwrap().remove(key);
+        }
+        value["shadow_registration"] = serde_json::json!({
+            "identity_dir": dir, "hostname":"demo","region":"east",
+            "task_cpu_millicores":1000,"requested_weight":100,
+            "resource_budget":{"cpu_millicores":1000,"memory_bytes":536870912},
+            "runtime_catalog_digest":"a".repeat(64)
+        });
+        let bytes = serde_json::to_vec(&value).unwrap();
+        assert!(shadow::load(&bytes).is_err());
+        fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(dir.join("ticket"))
+            .unwrap();
+        let first = shadow::load(&bytes).unwrap();
+        assert!(shadow::load(&bytes).is_err());
+        assert_eq!(
+            fs::metadata(dir.join("identity.json")).unwrap().mode() & 0o777,
+            0o600
+        );
+        let id = first.worker_id;
+        let secret = first.node_token.clone().unwrap();
+        drop(first);
+        let resumed = shadow::load(&bytes).unwrap();
+        assert_eq!(resumed.worker_id, id);
+        assert_eq!(resumed.node_token, Some(secret));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn private_config_loader_enforces_control_allowance_before_startup() {
         use std::io::{Seek, Write};

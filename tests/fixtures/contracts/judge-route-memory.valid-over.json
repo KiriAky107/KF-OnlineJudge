@@ -1,0 +1,7 @@
+{
+  "control_version": 2,
+  "stage": "run",
+  "required_bytes": 536870913,
+  "ceiling_bytes": 536870912,
+  "fits": false
+}

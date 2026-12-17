@@ -51,11 +51,14 @@ async def manifest(
     worker: Annotated[UUID, Header(alias="X-Worker-ID")],
     fence: Annotated[int, Header(alias="X-Fencing-Version", ge=1)],
     credentials: Annotated[HTTPAuthorizationCredentials | None, Security(bearer)],
+    session_epoch: Annotated[
+        int | None, Header(alias="X-Judge-Session-Epoch", ge=1, le=9223372036854775807)
+    ] = None,
     node_token: Annotated[str | None, Header(alias="X-Node-Token")] = None,
 ):
     binding, token = grant(evaluation_id, attempt_id, worker, fence, credentials)
     try:
-        payload = await component(request).manifest(binding, token, node_token)
+        payload = await component(request).manifest(binding, token, node_token, session_epoch)
     except WorkerAccessDenied:
         raise HTTPException(404, "worker grant rejected") from None
     except WorkerReadBusy:
@@ -82,11 +85,16 @@ async def artifact(
     worker: Annotated[UUID, Header(alias="X-Worker-ID")],
     fence: Annotated[int, Header(alias="X-Fencing-Version", ge=1)],
     credentials: Annotated[HTTPAuthorizationCredentials | None, Security(bearer)],
+    session_epoch: Annotated[
+        int | None, Header(alias="X-Judge-Session-Epoch", ge=1, le=9223372036854775807)
+    ] = None,
     node_token: Annotated[str | None, Header(alias="X-Node-Token")] = None,
 ):
     binding, token = grant(evaluation_id, attempt_id, worker, fence, credentials)
     try:
-        payload = await component(request).artifact(binding, token, digest, node_token)
+        payload = await component(request).artifact(
+            binding, token, digest, node_token, session_epoch
+        )
     except WorkerAccessDenied:
         raise HTTPException(404, "worker grant rejected") from None
     except WorkerReadBusy:

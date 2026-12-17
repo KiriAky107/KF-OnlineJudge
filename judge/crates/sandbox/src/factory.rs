@@ -38,6 +38,8 @@ struct Acquire {
     )]
     health_version: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    mount_identity: Option<kf_contracts::judging_v2::RuntimeIdentity>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     expected_configuration_sha256: Option<String>,
 }
 
@@ -113,9 +115,11 @@ impl crate::launcher::protocol::sealed::Sealed for Allocation {}
 impl WireMessage for Acquire {
     fn valid(&self) -> bool {
         crate::spec::identifier(&self.run_id, "run_id").is_ok()
+            && self.mount_identity.is_some() == (self.health_version == Some(2))
             && match self.health_version {
                 None => true,
                 Some(1) => self.run_id == "health-check" && !self.check_stopped,
+                Some(2) => self.run_id == "mount-check" && !self.check_stopped,
                 Some(_) => false,
             }
             && self
@@ -179,6 +183,7 @@ impl FactoryClient {
             run_id: "stop-check".into(),
             check_stopped: true,
             health_version: None,
+            mount_identity: None,
             expected_configuration_sha256,
         })?;
         match channel.receive::<Allocation>()? {
@@ -188,15 +193,29 @@ impl FactoryClient {
     }
     /// Root-authenticated status; does not recover, allocate or execute a task.
     pub fn health(&self) -> io::Result<crate::factory_health::FactoryHealth> {
+        self.inspect(None)
+    }
+
+    /// The root peer can check only an identity already in its deployment registry.
+    pub fn inspect(
+        &self,
+        identity: Option<kf_contracts::judging_v2::RuntimeIdentity>,
+    ) -> io::Result<crate::factory_health::FactoryHealth> {
         if rustix::process::geteuid().as_raw() < 1000 || rustix::process::getegid().as_raw() < 1000
         {
             return Err(denied());
         }
         let mut channel = rpc::channel(UnixStream::connect(&self.socket)?, 0, 0)?;
         channel.send(&Acquire {
-            run_id: "health-check".into(),
+            run_id: if identity.is_some() {
+                "mount-check"
+            } else {
+                "health-check"
+            }
+            .into(),
             check_stopped: false,
-            health_version: Some(1),
+            health_version: Some(if identity.is_some() { 2 } else { 1 }),
+            mount_identity: identity,
             expected_configuration_sha256: None,
         })?;
         match channel.receive::<Allocation>()? {
@@ -291,6 +310,7 @@ impl FactoryClient {
                     run_id: spec.run_id.clone(),
                     check_stopped: false,
                     health_version: None,
+                    mount_identity: None,
                     expected_configuration_sha256: None,
                 })?;
                 let pid = match channel.receive::<Allocation>()? {
@@ -595,7 +615,7 @@ pub fn serve_with_limit(
             let Ok(request) = channel.receive::<Acquire>() else {
                 continue;
             };
-            if request.health_version == Some(1) {
+            if request.health_version.is_some() {
                 if health_checks >= MAX_IDS
                     || last_health
                         .is_some_and(|last: Instant| last.elapsed() < Duration::from_secs(1))
@@ -616,6 +636,25 @@ pub fn serve_with_limit(
                 {
                     let _ = channel.send(&Allocation::Refused {});
                     continue;
+                }
+                if let Some(expected) = request.mount_identity {
+                    let verified = std::iter::once(config.clone())
+                        .chain(config.registered_configs())
+                        .zip(&images)
+                        .any(|(candidate, pinned)| {
+                            candidate.config().runtime_identity.as_ref() == Some(&expected)
+                                && execution::authorize_image(&candidate, pinned.as_ref())
+                                    .is_ok_and(|fd| {
+                                        rustix::fs::fstatvfs(&fd).is_ok_and(|stat| {
+                                            stat.f_flag
+                                                .contains(rustix::fs::StatVfsMountFlags::RDONLY)
+                                        })
+                                    })
+                        });
+                    if !verified {
+                        let _ = channel.send(&Allocation::Refused {});
+                        continue;
+                    }
                 }
                 let cleanup_complete = active.is_empty() && drained(&config)?;
                 channel.send(&Allocation::Health {
@@ -883,6 +922,7 @@ mod tests {
             run_id: "stop-check".into(),
             check_stopped: true,
             health_version: None,
+            mount_identity: None,
             expected_configuration_sha256: Some(digest),
         };
         assert!(stop.valid());
@@ -901,6 +941,7 @@ mod tests {
             run_id: "a-1".into(),
             check_stopped: false,
             health_version: None,
+            mount_identity: None,
             expected_configuration_sha256: None,
         };
         assert_eq!(

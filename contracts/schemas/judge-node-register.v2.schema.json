@@ -1,0 +1,614 @@
+{
+  "$comment": "Control v2. Validate cross-field constraints with the wire models.",
+  "$defs": {
+    "AdmissionRegistry": {
+      "additionalProperties": false,
+      "description": "Explicit operator opt-in for both protocol generations; no silent conversion.",
+      "properties": {
+        "legacy": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/kf_oj__contracts__judging__AdmissionPolicy"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "multi_runtime": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/kf_oj__contracts__judging_v2__AdmissionPolicy"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "schema_version": {
+          "const": 2,
+          "title": "Schema Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "schema_version",
+        "legacy",
+        "multi_runtime"
+      ],
+      "title": "AdmissionRegistry",
+      "type": "object"
+    },
+    "Language": {
+      "enum": [
+        "c17",
+        "cpp20",
+        "python313",
+        "java21"
+      ],
+      "title": "Language",
+      "type": "string"
+    },
+    "ResourceBudget": {
+      "additionalProperties": false,
+      "properties": {
+        "cpu_millicores": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Cpu Millicores",
+          "type": "integer"
+        },
+        "memory_bytes": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Memory Bytes",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "cpu_millicores",
+        "memory_bytes"
+      ],
+      "title": "ResourceBudget",
+      "type": "object"
+    },
+    "RunLimits": {
+      "additionalProperties": false,
+      "properties": {
+        "cpu_time_us": {
+          "maximum": 60000000,
+          "minimum": 1000,
+          "title": "Cpu Time Us",
+          "type": "integer"
+        },
+        "file_bytes": {
+          "maximum": 67108864,
+          "minimum": 1,
+          "title": "File Bytes",
+          "type": "integer"
+        },
+        "memory_bytes": {
+          "maximum": 2147483648,
+          "minimum": 1,
+          "title": "Memory Bytes",
+          "type": "integer"
+        },
+        "open_files": {
+          "maximum": 1024,
+          "minimum": 3,
+          "title": "Open Files",
+          "type": "integer"
+        },
+        "processes": {
+          "maximum": 128,
+          "minimum": 1,
+          "title": "Processes",
+          "type": "integer"
+        },
+        "stack_bytes": {
+          "maximum": 268435456,
+          "minimum": 1,
+          "title": "Stack Bytes",
+          "type": "integer"
+        },
+        "stderr_bytes": {
+          "maximum": 16777216,
+          "minimum": 1,
+          "title": "Stderr Bytes",
+          "type": "integer"
+        },
+        "stdout_bytes": {
+          "maximum": 16777216,
+          "minimum": 1,
+          "title": "Stdout Bytes",
+          "type": "integer"
+        },
+        "wall_time_us": {
+          "maximum": 120000000,
+          "minimum": 1000,
+          "title": "Wall Time Us",
+          "type": "integer"
+        },
+        "workdir_bytes": {
+          "maximum": 268435456,
+          "minimum": 1,
+          "title": "Workdir Bytes",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "cpu_time_us",
+        "wall_time_us",
+        "memory_bytes",
+        "stack_bytes",
+        "processes",
+        "open_files",
+        "stdout_bytes",
+        "stderr_bytes",
+        "file_bytes",
+        "workdir_bytes"
+      ],
+      "title": "RunLimits",
+      "type": "object"
+    },
+    "RuntimeCapability": {
+      "additionalProperties": false,
+      "properties": {
+        "compile_ceiling": {
+          "$ref": "#/$defs/RunLimits"
+        },
+        "language": {
+          "$ref": "#/$defs/Language"
+        },
+        "run_ceiling": {
+          "$ref": "#/$defs/RunLimits"
+        },
+        "toolchain": {
+          "$ref": "#/$defs/RuntimeIdentity"
+        }
+      },
+      "required": [
+        "language",
+        "toolchain",
+        "compile_ceiling",
+        "run_ceiling"
+      ],
+      "title": "RuntimeCapability",
+      "type": "object"
+    },
+    "RuntimeIdentity": {
+      "additionalProperties": false,
+      "description": "An exact identity matched against trusted configuration, never a host path.",
+      "properties": {
+        "image_digest": {
+          "maxLength": 64,
+          "minLength": 64,
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Image Digest",
+          "type": "string"
+        },
+        "image_kind": {
+          "enum": [
+            "linux_gnu_cxx_x86_64_v1",
+            "linux_cpython313_x86_64_v1",
+            "linux_openjdk21_x86_64_v1"
+          ],
+          "title": "Image Kind",
+          "type": "string"
+        },
+        "image_revision": {
+          "maximum": 4294967295,
+          "minimum": 1,
+          "title": "Image Revision",
+          "type": "integer"
+        },
+        "runtime_version": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.+-]{0,63}$",
+          "title": "Runtime Version",
+          "type": "string"
+        },
+        "toolchain_id": {
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+          "title": "Toolchain Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "toolchain_id",
+        "image_kind",
+        "image_revision",
+        "image_digest",
+        "runtime_version"
+      ],
+      "title": "RuntimeIdentity",
+      "type": "object"
+    },
+    "Toolchain": {
+      "additionalProperties": false,
+      "properties": {
+        "image_kind": {
+          "const": "linux_gnu_cxx_x86_64_v1",
+          "title": "Image Kind",
+          "type": "string"
+        },
+        "image_revision": {
+          "maximum": 4294967295,
+          "minimum": 1,
+          "title": "Image Revision",
+          "type": "integer"
+        },
+        "toolchain_id": {
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+          "title": "Toolchain Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "toolchain_id",
+        "image_kind",
+        "image_revision"
+      ],
+      "title": "Toolchain",
+      "type": "object"
+    },
+    "WorkerCapabilities": {
+      "additionalProperties": false,
+      "properties": {
+        "admission": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/kf_oj__contracts__judging__AdmissionPolicy"
+            },
+            {
+              "$ref": "#/$defs/kf_oj__contracts__judging_v2__AdmissionPolicy"
+            },
+            {
+              "$ref": "#/$defs/AdmissionRegistry"
+            }
+          ],
+          "title": "Admission"
+        },
+        "capacity_slots": {
+          "maximum": 64,
+          "minimum": 1,
+          "title": "Capacity Slots",
+          "type": "integer"
+        },
+        "checker_modes": {
+          "items": {
+            "enum": [
+              "spj",
+              "interactive"
+            ],
+            "type": "string"
+          },
+          "maxItems": 2,
+          "title": "Checker Modes",
+          "type": "array"
+        },
+        "factory_config_digest": {
+          "maxLength": 64,
+          "minLength": 64,
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Factory Config Digest",
+          "type": "string"
+        },
+        "factory_max_runs": {
+          "maximum": 32,
+          "minimum": 1,
+          "title": "Factory Max Runs",
+          "type": "integer"
+        },
+        "file_io": {
+          "title": "File Io",
+          "type": "boolean"
+        },
+        "manifest_versions": {
+          "items": {
+            "enum": [
+              1,
+              2
+            ],
+            "type": "integer"
+          },
+          "maxItems": 2,
+          "minItems": 1,
+          "title": "Manifest Versions",
+          "type": "array"
+        },
+        "resource_budget": {
+          "$ref": "#/$defs/ResourceBudget"
+        },
+        "runtime_catalog_digest": {
+          "maxLength": 64,
+          "minLength": 64,
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Runtime Catalog Digest",
+          "type": "string"
+        },
+        "supported_actions": {
+          "items": {
+            "enum": [
+              "factory_health",
+              "runtime_mount",
+              "sandbox_smoke",
+              "config_summary"
+            ],
+            "type": "string"
+          },
+          "maxItems": 4,
+          "title": "Supported Actions",
+          "type": "array"
+        },
+        "supported_languages": {
+          "items": {
+            "enum": [
+              "c17",
+              "cpp20",
+              "python313",
+              "java21"
+            ],
+            "type": "string"
+          },
+          "maxItems": 4,
+          "title": "Supported Languages",
+          "type": "array"
+        },
+        "task_cpu_millicores": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Task Cpu Millicores",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "capacity_slots",
+        "factory_max_runs",
+        "task_cpu_millicores",
+        "resource_budget",
+        "admission",
+        "manifest_versions",
+        "supported_languages",
+        "checker_modes",
+        "file_io",
+        "factory_config_digest",
+        "runtime_catalog_digest"
+      ],
+      "title": "WorkerCapabilities",
+      "type": "object"
+    },
+    "kf_oj__contracts__judging__AdmissionPolicy": {
+      "additionalProperties": false,
+      "description": "Trusted node policy. A manifest never supplies or replaces this policy.",
+      "properties": {
+        "compile_ceiling": {
+          "$ref": "#/$defs/RunLimits"
+        },
+        "max_concurrent_jobs": {
+          "default": 1,
+          "maximum": 64,
+          "minimum": 1,
+          "title": "Max Concurrent Jobs",
+          "type": "integer"
+        },
+        "max_job_wall_time_us": {
+          "maximum": 3600000000,
+          "minimum": 1000,
+          "title": "Max Job Wall Time Us",
+          "type": "integer"
+        },
+        "max_package_bytes": {
+          "maximum": 67108864,
+          "minimum": 1,
+          "title": "Max Package Bytes",
+          "type": "integer"
+        },
+        "max_retries": {
+          "default": 2,
+          "maximum": 4,
+          "minimum": 0,
+          "title": "Max Retries",
+          "type": "integer"
+        },
+        "prefetch": {
+          "default": 1,
+          "maximum": 64,
+          "minimum": 1,
+          "title": "Prefetch",
+          "type": "integer"
+        },
+        "run_ceiling": {
+          "$ref": "#/$defs/RunLimits"
+        },
+        "toolchain": {
+          "$ref": "#/$defs/Toolchain"
+        }
+      },
+      "required": [
+        "max_job_wall_time_us",
+        "max_package_bytes",
+        "toolchain",
+        "compile_ceiling",
+        "run_ceiling"
+      ],
+      "title": "AdmissionPolicy",
+      "type": "object"
+    },
+    "kf_oj__contracts__judging_v2__AdmissionPolicy": {
+      "additionalProperties": false,
+      "properties": {
+        "capabilities": {
+          "items": {
+            "$ref": "#/$defs/RuntimeCapability"
+          },
+          "maxItems": 4,
+          "minItems": 1,
+          "title": "Capabilities",
+          "type": "array"
+        },
+        "checker_modes": {
+          "default": [],
+          "items": {
+            "enum": [
+              "spj",
+              "interactive"
+            ],
+            "type": "string"
+          },
+          "maxItems": 2,
+          "title": "Checker Modes",
+          "type": "array"
+        },
+        "max_concurrent_jobs": {
+          "default": 1,
+          "maximum": 64,
+          "minimum": 1,
+          "title": "Max Concurrent Jobs",
+          "type": "integer"
+        },
+        "max_job_wall_time_us": {
+          "maximum": 3600000000,
+          "minimum": 1000,
+          "title": "Max Job Wall Time Us",
+          "type": "integer"
+        },
+        "max_package_bytes": {
+          "maximum": 67108864,
+          "minimum": 1,
+          "title": "Max Package Bytes",
+          "type": "integer"
+        },
+        "max_retries": {
+          "default": 2,
+          "maximum": 4,
+          "minimum": 0,
+          "title": "Max Retries",
+          "type": "integer"
+        },
+        "prefetch": {
+          "default": 1,
+          "maximum": 64,
+          "minimum": 1,
+          "title": "Prefetch",
+          "type": "integer"
+        },
+        "schema_version": {
+          "const": 2,
+          "title": "Schema Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "schema_version",
+        "max_job_wall_time_us",
+        "max_package_bytes",
+        "capabilities"
+      ],
+      "title": "AdmissionPolicy",
+      "type": "object"
+    }
+  },
+  "$id": "urn:kf-oj:judge-node-register:v2",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "auth_mode": {
+      "enum": [
+        "enroll",
+        "resume"
+      ],
+      "title": "Auth Mode",
+      "type": "string"
+    },
+    "capabilities": {
+      "$ref": "#/$defs/WorkerCapabilities"
+    },
+    "control_version": {
+      "const": 2,
+      "title": "Control Version",
+      "type": "integer"
+    },
+    "hostname": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,252}$",
+      "title": "Hostname",
+      "type": "string"
+    },
+    "instance_id": {
+      "format": "uuid",
+      "title": "Instance Id",
+      "type": "string"
+    },
+    "new_token_hash": {
+      "anyOf": [
+        {
+          "maxLength": 64,
+          "minLength": 64,
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "New Token Hash"
+    },
+    "previous_epoch": {
+      "maximum": 9223372036854775807,
+      "minimum": 0,
+      "title": "Previous Epoch",
+      "type": "integer"
+    },
+    "region": {
+      "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$",
+      "title": "Region",
+      "type": "string"
+    },
+    "registration_id": {
+      "format": "uuid",
+      "title": "Registration Id",
+      "type": "string"
+    },
+    "requested_weight": {
+      "default": 100,
+      "maximum": 200,
+      "minimum": 10,
+      "title": "Requested Weight",
+      "type": "integer"
+    },
+    "tags": {
+      "items": {
+        "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$",
+        "type": "string"
+      },
+      "maxItems": 16,
+      "title": "Tags",
+      "type": "array"
+    },
+    "worker_id": {
+      "format": "uuid",
+      "title": "Worker Id",
+      "type": "string"
+    },
+    "worker_version": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.+-]{0,63}$",
+      "title": "Worker Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "control_version",
+    "auth_mode",
+    "registration_id",
+    "worker_id",
+    "instance_id",
+    "previous_epoch",
+    "hostname",
+    "region",
+    "worker_version",
+    "capabilities",
+    "tags"
+  ],
+  "title": "NodeRegister",
+  "type": "object"
+}

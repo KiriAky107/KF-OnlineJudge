@@ -14,6 +14,7 @@ status=ok
 health=false
 ready=false
 online=null
+router=null
 letters=null
 disk=null
 artifacts=null
@@ -46,18 +47,33 @@ fi
 if row=$(timeout 10s docker exec -i -e 'PGOPTIONS=-c statement_timeout=5000' "$pg_container" \
     psql --no-psqlrc --no-password --quiet --tuples-only --no-align --field-separator='|' \
     --set=ON_ERROR_STOP=1 --set=since="$since" --username="$pg_user" --dbname="$pg_db" <<'SQL'
+-- Match Coordinator readiness in dynamic mode, including fully busy nodes.
+-- In compat/shadow a v2 heartbeat must never substitute for a legacy consumer.
+WITH capacity AS (
+  SELECT count(*) FILTER (WHERE ready_slots > 0) AS ready_nodes,
+         coalesce(sum(ready_slots), 0) AS ready_slots,
+         coalesce(sum(free_slots), 0) AS free_slots,
+         count(diagnostic_id) AS active_diagnostics
+  FROM judge_router_capacity
+)
 SELECT
-  (SELECT count(*) FROM judge_nodes
-   WHERE status = 'online' AND deleted_at IS NULL
-     AND last_heartbeat_at > statement_timestamp() - interval '15 seconds'),
+  CASE WHEN mode = 'dynamic' THEN ready_nodes ELSE
+    (SELECT count(*) FROM judge_nodes
+     WHERE control_version = 1 AND status = 'online' AND deleted_at IS NULL
+       AND last_heartbeat_at > statement_timestamp() - interval '15 seconds')
+  END,
   (SELECT count(*) FROM evaluations
    WHERE dead_lettered_at >= CASE
      WHEN :'since'::bigint > 0 THEN least(to_timestamp(:'since'::bigint) - interval '1 minute',
                                           statement_timestamp() - interval '5 minutes')
      ELSE statement_timestamp() - interval '6 minutes' END),
-  floor(extract(epoch FROM statement_timestamp()))::bigint;
+  floor(extract(epoch FROM statement_timestamp()))::bigint,
+  json_build_object('mode', mode, 'strategy', strategy, 'v2_ready_slots', ready_slots,
+                    'v2_free_slots', free_slots, 'active_diagnostics', active_diagnostics)
+FROM judge_router CROSS JOIN capacity WHERE singleton;
 SQL
-) && [[ $row =~ ^([0-9]+)\|([0-9]+)\|([1-9][0-9]{0,10})$ ]]; then
+) && [[ $row =~ ^([0-9]+)\|([0-9]+)\|([1-9][0-9]{0,10})\|(.+)$ ]] &&
+    router=$(jq -ce 'select(.mode and .strategy)' <<< "${BASH_REMATCH[4]}"); then
     online=${BASH_REMATCH[1]}
     letters=${BASH_REMATCH[2]}
     until_epoch=${BASH_REMATCH[3]}
@@ -69,6 +85,7 @@ SQL
     fi
     (( online >= 1 && letters == 0 )) || status=failed
 else
+    router=null
     status=failed
 fi
 
@@ -107,8 +124,8 @@ else
     status=failed
 fi
 
-printf -v summary '{"status":"%s","healthz":%s,"submissions_ready":%s,"online_judge_nodes":%s,"dead_letters_in_window":%s,"root_disk_percent":%s,"artifacts":%s,"backup_age_seconds":%s}' \
-    "$status" "$health" "$ready" "$online" "$letters" "$disk" "$artifacts" "$backup_age"
+printf -v summary '{"status":"%s","healthz":%s,"submissions_ready":%s,"online_judge_nodes":%s,"router":%s,"dead_letters_in_window":%s,"root_disk_percent":%s,"artifacts":%s,"backup_age_seconds":%s}' \
+    "$status" "$health" "$ready" "$online" "$router" "$letters" "$disk" "$artifacts" "$backup_age"
 printf '%s\n' "$summary"
 if [[ $status == failed ]]; then
     if [[ -n ${KF_ALERT_WEBHOOK_URL:-} ]] && ! curl "${curl_args[@]}" \

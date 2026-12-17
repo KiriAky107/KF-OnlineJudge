@@ -197,6 +197,27 @@ fn registry_explicitly_admits_both_protocols_without_promoting_legacy_policy() {
 
 #[test]
 fn operator_admission_and_transport_dispatch_keep_generations_explicit() {
+    let deployed: v2::AdmissionRegistry = v1::decode_wire(include_bytes!(
+        "../../../../deploy/judge.admission.example.json"
+    ))
+    .unwrap();
+    let policy = deployed.multi_runtime.unwrap();
+    for language in ["c17", "cpp20", "python313", "java21"] {
+        let mut manifest: v2::JobManifest = fixture(&format!("judge-manifest.valid-{language}"));
+        let cap = policy
+            .capabilities
+            .iter()
+            .find(|c| c.language == manifest.language)
+            .unwrap();
+        assert_eq!(cap.compile_ceiling.memory_bytes, 512 * v1::MIB);
+        assert_eq!(cap.run_ceiling.memory_bytes, 512 * v1::MIB);
+        manifest.compile_limits = cap.compile_ceiling.clone();
+        manifest.run_limits = cap.run_ceiling.clone();
+        manifest.job_wall_time_us = policy.max_job_wall_time_us;
+        policy.admit(&manifest, 1).unwrap();
+        manifest.run_limits.memory_bytes += 1;
+        assert!(policy.admit(&manifest, 1).is_err());
+    }
     let original = fixtures().parent().unwrap().join("contracts");
     let legacy_policy: versions::NodeAdmission =
         v1::decode_wire(&fs::read(original.join("judge-admission.valid.json")).unwrap()).unwrap();

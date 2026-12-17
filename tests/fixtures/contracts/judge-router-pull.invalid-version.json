@@ -1,0 +1,9 @@
+{
+  "control_version": 3,
+  "instance_id": "aaaaaaaa-aaaa-4aaa-8aaa-000000000003",
+  "capability_digest": "d5d58e6751b52a28fbba20fb79aad430ccb3d81f8acf466b71a250a1f939a3b1",
+  "applied_policy_revision": 1,
+  "slot_index": 0,
+  "claim_request_id": "aaaaaaaa-aaaa-4aaa-8aaa-000000000004",
+  "wait_ms": 500
+}

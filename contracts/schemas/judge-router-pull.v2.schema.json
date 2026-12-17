@@ -1,0 +1,59 @@
+{
+  "$comment": "Control v2. Validate cross-field constraints with the wire models.",
+  "$id": "urn:kf-oj:judge-router-pull:v2",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "applied_policy_revision": {
+      "maximum": 9223372036854775807,
+      "minimum": 1,
+      "title": "Applied Policy Revision",
+      "type": "integer"
+    },
+    "capability_digest": {
+      "maxLength": 64,
+      "minLength": 64,
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Capability Digest",
+      "type": "string"
+    },
+    "claim_request_id": {
+      "format": "uuid",
+      "title": "Claim Request Id",
+      "type": "string"
+    },
+    "control_version": {
+      "const": 2,
+      "title": "Control Version",
+      "type": "integer"
+    },
+    "instance_id": {
+      "format": "uuid",
+      "title": "Instance Id",
+      "type": "string"
+    },
+    "slot_index": {
+      "exclusiveMaximum": 64,
+      "minimum": 0,
+      "title": "Slot Index",
+      "type": "integer"
+    },
+    "wait_ms": {
+      "maximum": 500,
+      "minimum": 0,
+      "title": "Wait Ms",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "control_version",
+    "instance_id",
+    "capability_digest",
+    "applied_policy_revision",
+    "slot_index",
+    "claim_request_id",
+    "wait_ms"
+  ],
+  "title": "RouterPull",
+  "type": "object"
+}

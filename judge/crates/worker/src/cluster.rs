@@ -20,6 +20,9 @@ use std::{
 
 #[derive(Default)]
 pub(crate) struct Managed {
+    pub session: std::sync::OnceLock<kf_contracts::judge_control::NodeRegistered>,
+    pub policy: Mutex<Option<kf_contracts::judge_control::NodePolicy>>,
+    pub factory: std::sync::OnceLock<(Digest, u32)>,
     pub online: AtomicBool,
     pub active: AtomicU32,
     pub next_claim: Mutex<Option<Instant>>,

@@ -1,0 +1,117 @@
+{
+  "$comment": "Control v2. Validate cross-field constraints with the wire models.",
+  "$id": "urn:kf-oj:judge-node-diagnostic:v2",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "control_version": {
+      "const": 2,
+      "title": "Control Version",
+      "type": "integer"
+    },
+    "elapsed_ms": {
+      "maximum": 9223372036854775807,
+      "minimum": 0,
+      "title": "Elapsed Ms",
+      "type": "integer"
+    },
+    "error_code": {
+      "anyOf": [
+        {
+          "enum": [
+            "unavailable",
+            "timeout",
+            "identity_mismatch",
+            "isolation_failed",
+            "cleanup_pending",
+            "policy_conflict"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Error Code"
+    },
+    "image_matches": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Image Matches"
+    },
+    "language": {
+      "anyOf": [
+        {
+          "enum": [
+            "c17",
+            "cpp20",
+            "python313",
+            "java21"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Language"
+    },
+    "remaining_lifetime_seconds": {
+      "anyOf": [
+        {
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Remaining Lifetime Seconds"
+    },
+    "remaining_requests": {
+      "anyOf": [
+        {
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Remaining Requests"
+    },
+    "stage": {
+      "enum": [
+        "factory",
+        "mount",
+        "compile",
+        "run",
+        "cleanup",
+        "config",
+        "circuit"
+      ],
+      "title": "Stage",
+      "type": "string"
+    }
+  },
+  "required": [
+    "control_version",
+    "stage",
+    "elapsed_ms",
+    "error_code",
+    "language",
+    "image_matches",
+    "remaining_requests",
+    "remaining_lifetime_seconds"
+  ],
+  "title": "NodeDiagnostic",
+  "type": "object"
+}
