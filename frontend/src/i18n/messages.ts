@@ -1244,6 +1244,8 @@ export const enUS = {
     'Temporary accounts issued for this contest cannot cancel registration.',
   '只有普通账号可以取消报名。': 'Only regular accounts can cancel registration.',
   '请设置比赛密码。': 'Set a contest password.',
+  '所选节点组无法覆盖全部赛题，请检查节点就绪状态、语言、工具链和资源预算。':
+    'The selected group cannot run all contest problems. Check node readiness, languages, toolchains and resource budgets.',
   '比赛密码加密密钥不可用。': 'The contest password encryption key is unavailable.',
   '本场比赛仅限专属临时赛号参赛。': 'Only temporary accounts issued for this contest can enter.',
   '已有普通账号报名，无法切换为专场赛。':

@@ -17,6 +17,8 @@ from kf_oj.contracts.judge_control import (
     NodeRegistered,
     PulseReply,
     RegistrationExpired,
+    RegistrationRetryMismatch,
+    WorkerCapabilities,
     canonical,
 )
 from kf_oj.contracts.judge_registry import (
@@ -34,18 +36,17 @@ from .cluster import (
     NodeAdministrator,
     NodeConflict,
     NodeRejected,
+    RetryMismatch,
+    UnauthorizedConfiguration,
     _fresh,
     _locked,
+    check_capacity,
     token_digest,
 )
 from .commands import audit_event, deliver, safe_reason
 from .models import JudgeEnrollment, JudgeNode, JudgeNodeAudit, JudgeNodeSession
 
 TTL = timedelta(seconds=HEARTBEAT_TTL)
-
-
-class UnauthorizedConfiguration(Exception):
-    pass
 
 
 def audit(db, action, *, actor=None, ticket=None, node=None):
@@ -61,8 +62,9 @@ def audit(db, action, *, actor=None, ticket=None, node=None):
     )
 
 
-async def issue_enrollment(db, admin: NodeAdministrator, body: IssueEnrollment):
+async def issue_enrollment(db, admin: NodeAdministrator, body: IssueEnrollment, admission):
     actor = await admin.authorize(db)
+    check_capacity(body.template.capabilities, admission)
     now = await db.scalar(select(func.clock_timestamp()))
     token = secrets.token_hex(32)
     ticket = JudgeEnrollment(
@@ -155,7 +157,7 @@ def _registered(s: JudgeNodeSession):
     )
 
 
-async def register_node(db, token: str, body: NodeRegister):
+async def register_node(db, token: str, body: NodeRegister, admission):
     digest = token_digest(token)
     if not digest:
         raise NodeRejected
@@ -217,7 +219,20 @@ async def register_node(db, token: str, body: NodeRegister):
             raise NodeConflict
         if node.resource_template:
             _authorize(EnrollmentTemplate.model_validate(node.resource_template), body)
-    else:
+    # A replay of an already committed request must still receive its original
+    # receipt, even if the cluster retry policy changed in the meantime.
+    try:
+        check_capacity(body.capabilities, admission)
+    except RetryMismatch as exc:
+        return RegistrationRetryMismatch(
+            control_version=2,
+            node_id=body.worker_id,
+            registration_id=body.registration_id,
+            instance_id=body.instance_id,
+            previous_epoch=body.previous_epoch,
+            required_retries=exc.required,
+        ), False
+    if node is None:
         node = JudgeNode(
             node_id=body.worker_id,
             token_hash=body.new_token_hash,
@@ -273,7 +288,7 @@ async def register_node(db, token: str, body: NodeRegister):
     return _registered(session), bool(ticket)
 
 
-async def record_pulse(db, node_id, token: str, body: NodePulse):
+async def record_pulse(db, node_id, token: str, body: NodePulse, admission):
     digest = token_digest(token)
     if not digest:
         raise NodeRejected
@@ -296,6 +311,8 @@ async def record_pulse(db, node_id, token: str, body: NodePulse):
         or (s.telemetry and body.applied_policy_revision < s.telemetry["applied_policy_revision"])
     ):
         raise NodeConflict
+    # A policy change must also fence previously registered workers.
+    check_capacity(WorkerCapabilities.model_validate(s.snapshot), admission)
     if body.active_jobs + body.idle_slots > s.capacity_slots:
         raise UnauthorizedConfiguration
     if body.heartbeat_seq > s.heartbeat_seq:

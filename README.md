@@ -55,6 +55,10 @@ make install   # 安装 Python、Rust 与前端依赖
 make check     # 架构边界、契约同步、Lint、测试、前端生产构建与 Compose 校验
 ```
 
+Gitea 和 GitHub 的主干推送及面向主干的 PR 都运行只读工程检查。生产 Compose 使用占位值渲染，检查期间不启动生产服务。受信主干另运行 `make check-postgres`，在临时 PostgreSQL 18 中以生产角色迁移并核对授权，运行注册、路由和比赛验收。该任务只启动本地协调器，不执行提交源码。沙箱隔离仍需独立 VM 验收。
+
+Gitea 需为 `kf-checks` 配置一次性低权限运行器，预装上表工具链、jq、Docker CLI 和 Compose 插件，不挂载 Docker 套接字，不注入部署凭据。仅允许受信主干任务使用 `kf-postgres` 运行器，需提供独立 Docker 环境、OpenSSL 和支持 cgroup v2 的 systemd 用户服务。仓库保护规则应要求工程检查通过，发布前另核对同一提交的 PostgreSQL 任务。
+
 常用开发命令：
 
 ```bash

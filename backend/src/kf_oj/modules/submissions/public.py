@@ -21,11 +21,12 @@ from .cluster import HEARTBEAT_TTL as HEARTBEAT_TTL
 from .cluster import NodeAdministrator as NodeAdministrator
 from .cluster import NodeConflict as NodeConflict
 from .cluster import NodeRejected as NodeRejected
+from .cluster import UnauthorizedConfiguration as UnauthorizedConfiguration
 from .cluster import change_node as change_node
 from .cluster import cluster_view as cluster_view
 from .cluster import create_node as create_node
+from .cluster import judge_group_available as judge_group_available
 from .cluster import record_heartbeat as record_heartbeat
-from .registration import UnauthorizedConfiguration as UnauthorizedConfiguration
 from .registration import issue_enrollment as issue_enrollment
 from .registration import prepare_reset as prepare_reset
 from .registration import record_pulse as record_pulse
@@ -34,17 +35,6 @@ from .registration import revoke_enrollment as revoke_enrollment
 from .registration import update_node_policy as update_node_policy
 from .registration import update_strategy as update_strategy
 from .shadow import shadow_cluster as shadow_cluster
-
-
-async def judge_group_available(session, group: str, version_ids) -> bool:
-    from kf_oj.modules.problems.public import contest_judging_requirements
-
-    from .cluster import group_available
-
-    requirements = await contest_judging_requirements(session, version_ids)
-    return len(requirements) == len(version_ids) and await group_available(
-        session, group, requirements
-    )
 
 
 class CancelUnavailable(ValueError):

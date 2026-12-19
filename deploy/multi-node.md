@@ -169,6 +169,12 @@ Worker 每 5 秒上报心跳。已启用 Redis 时，平台写入 15 秒 TTL 的
 4. 安装器把票据复制至 `/var/lib/kf-judge/identity/ticket`。部署系统应及时移除原注入文件。Worker 在该独立目录内以 0600 原子保存 `identity.json`，注册成功后删除工作票据。保留身份目录用于重启恢复，禁止复制给第二台机器。当前实例心跳失效前，其他实例无法接管。
 5. 在管理端查看影子容量，或读取 `GET /api/v1/admin/judge-nodes/v2` 和 `GET /api/v1/admin/judge-nodes/{node_id}/snapshot`。心跳周期 5 秒，15 秒过期。等待首份策略确认、未绑定模板或有未清理预留时均不计容。预建身份只有显式通过 resume 切换后才使用新心跳，缺少授权模板时只显示遥测。切换前先排空旧进程。观测就绪不证明隔离通过。
 
+### 动态节点预算与重试
+
+签发模板、注册和心跳均核对单作业预算。扣除 supervisor 后，内存须覆盖所有已声明语言的编译与运行上限。例如上限 512 MiB 时，384 MiB 会被拒绝，512 MiB 可用。交互模式还要求至少两个 helper 和两份单任务 CPU 配额。比赛专属组按已发布题版逐语言核对完整清单，包括选手与 checker 的工具链、各阶段限额、包大小和总时限。交互运行内存按两者之和计算，编译阶段取峰值。空载时也无法覆盖全部赛题会返回 409 和 `contest_judge_group_unavailable`。临时占满槽位不影响该预检。
+
+平台和 Coordinator 使用同一份 `KF_JUDGE_ADMISSION`。总尝试次数取评测上限、全局 `max_retries + 1` 和 4 的最小值。节点必须覆盖全局允许的重试范围，默认至少两次重试。提高全局上限前先排空并核对存量模板、节点策略和待确认注册。先发布平台和 Coordinator，再更新 Worker。若新注册因重试不足收到绑定当前请求的 412，按 `required_retries` 修正策略并重启。拒绝不消费票据或推进会话代次。若旧模板不允许提高上限，需重新签发匹配的模板。
+
 ### 注册恢复与续期
 
 先升级平台、Coordinator 和内网代理，再配套发布 Worker、`Type=notify` 单元和续期脚本。安装和续期等待本次进程收到心跳回执，v2 还要求就绪采样已确认当前策略。影子节点只需完成观测，无需领取作业。若工厂刚被探测，能力采样遇到明确的 Busy 最多退避两次。启动超时应检查服务日志、节点快照和清理占用。
@@ -193,7 +199,7 @@ Worker 每 5 秒上报心跳。已启用 Redis 时，平台写入 15 秒 TTL 的
 `0124_dynamic_router` 引入集群模式。默认 `compat` 保留原领取入口和静态总闸。`shadow` 也只通过旧入口发放。两种模式都可以在管理端查看 v2 容量估算。核对静态与托管 Worker ID 无交集，同一工厂、staging 和 UID 池只能登记一次。
 
 1. 审核资源模板并按上节签发票据。准备参与动态调度的节点在安装时增加 `--dynamic-pull`。已有影子节点在停机后可将私有配置中的 `shadow_registration.pull_enabled` 设为 `true`，保留原身份目录。未显式启用的节点仍只观测。安装器的 maintained factory 继续限单槽。
-2. 暂停新提交和新诊断，排空旧队列，停止旧消费者的认领。按第 5 步核实作业预留和独占诊断均归零。通过数据库运维身份在独立事务中执行 `UPDATE judge_router SET mode='dynamic' WHERE singleton AND mode IN ('compat','shadow') RETURNING mode, strategy;`，确认返回一行且策略符合预期。切换与授权共用事务锁，存在未清理作业预留时切换会失败。等待对应 Worker 按原绑定完成清理，不得手改清理标记。
+2. 暂停新提交和新诊断，排空旧队列，停止旧消费者的认领。按第 5 步核实作业预留和独占诊断均归零。在仓库根目录以运维身份连接目标库，用第 5 步查到的模式和版本替换示例值，执行 `psql -X -v source=compat -v target=dynamic -v expected_revision=1 -f deploy/ops/switch-judge-router.sql`。核对输出模式、策略和新版本。切换与授权共用事务锁，存在未清理作业预留时切换会失败。等待对应 Worker 按原绑定完成清理，不得手改清理标记。
 3. 动态模式只开放带会话头的 `/internal/router/pull` 和 `/internal/router/reconcile` 用于领取及对账。旧控制链路保留收尾能力。内网代理须转发 `X-Judge-Session-Epoch` 至两个服务。检查管理端模式、就绪槽位、策略回执和平台认证的 `HEAD /internal/operations/judges`，收到 204 后恢复提交。新增合格节点不需要重启 Coordinator。全忙时仍可就绪，全部排空或过期时返回 503。
 4. 管理端的节点策略要求当前会话代次、策略版本和原因。路由标签须在入网模板内。空语言列表表示节点已核验的全部语言。维护、禁用和排空均停止新授权，缩容保留已有租约。策略更新后等 Worker 确认再接单。管理接口提交的 `draining` 对应 v2 策略快照的 `drain`。未清理数包含失联和被接管的旧任务，不能按心跳忙碌数判断排空。
 5. 若仅需停用评分或集中等待，在管理端切到 `fair` 或 `immediate` 即可。完整回退时暂停提交和新诊断，待队列消化后在后台排空动态节点，保留心跳、对账与停止通道。双向切换前执行下列只读核对，最后两项都应为零。数据库切换触发器检查作业预留，独占诊断需另行核实。
@@ -205,11 +211,13 @@ Worker 每 5 秒上报心跳。已启用 Redis 时，平台写入 15 秒 TTL 的
      WHERE started_at IS NOT NULL AND stopped_at IS NULL;
    ```
 
-6. 核对旧身份、容量和专属组限制，确认旧入口不会绕过维护或亲和性限制。由运维身份执行 `UPDATE judge_router SET mode='compat' WHERE singleton AND mode='dynamic' RETURNING mode;`，确认返回一行 `compat`。恢复兼容代理路径与消费者，确认就绪和巡检通过后恢复提交。保留会话、预留历史和审计数据，无需降级数据库。
+6. 核对旧身份、容量和专属组限制，确认旧入口不会绕过维护或亲和性限制。用第 5 步查到的版本替换示例值，执行 `psql -X -v source=dynamic -v target=compat -v expected_revision=2 -f deploy/ops/switch-judge-router.sql`，确认返回 `compat`。恢复兼容代理路径与消费者，确认就绪和巡检通过后恢复提交。保留会话、预留历史和审计数据，无需降级数据库。
+
+正反向切换都使用上述脚本。脚本先取得与策略更新相同的事务锁，再按来源模式和版本更新单例，保留数据库触发器校验。若锁超时、版本不匹配、诊断仍在执行或提交结果不明，先重新执行第 5 步，核对状态后再决定是否重试。
 
 ### 巡检与排障
 
-按[备份与巡检说明](README.md#备份与巡检)安装同版 `deploy/ops/healthcheck-kf.sh`。执行 `sudo systemctl start kf-healthcheck.service`，用 `sudo journalctl -u kf-healthcheck.service -n 10` 查看 JSON。要求退出码 0、`status=ok`、`submissions_ready=true`，并核对 `router.mode`、`router.strategy` 与管理端一致。
+按[备份与巡检说明](README.md#备份与巡检)安装同版 `deploy/ops/healthcheck-kf.sh` 和 `healthcheck-kf.sql`。执行 `sudo systemctl start kf-healthcheck.service`，用 `sudo journalctl -u kf-healthcheck.service -n 10` 查看 JSON。要求退出码 0、`status=ok`、`submissions_ready=true`，并核对 `router.mode`、`router.strategy` 与管理端一致。
 
 - `compat` 和 `shadow` 的 `online_judge_nodes` 沿用最近 15 秒在线的 v1 注册节点数，纯静态 AMQP 环境不满足此项。此时 `router.v2_ready_slots`、`router.v2_free_slots` 仅为估算。
 - `dynamic` 仅计入 `judge_router_capacity.ready_slots > 0` 的节点。就绪槽位大于零而空闲为零表示可能全忙。没有就绪节点时巡检失败，查管理端 `blocked_by`、心跳时间、策略版本、`pull_enabled`、熔断和未清理预留。核对 `router.active_diagnostics` 与节点独占诊断占用。巡检不触发诊断或清理。

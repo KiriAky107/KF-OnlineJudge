@@ -5,8 +5,8 @@ use super::{Config, Managed, Remote, Telemetry, error};
 use kf_contracts::{
     judge_control::{
         Action, AuthMode, ClaimState, ControlVersion, Mode, NodeCommand, NodePulse, NodeRegister,
-        NodeRegistered, PulseReply, RegistrationExpired, ResourceBudget, RouterPull,
-        RouterReconcile, RouterReconciled, WorkerCapabilities,
+        NodeRegistered, PulseReply, RegistrationExpired, RegistrationRetryMismatch, ResourceBudget,
+        RouterPull, RouterReconcile, RouterReconciled, WorkerCapabilities,
     },
     judging::{Digest, Identifier, LeaseToken, decode_wire},
     judging_v2::JudgeMode,
@@ -295,6 +295,22 @@ impl PrivateIdentity {
                 send(&body)?
             };
             match response {
+                RegistrationResponse::RetryMismatch(proof)
+                    if proof.node_id == body.worker_id
+                        && proof.registration_id == body.registration_id
+                        && proof.instance_id == body.instance_id
+                        && proof.previous_epoch == body.previous_epoch
+                        && proof.required_retries > body.capabilities.admission.max_retries() =>
+                {
+                    // A bound refusal leaves the ticket and epoch intact. A corrected
+                    // configuration can now supply a new request after restart.
+                    state.pending = None;
+                    save(&self.directory, dir, &state)?;
+                    return Err(io::Error::other(format!(
+                        "node admission must allow at least {} retries",
+                        proof.required_retries
+                    )));
+                }
                 RegistrationResponse::Expired(proof)
                     if !successor
                         && self.state.pending.is_some()
@@ -349,6 +365,7 @@ impl PrivateIdentity {
 enum RegistrationResponse {
     Registered(NodeRegistered),
     Expired(RegistrationExpired),
+    RetryMismatch(RegistrationRetryMismatch),
     Unauthorized,
 }
 
@@ -408,10 +425,18 @@ fn register(
                 409 if body.auth_mode == AuthMode::Resume && Instant::now() < deadline => {
                     std::thread::sleep(Duration::from_secs(4));
                 }
-                410 if body.auth_mode == AuthMode::Resume => {
+                status @ (410 | 412) => {
                     let mut bytes = vec![];
                     response.take(4097).read_to_end(&mut bytes)?;
                     if bytes.len() > 4096 {
+                        return Err(error());
+                    }
+                    if status == 412 {
+                        return Ok(RegistrationResponse::RetryMismatch(
+                            decode_wire(&bytes).map_err(|_| error())?,
+                        ));
+                    }
+                    if body.auth_mode != AuthMode::Resume {
                         return Err(error());
                     }
                     return Ok(RegistrationResponse::Expired(
@@ -742,6 +767,21 @@ mod tests {
             instance_id: id(),
             ..initial.clone()
         };
+        let mut short = initial.clone();
+        let kf_contracts::judging_versions::NodeAdmission::Legacy(policy) =
+            &mut short.capabilities.admission
+        else {
+            panic!()
+        };
+        policy.max_retries = 0;
+        let refusal = restart().register(&dir, short, |_| {
+            Ok(RegistrationResponse::RetryMismatch(fixture(
+                "registration-retry-mismatch",
+            )))
+        });
+        assert!(refusal.is_err());
+        assert!(restart().state.pending.is_none());
+        assert_eq!(restart().state.epoch, 0);
         let mut commits = Vec::new();
         let mut server = |request: &NodeRegister| {
             if let Some(committed) = commits.last() {

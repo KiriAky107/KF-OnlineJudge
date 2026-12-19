@@ -16,6 +16,7 @@ from .cluster import (
     NodeAdministrator,
     NodeConflict,
     NodeRejected,
+    UnauthorizedConfiguration,
     _fresh,
     _locked,
     token_digest,
@@ -193,8 +194,6 @@ async def issue_command(db, admin: NodeAdministrator, node_id, body: RequestComm
         )
         await db.commit()
         if invalid:
-            from .registration import UnauthorizedConfiguration
-
             raise UnauthorizedConfiguration
         raise NodeConflict
 

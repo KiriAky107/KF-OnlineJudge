@@ -75,6 +75,35 @@ impl NodeAdmission {
             _ => Err("node does not advertise this manifest protocol"),
         }
     }
+    /// Peak memory of one admitted stage, across both protocol generations.
+    pub fn stage_memory_ceiling(&self) -> u64 {
+        let legacy = |p: &v1::AdmissionPolicy| {
+            p.compile_ceiling
+                .memory_bytes
+                .max(p.run_ceiling.memory_bytes)
+        };
+        let multi = |p: &v2::AdmissionPolicy| {
+            p.capabilities
+                .iter()
+                .map(|c| {
+                    c.compile_ceiling
+                        .memory_bytes
+                        .max(c.run_ceiling.memory_bytes)
+                })
+                .max()
+                .unwrap_or(0)
+        };
+        match self {
+            NodeAdmission::Legacy(p) => legacy(p),
+            NodeAdmission::Multi(p) => multi(p),
+            NodeAdmission::Registry(p) => p
+                .legacy
+                .as_ref()
+                .map(legacy)
+                .unwrap_or(0)
+                .max(p.multi_runtime.as_ref().map(multi).unwrap_or(0)),
+        }
+    }
     fn capacity(&self) -> (u32, u32, u32) {
         match self {
             Self::Legacy(policy) => (

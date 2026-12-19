@@ -25,6 +25,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.schema import conv
 
 from kf_oj.infra.db.base import Base
 from kf_oj.infra.db.columns import CreatedAt
@@ -229,6 +230,16 @@ class Evaluation(CreatedAt, Base):
 
 class JudgeRouter(Base):
     __tablename__ = "judge_router"
+    __table_args__ = (
+        CheckConstraint("singleton", name=conv("judge_router_singleton_check")),
+        CheckConstraint(
+            "mode IN ('compat','shadow','dynamic')", name=conv("judge_router_mode_check")
+        ),
+        CheckConstraint(
+            "strategy IN ('observe','score','fair','immediate')",
+            name=conv("judge_router_strategy_check"),
+        ),
+    )
     singleton: Mapped[bool] = mapped_column(primary_key=True, server_default=text("true"))
     mode: Mapped[str] = mapped_column(Text)
     strategy: Mapped[str] = mapped_column(Text, server_default="observe")
@@ -237,6 +248,17 @@ class JudgeRouter(Base):
 
 class JudgeNodeHealth(Base):
     __tablename__ = "judge_node_health"
+    __table_args__ = (
+        CheckConstraint("revision > 0", name=conv("judge_node_health_revision_check")),
+        CheckConstraint("failures >= 0", name=conv("judge_node_health_failures_check")),
+        CheckConstraint(
+            "cooldown BETWEEN 30 AND 300", name=conv("judge_node_health_cooldown_check")
+        ),
+        CheckConstraint("recovery BETWEEN 0 AND 2", name=conv("judge_node_health_recovery_check")),
+        CheckConstraint(
+            "probe_id IS NULL OR open_until IS NOT NULL", name=conv("judge_node_health_check")
+        ),
+    )
     node_id: Mapped[UUID] = mapped_column(ForeignKey("judge_nodes.node_id"), primary_key=True)
     revision: Mapped[int] = mapped_column(BigInteger, server_default="1")
     failures: Mapped[int] = mapped_column(server_default="0")
@@ -256,6 +278,10 @@ class JudgeNode(CreatedAt, Base):
             "weight BETWEEN 10 AND 200 AND desired_mode IN "
             "('online','drain','maintenance','disabled')",
             name="control",
+        ),
+        CheckConstraint(
+            "workload IN ('any','contest_only','daily_only')",
+            name=conv("judge_nodes_workload_check"),
         ),
         CheckConstraint("status IN ('online','draining','offline','disabled')", name="status"),
         CheckConstraint("token_hash ~ '^[0-9a-f]{64}$'", name="token_digest"),
@@ -397,6 +423,23 @@ class JudgeAttempt(CreatedAt, Base):
             postgresql_where=text(
                 "slot_index IS NOT NULL AND cleanup_complete IS DISTINCT FROM true"
             ),
+        ),
+        CheckConstraint(
+            "num_nonnulls(session_epoch,slot_index,claim_request_id,capability_digest,"
+            "policy_revision,reserved_helpers,reserved_cpu_millicores,reserved_memory_bytes)=0 "
+            "OR (num_nonnulls(session_epoch,slot_index,claim_request_id,capability_digest,"
+            "policy_revision,reserved_helpers,reserved_cpu_millicores,reserved_memory_bytes)=8 "
+            "AND node_id IS NOT NULL AND session_epoch>0 AND slot_index BETWEEN 0 AND 63 "
+            "AND policy_revision>0 AND capability_digest ~ '^[0-9a-f]{64}$' "
+            "AND reserved_helpers IN (1,2) AND reserved_cpu_millicores>0 "
+            "AND reserved_memory_bytes>0)",
+            name=conv("ck_router_reservation"),
+        ),
+        CheckConstraint(
+            "(health_at IS NULL)=(health_event IS NULL) AND health_event IN "
+            "('clean','neutral','sandbox_unavailable','cleanup_failed',"
+            "'grant_unacked','acked_no_stage','renew_lost','shared')",
+            name=conv("ck_health_event"),
         ),
         CheckConstraint("number BETWEEN 1 AND 5", name="number"),
         CheckConstraint("fencing_version > 0", name="fence"),
@@ -569,6 +612,15 @@ class JudgeNodeCommand(CreatedAt, Base):
             ["judge_node_sessions.node_id", "judge_node_sessions.epoch"],
         ),
         UniqueConstraint("node_id", "session_epoch", "command_seq"),
+        CheckConstraint("command_seq>0", name=conv("judge_node_commands_command_seq_check")),
+        CheckConstraint(
+            "stopped_at IS NULL OR started_at IS NOT NULL", name=conv("judge_node_commands_check")
+        ),
+        CheckConstraint(
+            "status IN ('accepted','delivered','running','succeeded','failed',"
+            "'rejected','expired','unknown')",
+            name=conv("judge_node_commands_status_check"),
+        ),
         Index(
             "uq_exclusive_diagnostic",
             "node_id",

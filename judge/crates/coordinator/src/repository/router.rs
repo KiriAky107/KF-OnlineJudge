@@ -234,8 +234,12 @@ impl Repository {
                 continue;
             };
             let registered: WorkerCapabilities = as_wire(cap.get("snapshot"))?;
-            if hash(&registered.canonical_bytes().map_err(invalid)?)
-                != w.pull.capability_digest.as_str()
+            // A pre-upgrade session (or a changed global policy) must not start
+            // work it cannot reclaim after a retry.
+            if registered.admission.max_retries() + 1 < self.max_attempts()
+                || registered.validate_budget().is_err()
+                || hash(&registered.canonical_bytes().map_err(invalid)?)
+                    != w.pull.capability_digest.as_str()
             {
                 continue;
             }
@@ -243,7 +247,7 @@ impl Repository {
             let route = json!({
                 "id":w.worker,"dynamic":true,
                 "batch":(slots-1).max(1),
-                "attempts":self.max_attempts().min(registered.admission.max_retries()+1),
+                "attempts":self.max_attempts(),
                 "tags":cap.get::<_,Value>("trusted_tags"),
                 "workload":cap.get::<_,String>("workload"),
                 "allowed":cap.get::<_,Value>("allowed_languages"),
@@ -377,7 +381,7 @@ impl Repository {
             cap.get("total"),
             cap.get::<_, i64>("ready_slots") as u32,
             worker,
-            self.max_attempts().min(policy.max_retries() + 1) as i32,
+            self.max_attempts() as i32,
             Some(c.manifest.evaluation_id().as_uuid()),
         )
         .await?;

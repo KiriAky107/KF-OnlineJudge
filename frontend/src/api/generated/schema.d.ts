@@ -10055,6 +10055,36 @@ export interface components {
             /** Enabled */
             enabled: boolean;
         };
+        /**
+         * RegistrationRetryMismatch
+         * @description Authenticated refusal of a new registration. No new session was committed.
+         */
+        RegistrationRetryMismatch: {
+            /**
+             * Control Version
+             * @constant
+             */
+            control_version: 2;
+            /**
+             * Instance Id
+             * Format: uuid
+             */
+            instance_id: string;
+            /**
+             * Node Id
+             * Format: uuid
+             */
+            node_id: string;
+            /** Previous Epoch */
+            previous_epoch: number;
+            /**
+             * Registration Id
+             * Format: uuid
+             */
+            registration_id: string;
+            /** Required Retries */
+            required_retries: number;
+        };
         /** RejudgeFilters */
         RejudgeFilters: {
             /** Contest Id */
@@ -19017,6 +19047,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RegistrationExpired"];
+                };
+            };
+            /** @description Precondition Failed */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegistrationRetryMismatch"];
                 };
             };
             /** @description Validation Error */

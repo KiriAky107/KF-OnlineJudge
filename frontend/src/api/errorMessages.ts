@@ -153,6 +153,10 @@ export const apiErrorMessages = new Map<string, Message>([
   ['contest_temp_account_cannot_cancel', '本场临时赛号无法取消报名。'],
   ['contest_cancel_requires_regular_account', '只有普通账号可以取消报名。'],
   ['contest_password_required', '请设置比赛密码。'],
+  [
+    'contest_judge_group_unavailable',
+    '所选节点组无法覆盖全部赛题，请检查节点就绪状态、语言、工具链和资源预算。',
+  ],
   ['contest_password_key_unavailable', '比赛密码加密密钥不可用。'],
   ['contest_accounts_only', '本场比赛仅限专属临时赛号参赛。'],
   ['contest_has_regular_registrants', '已有普通账号报名，无法切换为专场赛。'],

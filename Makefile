@@ -3,7 +3,7 @@ CARGO ?= $(if $(wildcard $(HOME)/.cargo/bin/cargo),$(HOME)/.cargo/bin/cargo,carg
 UV ?= uv
 PNPM ?= pnpm
 
-.PHONY: help install check architecture check-backend check-frontend check-judge contracts format api frontend coordinator sandbox-probe learning-worker learning-worker-check worker-check infra-config infra-up infra-down
+.PHONY: help install check check-postgres architecture check-backend check-frontend check-judge contracts format api frontend coordinator sandbox-probe learning-worker learning-worker-check worker-check infra-config infra-up infra-down
 
 help:
 	@echo 'install          安装锁定依赖并编译 Rust workspace'
@@ -16,7 +16,8 @@ help:
 	@echo 'learning-worker 启动独立学习任务进程'
 	@echo 'learning-worker-check 检查学习进程的数据库权限，不领取任务'
 	@echo 'worker-check     验证三个后台进程入口，不消费任务'
-	@echo 'infra-config     检查本地 PostgreSQL / RabbitMQ 配置'
+	@echo 'infra-config     检查开发和生产 Compose 配置'
+	@echo 'check-postgres   临时 PostgreSQL 迁移、角色和路由验收'
 	@echo 'infra-up/down    启动/停止本地开发依赖（保留数据卷）'
 
 install:
@@ -82,6 +83,13 @@ worker-check: learning-worker-check
 
 infra-config:
 	docker compose --env-file deploy/.env.example -f deploy/compose.dev.yml config --quiet
+	KF_JUDGE_ADMISSION="$$(jq -ce . deploy/judge.admission.example.json)" \
+		docker compose --env-file deploy/compose-check.env.example -f deploy/compose.prod.full.yml --profile '*' config --quiet
+	docker compose --env-file deploy/.env.example -f deploy/compose.prod.redis.yml --profile '*' config --quiet
+
+check-postgres:
+	cd judge && $(CARGO) build --locked -p kf-coordinator
+	UV="$(UV)" bash scripts/check_postgres.sh
 
 infra-up:
 	docker compose --env-file deploy/.env -f deploy/compose.dev.yml up -d --wait

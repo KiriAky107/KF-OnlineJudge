@@ -1,8 +1,10 @@
-name: Trusted engineering checks
+name: Engineering checks
 
 on:
   push:
-    branches: [feat/single-node-delivery]
+    branches: [main, feat/single-node-delivery]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
     inputs:
       expected_sha:
@@ -14,7 +16,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: kf-onlinejudge-trusted-engineering
+  group: kf-onlinejudge-engineering-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -22,7 +24,7 @@ jobs:
     if: >-
       github.server_url == 'https://github.com' &&
       github.repository == 'KiriAky107/KF-OnlineJudge' &&
-      ((github.event_name == 'push' && github.ref == 'refs/heads/feat/single-node-delivery') ||
+      (github.event_name == 'push' || github.event_name == 'pull_request' ||
        (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -115,40 +117,7 @@ jobs:
         run: |
           uv run --locked ruff check . ../scripts
           uv run --locked ruff format --check . ../scripts
-          uv run --locked pytest \
-            tests/test_contracts.py \
-            tests/test_judging_contracts.py \
-            tests/test_judging_v2_contracts.py \
-            tests/test_submission_performance_contract.py \
-            tests/test_admin_import_contracts.py \
-            tests/test_availability.py \
-            tests/test_dependency_errors.py \
-            tests/test_production_logging.py \
-            tests/test_delivery.py \
-            tests/test_delivery_activation_admission.py \
-            tests/test_delivery_io.py \
-            tests/test_delivery_proxy_startup.py \
-            tests/test_delivery_validation_work.py \
-            tests/test_delivery_bytecode.py \
-            tests/test_delivery_backup.py \
-            tests/test_delivery_backup_comparison.py \
-            tests/test_delivery_backup_pipeline.py \
-            tests/test_delivery_restore_io.py \
-            tests/test_restore_io_contracts.py \
-            tests/test_restore_native_transport.py \
-            tests/test_operator_diagnostics.py \
-            tests/test_operator_cleanup.py \
-            tests/test_start_readiness.py \
-            tests/test_factory_startup.py \
-            tests/test_outbox_startup_diagnostics.py \
-            tests/test_service_readiness.py \
-            tests/test_delivery_role_projection.py \
-            tests/test_delivery_unit_snapshots.py \
-            tests/test_operator_imports.py \
-            tests/test_health.py \
-            tests/test_identity.py \
-            tests/test_coordinator_control.py \
-            --junitxml="$RUNNER_TEMP/kf-engineering-backend.xml"
+          uv run --locked pytest --junitxml="$RUNNER_TEMP/kf-engineering-backend.xml"
           uv run --locked python -m kf_oj.contracts.export --check
 
       - name: Check Rust and run library and contract tests
@@ -166,32 +135,12 @@ jobs:
         timeout-minutes: 5
         run: make check-frontend
 
-      - name: Parse development Compose configuration
+      - name: Render development and production Compose configurations
         timeout-minutes: 1
         run: make infra-config
 
-      - name: Validate production Compose configuration
-        timeout-minutes: 1
-        env:
-          KF_SITE_DOMAIN: judge.example.invalid
-          KF_POSTGRES_PASSWORD: compose-fixture
-          KF_PLATFORM_DB_PASSWORD: compose-fixture
-          KF_OUTBOX_DB_PASSWORD: compose-fixture
-          KF_COORDINATOR_DB_PASSWORD: compose-fixture
-          KF_LEARNING_DB_PASSWORD: compose-fixture
-          KF_MIGRATOR_DB_PASSWORD: compose-fixture
-          KF_IDENTITY_DB_PASSWORD: compose-fixture
-          KF_REDIS_PASSWORD: compose-fixture
-          KF_RABBITMQ_PASSWORD: compose-fixture
-          KF_COORDINATOR_TOKEN: compose-fixture
-          KF_BATCH_PASSWORD_KEY: compose-fixture
-          KF_SMTP_ENCRYPTION_KEY: compose-fixture
-          KF_LEARNING_MODEL_ENCRYPTION_KEY: compose-fixture
-        run: |
-          export KF_JUDGE_ADMISSION="$(jq -c '.legacy' deploy/judge.admission.example.json)"
-          docker compose -f deploy/compose.prod.full.yml --profile '*' config --quiet
-
       - name: Collect public contracts and engineering report
+        if: github.event_name != 'pull_request'
         timeout-minutes: 1
         run: |
           backend/.venv/bin/python - <<'PYCODE'
@@ -229,7 +178,7 @@ jobs:
                      for name in ('tests', 'failures', 'errors', 'skipped')}
           assert backend['failures'] == backend['errors'] == 0
           report = {'schema_version': 1, 'source_sha': source,
-                    'scope': 'Trusted engineering checks only', 'backend': backend,
+                    'scope': 'Engineering job only, PostgreSQL reported separately', 'backend': backend,
                     'toolchains': {'python': '3.13.16', 'rust': '1.99.0',
                                    'node': '26.11.1', 'pnpm': '11.28.4', 'uv': '0.12.24'},
                     'files': files,
@@ -240,6 +189,7 @@ jobs:
           PYCODE
 
       - name: Upload public contracts and engineering report
+        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         timeout-minutes: 2
         with:
@@ -250,3 +200,29 @@ jobs:
           overwrite: false
           retention-days: 1
           compression-level: 6
+
+  postgres:
+    needs: check
+    if: >-
+      github.event_name != 'pull_request' && github.ref == 'refs/heads/main' &&
+      github.repository == 'KiriAky107/KF-OnlineJudge'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
+        with:
+          version: 0.12.24
+          python-version: 3.13.16
+          enable-cache: false
+      - name: Check service logins, migrations and dispatch on disposable PostgreSQL
+        run: |
+          rustup toolchain install 1.99.0 --profile minimal
+          # CI shells can lack a login session. The Coordinator test uses systemd-run --user.
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          if ! systemctl --user show-environment >/dev/null; then
+            sudo systemctl start "user@$(id -u).service"
+          fi
+          make check-postgres

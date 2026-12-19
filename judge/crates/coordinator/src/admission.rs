@@ -1,8 +1,5 @@
 //! Node reservations are held for the whole job, until cleanup is proven.
-use kf_contracts::{
-    judging as v1, judging_v2 as v2,
-    judging_versions::{JobManifest, NodeAdmission},
-};
+use kf_contracts::judging_versions::{JobManifest, NodeAdmission};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -67,35 +64,9 @@ impl WorkerCapacity {
     /// budget mismatch from leaving otherwise valid jobs queued forever.
     pub fn validate_admission(&self, policy: &NodeAdmission) -> Result<(), &'static str> {
         self.validate()?;
-        let legacy = |p: &v1::AdmissionPolicy| {
-            p.compile_ceiling
-                .memory_bytes
-                .max(p.run_ceiling.memory_bytes)
-        };
-        let multi = |p: &v2::AdmissionPolicy| {
-            p.capabilities
-                .iter()
-                .map(|c| {
-                    c.compile_ceiling
-                        .memory_bytes
-                        .max(c.run_ceiling.memory_bytes)
-                })
-                .max()
-                .unwrap_or(0)
-        };
-        let memory = match policy {
-            NodeAdmission::Legacy(p) => legacy(p),
-            NodeAdmission::Multi(p) => multi(p),
-            NodeAdmission::Registry(p) => p
-                .legacy
-                .as_ref()
-                .map(legacy)
-                .unwrap_or(0)
-                .max(p.multi_runtime.as_ref().map(multi).unwrap_or(0)),
-        };
         if self
             .resource_budget
-            .is_some_and(|b| b.memory_bytes < memory)
+            .is_some_and(|b| b.memory_bytes < policy.stage_memory_ceiling())
         {
             return Err("worker budget cannot fit the admitted single-job memory ceiling");
         }

@@ -26,7 +26,7 @@ from test_worker_registration import registry_admin
 from kf_oj.api.app import create_app
 from kf_oj.contracts.submissions import CreateSubmission
 from kf_oj.core.settings import Settings
-from kf_oj.modules.submissions.public import NodeAdministrator, NodeConflict
+from kf_oj.modules.submissions.public import NodeAdministrator, NodeConflict, judge_group_available
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -1490,9 +1490,32 @@ def test_dynamic_pull_reserves_each_node_and_fences_policy(
                 a = await enroll()
                 await heartbeat(a, 1, 1)
                 assert (await capacity())["ready_slots"] == 1
+                # Simulate consecutive five-minute samples without waiting. Both
+                # submissions are due. Pending rejudge dispatch is a separate signal.
+                await db.execute("""UPDATE evaluations SET not_before=now()-interval '20 minutes';
+                    INSERT INTO rejudge_jobs (id,trigger,filters,created_by,reason,total_count,
+                        enqueued_count,completed_count,skipped_count,status,created_at,dispatch_after)
+                    SELECT gen_random_uuid(),'manual_batch','{}',id,'health',2,0,0,0,'queued',
+                        now()-interval '20 minutes',now()-interval '20 minutes'
+                    FROM accounts WHERE is_administrator LIMIT 1""")
+                sample = await _queue_health(db)
+                assert not sample["stalled"] and sample["rejudge_pending"] == 2
+                sample["sampled"] -= 300
+                # Retrying without enqueuing any target does not count as progress.
+                await db.execute("UPDATE rejudge_jobs SET dispatch_after=now()-interval '1 second'")
+                overdue = await _queue_health(db, sample)
+                assert overdue["stalled"] and len(overdue["queues"]) == 2
+                assert all(q["stalled"] for q in overdue["queues"])
                 first = await pull(a)
                 assert first.status_code == 200, first.text
                 assert (await pull(a)).status_code == 409
+                assert (await capacity())["free_slots"] == 0
+                busy = await _queue_health(db, sample)
+                assert not busy["stalled"] and busy["v2_ready_slots"] == 1
+                async with app.state.sessions() as session:
+                    assert await judge_group_available(
+                        session, "red", [client.fixture_version], app.state.settings.judge_admission
+                    )
                 request_key = {
                     k: a[1][k] for k in ("control_version", "instance_id", "claim_request_id")
                 }
@@ -1519,6 +1542,12 @@ def test_dynamic_pull_reserves_each_node_and_fences_policy(
                 b = await enroll()
                 await heartbeat(b, 1, 1)
                 assert (await capacity())["ready_slots"] == 2
+                progress = await _queue_health(db, sample)
+                assert [q["rejudge_dispatch"] for q in progress["queues"] if q["stalled"]] == [True]
+                assert any(q["last_grant"] and not q["stalled"] for q in progress["queues"])
+                await db.execute("UPDATE rejudge_jobs SET enqueued_count=1,status='running'")
+                advanced = await _queue_health(db, sample)
+                assert advanced["rejudge_pending"] == 1 and not advanced["stalled"]
                 await policy(a, 1, "draining")
                 await policy(a, 1, "online", 409)
                 assert (await heartbeat(a, 2, 1))["desired_mode"] == "drain"
@@ -1694,6 +1723,13 @@ def test_dynamic_pull_reserves_each_node_and_fences_policy(
     asyncio.run(run())
 
 
+async def _queue_health(db, previous=None):
+    sql = (ROOT / "deploy/ops/healthcheck-kf.sql").read_text()
+    sql = sql.replace(":'previous'", "$1").replace(":'max_wait'", "600").replace(":'since'", "0")
+    row = await db.fetchrow(sql, json.dumps(previous or {}))
+    return json.loads(row[3])
+
+
 async def _central_matching(
     client, db, api, create, head_job, next_job, enroll, heartbeat, pull, policy, capacity
 ):
@@ -1704,6 +1740,12 @@ async def _central_matching(
     await policy(small, 1, "online", weight=150)
     await heartbeat(small, 2, 2)
     assert (await pull(small, applied_policy_revision=2)).status_code == 204
+    app = client.fixture_app
+    async with app.state.sessions() as session:
+        assert not await judge_group_available(
+            session, "red", [client.fixture_version], app.state.settings.judge_admission
+        )
+    assert not await db.fetchval("SELECT count(*) FROM judge_attempts")
     await policy(small, 2, "disabled")
     fast, other = await enroll(2), await enroll()
     for node, weight, slots in ((fast, 150, 2), (other, 100, 1)):

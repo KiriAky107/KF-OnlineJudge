@@ -186,6 +186,19 @@ impl WorkerCapabilities {
         Ok(())
     }
 
+    pub fn validate_budget(&self) -> Validation {
+        if self.resource_budget.memory_bytes < self.admission.stage_memory_ceiling() {
+            return Err("worker budget cannot fit the admitted single-job memory ceiling");
+        }
+        if self.checker_modes.contains(&JudgeMode::Interactive)
+            && (self.factory_max_runs < 2
+                || self.task_cpu_millicores > self.resource_budget.cpu_millicores / 2)
+        {
+            return Err("interactive mode requires two helpers and two CPU quotas");
+        }
+        Ok(())
+    }
+
     /// Recursively sorted JSON keys and normalized sets, hashed by the transport.
     pub fn canonical_bytes(&self) -> Result<Vec<u8>, &'static str> {
         self.validate()?;
@@ -264,7 +277,23 @@ impl NodeRegister {
         }
         bounded(self.previous_epoch, 0, I64_MAX)?;
         bounded(self.requested_weight.into(), 10, 200)?;
-        self.capabilities.validate()
+        self.capabilities.validate()?;
+        self.capabilities.validate_budget()
+    }
+}
+
+validated_struct!(RegistrationRetryMismatch {
+    control_version: ControlVersion,
+    node_id: Identifier,
+    registration_id: Identifier,
+    instance_id: Identifier,
+    previous_epoch: u64,
+    required_retries: u32
+});
+impl RegistrationRetryMismatch {
+    fn validate(&self) -> Validation {
+        bounded(self.previous_epoch, 0, I64_MAX)?;
+        bounded(self.required_retries.into(), 1, 3)
     }
 }
 

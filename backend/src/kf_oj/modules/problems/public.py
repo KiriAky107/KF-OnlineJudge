@@ -246,6 +246,19 @@ class JudgingVersion:
         )
 
 
+async def contest_judging_manifests(session, version_ids):
+    """Use the immutable version and artifact sizes, without opening any payload."""
+    from .publication import admission_manifests
+    from .repository import published_version
+    from .service import ProblemService
+
+    for version_id in version_ids:
+        row = await published_version(session, version_id)
+        projection = await ProblemService._judging_version(session, row)
+        for manifest in admission_manifests(projection):
+            yield manifest
+
+
 async def contest_judging_requirements(session, version_ids):
     from sqlalchemy import select
 

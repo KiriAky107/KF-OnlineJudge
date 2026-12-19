@@ -19,6 +19,7 @@ from kf_oj.contracts.judge_control import (
     NodeRegistered,
     PulseReply,
     RegistrationExpired,
+    RegistrationRetryMismatch,
 )
 from kf_oj.contracts.judge_nodes import (
     CreateJudgeNode,
@@ -204,8 +205,8 @@ async def _registry(request: Request):
         raise HTTPException(409, "judge node state conflict") from None
     except AdministrationDenied:
         raise HTTPException(403, "administrator required") from None
-    except cluster.UnauthorizedConfiguration:
-        raise HTTPException(422, "unauthorized node configuration") from None
+    except cluster.UnauthorizedConfiguration as exc:
+        raise HTTPException(422, str(exc) or "unauthorized node configuration") from None
     except (SQLAlchemyError, OSError, TimeoutError):
         raise HTTPException(503, "judge registry unavailable") from None
 
@@ -218,7 +219,9 @@ async def issue_enrollment(
 ):
     _administrator(principal)
     async with _registry(request) as db:
-        return await cluster.issue_enrollment(db, _admin(request, principal), body)
+        return await cluster.issue_enrollment(
+            db, _admin(request, principal), body, request.app.state.settings.judge_admission
+        )
 
 
 @router.delete("/judge-node-enrollments/{enrollment_id}", status_code=204)
@@ -410,7 +413,11 @@ async def _wire(request, body, credentials):
 @worker_router.post(
     "/register",
     response_model=NodeRegistered,
-    responses={201: {"model": NodeRegistered}, 410: {"model": RegistrationExpired}},
+    responses={
+        201: {"model": NodeRegistered},
+        410: {"model": RegistrationExpired},
+        412: {"model": RegistrationRetryMismatch},
+    },
 )
 async def register_node(
     request: Request,
@@ -423,11 +430,13 @@ async def register_node(
         await request.app.state.redis.require_budget(
             "judge-register", str(body.worker_id), limit=10, seconds=60
         )
-        result, created = await cluster.register_node(db, token, body)
-        if isinstance(result, RegistrationExpired):
+        result, created = await cluster.register_node(
+            db, token, body, request.app.state.settings.judge_admission
+        )
+        if isinstance(result, RegistrationExpired | RegistrationRetryMismatch):
             return Response(
                 result.model_dump_json(),
-                status_code=410,
+                status_code=410 if isinstance(result, RegistrationExpired) else 412,
                 media_type="application/json",
                 headers={"Cache-Control": "no-store"},
             )
@@ -446,7 +455,9 @@ async def judge_node_pulse(
     token = await _wire(request, body, credentials)
     async with _registry(request) as db:
         response.headers["Cache-Control"] = "no-store"
-        return await cluster.record_pulse(db, node_id, token, body)
+        return await cluster.record_pulse(
+            db, node_id, token, body, request.app.state.settings.judge_admission
+        )
 
 
 @worker_router.post(

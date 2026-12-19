@@ -33,6 +33,7 @@ from kf_oj.contracts.contests import (
     validate_team_settings,
 )
 from kf_oj.contracts.contests import ContestEditorProblem as PublicEditorProblem
+from kf_oj.contracts.judging_v2 import NodeAdmission
 from kf_oj.contracts.problems import ProblemDetail
 from kf_oj.core.secret_cipher import SecretCipher
 from kf_oj.infra.cache_revisions import PublicProjection, standings_scope
@@ -153,7 +154,9 @@ class ContestSchedules:
         password_key: SecretStr | None,
         *,
         redis: RedisServices | None = None,
+        admission: NodeAdmission | None = None,
     ) -> None:
+        self.admission = admission
         self.redis = redis
         self.sessions = sessions
         self.identity = identity
@@ -217,7 +220,9 @@ class ContestSchedules:
                     else contest.judge_node_group
                 )
                 if group and (group != contest.judge_node_group or policy.version_ids != versions):
-                    if not await judge_group_available(db, group, policy.version_ids):
+                    if not await judge_group_available(
+                        db, group, policy.version_ids, self.admission
+                    ):
                         raise ScheduleConflict("contest_judge_group_unavailable")
                 started = contest.starts_at <= datetime.now(UTC)
                 if policy.version_ids != versions:
@@ -403,7 +408,7 @@ class ContestSchedules:
             if body.ends_at <= datetime.now(UTC):
                 raise ScheduleConflict("contest has already ended")
             if body.judge_node_group and not await judge_group_available(
-                db, body.judge_node_group, body.version_ids
+                db, body.judge_node_group, body.version_ids, self.admission
             ):
                 raise ScheduleConflict("contest_judge_group_unavailable")
             values = body.model_dump(

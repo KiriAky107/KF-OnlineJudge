@@ -10,6 +10,8 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import func, select, text
 
+from kf_oj.contracts import judging_v2 as v2
+from kf_oj.contracts.judge_control import WorkerCapabilities
 from kf_oj.contracts.judge_nodes import (
     CreateJudgeNode,
     JudgeClusterView,
@@ -29,6 +31,16 @@ HEARTBEAT_TTL = 15
 
 class NodeRejected(Exception):
     pass
+
+
+class UnauthorizedConfiguration(Exception):
+    pass
+
+
+class RetryMismatch(UnauthorizedConfiguration):
+    def __init__(self, required: int):
+        self.required = required
+        super().__init__(f"node retry limit below cluster retry budget ({required})")
 
 
 class NodeConflict(Exception):
@@ -80,7 +92,45 @@ def _status(node, now):
     return "offline" if node.status != "disabled" and not _fresh(node, now) else node.status
 
 
-async def group_available(session, group, requirements):
+def check_capacity(cap: WorkerCapabilities, admission: v2.NodeAdmission | None):
+    try:
+        cap.validate_budget()
+    except ValueError as exc:
+        raise UnauthorizedConfiguration(str(exc)) from None
+    if isinstance(admission, v2.AdmissionRegistry):
+        admission = admission.legacy or admission.multi_runtime
+    # Coordinator caps a job at four attempts, including its initial grant.
+    legacy, multi = cap.policies
+    required = min(admission.max_retries, 3) if admission else 0
+    if (legacy or multi).max_retries < required:
+        raise RetryMismatch(required)
+
+
+def _fits_idle(cap, allowed, manifest):
+    if allowed and manifest.language not in allowed:
+        return False
+    if isinstance(manifest, v2.JobManifest):
+        if manifest.io_mode != "stdio" and not cap.file_io:
+            return False
+        if manifest.judge_mode == v2.JudgeMode.INTERACTIVE and (
+            not manifest.checker
+            or manifest.run_limits.memory_bytes + manifest.checker.run_limits.memory_bytes
+            > cap.resource_budget.memory_bytes
+        ):
+            return False
+    try:
+        v2.admit_manifest(cap.admission, manifest, 1)
+    except ValueError:
+        return False
+    return True
+
+
+async def judge_group_available(session, group, version_ids, admission):
+    from kf_oj.modules.problems.public import (
+        contest_judging_manifests,
+        contest_judging_requirements,
+    )
+
     if await session.scalar(text("SELECT mode='dynamic' FROM judge_router")):
         eligible = await session.execute(
             text("""
@@ -92,29 +142,30 @@ async def group_available(session, group, requirements):
         """),
             {"group": group},
         )
-        nodes = eligible.all()
-        return bool(nodes) and all(
-            any(
-                (not allowed or language in allowed)
-                and schema in cap["manifest_versions"]
-                and language
-                in (
-                    ("cpp20", "c17")
-                    if schema == 1
-                    else [
-                        entry["language"]
-                        for entry in (
-                            cap["admission"].get("multi_runtime") or cap["admission"]
-                        ).get("capabilities", [])
-                    ]
-                )
-                and (mode == "standard" or mode in cap["checker_modes"])
-                and (io == "stdio" or cap["file_io"])
-                for cap, allowed in nodes
-            )
-            for languages, schema, mode, io in requirements
-            for language in languages
-        )
+        nodes = []
+        for snapshot, allowed in eligible:
+            cap = WorkerCapabilities.model_validate(snapshot)
+            try:
+                check_capacity(cap, admission)
+            except UnauthorizedConfiguration:
+                continue
+            nodes.append((cap, allowed))
+        if not nodes or not admission:
+            return False
+        # Reservations are transient. Check the same worst-case submission as publication
+        # against both policies, including the checker runtime and simultaneous stages.
+        try:
+            async for manifest in contest_judging_manifests(session, version_ids):
+                v2.admit_manifest(admission, manifest, 1)
+                if not any(_fits_idle(cap, allowed, manifest) for cap, allowed in nodes):
+                    return False
+        except ValueError:
+            return False
+        return True
+
+    requirements = await contest_judging_requirements(session, version_ids)
+    if len(requirements) != len(version_ids):
+        return False
     nodes = (
         await session.scalars(
             select(JudgeNode).where(

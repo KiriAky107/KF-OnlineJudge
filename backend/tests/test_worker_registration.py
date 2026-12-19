@@ -40,7 +40,12 @@ def test_registration_replay_takeover_and_shadow_only(postgres_url):
         app.include_router(router)
         app.include_router(worker_router)
         app.state.sessions = build_session_factory(engine)
-        app.state.redis = RedisServices(Settings(_env_file=None, environment="test"))
+        app.state.settings = Settings(
+            _env_file=None,
+            environment="test",
+            judge_admission=json.loads((FIXTURES / "judge-admission.valid.json").read_text()),
+        )
+        app.state.redis = RedisServices(app.state.settings)
         app.state.redis.budget_sessions = app.state.sessions
         try:
             app.state.identity = IdentityService(app.state.sessions)
@@ -66,6 +71,15 @@ def test_registration_replay_takeover_and_shadow_only(postgres_url):
                 assert (
                     await api.post(path, json=reg | {"tags": ["extra"]}, headers=enroll)
                 ).status_code == 422
+                # The ticket allows two retries. A narrower worker cannot claim even
+                # attempt one, and refusal must leave the ticket usable.
+                cap = reg["capabilities"]
+                short = cap | {"admission": cap["admission"] | {"max_retries": 0}}
+                refused = await api.post(path, json=reg | {"capabilities": short}, headers=enroll)
+                assert refused.status_code == 412
+                assert refused.json() == json.loads(
+                    (FIXTURES / "judge-registration-retry-mismatch.valid.json").read_text()
+                )
                 first, again = await asyncio.gather(
                     *(api.post(path, json=reg, headers=enroll) for _ in range(2))
                 )
@@ -160,3 +174,43 @@ def test_registration_replay_takeover_and_shadow_only(postgres_url):
             await engine.dispose()
 
     asyncio.run(run())
+
+
+def test_interactive_route_requires_two_helpers_cpu_quotas_and_combined_run_memory():
+    import pytest
+
+    from kf_oj.contracts.judge_control import NodeRegister
+    from kf_oj.contracts.judging import MIB
+    from kf_oj.contracts.judging_v2 import JobManifest
+    from kf_oj.modules.submissions.cluster import _fits_idle
+
+    root = FIXTURES.parents[2]
+    policy = json.loads((root / "deploy/judge.admission.example.json").read_text())["multi_runtime"]
+    policy["checker_modes"] = ["interactive"]
+    reg = json.loads((FIXTURES / "judge-node-register.valid.json").read_text())
+    cap = reg["capabilities"]
+    cap.update(
+        admission=policy,
+        checker_modes=["interactive"],
+        manifest_versions=[2],
+        supported_languages=[c["language"] for c in policy["capabilities"]],
+    )
+    cap["resource_budget"]["cpu_millicores"] = 2000
+    with pytest.raises(ValueError, match="two helpers"):
+        NodeRegister.model_validate(reg)
+    cap["factory_max_runs"] = 2
+    cap["resource_budget"]["cpu_millicores"] = 1999
+    with pytest.raises(ValueError, match="CPU quotas"):
+        NodeRegister.model_validate(reg)
+    cap["resource_budget"]["cpu_millicores"] = 2000
+    node = NodeRegister.model_validate(reg).capabilities
+    manifest = json.loads(
+        (FIXTURES.parent / "contracts-v2/judge-manifest.valid-interactive.json").read_text()
+    )
+    # 256 MiB checker, 512 MiB single-stage ceiling. Compile stages never overlap.
+    manifest["run_limits"]["memory_bytes"] = 256 * MIB + 1
+    assert not _fits_idle(node, [], JobManifest.model_validate(manifest))
+    manifest["run_limits"]["memory_bytes"] -= 1
+    assert _fits_idle(node, [], JobManifest.model_validate(manifest))
+    manifest["checker"]["toolchain"]["image_digest"] = "b" * 64
+    assert not _fits_idle(node, [], JobManifest.model_validate(manifest))

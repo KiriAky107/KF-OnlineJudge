@@ -1,0 +1,51 @@
+{
+  "$comment": "Control v2. Validate cross-field constraints with the wire models.",
+  "$id": "urn:kf-oj:judge-registration-retry-mismatch:v2",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Authenticated refusal of a new registration. No new session was committed.",
+  "properties": {
+    "control_version": {
+      "const": 2,
+      "title": "Control Version",
+      "type": "integer"
+    },
+    "instance_id": {
+      "format": "uuid",
+      "title": "Instance Id",
+      "type": "string"
+    },
+    "node_id": {
+      "format": "uuid",
+      "title": "Node Id",
+      "type": "string"
+    },
+    "previous_epoch": {
+      "maximum": 9223372036854775807,
+      "minimum": 0,
+      "title": "Previous Epoch",
+      "type": "integer"
+    },
+    "registration_id": {
+      "format": "uuid",
+      "title": "Registration Id",
+      "type": "string"
+    },
+    "required_retries": {
+      "maximum": 3,
+      "minimum": 1,
+      "title": "Required Retries",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "control_version",
+    "node_id",
+    "registration_id",
+    "instance_id",
+    "previous_epoch",
+    "required_retries"
+  ],
+  "title": "RegistrationRetryMismatch",
+  "type": "object"
+}
