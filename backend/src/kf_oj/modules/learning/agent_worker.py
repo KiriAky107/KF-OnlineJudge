@@ -1,21 +1,67 @@
 """Process one claimed learning job at a time."""
 
 import asyncio
+import logging
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
 
+import asyncpg
+import httpx
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import TimeoutError as PoolTimeout
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from kf_oj.contracts.diagnostic_batch import RegisteredBatchOffer
+from kf_oj.contracts.learning_model import ModelHintUnavailable
 from kf_oj.modules.identity.public import Principal, accepted_session_access
 from kf_oj.modules.learning.agent_application import AgentLearning
 from kf_oj.modules.learning.agent_model_budget import DEFAULT_MODEL_LIMITS, AgentModelLimits
 from kf_oj.modules.learning.agent_queue import AgentLease, AgentQueue
+from kf_oj.modules.learning.agent_store import PostgresAgentStorage
 from kf_oj.modules.learning.hint_policy import DEFAULT_HINT_POLICY, HintPolicy
 from kf_oj.modules.skills.public import load_builtin_skills
 from kf_oj.modules.submissions.public import ReviewSourceReader
 from kf_oj.runtime.model import LearningHintModel
 from kf_oj.runtime.storage import AgentRecordConflict
+
+logger = logging.getLogger("kf_oj.learning")
+RENEW_INTERVAL = 5
+_DEPENDENCY_ERRORS = (
+    TimeoutError,
+    ConnectionError,
+    PoolTimeout,
+    DBAPIError,
+    asyncpg.PostgresError,
+    httpx.TimeoutException,
+    httpx.NetworkError,
+    ModelHintUnavailable,
+)
+
+
+def _recoverable(error: Exception) -> bool:
+    if isinstance(error, ModelHintUnavailable):
+        return error.code in {"model_timeout", "model_unavailable", "model_rate_limited"}
+    if isinstance(error, DBAPIError):
+        if error.connection_invalidated:
+            return True
+        error = error.orig
+    if isinstance(error, (ConnectionError, TimeoutError, PoolTimeout, httpx.TransportError)):
+        return True
+    return getattr(error, "sqlstate", None) in {
+        "08000",
+        "08001",
+        "08003",
+        "08006",
+        "08007",  # connection failures
+        "40001",
+        "40P01",
+        "53300",  # serialization, deadlock, connection limit
+        "55P03",
+        "57014",  # lock or statement timeout
+        "57P01",
+        "57P02",
+        "57P03",  # server restart
+    }
 
 
 class LearningWorker:
@@ -41,7 +87,19 @@ class LearningWorker:
         self._catalog = load_builtin_skills()
 
     async def _execute(self, lease: AgentLease) -> None:
-        model = await self._model_provider() if self._model_provider else self._model
+        try:
+            model = await self._model_provider() if self._model_provider else self._model
+        except _DEPENDENCY_ERRORS as error:
+            if not _recoverable(error):
+                raise
+            # No workflow or model call has started. Both transitions fence revision and lease.
+            logger.warning("learning_model_provider_unavailable")
+            async with self._sessions.begin() as db:
+                if await self._queue.defer(db, lease.run) is None:
+                    await PostgresAgentStorage(self._sessions, lease.owner_id).finish_execution(
+                        db, lease.run, failure_code="learning_attempts_exhausted"
+                    )
+            return
         identity = accepted_session_access(lease.owner_id, lease.receipt)
         actor = Principal(
             lease.owner_id, "", authorization_version=lease.receipt.authorization_version
@@ -60,27 +118,42 @@ class LearningWorker:
         await learning.execute_claimed(actor, lease.run.run_id, lease.run.revision)
 
     async def run_once(self) -> bool:
-        lease = await self._queue.claim()
-        if lease is None:
+        try:
+            lease = await self._queue.claim()
+            if lease is None:
+                return False
+            await self._process(lease)
+            return True
+        except _DEPENDENCY_ERRORS as error:
+            if not _recoverable(error):
+                raise
+            # Claim, renewal or execution outcome is unknown. Never release or requeue it
+            # here. Back off in the consumer and let the original lease expire.
+            logger.warning("learning_dependency_unavailable")
             return False
+
+    async def _process(self, lease: AgentLease) -> None:
         running = asyncio.create_task(self._execute(lease))
         try:
             while True:
-                finished, _ = await asyncio.wait({running}, timeout=5)
+                finished, _ = await asyncio.wait({running}, timeout=RENEW_INTERVAL)
                 if finished:
                     await running
-                    return True
+                    return
                 if not await self._queue.renew(lease):
                     running.cancel()
                     with suppress(asyncio.CancelledError, AgentRecordConflict):
                         await running
                     await self._queue.acknowledge_cancelled(lease)
-                    return True
+                    return
         except AgentRecordConflict:
             await self._queue.acknowledge_cancelled(lease)
-            return True
         finally:
             if not running.done():
                 running.cancel()
                 with suppress(asyncio.CancelledError, AgentRecordConflict):
                     await running
+            elif not running.cancelled():
+                # Renewal can fail just as execution finishes. Consume any concurrent error
+                # so the event loop cannot log an unsanitized task exception.
+                running.exception()

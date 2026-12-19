@@ -20,7 +20,7 @@ from test_problems import import_fixture, platform_role
 from kf_oj.api.app import create_app
 from kf_oj.contracts.submissions import CreateSubmission
 from kf_oj.core.settings import Settings
-from kf_oj.infra.messaging.publisher import QUEUE, ConfirmedBroker, OutboxRepository
+from kf_oj.infra.messaging.publisher import QUEUE, ConfirmedBroker, OutboxRepository, _publish_batch
 
 
 def test_actual_confirm_duplicate_lock_recovery_and_broker_failure(
@@ -216,6 +216,36 @@ asyncio.run(main())
             delivered = await queue.get(timeout=5)
             assert json.loads(delivered.body)["evaluation_id"] == str(before.evaluation_id)
             await delivered.ack()
+
+            # One drain picks up both notifications and stops at the empty queue.
+            author = await app.state.identity.create_account(
+                "burst_owner", secrets.token_urlsafe(24)
+            )
+            pending_ids = set()
+            for _ in range(2):
+                result = await app.state.submissions.create(
+                    author,
+                    CreateSubmission(
+                        problem_version_id=version,
+                        language="c17",
+                        idempotency_key=uuid4(),
+                        source="synthetic burst",
+                    ),
+                )
+                pending_ids.add(str(result.evaluation_id))
+            assert not await _publish_batch(asyncio.Event(), app.state.redis, repo, broker)
+            for _ in range(2):
+                notice = await queue.get(timeout=5)
+                pending_ids.remove(json.loads(notice.body)["evaluation_id"])
+                await notice.ack()
+            assert not pending_ids and await repo.claim() is None
+            async with app.state.sessions() as s:
+                assert (
+                    await s.scalar(
+                        text("SELECT count(*) FROM outbox WHERE delivered_at IS NOT NULL")
+                    )
+                    == 4
+                )
 
     finally:
         await broker.close()

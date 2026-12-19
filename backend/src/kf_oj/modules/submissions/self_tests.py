@@ -5,7 +5,7 @@ import json
 from datetime import UTC, datetime
 from uuid import uuid4
 
-from sqlalchemy import func, select, text
+from sqlalchemy import select
 
 from kf_oj.contracts.judging import ArtifactReference, TestCase
 from kf_oj.contracts.judging_v2 import JudgeMode, admit_manifest
@@ -18,18 +18,21 @@ from kf_oj.modules.contests.public import submission_contest
 from kf_oj.modules.identity.public import Principal
 from kf_oj.modules.learning.public import linked_public_sample_diagnostic
 from kf_oj.modules.problems.public import ProblemPort, ProblemUnavailable, public_diagnostic_sample
-from kf_oj.modules.submissions.admission import Priority
+from kf_oj.modules.submissions.admission import (
+    Priority,
+    check_pending_capacity,
+    lock_admission,
+    lock_submitter,
+)
 from kf_oj.modules.submissions.models import (
     Evaluation,
     SelfTest,
     SelfTestPublicComparison,
-    Submission,
 )
 from kf_oj.modules.submissions.public import (
     AdmissionUnavailable,
     IdempotencyConflict,
     JudgeReady,
-    SubmissionBusy,
     SubmissionUnavailable,
 )
 
@@ -161,9 +164,7 @@ class SelfTestService:
         ).hexdigest()
         ready = self.admission is not None and await self.judge_ready()
         async with self.sessions.begin() as session:
-            # Bounded pending capacity and per-account idempotency serialize across API processes.
-            # Two-key namespace is separate from artifact/slug advisory locks.
-            await session.execute(text("SELECT pg_advisory_xact_lock(1262907470, 0)"))
+            await lock_submitter(session, principal.account_id)
             contest_key, _, _ = await submission_contest(
                 session,
                 principal,
@@ -202,26 +203,7 @@ class SelfTestService:
                 raise AdmissionUnavailable("language")
             if not ready:
                 raise AdmissionUnavailable("judge")
-            pending = ("queued", "claimed", "compiling", "running", "cancelling")
-            total = await session.scalar(
-                select(func.count()).select_from(Evaluation).where(Evaluation.state.in_(pending))
-            )
-            owned = await session.scalar(
-                select(func.count())
-                .select_from(Submission)
-                .join(Evaluation, Evaluation.submission_id == Submission.id)
-                .where(Submission.account_id == principal.account_id, Evaluation.state.in_(pending))
-            )
-            owned_self = await session.scalar(
-                select(func.count())
-                .select_from(SelfTest)
-                .join(Evaluation, Evaluation.self_test_id == SelfTest.id)
-                .where(SelfTest.account_id == principal.account_id, Evaluation.state.in_(pending))
-            )
-            if owned + owned_self >= 8:
-                raise SubmissionBusy("account pending submission capacity exhausted")
-            if total >= 64:
-                raise SubmissionBusy("pending submission capacity exhausted")
+            await check_pending_capacity(session, principal.account_id, priority=Priority.SELF_TEST)
             if self.redis is not None:
                 await self.redis.require_budget(
                     "self-test",
@@ -254,6 +236,9 @@ class SelfTestService:
                 version, evaluation_id, submission_id, request.language, reference, stdin
             )
             admit_manifest(self.admission, manifest, 1)
+            # Match submissions: take all digest locks before the shared capacity lock.
+            await lock_admission(session)
+            await check_pending_capacity(session, principal.account_id, priority=Priority.SELF_TEST)
             submission = SelfTest(
                 contest_key=contest_key,
                 id=submission_id,

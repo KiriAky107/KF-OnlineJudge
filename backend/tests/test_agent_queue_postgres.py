@@ -21,7 +21,7 @@ from kf_oj.modules.submissions import public as submissions
 from kf_oj.runtime.storage import AgentRecordConflict, AgentRecordUnavailable
 
 
-def test_real_claim_recovery_and_cancellation_fence(postgres_url, tmp_path, monkeypatch):
+def test_real_claim_recovery_and_cancellation_fence(postgres_url, tmp_path, monkeypatch, capsys):
     async def exercise():
         app, engine, mod = await setup_app(postgres_url, tmp_path)
         monkeypatch.setattr(mod, "build_engine", lambda _: engine)
@@ -207,6 +207,62 @@ def test_real_claim_recovery_and_cancellation_fence(postgres_url, tmp_path, monk
                 exhausted = await learning.execution(owner, timed_out_id)
                 assert exhausted.run.state == RunState.FAILED and exhausted.result is None
                 assert exhausted.failure_code == "tool_timeout"
+
+                # Before execution a provider outage can safely use the normal retry budget.
+                provider_id = await enqueue()
+
+                async def unavailable():
+                    raise TimeoutError("private-provider-sentinel")
+
+                recovering = LearningWorker(worker_sessions, model_provider=unavailable)
+                for _ in range(2):
+                    assert await recovering.run_once()
+                    assert (
+                        await learning.execution(owner, provider_id)
+                    ).run.state == RunState.RETRY_WAIT
+                    assert await queue.claim() is None
+                    async with admin.begin() as db:
+                        await db.execute(
+                            text(
+                                "UPDATE learning_agent_tasks SET available_at=clock_timestamp() "
+                                "WHERE run_id=:run"
+                            ),
+                            {"run": provider_id},
+                        )
+                assert await recovering.run_once()
+                failed = await learning.execution(owner, provider_id)
+                assert failed.run.state == RunState.FAILED
+                assert failed.failure_code == "learning_attempts_exhausted"
+
+                # During execution the outcome is unknown: stop the task and keep the lease.
+                interrupted_id = await enqueue()
+                interrupted = asyncio.Event()
+
+                async def blocked_provider():
+                    try:
+                        await asyncio.Event().wait()
+                    finally:
+                        interrupted.set()
+
+                async def failed_renew(*args):
+                    raise ConnectionResetError("private-renewal-sentinel")
+
+                with monkeypatch.context() as faults:
+                    faults.setattr("kf_oj.modules.learning.agent_worker.RENEW_INTERVAL", 0)
+                    faults.setattr(AgentQueue, "renew", failed_renew)
+                    interrupted_worker = LearningWorker(
+                        worker_sessions, model_provider=blocked_provider
+                    )
+                    assert not await interrupted_worker.run_once()
+                assert interrupted.is_set() and await queue.claim() is None
+                assert (
+                    await learning.execution(owner, interrupted_id)
+                ).run.state == RunState.RUNNING
+                logs = capsys.readouterr().err
+                assert "learning_model_provider_unavailable" in logs
+                assert "learning_dependency_unavailable" in logs
+                assert "private-provider-sentinel" not in logs
+                assert "private-renewal-sentinel" not in logs
 
                 following = await learning.create_session(owner, AgentPurpose.GUIDED_HELP)
                 next_run = await learning.prepare(

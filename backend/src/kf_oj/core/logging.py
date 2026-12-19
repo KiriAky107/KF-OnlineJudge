@@ -6,6 +6,16 @@ from datetime import UTC, datetime
 from kf_oj.contracts.observability import ApplicationLogEntry
 
 
+def _admission_timing(record: logging.LogRecord) -> dict[str, int]:
+    if record.name != "kf_oj.admission" or record.msg != "admission_timing" or record.args:
+        return {}
+    return {
+        key: value
+        for key in ("wait_us", "held_us")
+        if type(value := record.__dict__.get(key)) is int and 0 <= value < 2**63
+    }
+
+
 class JsonFormatter(logging.Formatter):
     def format(self, record: logging.LogRecord) -> str:
         payload = {
@@ -13,6 +23,7 @@ class JsonFormatter(logging.Formatter):
             "level": record.levelname,
             "logger": record.name,
             "message": record.getMessage(),
+            **_admission_timing(record),
         }
         if record.exc_info:
             payload["exception"] = self.formatException(record.exc_info)
@@ -25,6 +36,14 @@ class ProductionFormatter(logging.Formatter):
     EVENTS = {
         ("kf_oj.api", "Platform API started"): "api_started",
         ("kf_oj.api", "Platform API stopped"): "api_stopped",
+        ("kf_oj.admission", "admission_timing"): "admission_timing",
+        (
+            "kf_oj.learning",
+            "learning_model_provider_unavailable",
+        ): "learning_model_provider_unavailable",
+        ("kf_oj.learning", "learning_dependency_unavailable"): "learning_dependency_unavailable",
+        ("kf_oj.outbox", "outbox confirmation lease expired"): "outbox_confirmation_lease_expired",
+        ("kf_oj.outbox", "rejudge dispatch unavailable"): "rejudge_dispatch_unavailable",
         ("kf_oj.outbox", "outbox broker unavailable"): "outbox_broker_unavailable",
         ("kf_oj.outbox", "outbox database unavailable"): "outbox_database_unavailable",
         (
@@ -68,6 +87,7 @@ class ProductionFormatter(logging.Formatter):
         return json.dumps(
             {
                 **self.entry(record).model_dump(),
+                **_admission_timing(record),
                 "exception_present": record.exc_info is not None,
             },
             ensure_ascii=False,

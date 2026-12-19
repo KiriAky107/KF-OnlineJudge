@@ -1,6 +1,7 @@
 import asyncio
 import json
 import secrets
+import threading
 from uuid import uuid4
 
 import httpx
@@ -70,9 +71,32 @@ def test_actual_concurrent_idempotency_version_and_outbox(postgres_url, tmp_path
                 idempotency_key=uuid4(),
                 source="synthetic source, never executed",
             )
-            results = await asyncio.gather(
-                *(app.state.submissions.create(account, request) for _ in range(8))
-            )
+            store = app.state.problems.artifacts.store
+            put = store.put
+            loop = asyncio.get_running_loop()
+            writing = asyncio.Event()
+            release = threading.Event()
+
+            def slow_put(data, reference):
+                loop.call_soon_threadsafe(writing.set)
+                assert release.wait(timeout=5)
+                return put(data, reference)
+
+            with monkeypatch.context() as delay:
+                delay.setattr(store, "put", slow_put)
+                first = asyncio.create_task(app.state.submissions.create(account, request))
+                try:
+                    await asyncio.wait_for(writing.wait(), timeout=5)
+                    async with app.state.sessions.begin() as other:
+                        # Rejudge dispatch can take the global lock while bytes are pending.
+                        assert await other.scalar(
+                            text("SELECT pg_try_advisory_xact_lock(1262907470, 0)")
+                        )
+                finally:
+                    release.set()
+                results = await asyncio.gather(
+                    first, *(app.state.submissions.create(account, request) for _ in range(7))
+                )
             assert len({r.submission_id for r in results}) == 1
             async with app.state.sessions() as s:
                 for model in [Submission, Evaluation, Outbox]:
