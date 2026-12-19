@@ -16,6 +16,9 @@ from kf_oj.contracts.judge_control import (
     NodeRegister,
     NodeRegistered,
     PulseReply,
+    RegistrationExpired,
+    RegistrationRetryMismatch,
+    WorkerCapabilities,
     canonical,
 )
 from kf_oj.contracts.judge_registry import (
@@ -28,15 +31,22 @@ from kf_oj.contracts.judge_registry import (
 )
 from kf_oj.contracts.judging_v2 import AdmissionPolicy
 
-from .cluster import HEARTBEAT_TTL, NodeConflict, NodeRejected, _fresh, _locked, token_digest
+from .cluster import (
+    HEARTBEAT_TTL,
+    NodeAdministrator,
+    NodeConflict,
+    NodeRejected,
+    RetryMismatch,
+    UnauthorizedConfiguration,
+    _fresh,
+    _locked,
+    check_capacity,
+    token_digest,
+)
 from .commands import audit_event, deliver, safe_reason
 from .models import JudgeEnrollment, JudgeNode, JudgeNodeAudit, JudgeNodeSession
 
 TTL = timedelta(seconds=HEARTBEAT_TTL)
-
-
-class UnauthorizedConfiguration(Exception):
-    pass
 
 
 def audit(db, action, *, actor=None, ticket=None, node=None):
@@ -52,7 +62,9 @@ def audit(db, action, *, actor=None, ticket=None, node=None):
     )
 
 
-async def issue_enrollment(db, actor, body: IssueEnrollment):
+async def issue_enrollment(db, admin: NodeAdministrator, body: IssueEnrollment, admission):
+    actor = await admin.authorize(db)
+    check_capacity(body.template.capabilities, admission)
     now = await db.scalar(select(func.clock_timestamp()))
     token = secrets.token_hex(32)
     ticket = JudgeEnrollment(
@@ -69,8 +81,9 @@ async def issue_enrollment(db, actor, body: IssueEnrollment):
     return EnrollmentTicket(enrollment_id=ticket.id, ticket=token, expires_at=ticket.expires_at)
 
 
-async def revoke_enrollment(db, actor, enrollment_id):
+async def revoke_enrollment(db, admin: NodeAdministrator, enrollment_id):
     ticket = await db.get(JudgeEnrollment, enrollment_id, with_for_update=True)
+    actor = await admin.authorize(db)
     if not ticket or ticket.consumed_at or ticket.revoked_at:
         raise NodeConflict
     ticket.revoked_at = await db.scalar(select(func.clock_timestamp()))
@@ -144,7 +157,7 @@ def _registered(s: JudgeNodeSession):
     )
 
 
-async def register_node(db, token: str, body: NodeRegister):
+async def register_node(db, token: str, body: NodeRegister, admission):
     digest = token_digest(token)
     if not digest:
         raise NodeRejected
@@ -182,12 +195,18 @@ async def register_node(db, token: str, body: NodeRegister):
     if node and node.session_epoch:
         current = await db.get(JudgeNodeSession, (node.node_id, node.session_epoch))
         if current.registration_id == body.registration_id:
-            if (
-                current.invalidated_at
-                or current.request_digest != fingerprint
-                or now - (current.heartbeat_at or current.created_at) >= TTL
-            ):
+            if current.invalidated_at or current.request_digest != fingerprint:
                 raise NodeConflict
+            if now - (current.heartbeat_at or current.created_at) >= TTL:
+                if ticket:
+                    raise NodeConflict
+                return RegistrationExpired(
+                    control_version=2,
+                    node_id=node.node_id,
+                    registration_id=current.registration_id,
+                    instance_id=current.instance_id,
+                    session_epoch=current.epoch,
+                ), False
             return _registered(current), False
         if not current.invalidated_at and now - (current.heartbeat_at or current.created_at) < TTL:
             raise NodeConflict
@@ -200,7 +219,20 @@ async def register_node(db, token: str, body: NodeRegister):
             raise NodeConflict
         if node.resource_template:
             _authorize(EnrollmentTemplate.model_validate(node.resource_template), body)
-    else:
+    # A replay of an already committed request must still receive its original
+    # receipt, even if the cluster retry policy changed in the meantime.
+    try:
+        check_capacity(body.capabilities, admission)
+    except RetryMismatch as exc:
+        return RegistrationRetryMismatch(
+            control_version=2,
+            node_id=body.worker_id,
+            registration_id=body.registration_id,
+            instance_id=body.instance_id,
+            previous_epoch=body.previous_epoch,
+            required_retries=exc.required,
+        ), False
+    if node is None:
         node = JudgeNode(
             node_id=body.worker_id,
             token_hash=body.new_token_hash,
@@ -256,7 +288,7 @@ async def register_node(db, token: str, body: NodeRegister):
     return _registered(session), bool(ticket)
 
 
-async def record_pulse(db, node_id, token: str, body: NodePulse):
+async def record_pulse(db, node_id, token: str, body: NodePulse, admission):
     digest = token_digest(token)
     if not digest:
         raise NodeRejected
@@ -279,6 +311,8 @@ async def record_pulse(db, node_id, token: str, body: NodePulse):
         or (s.telemetry and body.applied_policy_revision < s.telemetry["applied_policy_revision"])
     ):
         raise NodeConflict
+    # A policy change must also fence previously registered workers.
+    check_capacity(WorkerCapabilities.model_validate(s.snapshot), admission)
     if body.active_jobs + body.idle_slots > s.capacity_slots:
         raise UnauthorizedConfiguration
     if body.heartbeat_seq > s.heartbeat_seq:
@@ -340,8 +374,9 @@ def _policy(node):
     )
 
 
-async def update_node_policy(db, actor, node_id, change: UpdateNodePolicy):
+async def update_node_policy(db, admin: NodeAdministrator, node_id, change: UpdateNodePolicy):
     node = await _locked(db, node_id)
+    actor = await admin.authorize(db)
     if not node or node.control_version != 2:
         raise NodeConflict
     previous = _policy(node).model_dump(mode="json")
@@ -473,8 +508,9 @@ async def _save_action(db, actor, action, change, node_id=None, epoch=None, **de
         raise NodeConflict from None
 
 
-async def update_strategy(db, actor, change: UpdateStrategy):
+async def update_strategy(db, admin: NodeAdministrator, change: UpdateStrategy):
     await db.execute(text("SELECT pg_advisory_xact_lock(1262907471,0)"))
+    actor = await admin.authorize(db)
     if await _router_action(db, actor, "strategy", change):
         return
     before = await db.scalar(text("SELECT strategy FROM judge_router"))
@@ -488,8 +524,9 @@ async def update_strategy(db, actor, change: UpdateStrategy):
     await _save_action(db, actor, "strategy", change, before=before)
 
 
-async def prepare_reset(db, actor, node_id, change: ResetCircuit):
+async def prepare_reset(db, admin: NodeAdministrator, node_id, change: ResetCircuit):
     node = await _locked(db, node_id)
+    actor = await admin.authorize(db)
     if not node or node.control_version != 2:
         raise NodeConflict
 

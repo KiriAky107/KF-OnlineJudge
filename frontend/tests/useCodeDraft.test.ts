@@ -1,3 +1,4 @@
+import { useRetryable } from '../src/composables/useRetryable.ts'
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { effectScope, nextTick, ref } from 'vue'
@@ -297,4 +298,26 @@ test('identity changes discard pending edits and never restore unowned or logged
   env.owner.value = 'alice'
   assert.equal(draft.code.value, codeTemplates.value.cpp)
   assert.equal(env.storage.items.size, 0)
+})
+
+test('editor import failure and retry preserve plain text edits without browser storage', async (t) => {
+  const env = browser(t)
+  env.storage.failWrites = true
+  const draft = env.open()
+  let available = false
+  const editor = draft.scope.run(() =>
+    useRetryable(async () => {
+      if (!available) throw new TypeError('chunk unavailable')
+      return 'loaded'
+    }),
+  )!
+  await editor.retry()
+  assert.equal(editor.failed.value, true)
+  draft.code.value = '// edited in plain text'
+  draft.save()
+  assert.equal(draft.state.value, 'unavailable')
+  available = true
+  await editor.retry()
+  assert.equal(editor.data.value, 'loaded')
+  assert.equal(draft.code.value, '// edited in plain text')
 })

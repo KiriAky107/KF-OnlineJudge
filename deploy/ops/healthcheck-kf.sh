@@ -20,6 +20,15 @@ disk=null
 artifacts=null
 backup_age=null
 
+save_sample() {
+    local tmp
+    tmp=$(mktemp -- "$1.XXXXXX") || return 1
+    if ! printf '%s\n' "$2" > "$tmp" || ! mv -f -- "$tmp" "$1"; then
+        unlink "$tmp"
+        return 1
+    fi
+}
+
 check_json() {
     curl "${curl_args[@]}" -- "$base$1" | jq -es "length == 1 and (.[0] | $2)" >/dev/null
 }
@@ -44,45 +53,25 @@ if [[ -e $watermark ]]; then
         since=0
     fi
 fi
+progress="$watermark.queues"
+previous='{}'
+if [[ -e $progress ]] && ! previous=$(jq -ce 'select(.queues | type=="array")' "$progress"); then
+    status=failed
+    previous='{}'
+fi
+max_wait=${KF_QUEUE_MAX_WAIT_SECONDS:-600}
 if row=$(timeout 10s docker exec -i -e 'PGOPTIONS=-c statement_timeout=5000' "$pg_container" \
     psql --no-psqlrc --no-password --quiet --tuples-only --no-align --field-separator='|' \
-    --set=ON_ERROR_STOP=1 --set=since="$since" --username="$pg_user" --dbname="$pg_db" <<'SQL'
--- Match Coordinator readiness in dynamic mode, including fully busy nodes.
--- In compat/shadow a v2 heartbeat must never substitute for a legacy consumer.
-WITH capacity AS (
-  SELECT count(*) FILTER (WHERE ready_slots > 0) AS ready_nodes,
-         coalesce(sum(ready_slots), 0) AS ready_slots,
-         coalesce(sum(free_slots), 0) AS free_slots,
-         count(diagnostic_id) AS active_diagnostics
-  FROM judge_router_capacity
-)
-SELECT
-  CASE WHEN mode = 'dynamic' THEN ready_nodes ELSE
-    (SELECT count(*) FROM judge_nodes
-     WHERE control_version = 1 AND status = 'online' AND deleted_at IS NULL
-       AND last_heartbeat_at > statement_timestamp() - interval '15 seconds')
-  END,
-  (SELECT count(*) FROM evaluations
-   WHERE dead_lettered_at >= CASE
-     WHEN :'since'::bigint > 0 THEN least(to_timestamp(:'since'::bigint) - interval '1 minute',
-                                          statement_timestamp() - interval '5 minutes')
-     ELSE statement_timestamp() - interval '6 minutes' END),
-  floor(extract(epoch FROM statement_timestamp()))::bigint,
-  json_build_object('mode', mode, 'strategy', strategy, 'v2_ready_slots', ready_slots,
-                    'v2_free_slots', free_slots, 'active_diagnostics', active_diagnostics)
-FROM judge_router CROSS JOIN capacity WHERE singleton;
-SQL
+    --set=ON_ERROR_STOP=1 --set=since="$since" --username="$pg_user" --dbname="$pg_db" \
+    --set=previous="$previous" --set=max_wait="$max_wait" < "$(dirname "$0")/healthcheck-kf.sql"
 ) && [[ $row =~ ^([0-9]+)\|([0-9]+)\|([1-9][0-9]{0,10})\|(.+)$ ]] &&
-    router=$(jq -ce 'select(.mode and .strategy)' <<< "${BASH_REMATCH[4]}"); then
+    router=$(jq -ce 'select(.mode and .strategy and (.stalled | type=="boolean"))' <<< "${BASH_REMATCH[4]}"); then
     online=${BASH_REMATCH[1]}
     letters=${BASH_REMATCH[2]}
     until_epoch=${BASH_REMATCH[3]}
-    if ! tmp=$(mktemp -- "$watermark.XXXXXX") ||
-       ! printf '%s\n' "$until_epoch" > "$tmp" ||
-       ! mv -f -- "$tmp" "$watermark"; then
-        [[ -z ${tmp:-} ]] || rm -f -- "$tmp"
-        status=failed
-    fi
+    save_sample "$progress" "$router" || status=failed
+    save_sample "$watermark" "$until_epoch" || status=failed
+    jq -e '.stalled == false' <<< "$router" >/dev/null || status=failed
     (( online >= 1 && letters == 0 )) || status=failed
 else
     router=null

@@ -6,7 +6,8 @@ After=local-fs.target
 Type=oneshot
 Slice=kfonlinejudge.slice
 ExecStart=/opt/kf-judge/bin/maintain-judge-factory.sh
-TimeoutStartSec=7min
+# Include up to 60 seconds for the renewed worker to acknowledge policy.
+TimeoutStartSec=8min
 MemoryMax=256M
 MemorySwapMax=0
 TasksMax=32

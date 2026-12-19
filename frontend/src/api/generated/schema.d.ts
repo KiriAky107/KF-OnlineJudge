@@ -5777,6 +5777,8 @@ export interface components {
         ContestResolver: {
             /** Events */
             events: components["schemas"]["ContestReveal"][];
+            /** Final Ranks */
+            final_ranks: number[];
             initial: components["schemas"]["ContestStandings"];
         };
         /** ContestReveal */
@@ -6157,6 +6159,8 @@ export interface components {
             checker_language?: "cpp20" | null;
             /** Checker Memory Limit Mb */
             checker_memory_limit_mb?: number | null;
+            /** Checker Score Unit */
+            checker_score_unit?: ("ratio" | "percent") | null;
             /** Checker Source */
             checker_source?: string | null;
             /** Checker Time Limit Ms */
@@ -8511,6 +8515,11 @@ export interface components {
         NodeSnapshot: {
             /** Commands */
             commands: components["schemas"]["CommandView"][];
+            /**
+             * Commands Sampled At
+             * Format: date-time
+             */
+            commands_sampled_at: string;
             /** Control Rtt Ms */
             control_rtt_ms: number | null;
             /** Free Slots */
@@ -8962,6 +8971,8 @@ export interface components {
             checker_language?: "cpp20" | null;
             /** Checker Memory Limit Mb */
             checker_memory_limit_mb?: number | null;
+            /** Checker Score Unit */
+            checker_score_unit?: ("ratio" | "percent") | null;
             /** Checker Source */
             checker_source?: string | null;
             /** Checker Time Limit Ms */
@@ -10016,12 +10027,70 @@ export interface components {
             /** Username */
             username: string;
         };
+        /**
+         * RegistrationExpired
+         * @description Exact, authenticated replay of the current registration after its TTL.
+         */
+        RegistrationExpired: {
+            /**
+             * Control Version
+             * @constant
+             */
+            control_version: 2;
+            /**
+             * Instance Id
+             * Format: uuid
+             */
+            instance_id: string;
+            /**
+             * Node Id
+             * Format: uuid
+             */
+            node_id: string;
+            /**
+             * Registration Id
+             * Format: uuid
+             */
+            registration_id: string;
+            /** Session Epoch */
+            session_epoch: number;
+        };
         /** RegistrationPolicy */
         RegistrationPolicy: {
             /** Email Verification Required */
             email_verification_required: boolean;
             /** Enabled */
             enabled: boolean;
+        };
+        /**
+         * RegistrationRetryMismatch
+         * @description Authenticated refusal of a new registration. No new session was committed.
+         */
+        RegistrationRetryMismatch: {
+            /**
+             * Control Version
+             * @constant
+             */
+            control_version: 2;
+            /**
+             * Instance Id
+             * Format: uuid
+             */
+            instance_id: string;
+            /**
+             * Node Id
+             * Format: uuid
+             */
+            node_id: string;
+            /** Previous Epoch */
+            previous_epoch: number;
+            /**
+             * Registration Id
+             * Format: uuid
+             */
+            registration_id: string;
+            /** Required Retries */
+            required_retries: number;
         };
         /** RejudgeFilters */
         RejudgeFilters: {
@@ -10253,6 +10322,8 @@ export interface components {
             checker_language?: "cpp20" | null;
             /** Checker Memory Limit Mb */
             checker_memory_limit_mb?: number | null;
+            /** Checker Score Unit */
+            checker_score_unit?: ("ratio" | "percent") | null;
             /** Checker Source */
             checker_source?: string | null;
             /** Checker Time Limit Ms */
@@ -18974,6 +19045,24 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NodeRegistered"];
+                };
+            };
+            /** @description Gone */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegistrationExpired"];
+                };
+            };
+            /** @description Precondition Failed */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegistrationRetryMismatch"];
                 };
             };
             /** @description Validation Error */

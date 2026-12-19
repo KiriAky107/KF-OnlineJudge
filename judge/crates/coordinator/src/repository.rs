@@ -4,6 +4,7 @@ mod health;
 pub mod router;
 use crate::admission::{AdmissionRefusal, ResourceBudget, WorkerCapacity};
 use crate::database::{Database, Error, Result};
+use kf_contracts::judge_control::{AbandonReason, RouterAbandon};
 use kf_contracts::judging_versions::{
     JobManifest, JudgementReport, LeaseGrant, NodeAdmission, StageReport, StoppedReport,
 };
@@ -83,7 +84,7 @@ impl Repository {
         let eid: Uuid = e.get("id");
         let vid: Uuid = e.get("problem_version_id");
         // Execution envelopes share the queue, but self-tests never become submissions.
-        let h=t.query_opt("SELECT s.language,s.source_digest,a.bytes,v.judging_schema_version,v.languages,v.language_configurations,v.toolchain,v.compile_limits,v.run_limits,v.job_wall_time_us,v.io_mode,v.input_file,v.output_file,v.judge_mode,v.judge_case_mode,v.user_extra_files,v.judge_extra_files,v.checker_artifact_digest,v.checker_toolchain,v.checker_time_limit_ms,v.checker_memory_limit_mb,ca.bytes checker_bytes,COALESCE(sc.format='oi', v.oi_case_points IS NOT NULL) oi_scoring FROM (SELECT language,source_digest,contest_key FROM submissions WHERE id=$1 AND NOT $2 UNION ALL SELECT language,source_digest,NULL FROM self_tests WHERE id=$1 AND $2) s JOIN problem_versions v ON v.id=$3 JOIN artifacts a ON a.digest=s.source_digest AND a.state='ready' LEFT JOIN artifacts ca ON ca.digest=v.checker_artifact_digest AND ca.state='ready' LEFT JOIN scheduled_contests sc ON sc.key=s.contest_key WHERE v.published_at IS NOT NULL",&[&sid,&is_self_test,&vid]).await?.ok_or(Error::Invalid)?;
+        let h=t.query_opt("SELECT s.language,s.source_digest,a.bytes,v.judging_schema_version,v.languages,v.language_configurations,v.toolchain,v.compile_limits,v.run_limits,v.job_wall_time_us,v.io_mode,v.input_file,v.output_file,v.judge_mode,v.judge_case_mode,v.user_extra_files,v.judge_extra_files,v.checker_artifact_digest,v.checker_toolchain,v.checker_score_unit,v.checker_time_limit_ms,v.checker_memory_limit_mb,ca.bytes checker_bytes,COALESCE(sc.format='oi', v.oi_case_points IS NOT NULL) oi_scoring FROM (SELECT language,source_digest,contest_key FROM submissions WHERE id=$1 AND NOT $2 UNION ALL SELECT language,source_digest,NULL FROM self_tests WHERE id=$1 AND $2) s JOIN problem_versions v ON v.id=$3 JOIN artifacts a ON a.digest=s.source_digest AND a.state='ready' LEFT JOIN artifacts ca ON ca.digest=v.checker_artifact_digest AND ca.state='ready' LEFT JOIN scheduled_contests sc ON sc.key=s.contest_key WHERE v.published_at IS NOT NULL",&[&sid,&is_self_test,&vid]).await?.ok_or(Error::Invalid)?;
         let rows = if is_self_test {
             // No hidden-case query or hidden artifact enters a self-test grant.
             t.query("SELECT s.id,0::integer position,s.stdin_digest input_digest,o.digest expected_digest,i.bytes input_bytes,o.bytes expected_bytes FROM self_tests s JOIN artifacts i ON i.digest=s.stdin_digest AND i.state='ready' JOIN artifacts o ON o.digest='e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855' AND o.state='ready' AND o.bytes=0 WHERE s.id=$1 AND s.stdin_bytes=i.bytes", &[&sid]).await?
@@ -189,6 +190,7 @@ impl Repository {
                     )?,
                     h.get::<_, i32>("checker_time_limit_ms") as u64,
                     h.get::<_, i32>("checker_memory_limit_mb") as u64,
+                    as_wire(json!(h.get::<_, Option<String>>("checker_score_unit")))?,
                 )))
             };
             let job_wall_time_us = checker.as_ref().map_or(config.job_wall_time_us, |checker| {
@@ -550,7 +552,7 @@ impl Repository {
         if let Some(session) = auth {
             session.lock(t, b.worker_id).await?;
         }
-        let row=t.query_opt("SELECT e.*,a.worker_id,a.node_id,a.session_epoch,a.fencing_version attempt_fence,a.expires_at>clock_timestamp() live,a.revoked_at,a.lease_token_hash,a.manifest,a.manifest_digest,a.sequence,a.stage,a.case_index,a.report_digest,a.cleanup_complete FROM evaluations e JOIN judge_attempts a ON a.id=e.current_attempt_id AND a.evaluation_id=e.id WHERE e.id=$1 AND a.id=$2 FOR UPDATE OF e,a",&[&b.evaluation_id.as_uuid(),&b.attempt_id.as_uuid()]).await?.ok_or(Error::Rejected)?;
+        let row=t.query_opt("SELECT e.*,a.worker_id,a.node_id,a.session_epoch,a.fencing_version attempt_fence,a.expires_at>clock_timestamp() live,a.revoked_at,a.lease_token_hash,a.manifest,a.manifest_digest,a.ack_at,a.sequence,a.stage,a.case_index,a.report_digest,a.cleanup_complete FROM evaluations e JOIN judge_attempts a ON a.id=e.current_attempt_id AND a.evaluation_id=e.id WHERE e.id=$1 AND a.id=$2 FOR UPDATE OF e,a",&[&b.evaluation_id.as_uuid(),&b.attempt_id.as_uuid()]).await?.ok_or(Error::Rejected)?;
         if row.get::<_, Uuid>("worker_id") != b.worker_id.as_uuid()
             || row.get::<_, i64>("fencing_version") as u64 != b.fencing_version
             || row.get::<_, i64>("attempt_fence") as u64 != b.fencing_version
@@ -580,6 +582,57 @@ impl Repository {
             Ok(())
         }
     }
+    // Preparation failed after the initial renew. Revoke execution authority
+    // now, but only stopped() may release the reservation or schedule a retry.
+    pub async fn abandon(&self, request: &RouterAbandon, token: &str, auth: Session) -> Result<()> {
+        let b = &request.binding;
+        let mut db = self.database.session().await?;
+        let t = db.client.transaction().await?;
+        let e = self.bound(&t, b, Some(token), Some(&auth)).await?;
+        let code = match request.reason {
+            AbandonReason::ManifestUnavailable => "artifact_unavailable",
+            AbandonReason::AdmissionRejected => "control_plane_unavailable",
+        };
+        if e.get::<_, Option<std::time::SystemTime>>("ack_at")
+            .is_none()
+            || e.get::<_, i64>("sequence") != 0
+            || e.get::<_, Option<String>>("stage").is_some()
+        {
+            return Err(Error::Rejected);
+        }
+        let state = e.get::<_, String>("state");
+        if state == "cancelling"
+            && e.get::<_, Option<String>>("failure_code").as_deref() == Some(code)
+        {
+            return Ok(());
+        }
+        Self::live(&e)?;
+        if state != "claimed" {
+            return Err(Error::Rejected);
+        }
+        let attempt = b.attempt_id.as_uuid();
+        if t.execute(
+            "UPDATE judge_attempts SET revoked_at=clock_timestamp()
+             WHERE id=$1 AND expires_at>clock_timestamp() AND revoked_at IS NULL",
+            &[&attempt],
+        )
+        .await?
+            != 1
+        {
+            return Err(Error::Rejected);
+        }
+        t.execute(
+            "UPDATE evaluations SET state='cancelling',failure_code=$2,updated_at=clock_timestamp()
+             WHERE id=$1",
+            &[&b.evaluation_id.as_uuid(), &code],
+        )
+        .await?;
+        health::settle(&t, attempt, "shared").await?;
+        t.commit().await?;
+        log_attempt_transition(b, "abandon", "cancelling", 0, None, None);
+        Ok(())
+    }
+
     pub async fn renew(&self, b: &LeaseBinding, token: &str, auth: Option<Session>) -> Result<u64> {
         let mut s = self.database.session().await?;
         let t = s.client.transaction().await?;

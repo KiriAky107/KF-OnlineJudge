@@ -95,6 +95,22 @@ class WorkerCapabilities(WireModel):
             raise ValueError("inconsistent worker capabilities")
         return self
 
+    def validate_budget(self) -> None:
+        # Historical snapshots remain readable even when no longer eligible for dispatch.
+        legacy, multi = self.policies
+        stages = ([legacy] if legacy else []) + (list(multi.capabilities) if multi else [])
+        if any(
+            max(c.compile_ceiling.memory_bytes, c.run_ceiling.memory_bytes)
+            > self.resource_budget.memory_bytes
+            for c in stages
+        ):
+            raise ValueError("worker budget cannot fit the admitted single-job memory ceiling")
+        if "interactive" in self.checker_modes and (
+            self.factory_max_runs < 2
+            or self.task_cpu_millicores * 2 > self.resource_budget.cpu_millicores
+        ):
+            raise ValueError("interactive mode requires two helpers and two CPU quotas")
+
     def snapshot(self) -> dict:
         data = self.model_dump(mode="json")
         for key in (
@@ -132,12 +148,32 @@ class NodeRegister(Control):
 
     @model_validator(mode="after")
     def valid_auth(self) -> Self:
+        self.capabilities.validate_budget()
         if self.auth_mode == "enroll":
             if not self.new_token_hash or self.previous_epoch:
                 raise ValueError("invalid enrollment")
         elif "new_token_hash" in self.model_fields_set:
             raise ValueError("resume cannot replace credentials")
         return self
+
+
+class RegistrationRetryMismatch(Control):
+    """Authenticated refusal of a new registration. No new session was committed."""
+
+    node_id: Identifier
+    registration_id: Identifier
+    instance_id: Identifier
+    previous_epoch: Measurement
+    required_retries: int = Field(strict=True, ge=1, le=3)
+
+
+class RegistrationExpired(Control):
+    """Exact, authenticated replay of the current registration after its TTL."""
+
+    node_id: Identifier
+    registration_id: Identifier
+    instance_id: Identifier
+    session_epoch: Counter
 
 
 class PolicyBinding(Control):
@@ -206,6 +242,13 @@ class RouterPull(Control):
     slot_index: int = Field(strict=True, ge=0, lt=64)
     claim_request_id: Identifier
     wait_ms: int = Field(strict=True, ge=0, le=500)
+
+
+class RouterAbandon(Control):
+    """Revoke an acknowledged grant before the first stage. No stop proof."""
+
+    binding: v1.LeaseBinding
+    reason: Literal["manifest_unavailable", "admission_rejected"]
 
 
 class RouterReconcile(Control):
@@ -360,6 +403,9 @@ CONTROL_MODELS = {
     "judge-diagnostic-stop": DiagnosticStop,
     "judge-node-register": NodeRegister,
     "judge-node-registered": NodeRegistered,
+    "judge-registration-expired": RegistrationExpired,
+    "judge-registration-retry-mismatch": RegistrationRetryMismatch,
+    "judge-router-abandon": RouterAbandon,
     "judge-node-pulse": NodePulse,
     "judge-node-pulse-reply": PulseReply,
     "judge-node-policy": NodePolicy,

@@ -113,6 +113,9 @@ class AuthoringFields(ProblemIO):
     )
 
     judge_mode: v2.JudgeMode | None = Field(default=None, exclude_if=lambda value: value is None)
+    checker_score_unit: v2.ScoreUnit | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     checker_language: Literal["cpp20"] | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
@@ -147,6 +150,7 @@ class AuthoringFields(ProblemIO):
             value is not None
             for value in (
                 self.checker_source,
+                self.checker_score_unit,
                 self.checker_language,
                 self.checker_time_limit_ms,
                 self.checker_memory_limit_mb,
@@ -237,6 +241,9 @@ class ProblemEditor(WireModel):
     metadata: LearningMetadataView
     case_count: Annotated[int, Field(ge=1, le=256)]
     test_cases: tuple[TestCaseInfo, ...] = ()
+    checker_score_unit: v2.ScoreUnit | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     checker_source: str | None = Field(
         default=None, exclude_if=lambda value: value is None, repr=False
     )

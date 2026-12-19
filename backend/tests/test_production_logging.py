@@ -32,6 +32,19 @@ def test_only_exact_lifecycle_message_without_arguments_is_retained():
     record.args = ("fixture-only",)
     assert json.loads(ProductionFormatter().format(record))["message"] == "infrastructure_event"
 
+    timing = logging.makeLogRecord(
+        {
+            "name": "kf_oj.admission",
+            "msg": "admission_timing",
+            "wait_us": 20,
+            "held_us": "fixture-only",
+            "other": "fixture-only",
+        }
+    )
+    logged = json.loads(ProductionFormatter().format(timing))
+    assert logged["message"] == "admission_timing" and logged["wait_us"] == 20
+    assert "held_us" not in logged and "fixture-only" not in json.dumps(logged)
+
 
 def test_custom_logger_or_level_names_do_not_expand_the_output_vocabulary():
     record = logging.LogRecord("fixture-only", logging.ERROR, "unused", 1, {}, (), None)

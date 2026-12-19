@@ -23,6 +23,7 @@ from kf_oj.modules.submissions.admission import (
     Priority,
     check_pending_capacity,
     lock_admission,
+    lock_submitter,
     submission_receipt,
 )
 from kf_oj.modules.submissions.models import Evaluation, Submission
@@ -57,10 +58,11 @@ class SubmissionService:
             request.model_dump(exclude={"language"}) | {"language": request.language}
         )
         source = request.source.encode("utf-8")
+        reference = self.artifacts.store.reference(source)
         request_fields = [
             str(request.problem_version_id),
             request.language.value,
-            hashlib.sha256(source).hexdigest(),
+            reference.digest,
         ]
         if request.contest_key is not None:
             request_fields.append(request.contest_key)
@@ -68,10 +70,8 @@ class SubmissionService:
             json.dumps(request_fields, separators=(",", ":")).encode()
         ).hexdigest()
         ready = self.admission is not None and await self.judge_ready()
-        async with self.sessions.begin() as session:
-            # Bounded pending capacity and per-account idempotency serialize across API processes.
-            # Two-key namespace is separate from artifact/slug advisory locks.
-            await lock_admission(session)
+
+        async def replay(session):
             existing = (
                 await session.execute(
                     select(Submission, Evaluation)
@@ -91,6 +91,12 @@ class SubmissionService:
                 if existing[0].request_digest != request_digest:
                     raise IdempotencyConflict("idempotency key belongs to another request")
                 return submission_receipt(*existing)
+
+        async with self.sessions.begin() as session:
+            await lock_submitter(session, principal.account_id)
+            if existing := await replay(session):
+                return existing
+            now = datetime.now(UTC)
             contest_key, upsolving, team_id = await submission_contest(
                 session, principal, request.problem_version_id, request.contest_key, client_ip, now
             )
@@ -114,16 +120,6 @@ class SubmissionService:
                 Priority.CONTEST if contest_key is not None and not upsolving else Priority.NORMAL
             )
             await check_pending_capacity(session, principal.account_id, priority=priority)
-            if self.redis is not None:
-                await self.redis.require_budget(
-                    "submission",
-                    str(principal.account_id),
-                    limit=6,
-                    seconds=60,
-                )
-            # Bytes fsync before metadata/ref transaction. Rollback may leave collectable bytes,
-            # but cannot leave an evaluation that refers to non-durable bytes.
-            reference = await self.artifacts.put(session, source)
             submission_id, evaluation_id = uuid4(), uuid4()
             manifest = version.manifest(
                 evaluation_id,
@@ -135,6 +131,28 @@ class SubmissionService:
                 else None,
             )
             admit_manifest(self.admission, manifest, 1)
+            if self.redis is not None:
+                await self.redis.require_budget(
+                    "submission",
+                    str(principal.account_id),
+                    limit=6,
+                    seconds=60,
+                )
+            # The digest lock protects both the prewrite and the later FK insert from GC.
+            # A rollback leaves at most collectible bytes, never a committed reference.
+            await self.artifacts.put(session, source, reference)
+            await lock_admission(session)
+            if existing := await replay(session):
+                return existing
+            # Problem visibility and the immutable version remain protected by the shared
+            # problem lock. Recheck registration, IP and team at the original submission time.
+            context = await submission_contest(
+                session, principal, request.problem_version_id, request.contest_key, client_ip, now
+            )
+            if context != (contest_key, upsolving, team_id):
+                raise AdmissionUnavailable("problem")
+            await check_pending_capacity(session, principal.account_id, priority=priority)
+            await self.artifacts.check_metadata(session, reference)
             submission = Submission(
                 id=submission_id,
                 account_id=principal.account_id,

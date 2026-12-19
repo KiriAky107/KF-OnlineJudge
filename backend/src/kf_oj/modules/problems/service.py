@@ -391,6 +391,7 @@ class ProblemService:
                 v2.RuntimeIdentity.model_validate(version.checker_toolchain),
                 version.checker_time_limit_ms,
                 version.checker_memory_limit_mb,
+                version.checker_score_unit,
             )
         return JudgingVersion(
             version.id,

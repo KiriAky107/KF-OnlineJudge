@@ -21,7 +21,11 @@ from kf_oj.contracts.rejudge import (
 from kf_oj.infra.artifacts.models import Artifact
 from kf_oj.infra.artifacts.store import ArtifactError
 from kf_oj.infra.messaging.models import Outbox
-from kf_oj.modules.contests.public import contest_uses_oi_scoring
+from kf_oj.modules.contests.public import (
+    contest_is_settled,
+    contest_uses_oi_scoring,
+    lock_rating_settlement,
+)
 from kf_oj.modules.identity.public import submission_account_names
 from kf_oj.modules.problems.public import ProblemUnavailable, rejudge_version_revision
 from kf_oj.modules.submissions.admission import (
@@ -45,6 +49,8 @@ BATCH_SIZE = 8
 SYSTEM_ERROR_DELAY = timedelta(seconds=10)
 
 _CURRENT = and_(Evaluation.submission_id == Submission.id, Evaluation.is_current)
+_OFFICIAL = and_(Submission.contest_key.is_not(None), ~Submission.upsolving)
+_REJUDGEABLE = or_(~_OFFICIAL, ~contest_is_settled(Submission.contest_key))
 _WAITING = and_(RejudgeTarget.evaluation_id.is_(None), ~RejudgeTarget.skipped)
 _DISPATCHABLE = and_(
     RejudgeJob.status.in_(("queued", "running")),
@@ -52,8 +58,28 @@ _DISPATCHABLE = and_(
 )
 
 
+async def settlement_blocker(session, key):
+    official = select(Submission.id).where(Submission.contest_key == key, ~Submission.upsolving)
+    # The submission's composite FK binds its original version to the contest problem.
+    drift = official.join(Evaluation, _CURRENT).where(
+        Evaluation.problem_version_id != Submission.problem_version_id
+    )
+    if await session.scalar(select(drift.exists())):
+        return "official evaluation version differs from contest problem"
+    # Once dispatched, Board.pending sees the new current evaluation even for cancelled jobs.
+    waiting = (
+        official.join(RejudgeTarget, RejudgeTarget.submission_id == Submission.id)
+        .join(RejudgeJob, RejudgeJob.id == RejudgeTarget.job_id)
+        .where(_WAITING, RejudgeJob.status.in_(("queued", "running")))
+    )
+    if await session.scalar(select(waiting.exists())):
+        return "official rejudges are pending"
+    return None
+
+
 def _matching(filters, *, scope=None):
     query = select(Submission.id, Evaluation.id).join(Evaluation, _CURRENT)
+    query = query.where(~_OFFICIAL if scope is not None else _REJUDGEABLE)
     if scope != "all":
         query = query.where(Evaluation.state.in_(TERMINAL))
     if filters.problem_id is not None:
@@ -207,6 +233,7 @@ class RejudgeService:
     async def create(self, principal, request):
         async with self.sessions.begin() as session:
             await self.administration.require_administrator(session, principal)
+            await lock_rating_settlement(session, shared=True)
             await lock_admission(session)
             existing = await session.get(RejudgeJob, request.operation_id)
             if existing is not None:
@@ -309,6 +336,7 @@ class RejudgeService:
     async def single(self, principal, submission_id, request):
         async with self.sessions.begin() as session:
             await self.administration.require_administrator(session, principal)
+            await lock_rating_settlement(session, shared=True)
             await lock_admission(session)
             submission = await session.get(Submission, submission_id)
             if submission is None:
@@ -360,8 +388,14 @@ class RejudgeService:
             )
 
     async def _enqueue(self, session, job, target, submission, current, operation_id):
-        await check_pending_capacity(session, submission.account_id)
         version_id = job.target_version_id or current.problem_version_id
+        if submission.contest_key is not None and not submission.upsolving:
+            if job.target_version_id is not None or await session.scalar(
+                select(contest_is_settled(submission.contest_key))
+            ):
+                raise RejudgeConflict("official result is protected")
+            version_id = submission.problem_version_id
+        await check_pending_capacity(session, submission.account_id)
         try:
             version = await self.problems.for_accepted_execution(session, version_id)
         except ProblemUnavailable:
@@ -437,8 +471,9 @@ class RejudgeService:
         rows = (
             await session.execute(
                 select(Evaluation.submission_id, Evaluation.id)
+                .join(Submission, Submission.id == Evaluation.submission_id)
                 .where(
-                    Evaluation.submission_id.is_not(None),
+                    _REJUDGEABLE,
                     Evaluation.is_current,
                     Evaluation.state == "failed",
                     Evaluation.verdict == Verdict.SYSTEM_ERROR,
@@ -470,6 +505,7 @@ class RejudgeService:
 
     async def dispatch(self):
         async with self.sessions.begin() as session:
+            await lock_rating_settlement(session, shared=True)
             await lock_admission(session)
             await self._complete(session)
             if self.admission is None:
@@ -498,6 +534,8 @@ class RejudgeService:
                         Submission.language,
                         Submission.source_digest,
                         Submission.contest_key,
+                        Submission.upsolving,
+                        Submission.problem_version_id,
                     ),
                     load_only(Evaluation.id, Evaluation.problem_version_id),
                 )

@@ -52,7 +52,13 @@ const time = ref<number | ''>('')
 const memory = ref<number | ''>('')
 const ioMode = ref<NonNullable<components['schemas']['CreateProblem']['io_mode']>>('stdio')
 const extras = ref(createProblemExtras())
-const checker = ref<CheckerSettings>({ mode: 'standard', source: '', time: '', memory: '' })
+const checker = ref<CheckerSettings>({
+  mode: 'standard',
+  source: '',
+  scoreUnit: 'ratio',
+  time: '',
+  memory: '',
+})
 const inputFile = ref('')
 const outputFile = ref('')
 const visibility = ref<Visibility>(props.inContest ? 'contest_only' : 'public')

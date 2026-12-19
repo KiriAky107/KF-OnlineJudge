@@ -11,7 +11,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 from pydantic import BaseModel, ConfigDict, Field, RootModel
 
 from kf_oj.contracts.judging import MAX_PACKAGE_BYTES, MAX_SOURCE_BYTES, decode_wire
-from kf_oj.contracts.judging_v2 import CheckerMemory, CheckerTime
+from kf_oj.contracts.judging_v2 import CheckerMemory, CheckerTime, ScoreUnit
 from kf_oj.contracts.problem_exchange import MAX_EXCHANGE_BYTES, MAX_EXCHANGE_PROBLEMS
 from kf_oj.contracts.problem_io import ProblemIO
 from kf_oj.infra.artifacts.archive_reader import (
@@ -63,6 +63,7 @@ class HOJProblem(BaseModel):
     isRemote: bool = False
     spjCode: str | None = None
     spjLanguage: str | None = None
+    checkerScoreUnit: ScoreUnit | None = None
     checkerTimeLimitMs: CheckerTime | None = None
     checkerMemoryLimitMb: CheckerMemory | None = None
     userExtraFile: str | dict[str, str] | None = None
@@ -135,6 +136,8 @@ def _hoj_problem(reader, name, sizes):
     )
     data = package.problem
     checker = data.spjCode if data.spjCode and data.spjCode.strip() else None
+    if checker and data.checkerScoreUnit is None:
+        raise ExchangeError("Specify problem.checkerScoreUnit as ratio or percent")
     declared_modes = {
         mode for mode in (package.judgeMode, data.judgeMode) if mode not in (None, "default")
     }
@@ -218,6 +221,7 @@ def _hoj_problem(reader, name, sizes):
         judge_extra_files=_extra_files(package.judgeExtraFile, data.judgeExtraFile),
         code_templates=_templates(package.codeTemplates),
         checker_source=checker,
+        checker_score_unit=data.checkerScoreUnit,
         checker_time_limit_ms=data.checkerTimeLimitMs if checker else None,
         checker_memory_limit_mb=data.checkerMemoryLimitMb if checker else None,
     )
@@ -353,6 +357,7 @@ def write_hoj(file: BinaryIO, problems: Iterable[ExchangeProblem]):
                 metadata["problem"].update(
                     spjCode=item.checker_source,
                     spjLanguage="C++",
+                    checkerScoreUnit=item.checker_score_unit,
                     checkerTimeLimitMs=item.checker_time_limit_ms,
                     checkerMemoryLimitMb=item.checker_memory_limit_mb,
                 )

@@ -149,7 +149,11 @@ def create_app(
                     app.state.sessions, app.state.identity, redis=redis
                 )
                 app.state.contest_schedules = ContestSchedules(
-                    app.state.sessions, app.state.identity, settings.batch_password_key, redis=redis
+                    app.state.sessions,
+                    app.state.identity,
+                    settings.batch_password_key,
+                    redis=redis,
+                    admission=settings.judge_admission,
                 )
                 if settings.editor_completion_socket is not None:
                     editor = SocketClangdCompletion(settings.editor_completion_socket)

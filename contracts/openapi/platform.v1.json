@@ -4113,13 +4113,21 @@
             "title": "Events",
             "type": "array"
           },
+          "final_ranks": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Final Ranks",
+            "type": "array"
+          },
           "initial": {
             "$ref": "#/components/schemas/ContestStandings"
           }
         },
         "required": [
           "initial",
-          "events"
+          "events",
+          "final_ranks"
         ],
         "title": "ContestResolver",
         "type": "object"
@@ -5099,6 +5107,21 @@
               }
             ],
             "title": "Checker Memory Limit Mb"
+          },
+          "checker_score_unit": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ratio",
+                  "percent"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checker Score Unit"
           },
           "checker_source": {
             "anyOf": [
@@ -11854,6 +11877,11 @@
             "title": "Commands",
             "type": "array"
           },
+          "commands_sampled_at": {
+            "format": "date-time",
+            "title": "Commands Sampled At",
+            "type": "string"
+          },
           "control_rtt_ms": {
             "anyOf": [
               {
@@ -11940,6 +11968,7 @@
           "free_slots",
           "nodes",
           "recent_faults",
+          "commands_sampled_at",
           "outstanding",
           "control_rtt_ms",
           "commands"
@@ -13123,6 +13152,21 @@
               }
             ],
             "title": "Checker Memory Limit Mb"
+          },
+          "checker_score_unit": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ratio",
+                  "percent"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checker Score Unit"
           },
           "checker_source": {
             "anyOf": [
@@ -15815,6 +15859,47 @@
         "title": "RegisterRequest",
         "type": "object"
       },
+      "RegistrationExpired": {
+        "additionalProperties": false,
+        "description": "Exact, authenticated replay of the current registration after its TTL.",
+        "properties": {
+          "control_version": {
+            "const": 2,
+            "title": "Control Version",
+            "type": "integer"
+          },
+          "instance_id": {
+            "format": "uuid",
+            "title": "Instance Id",
+            "type": "string"
+          },
+          "node_id": {
+            "format": "uuid",
+            "title": "Node Id",
+            "type": "string"
+          },
+          "registration_id": {
+            "format": "uuid",
+            "title": "Registration Id",
+            "type": "string"
+          },
+          "session_epoch": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 1.0,
+            "title": "Session Epoch",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "control_version",
+          "node_id",
+          "registration_id",
+          "instance_id",
+          "session_epoch"
+        ],
+        "title": "RegistrationExpired",
+        "type": "object"
+      },
       "RegistrationPolicy": {
         "additionalProperties": false,
         "properties": {
@@ -15832,6 +15917,54 @@
           "enabled"
         ],
         "title": "RegistrationPolicy",
+        "type": "object"
+      },
+      "RegistrationRetryMismatch": {
+        "additionalProperties": false,
+        "description": "Authenticated refusal of a new registration. No new session was committed.",
+        "properties": {
+          "control_version": {
+            "const": 2,
+            "title": "Control Version",
+            "type": "integer"
+          },
+          "instance_id": {
+            "format": "uuid",
+            "title": "Instance Id",
+            "type": "string"
+          },
+          "node_id": {
+            "format": "uuid",
+            "title": "Node Id",
+            "type": "string"
+          },
+          "previous_epoch": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 0.0,
+            "title": "Previous Epoch",
+            "type": "integer"
+          },
+          "registration_id": {
+            "format": "uuid",
+            "title": "Registration Id",
+            "type": "string"
+          },
+          "required_retries": {
+            "maximum": 3.0,
+            "minimum": 1.0,
+            "title": "Required Retries",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "control_version",
+          "node_id",
+          "registration_id",
+          "instance_id",
+          "previous_epoch",
+          "required_retries"
+        ],
+        "title": "RegistrationRetryMismatch",
         "type": "object"
       },
       "RejudgeFilters": {
@@ -16520,6 +16653,21 @@
               }
             ],
             "title": "Checker Memory Limit Mb"
+          },
+          "checker_score_unit": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ratio",
+                  "percent"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checker Score Unit"
           },
           "checker_source": {
             "anyOf": [
@@ -32257,6 +32405,26 @@
               }
             },
             "description": "Created"
+          },
+          "410": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistrationExpired"
+                }
+              }
+            },
+            "description": "Gone"
+          },
+          "412": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistrationRetryMismatch"
+                }
+              }
+            },
+            "description": "Precondition Failed"
           },
           "422": {
             "content": {

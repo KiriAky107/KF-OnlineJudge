@@ -4,11 +4,14 @@ import hashlib
 import hmac
 import re
 import secrets
+from dataclasses import dataclass
 from datetime import timedelta
 from uuid import UUID, uuid4
 
 from sqlalchemy import func, select, text
 
+from kf_oj.contracts import judging_v2 as v2
+from kf_oj.contracts.judge_control import WorkerCapabilities
 from kf_oj.contracts.judge_nodes import (
     CreateJudgeNode,
     JudgeClusterView,
@@ -19,7 +22,8 @@ from kf_oj.contracts.judge_nodes import (
     NodeHeartbeat,
     NodeHeartbeatReply,
 )
-from kf_oj.modules.submissions.models import Evaluation, JudgeAttempt, JudgeNode
+from kf_oj.modules.identity.public import AdministrationPort, Principal
+from kf_oj.modules.submissions.models import Evaluation, JudgeAttempt, JudgeNode, JudgeNodeAudit
 
 ACTIVE = ("claimed", "compiling", "running", "cancelling")
 HEARTBEAT_TTL = 15
@@ -29,8 +33,33 @@ class NodeRejected(Exception):
     pass
 
 
-class NodeConflict(Exception):
+class UnauthorizedConfiguration(Exception):
     pass
+
+
+class RetryMismatch(UnauthorizedConfiguration):
+    def __init__(self, required: int):
+        self.required = required
+        super().__init__(f"node retry limit below cluster retry budget ({required})")
+
+
+class NodeConflict(Exception):
+    def __init__(self, *, pending_cleanup=0):
+        self.pending_cleanup = pending_cleanup
+
+
+@dataclass(frozen=True)
+class NodeAdministrator:
+    identity: AdministrationPort
+    principal: Principal
+
+    async def authorize(self, db) -> UUID:
+        # Take the target lock (node, ticket or router) first. Revocation that
+        # committed while waiting must be visible to this transaction.
+        if not db.in_transaction():
+            await db.begin()
+        await self.identity.require_administrator(db, self.principal)
+        return self.principal.account_id
 
 
 def token_digest(token: str | None) -> str | None:
@@ -63,7 +92,45 @@ def _status(node, now):
     return "offline" if node.status != "disabled" and not _fresh(node, now) else node.status
 
 
-async def group_available(session, group, requirements):
+def check_capacity(cap: WorkerCapabilities, admission: v2.NodeAdmission | None):
+    try:
+        cap.validate_budget()
+    except ValueError as exc:
+        raise UnauthorizedConfiguration(str(exc)) from None
+    if isinstance(admission, v2.AdmissionRegistry):
+        admission = admission.legacy or admission.multi_runtime
+    # Coordinator caps a job at four attempts, including its initial grant.
+    legacy, multi = cap.policies
+    required = min(admission.max_retries, 3) if admission else 0
+    if (legacy or multi).max_retries < required:
+        raise RetryMismatch(required)
+
+
+def _fits_idle(cap, allowed, manifest):
+    if allowed and manifest.language not in allowed:
+        return False
+    if isinstance(manifest, v2.JobManifest):
+        if manifest.io_mode != "stdio" and not cap.file_io:
+            return False
+        if manifest.judge_mode == v2.JudgeMode.INTERACTIVE and (
+            not manifest.checker
+            or manifest.run_limits.memory_bytes + manifest.checker.run_limits.memory_bytes
+            > cap.resource_budget.memory_bytes
+        ):
+            return False
+    try:
+        v2.admit_manifest(cap.admission, manifest, 1)
+    except ValueError:
+        return False
+    return True
+
+
+async def judge_group_available(session, group, version_ids, admission):
+    from kf_oj.modules.problems.public import (
+        contest_judging_manifests,
+        contest_judging_requirements,
+    )
+
     if await session.scalar(text("SELECT mode='dynamic' FROM judge_router")):
         eligible = await session.execute(
             text("""
@@ -75,29 +142,30 @@ async def group_available(session, group, requirements):
         """),
             {"group": group},
         )
-        nodes = eligible.all()
-        return bool(nodes) and all(
-            any(
-                (not allowed or language in allowed)
-                and schema in cap["manifest_versions"]
-                and language
-                in (
-                    ("cpp20", "c17")
-                    if schema == 1
-                    else [
-                        entry["language"]
-                        for entry in (
-                            cap["admission"].get("multi_runtime") or cap["admission"]
-                        ).get("capabilities", [])
-                    ]
-                )
-                and (mode == "standard" or mode in cap["checker_modes"])
-                and (io == "stdio" or cap["file_io"])
-                for cap, allowed in nodes
-            )
-            for languages, schema, mode, io in requirements
-            for language in languages
-        )
+        nodes = []
+        for snapshot, allowed in eligible:
+            cap = WorkerCapabilities.model_validate(snapshot)
+            try:
+                check_capacity(cap, admission)
+            except UnauthorizedConfiguration:
+                continue
+            nodes.append((cap, allowed))
+        if not nodes or not admission:
+            return False
+        # Reservations are transient. Check the same worst-case submission as publication
+        # against both policies, including the checker runtime and simultaneous stages.
+        try:
+            async for manifest in contest_judging_manifests(session, version_ids):
+                v2.admit_manifest(admission, manifest, 1)
+                if not any(_fits_idle(cap, allowed, manifest) for cap, allowed in nodes):
+                    return False
+        except ValueError:
+            return False
+        return True
+
+    requirements = await contest_judging_requirements(session, version_ids)
+    if len(requirements) != len(version_ids):
+        return False
     nodes = (
         await session.scalars(
             select(JudgeNode).where(
@@ -126,22 +194,57 @@ async def group_available(session, group, requirements):
     )
 
 
-async def create_node(session, body: CreateJudgeNode):
+def _legacy_state(node):
+    return {
+        "desired_mode": "deleted" if node.deleted_at else node.desired_mode,
+        "status": node.status,
+        "max_concurrency": node.max_concurrency,
+        "drain_requested": node.drain_requested,
+    }
+
+
+def _legacy_audit(session, node, actor, action, request_id, before):
+    session.add(
+        JudgeNodeAudit(
+            id=uuid4(),
+            actor_id=actor,
+            action=f"legacy_{action}",
+            node_id=node.node_id,
+            epoch=node.session_epoch,
+            request_id=request_id,
+            details={
+                "operation": action,
+                "revision": node.policy_revision,
+                "before": before,
+                "after": _legacy_state(node),
+            },
+        )
+    )
+
+
+async def create_node(session, admin: NodeAdministrator, body: CreateJudgeNode, request_id: UUID):
+    actor = await admin.authorize(session)
     node = JudgeNode(node_id=uuid4(), **body.model_dump())
     result = _issue(node)
     session.add(node)
+    await session.flush()
+    _legacy_audit(session, node, actor, "create", request_id, None)
     await session.commit()
     return result
 
 
-async def change_node(session, node_id: UUID, action: str):
+async def change_node(
+    session, admin: NodeAdministrator, node_id: UUID, action: str, request_id: UUID
+):
     node = await _locked(session, node_id)
+    actor = await admin.authorize(session)
     if node is None:
         raise NodeRejected
     now = await session.scalar(select(func.clock_timestamp()))
     if node.control_version != 1:
         # Session policies require a revision and audited administrator identity.
         raise NodeConflict
+    before = _legacy_state(node)
     result = None
     if action == "rotate":
         result = _issue(node)
@@ -160,6 +263,13 @@ async def change_node(session, node_id: UUID, action: str):
         node.drain_requested = True
         node.status = "draining"
     elif action == "delete":
+        pending = await session.scalar(
+            select(func.count())
+            .select_from(JudgeAttempt)
+            .where(JudgeAttempt.worker_id == node_id, JudgeAttempt.cleanup_complete.is_not(True))
+        )
+        if pending:
+            raise NodeConflict(pending_cleanup=pending)
         active = await session.scalar(
             select(func.count())
             .select_from(Evaluation)
@@ -178,6 +288,7 @@ async def change_node(session, node_id: UUID, action: str):
         node.desired_mode = {"enable": "online", "disable": "disabled", "drain": "drain"}[action]
         node.policy_revision += 1
     node.updated_at = now
+    _legacy_audit(session, node, actor, action, request_id, before)
     await session.commit()
     return result
 

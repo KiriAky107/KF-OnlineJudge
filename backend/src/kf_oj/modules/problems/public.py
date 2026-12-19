@@ -145,6 +145,7 @@ class JudgingVersion:
             judge_extra_files=self.judge_extra_files,
             code_templates=self.code_templates,
             checker_language=self.checker.language if self.checker else None,
+            checker_score_unit=self.checker.score_unit if self.checker else None,
             checker_artifact_digest=self.checker.source.digest if self.checker else None,
             checker_toolchain=self.checker.toolchain.model_dump(mode="json")
             if self.checker
@@ -243,6 +244,19 @@ class JudgingVersion:
             and (self.weighted_cases if contest_oi is None else contest_oi),
             **limits,
         )
+
+
+async def contest_judging_manifests(session, version_ids):
+    """Use the immutable version and artifact sizes, without opening any payload."""
+    from .publication import admission_manifests
+    from .repository import published_version
+    from .service import ProblemService
+
+    for version_id in version_ids:
+        row = await published_version(session, version_id)
+        projection = await ProblemService._judging_version(session, row)
+        for manifest in admission_manifests(projection):
+            yield manifest
 
 
 async def contest_judging_requirements(session, version_ids):

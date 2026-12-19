@@ -61,4 +61,5 @@ def test_oi_score_verdict_and_tie_order_follow_one_attempt():
     first, second = board.snapshot().rows
     assert (first.account_id, second.account_id, second.rank) == (rival, owner, 2)
     assert first.score == second.score == 40
+    assert board.resolve().final_ranks == (1, 2)
     assert second.cells[0].verdict == Verdict.WRONG_ANSWER

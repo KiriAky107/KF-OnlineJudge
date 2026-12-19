@@ -1,9 +1,11 @@
 """Shared database admission lock and pending limits for submission evaluations."""
 
+import logging
 from enum import IntEnum
+from time import monotonic_ns
 from uuid import UUID
 
-from sqlalchemy import func, select, text
+from sqlalchemy import event, func, select, text
 
 from kf_oj.contracts.submissions import SubmissionCreated
 from kf_oj.modules.submissions.models import Evaluation, SelfTest, Submission
@@ -20,8 +22,30 @@ class Priority(IntEnum):
     REJUDGE = 1
 
 
+async def lock_submitter(session, account_id: UUID):
+    # Keep duplicate retries out of the budget and byte store. Serialize only this account
+    # until all digest locks are held, then take the global capacity lock last.
+    await session.execute(
+        text("SELECT pg_advisory_xact_lock(1262907474, :account)"),
+        {"account": int.from_bytes(account_id.bytes[-4:], signed=True)},
+    )
+
+
 async def lock_admission(session):
+    started = monotonic_ns()
     await session.execute(text("SELECT pg_advisory_xact_lock(1262907470, 0)"))
+    acquired = monotonic_ns()
+
+    @event.listens_for(session.sync_session, "after_transaction_end")
+    def report_duration(_, transaction):
+        if transaction.parent is None:
+            logging.getLogger("kf_oj.admission").info(
+                "admission_timing",
+                extra={
+                    "wait_us": (acquired - started) // 1000,
+                    "held_us": (monotonic_ns() - acquired) // 1000,
+                },
+            )
 
 
 async def check_pending_capacity(

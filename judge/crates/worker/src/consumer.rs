@@ -4,6 +4,7 @@ use crate::cluster::{Managed, Telemetry};
 use crate::pipeline::{ArtifactPort, Attempt};
 use crate::{pipeline_v2::RuntimeAttempt, runtime_specs::AuthorizedJob};
 use futures_lite::{StreamExt, future::block_on};
+use kf_contracts::judge_control::{AbandonReason, ControlVersion, RouterAbandon};
 use kf_contracts::judge_nodes::{HeartbeatReply, NodeStatus};
 use kf_contracts::judging_v2 as v2;
 use kf_contracts::judging_versions::{
@@ -717,11 +718,11 @@ fn execute(c: &Config, r: &Remote, g: Grant, stop: &AtomicBool) -> io::Result<()
     if g.binding.worker_id != c.worker_id {
         return Err(error());
     }
-    let initial = if r
+    let dynamic = r
         .managed
         .as_ref()
-        .is_some_and(|m| m.session.get().is_some())
-    {
+        .is_some_and(|m| m.session.get().is_some());
+    let initial = if dynamic {
         renew_deadline(r, &g).map_err(|_| error())?
     } else {
         lease_deadline(g.expires_at_unix_ms)?
@@ -743,12 +744,32 @@ fn execute(c: &Config, r: &Remote, g: Grant, stop: &AtomicBool) -> io::Result<()
         };
         trace.event("manifest_read_finished", Some(manifest.is_ok()), None);
     }
-    let m = manifest?;
+    let abandon = |reason| {
+        if dynamic {
+            // A lost reply is ambiguous. The ordinary pending-stop loop under
+            // the exclusive gate is the only path to a stop proof.
+            let request = RouterAbandon {
+                control_version: ControlVersion,
+                binding: g.binding.clone(),
+                reason,
+            };
+            if !r
+                .post("/internal/router/abandon", &request, Some(&g))
+                .is_ok_and(|r| r.status().as_u16() == 204)
+            {
+                eprintln!(
+                    "worker pre-stage revocation unconfirmed: attempt={} reason={reason:?}",
+                    g.binding.attempt_id.as_uuid()
+                );
+            }
+        }
+    };
+    let m = manifest.inspect_err(|_| abandon(AbandonReason::ManifestUnavailable))?;
     let admission = c.admission.admit(&m, g.attempt_number).map_err(|_| error());
     if let Some(trace) = trace {
         trace.event("manifest_admission_finished", Some(admission.is_ok()), None);
     }
-    admission?;
+    admission.inspect_err(|_| abandon(AbandonReason::AdmissionRejected))?;
     let cancel = AtomicBool::new(false);
     let done = AtomicBool::new(false);
     let reason = Mutex::new(None);
@@ -1169,6 +1190,27 @@ fn run_slot(c: &Config, remote: &Remote, stop: &AtomicBool, drain: &AtomicBool, 
     }
 }
 
+// Type=notify ties the startup result to this process, never to a stale
+// on-disk marker from an earlier session. Standalone workers need no socket.
+fn notify_ready() -> io::Result<()> {
+    use std::os::{
+        linux::net::SocketAddrExt,
+        unix::{
+            ffi::OsStrExt,
+            net::{SocketAddr, UnixDatagram},
+        },
+    };
+    if let Some(name) = std::env::var_os("NOTIFY_SOCKET") {
+        let address = if let Some(name) = name.as_bytes().strip_prefix(b"@") {
+            SocketAddr::from_abstract_name(name)?
+        } else {
+            SocketAddr::from_pathname(name)?
+        };
+        UnixDatagram::unbound()?.send_to_addr(b"READY=1", &address)?;
+    }
+    Ok(())
+}
+
 fn heartbeat_loop(
     config: &Config,
     remote: &Remote,
@@ -1187,6 +1229,7 @@ fn heartbeat_loop(
         base.trim_end_matches('/'),
         config.worker_id.as_uuid()
     );
+    let mut notified = false;
     while !done.load(Ordering::Acquire) {
         let draining = stop.load(Ordering::Acquire) || drain.load(Ordering::Acquire);
         let ready = remote.factory_available(config, false);
@@ -1200,6 +1243,9 @@ fn heartbeat_loop(
             .ok()
             .and_then(|response| Remote::bytes(response, 1024).ok())
             .and_then(|payload| serde_json::from_slice::<HeartbeatReply>(&payload).ok());
+        if !notified && ready && !draining && response.is_some() {
+            notified = notify_ready().is_ok();
+        }
         managed.observe(response.map_or(NodeStatus::Offline, |reply| reply.status));
         for _ in 0..50 {
             if done.load(Ordering::Acquire) {

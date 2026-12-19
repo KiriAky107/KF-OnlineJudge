@@ -212,10 +212,13 @@ CheckerMemory = Annotated[int, Field(strict=True, ge=64, le=1024)]
 CheckerMessage = Annotated[str, Field(strict=True, max_length=256)]
 # Binary64 on the wire, persisted as its round-trip decimal without scale rounding.
 ScoreRatio = Annotated[float, Field(strict=True, ge=0, le=1)]
+ScoreUnit = Literal["ratio", "percent"]
 
 
 class Checker(v1.WireModel):
     language: Literal["cpp20"]
+    # Only historical versions omit the unit. Keep their canonical manifest unchanged.
+    score_unit: ScoreUnit | None = Field(default=None, exclude_if=lambda value: value is None)
     toolchain: RuntimeIdentity
     source: v1.ArtifactReference
     compile_limits: v1.RunLimits
@@ -230,11 +233,16 @@ class Checker(v1.WireModel):
 
 
 def checker_configuration(
-    source: v1.ArtifactReference, toolchain: RuntimeIdentity, time_ms: int, memory_mb: int
+    source: v1.ArtifactReference,
+    toolchain: RuntimeIdentity,
+    time_ms: int,
+    memory_mb: int,
+    score_unit: ScoreUnit | None = "ratio",
 ) -> Checker:
     compile_limits, run_limits = checker_limits(time_ms, memory_mb)
     return Checker(
         language="cpp20",
+        score_unit=score_unit,
         source=source,
         toolchain=toolchain,
         compile_limits=compile_limits,

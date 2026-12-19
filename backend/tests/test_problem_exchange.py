@@ -2,6 +2,7 @@ import io
 import json
 import stat
 import zipfile
+from dataclasses import replace
 
 import pytest
 
@@ -59,6 +60,21 @@ def test_hoj_batch_round_trip_and_unsafe_members():
     output = io.BytesIO()
     write_hoj(output, problems)
     assert _decode(output.getvalue()) == ("hoj", problems)
+
+    weighted = replace(
+        problem,
+        judge_mode="spj",
+        checker_source="int main() {}",
+        oi_points=(100,),
+        checker_score_unit="percent",
+    )
+    output = io.BytesIO()
+    write_hoj(output, (weighted,))
+    assert _decode(output.getvalue()) == ("hoj", (weighted,))
+    legacy = io.BytesIO()
+    write_hoj(legacy, (replace(weighted, checker_score_unit=None),))
+    with pytest.raises(ExchangeError, match="checkerScoreUnit"):
+        _decode(legacy.getvalue())
 
     for entry in (zipfile.ZipInfo("../outside"), zipfile.ZipInfo("problem_10/link")):
         if entry.filename.endswith("link"):

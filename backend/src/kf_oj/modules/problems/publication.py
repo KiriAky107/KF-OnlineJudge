@@ -30,18 +30,19 @@ def admit_version(policy, manifest, version_id, problem_id, cases):
     return projection
 
 
-def admit_judging_version(policy, projection):
+def admission_manifests(projection):
     for language in projection.languages:
-        v2.admit_manifest(
-            policy,
-            projection.manifest(
-                uuid4(),
-                uuid4(),
-                language,
-                ArtifactReference(digest="0" * 64, bytes=MAX_SOURCE_BYTES),
-            ),
-            1,
+        yield projection.manifest(
+            uuid4(),
+            uuid4(),
+            language,
+            ArtifactReference(digest="0" * 64, bytes=MAX_SOURCE_BYTES),
         )
+
+
+def admit_judging_version(policy, projection):
+    for manifest in admission_manifests(projection):
+        v2.admit_manifest(policy, manifest, 1)
 
 
 async def publish_version(session, problem, manifest, preview, version_id, cases):

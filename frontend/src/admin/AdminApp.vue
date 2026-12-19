@@ -12,6 +12,7 @@ import 'element-plus/es/components/drawer/style/css'
 import { useSession } from '../composables/useSession'
 import { siteLogo, siteName } from '../composables/useSiteBranding'
 import { clearIntents } from './intents'
+import { clearNodeCommands } from './nodeCommand'
 import { canOpenSection } from './roles'
 import { errorText } from '../api/transport'
 import { elementLocale } from '../i18n/element'
@@ -44,7 +45,9 @@ function closeNavigation() {
   navigationOpen.value = false
 }
 watch(() => route.path, closeNavigation)
-watch(session.user, (user) => {
+watch(session.user, (user, previous) => {
+  if (!user || (previous && (user.id !== previous.id || user.role !== previous.role)))
+    clearNodeCommands()
   if (!user) {
     clearIntents()
     if (!route.meta.public) void router.replace({ path: '/login', query: { next: route.fullPath } })

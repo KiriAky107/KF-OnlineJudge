@@ -80,6 +80,7 @@
   "judge_mode": "spj",
   "checker": {
     "language": "cpp20",
+    "score_unit": "percent",
     "toolchain": {
       "toolchain_id": "gnu-cxx-v1",
       "image_kind": "linux_gnu_cxx_x86_64_v1",

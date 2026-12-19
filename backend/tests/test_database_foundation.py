@@ -293,3 +293,44 @@ def test_publication_serializes_concurrent_case_insertion(postgres_url):
             await other.close()
 
     asyncio.run(run())
+
+
+def test_router_checks_match_catalog(postgres_url):
+    from sqlalchemy import CheckConstraint
+
+    from kf_oj.modules.submissions.models import (
+        JudgeAttempt,
+        JudgeNode,
+        JudgeNodeCommand,
+        JudgeNodeHealth,
+        JudgeRouter,
+    )
+
+    async def compare():
+        db = await connect(postgres_url)
+        try:
+            for model, subset in (
+                (JudgeRouter, None),
+                (JudgeNodeHealth, None),
+                (JudgeNodeCommand, None),
+                (JudgeNode, {"judge_nodes_workload_check"}),
+                (JudgeAttempt, {"ck_router_reservation", "ck_health_event"}),
+            ):
+                table = model.__table__
+                # Let PostgreSQL normalize casts, parentheses, IN and BETWEEN on both sides.
+                await db.execute(f"CREATE TEMP TABLE probe (LIKE {table.name})")
+                for check in table.constraints:
+                    if isinstance(check, CheckConstraint) and (not subset or check.name in subset):
+                        await db.execute(
+                            f"ALTER TABLE probe ADD CONSTRAINT {check.name} CHECK ({check.sqltext})"
+                        )
+                query = """SELECT conname,pg_get_constraintdef(oid) FROM pg_constraint
+                           WHERE conrelid=$1::text::regclass AND contype='c'"""
+                actual = dict(await db.fetch(query, table.name))
+                expected = dict(await db.fetch(query, "probe"))
+                assert expected == ({key: actual[key] for key in subset} if subset else actual)
+                await db.execute("DROP TABLE pg_temp.probe")
+        finally:
+            await db.close()
+
+    asyncio.run(compare())

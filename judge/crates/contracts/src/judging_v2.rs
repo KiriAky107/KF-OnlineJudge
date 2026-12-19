@@ -338,8 +338,16 @@ fn validate_extra_files(files: &ExtraFiles) -> Validation {
     Ok(())
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ScoreUnit {
+    Ratio,
+    Percent,
+}
+
 validated_struct!(Checker {
     language: Language,
+    #[serde(default, skip_serializing_if = "Option::is_none")] score_unit: Option<ScoreUnit>,
     toolchain: RuntimeIdentity,
     source: ArtifactReference,
     compile_limits: RunLimits,
@@ -351,9 +359,11 @@ impl Checker {
         toolchain: RuntimeIdentity,
         time_ms: u64,
         memory_mb: u64,
+        score_unit: Option<ScoreUnit>,
     ) -> Self {
         Self {
             language: Language::Cpp20,
+            score_unit,
             toolchain,
             source,
             compile_limits: RunLimits {

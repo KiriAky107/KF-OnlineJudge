@@ -62,6 +62,8 @@ sudo deploy/install-platform.sh --domain oj.example.com --caddy --admin site_adm
 重复执行沿用原密钥。会话使用每次登录独立生成的随机令牌。备份时单独保管
 `.env.prod`，恢复已加密的模型、SMTP 和批量账号设置需要原 Fernet 密钥。
 
+安装脚本更换 Web 镜像时会将上版的哈希静态文件保存在 `deploy/data/previous-assets/`。Nginx 仅在新版缺少对应的 `/assets/` 文件时读取上版，下一次换版时覆盖。自行部署静态站点时也应保留上一版资源，避免已打开的页面无法加载编辑器。
+
 升级已有部署时重新运行安装脚本，以生成独立的 `KF_OUTBOX_DB_PASSWORD` 并授予发布和重判所需的权限。
 离线部署的数据库连接配置也需单独提供 `database.outbox`，用户名为 `kf_outbox`。
 
@@ -121,7 +123,7 @@ docker build -f deploy/Dockerfile.judge-node -t kf-judge-node:prod .
 ### 备份与巡检
 
 将 `deploy/ops/*.sh` 安装为 `/opt/kf/deploy/ops/` 下的可执行文件，
-将三个 service 和三个 timer 安装到 `/etc/systemd/system/`。可在 root 私有的
+将同版 `healthcheck-kf.sql` 放在脚本旁，将三个 service 和三个 timer 安装到 `/etc/systemd/system/`。可在 root 私有的
 `/etc/kf-ops.env` 中设置容器、数据库、目录、保留天数、巡检 URL 和 Webhook。
 默认使用生产 Compose 的容器名、`/opt/kf/catalog-state` 与
 `/var/backups/kf-onlinejudge`，每日 03:30 备份，每五分钟巡检一次。
@@ -142,7 +144,10 @@ sudo systemctl enable --now kf-backup.timer kf-healthcheck.timer kf-artifacts.ti
 `KF_BACKUP_MAX_AGE_SECONDS`（默认 36 小时）时告警。升级后先成功备份一次。
 恢复演练在独立的临时数据库和目录中进行，用 `pg_restore` 检查表与行数，
 用 `tar -tzf` 检查归档并核对工件，验收后清理临时库和文件。
-巡检按数据库最近五分钟的死信时间戳告警，可在 journal 中查看 JSON 回执。
+
+同目录的 `dead-letters.queues` 保存上一次成功的数据库采样。查看 `router.queues` 可按优先级、当前比赛专属组和语言核对到期数量、最老等待秒数和最近 15 分钟的最后授权时间。未派发的到期重判单独计入 `router.rejudge_pending`，以最老到期批次的创建时间计算等待时长，以该批次的未派发数量跟踪进度。只更新重试时间不会解除告警。退避中、取消中和已取消的任务不计入积压。
+
+默认等待阈值为 600 秒，可用 `KF_QUEUE_MAX_WAIT_SECONDS` 调整。按五分钟定时器连续两次采样（间隔 240 至 450 秒），同一队列都有空余容量、最早到期时间未推进、超过阈值且没有新授权时，`router.stalled=true`，巡检失败并走已有告警通道。全忙会中断连续判定。检查对应组的标签、语言、工具链、预算及重试配置，重判积压时另查 Outbox 派发进程。
 
 ### 工件容量与回收
 

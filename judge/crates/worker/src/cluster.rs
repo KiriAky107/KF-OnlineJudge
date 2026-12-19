@@ -24,6 +24,7 @@ pub(crate) struct Managed {
     pub policy: Mutex<Option<kf_contracts::judge_control::NodePolicy>>,
     pub factory: std::sync::OnceLock<(Digest, u32)>,
     pub online: AtomicBool,
+    pub heartbeat_deadline: Mutex<Option<Instant>>,
     pub active: AtomicU32,
     pub next_claim: Mutex<Option<Instant>>,
     pub cache: Mutex<ArtifactCache>,
@@ -35,8 +36,16 @@ impl Managed {
             .store(status == NodeStatus::Online, Ordering::Release);
     }
 
+    pub fn session_live(&self) -> bool {
+        self.session.get().is_none()
+            || self
+                .heartbeat_deadline
+                .lock()
+                .is_ok_and(|d| d.is_some_and(|at| Instant::now() < at))
+    }
+
     pub fn can_claim(&self, drain: &AtomicBool) -> bool {
-        self.online.load(Ordering::Acquire) && !drain.load(Ordering::Acquire)
+        self.online.load(Ordering::Acquire) && !drain.load(Ordering::Acquire) && self.session_live()
     }
 
     pub fn active_job(&self) -> ActiveJob<'_> {

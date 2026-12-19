@@ -1,6 +1,13 @@
 // Chinese source messages form the zh-CN catalog. Each key has an en-US translation.
 export const enUS = {
   远程自检: 'Remote checks',
+  '还有 {0} 个预留等待停止证明，请先恢复原节点完成清理。':
+    'Restore the original worker to supply stop proofs for {0} pending reservations.',
+  '无法读取或保存指令，请检查浏览器会话存储。':
+    'Cannot load or save the command. Check browser session storage.',
+  待核对指令: 'Command awaiting confirmation',
+  查询并按原请求重试: 'Check status and retry original request',
+  '放弃重试，不撤销已受理指令': 'Discard retry and leave accepted commands in place',
   远程诊断: 'Remote diagnostics',
   不支持: 'Unsupported',
   '独占诊断，等待停止证明': 'Exclusive probe awaiting stop proof',
@@ -62,6 +69,9 @@ export const enUS = {
   确认复位: 'Confirm reset',
   '权重仅在动态评分时生效。': 'Weights apply only with dynamic scoring.',
 
+  '容量采样 {0}': 'Capacity sampled at {0}',
+  '指令采样 {0}': 'Commands sampled at {0}',
+  审计记录暂不可用: 'Audit log unavailable',
   调度数据暂不可用: 'Scheduling data unavailable',
   '限制立即生效。在途任务继续执行，恢复接单需节点确认。':
     'Restrictions take effect immediately. Active jobs continue. Resuming dispatch requires node confirmation.',
@@ -444,6 +454,12 @@ export const enUS = {
   '交互题 (Interactive)': 'Interactive',
   '交互题每次输出后需刷新缓冲区。': 'Flush your output after each reply.',
   '部分分：{0}': 'Partial score: {0}',
+  请选择: 'Select a unit',
+  'OI 部分分单位（退出码 7）': 'OI partial score unit (exit code 7)',
+  '比例制（0 到 1）': 'Ratio (0 to 1)',
+  '百分制（0 到 100）': 'Percent (0 to 100)',
+  '请核对旧版判题程序并选择部分分单位。':
+    'Check the legacy judge program and choose its score unit.',
   人工单条: 'Manual single',
   人工批量: 'Manual batch',
   题目版本发布: 'Problem version published',
@@ -490,7 +506,8 @@ export const enUS = {
   '已入队 {0}': '{0} queued',
   '跳过 {0}': '{0} skipped',
   查看重评任务: 'View rejudge jobs',
-  发布后自动重评既有提交: 'Rejudge existing submissions after publishing',
+  '发布后自动重评（不含正式比赛提交）':
+    'Rejudge after publishing (excludes official contest submissions)',
   不重评: 'No rejudge',
   '仅 AC': 'Accepted only',
   '仅非 AC': 'Non-accepted only',
@@ -942,7 +959,9 @@ export const enUS = {
   '排位 {0} → {1}': 'Position {0} → {1}',
   滚榜完成: 'All cells revealed',
   比赛榜单: 'Contest standings',
-  当前排位: 'Position',
+  当前顺序: 'Current order',
+  '仍有提交待评测，自动刷新已暂停。请手动刷新榜单。':
+    'Judging is still pending. Automatic updates paused. Refresh the standings manually.',
   总分: 'Total score',
   通过题数: 'Solved',
   '总罚时（分钟）': 'Penalty (min)',
@@ -1230,6 +1249,8 @@ export const enUS = {
     'Temporary accounts issued for this contest cannot cancel registration.',
   '只有普通账号可以取消报名。': 'Only regular accounts can cancel registration.',
   '请设置比赛密码。': 'Set a contest password.',
+  '所选节点组无法覆盖全部赛题，请检查节点就绪状态、语言、工具链和资源预算。':
+    'The selected group cannot run all contest problems. Check node readiness, languages, toolchains and resource budgets.',
   '比赛密码加密密钥不可用。': 'The contest password encryption key is unavailable.',
   '本场比赛仅限专属临时赛号参赛。': 'Only temporary accounts issued for this contest can enter.',
   '已有普通账号报名，无法切换为专场赛。':
@@ -2137,6 +2158,14 @@ export const enUS = {
   查看复习题单: 'View review set',
   查看复盘依据: 'View review evidence',
   提交源码: 'Submission source',
+  '代码编辑器加载失败。可继续编辑纯文本，重试会保留草稿。':
+    'The code editor failed to load. Continue editing in plain text or retry without losing your draft.',
+  保存草稿并刷新页面: 'Save draft and reload',
+  '请先下载代码，刷新页面会丢失未保存的草稿。':
+    'Download your code first. Reloading discards unsaved drafts.',
+  '关联错题暂时无法读取。': 'Related mistakes are temporarily unavailable.',
+  '正在读取关联错题…': 'Loading related mistakes…',
+  '最近提交暂无关联错题。': 'No related mistakes for recent submissions.',
   代码编辑器: 'Code editor',
   '正在使用编辑器内置高亮。': 'Using built-in syntax highlighting.',
   入门: 'Beginner',

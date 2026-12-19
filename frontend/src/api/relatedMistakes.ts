@@ -10,14 +10,10 @@ export async function relatedMistakes(
   signal: AbortSignal,
 ): Promise<MistakeLink[]> {
   if (!ids.length) return []
-  try {
-    return unwrap(
-      await api.GET('/api/v1/learning/agent/mistakes/related', {
-        params: { query: { context, ids: [...new Set(ids)] } },
-        signal,
-      }),
-    )
-  } catch {
-    return []
-  }
+  return unwrap(
+    await api.GET('/api/v1/learning/agent/mistakes/related', {
+      params: { query: { context, ids: [...new Set(ids)] } },
+      signal,
+    }),
+  )
 }

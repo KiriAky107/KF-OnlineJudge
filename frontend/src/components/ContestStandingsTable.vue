@@ -61,7 +61,8 @@ function locate() {
 watch(
   () => props.reveal,
   (reveal) => {
-    if (!props.resolving) return
+    if (!props.resolving && !reveal) return
+    search.value = ''
     const index = reveal
       ? props.board.rows.findIndex((row) => standingId(row) === reveal.account)
       : props.board.rows.length - 1
@@ -95,7 +96,7 @@ const balloonColors = ['#e65472', '#3e99df', '#e99c24', '#21a887', '#a479e3', '#
     <table class="standings-table">
       <thead>
         <tr>
-          <th scope="col">{{ resolving ? t('当前排位') : t('名次') }}</th>
+          <th scope="col">{{ resolving ? t('当前顺序') : t('名次') }}</th>
           <th scope="col">{{ board.participation_mode === 'team' ? t('参赛队伍') : t('选手') }}</th>
           <th v-if="board.format === 'oi'" scope="col">{{ t('总分') }}</th>
           <template v-else>

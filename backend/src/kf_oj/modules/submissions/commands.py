@@ -11,7 +11,16 @@ from sqlalchemy.exc import IntegrityError
 from kf_oj.contracts.judge_control import NodeCommand, NodeReceipt
 from kf_oj.contracts.judge_registry import AuditEntry, CommandView, NodeSnapshot, RequestCommand
 
-from .cluster import HEARTBEAT_TTL, NodeConflict, NodeRejected, _fresh, _locked, token_digest
+from .cluster import (
+    HEARTBEAT_TTL,
+    NodeAdministrator,
+    NodeConflict,
+    NodeRejected,
+    UnauthorizedConfiguration,
+    _fresh,
+    _locked,
+    token_digest,
+)
 from .models import JudgeAttempt, JudgeNodeAudit, JudgeNodeSession
 from .models import JudgeNodeCommand as Command
 from .shadow import shadow_cluster
@@ -146,8 +155,9 @@ async def _eligible(db, node, s, now, action, language):
     return None
 
 
-async def issue_command(db, actor, node_id, body: RequestCommand):
+async def issue_command(db, admin: NodeAdministrator, node_id, body: RequestCommand):
     node = await _locked(db, node_id)
+    actor = await admin.authorize(db)
     if not node:
         raise NodeConflict
     if node.control_version != 2:
@@ -184,8 +194,6 @@ async def issue_command(db, actor, node_id, body: RequestCommand):
         )
         await db.commit()
         if invalid:
-            from .registration import UnauthorizedConfiguration
-
             raise UnauthorizedConfiguration
         raise NodeConflict
 
@@ -443,11 +451,11 @@ async def command_views(db, node_id, command_id=None):
     rows = await db.scalars(query.order_by(Command.created_at.desc()).limit(20))
     views = [await _view(db, node, r, now) for r in rows]
     await db.commit()
-    return views
+    return now, views
 
 
 async def node_snapshot(db, node_id, offset):
-    commands = await command_views(db, node_id)
+    commands_sampled_at, commands = await command_views(db, node_id)
     cluster = await shadow_cluster(db, node_id, offset)
     if not cluster.nodes:
         raise NodeConflict
@@ -470,6 +478,7 @@ async def node_snapshot(db, node_id, offset):
     )
     return NodeSnapshot(
         **cluster.model_dump(),
+        commands_sampled_at=commands_sampled_at,
         commands=commands,
         outstanding=list(outstanding.mappings()),
         control_rtt_ms=rtt,
@@ -515,8 +524,9 @@ async def audit_log(db, node_id, request_id, offset):
     return entries
 
 
-async def invalid_command(db, node_id, actor, request_id=None):
+async def invalid_command(db, node_id, admin: NodeAdministrator, request_id=None):
     if node := await _locked(db, node_id):
+        actor = await admin.authorize(db)
         audit_event(
             db,
             node,

@@ -6,6 +6,7 @@ export type ProblemLanguage = components['schemas']['CreateProblem']['languages'
 export type CheckerSettings = {
   policy?: components['schemas']['CheckerPolicy'] | null
   mode: components['schemas']['JudgeMode']
+  scoreUnit: NonNullable<components['schemas']['CreateProblem']['checker_score_unit']> | ''
   source: string
   time: number | ''
   memory: number | ''
@@ -16,14 +17,16 @@ export function checkerFields(settings: CheckerSettings) {
     ...(settings.mode !== 'standard' && {
       checker_language: 'cpp20' as const,
       checker_source: settings.source,
+      checker_score_unit: settings.scoreUnit || undefined,
       checker_time_limit_ms: settings.time || undefined,
       checker_memory_limit_mb: settings.memory || undefined,
     }),
   }
 }
-export function checkerLimitIssue({ mode, policy, time, memory }: CheckerSettings) {
+export function checkerLimitIssue({ mode, policy, time, memory, scoreUnit }: CheckerSettings) {
   if (mode === 'standard') return
   if (mode === 'interactive' || !policy) return '当前部署不支持此评测模式。'
+  if (!scoreUnit) return '请核对旧版判题程序并选择部分分单位。'
   if (time !== '' && (!Number.isInteger(time) || time < 500 || time > policy.max_time_ms))
     return '时间限制超出判题机允许的范围。'
   if (memory !== '' && (!Number.isInteger(memory) || memory < 64 || memory > policy.max_memory_mb))
