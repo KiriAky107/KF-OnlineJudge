@@ -2,6 +2,7 @@
 import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { api } from '../api/client'
 import { useSession } from '../composables/useSession'
+import { diagnosticPoll } from './diagnosticPoll'
 import { commandJournal, reconcileCommand } from './nodeCommand'
 import type { components } from '../api/generated/schema'
 import { ApiError, csrfHeaders, errorText, unwrap } from '../api/transport'
@@ -23,7 +24,16 @@ const offset = ref(0)
 const faultOffset = ref(0)
 const sending = ref(false)
 const problem = ref('')
-const unavailable = ref(false)
+const snapshotError = ref('')
+const auditError = ref('')
+const auditUpdated = ref('')
+const validUntil = ref(0)
+const now = ref(performance.now())
+const unavailable = computed(() => !!snapshotError.value || now.value >= validUntil.value)
+function fresh() {
+  now.value = performance.now()
+  return current() && !document.hidden && !unavailable.value
+}
 const confirm = ref<Request>()
 const { user } = useSession()
 const owner = user.value?.id
@@ -69,7 +79,7 @@ const stale = computed(
   () =>
     !node.value ||
     node.value.heartbeat_age_ms === null ||
-    node.value.heartbeat_age_ms >= 15000 ||
+    now.value + node.value.heartbeat_age_ms >= validUntil.value ||
     node.value.status === 'offline',
 )
 function blocked(action: Probe) {
@@ -94,40 +104,88 @@ function blocked(action: Probe) {
 }
 
 const path = { node_id: props.nodeId }
-let active: AbortController | undefined
-let timer: ReturnType<typeof setInterval>
-async function refresh() {
-  active?.abort()
-  const controller = new AbortController()
-  active = controller
-  const signal = controller.signal
-  try {
-    const [s, a] = await Promise.all([
-      api.GET('/api/v1/admin/judge-nodes/{node_id}/snapshot', {
+const snapshots = diagnosticPoll(
+  async (signal) =>
+    unwrap(
+      await api.GET('/api/v1/admin/judge-nodes/{node_id}/snapshot', {
         params: { path, query: { fault_offset: faultOffset.value } },
         signal,
       }),
-      api.GET('/api/v1/admin/judge-nodes/{node_id}/audit', {
+    ),
+  (result, started) => {
+    if (!current()) return
+    snapshot.value = result
+    snapshotError.value = ''
+    // Include time spent waiting on the request. Force cleanup also works on offline nodes.
+    now.value = performance.now()
+    validUntil.value = started + 15000
+    const target = confirm.value
+    if (
+      target &&
+      (node.value?.session_epoch !== target.session_epoch ||
+        node.value.policy_revision !== target.expected_revision ||
+        node.value.desired_mode === 'online' ||
+        !result.outstanding.some(
+          (row) =>
+            row.target.binding.attempt_id === target.cleanup?.binding.attempt_id &&
+            row.expires_at === target.expected_expiry,
+        ))
+    ) {
+      confirm.value = undefined
+      problem.value = t('状态已变化，请关闭后重新确认。')
+    }
+    const existing = result.commands.find(
+      (row) => row.command.command_id === unresolved.value?.request_id,
+    )
+    if (existing && !sending.value) settle(existing)
+  },
+  (cause) => (snapshotError.value = errorText(cause)),
+)
+const audits = diagnosticPoll(
+  async (signal) =>
+    unwrap(
+      await api.GET('/api/v1/admin/judge-nodes/{node_id}/audit', {
         params: { path, query: { offset: offset.value, request_id: filter.value || undefined } },
         signal,
       }),
-    ])
-    if (signal.aborted) return
-    snapshot.value = unwrap(s)
-    const existing = snapshot.value.commands.find(
-      (row) => row.command.command_id === unresolved.value?.request_id,
-    )
-    if (existing && current() && !sending.value) settle(existing)
-    audit.value = unwrap(a)
-    unavailable.value = false
-  } catch {
-    if (!signal.aborted) unavailable.value = true
+    ),
+  (result) => {
+    if (!current()) return
+    audit.value = result
+    auditUpdated.value = new Date().toISOString()
+    auditError.value = ''
+  },
+  (cause) => (auditError.value = errorText(cause)),
+)
+watch([filter, offset], () => {
+  audit.value = []
+  auditUpdated.value = auditError.value = ''
+  if (!document.hidden && current()) void audits.refresh()
+})
+watch(faultOffset, () => {
+  if (!document.hidden && current()) void snapshots.refresh()
+})
+function visible() {
+  validUntil.value = 0
+  if (document.hidden || !current()) {
+    snapshots.pause()
+    audits.pause()
+  } else {
+    void snapshots.refresh()
+    void audits.refresh()
   }
 }
-watch([filter, offset, faultOffset], refresh)
-function visible() {
-  if (!document.hidden && !sending.value) void refresh()
-}
+watch(
+  () => user.value?.id,
+  () => {
+    if (!current()) {
+      commands.abort()
+      visible()
+      emit('close')
+    }
+  },
+)
+let clock: ReturnType<typeof setInterval>
 onMounted(() => {
   try {
     unresolved.value = journal().read()
@@ -136,13 +194,14 @@ onMounted(() => {
     problem.value = t('无法读取或保存指令，请检查浏览器会话存储。')
   }
   visible()
-  timer = setInterval(visible, 5000)
+  clock = setInterval(() => (now.value = performance.now()), 1000)
   document.addEventListener('visibilitychange', visible)
 })
 onBeforeUnmount(() => {
   commands.abort()
-  clearInterval(timer)
-  active?.abort()
+  clearInterval(clock)
+  snapshots.pause()
+  audits.pause()
   document.removeEventListener('visibilitychange', visible)
 })
 
@@ -152,7 +211,8 @@ function selectAudit(id: string) {
 }
 function request(action: Request['action'], row?: Reservation) {
   const n = node.value
-  if (!n || unresolved.value) return
+  if (!n || unresolved.value || !fresh() || pending.value) return
+  if (action !== 'force_cleanup' && blocked(action)) return
   const body: Request = {
     action,
     reason: reason.value.trim(),
@@ -190,7 +250,7 @@ async function lookup(command_id: string) {
   return unwrap(result)
 }
 async function post(body: Request) {
-  if (!current() || journal().read()?.request_id !== body.request_id)
+  if (!fresh() || journal().read()?.request_id !== body.request_id)
     throw new Error(t('状态已变化，请关闭后重新确认。'))
   return unwrap(
     await api.POST('/api/v1/admin/judge-nodes/{node_id}/commands', {
@@ -202,7 +262,7 @@ async function post(body: Request) {
   )
 }
 async function send(body: Request, retry = false) {
-  if (sending.value || !body.reason || !current()) return
+  if (sending.value || !body.reason || !fresh()) return
   problem.value = ''
   sending.value = true
   try {
@@ -230,7 +290,7 @@ async function send(body: Request, retry = false) {
     }
   } finally {
     sending.value = false
-    if (current()) void refresh()
+    if (current() && !document.hidden) visible()
   }
 }
 </script>
@@ -244,7 +304,14 @@ async function send(body: Request, retry = false) {
     @close="emit('close')"
   >
     <div class="diagnostics">
-      <p v-if="unavailable" role="alert">{{ t('调度数据暂不可用') }}</p>
+      <p v-if="snapshotError || (snapshot && unavailable)" role="alert">
+        {{ t('调度数据暂不可用') }} {{ snapshotError }}
+        <el-button link @click="snapshots.refresh">{{ t('刷新观测') }}</el-button>
+      </p>
+      <p v-if="snapshot" class="small">
+        {{ t('容量采样 {0}', displayTime(snapshot.sampled_at)) }} ·
+        {{ t('指令采样 {0}', displayTime(snapshot.commands_sampled_at)) }}
+      </p>
       <template v-if="node && snapshot">
         <header>
           <span
@@ -332,7 +399,7 @@ async function send(body: Request, retry = false) {
             >{{ JSON.stringify(unresolved.cleanup, null, 2) }} · {{
               unresolved.expected_expiry
             }}</pre>
-          <el-button :disabled="sending" @click="send(unresolved, true)">{{
+          <el-button :disabled="sending || unavailable" @click="send(unresolved, true)">{{
             t('查询并按原请求重试')
           }}</el-button>
           <el-button :disabled="sending" @click="forget">{{
@@ -441,27 +508,32 @@ async function send(body: Request, retry = false) {
             >{{ t('下一页') }}</el-button
           >
         </details>
-        <section>
-          <header>
-            <h3>{{ t('管理员审计') }}</h3>
-            <el-button v-if="filter" @click="selectAudit('')">{{ t('显示全部记录') }}</el-button>
-          </header>
-          <small>{{ filter }}</small>
-          <article v-for="(e, i) in audit" :key="i">
-            <b>{{ e.action }} · {{ e.operation ?? '' }} {{ e.code ?? '' }}</b> {{ e.before ?? '' }}
-            {{ e.after ? '→ ' + e.after : '' }}
-            <p>
-              {{ displayTime(e.created_at) }} · epoch {{ e.epoch }} / v{{ e.revision ?? '—' }} ·
-              {{ t('操作人') }} {{ e.actor_id ?? '—' }}
-            </p>
-            <small>{{ e.request_id }} · {{ e.reason }}</small>
-          </article>
-          <el-button :disabled="!offset" @click="offset -= 40">{{ t('上一页') }}</el-button>
-          <el-button :disabled="audit.length < 40 || offset >= 10000" @click="offset += 40">{{
-            t('下一页')
-          }}</el-button>
-        </section>
       </template>
+      <section>
+        <header>
+          <h3>{{ t('管理员审计') }}</h3>
+          <el-button v-if="filter" @click="selectAudit('')">{{ t('显示全部记录') }}</el-button>
+        </header>
+        <small v-if="auditUpdated">{{ t('上次刷新 {0}', displayTime(auditUpdated)) }}</small>
+        <p v-if="auditError" role="alert">
+          {{ t('审计记录暂不可用') }} {{ auditError }}
+          <el-button link @click="audits.refresh">{{ t('刷新审计') }}</el-button>
+        </p>
+        <small>{{ filter }}</small>
+        <article v-for="(e, i) in audit" :key="i">
+          <b>{{ e.action }} · {{ e.operation ?? '' }} {{ e.code ?? '' }}</b> {{ e.before ?? '' }}
+          {{ e.after ? '→ ' + e.after : '' }}
+          <p>
+            {{ displayTime(e.created_at) }} · epoch {{ e.epoch }} / v{{ e.revision ?? '—' }} ·
+            {{ t('操作人') }} {{ e.actor_id ?? '—' }}
+          </p>
+          <small>{{ e.request_id }} · {{ e.reason }}</small>
+        </article>
+        <el-button :disabled="!offset" @click="offset -= 40">{{ t('上一页') }}</el-button>
+        <el-button :disabled="audit.length < 40 || offset >= 10000" @click="offset += 40">{{
+          t('下一页')
+        }}</el-button>
+      </section>
     </div>
   </el-dialog>
 </template>

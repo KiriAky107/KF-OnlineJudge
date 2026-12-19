@@ -5777,6 +5777,8 @@ export interface components {
         ContestResolver: {
             /** Events */
             events: components["schemas"]["ContestReveal"][];
+            /** Final Ranks */
+            final_ranks: number[];
             initial: components["schemas"]["ContestStandings"];
         };
         /** ContestReveal */
@@ -8513,6 +8515,11 @@ export interface components {
         NodeSnapshot: {
             /** Commands */
             commands: components["schemas"]["CommandView"][];
+            /**
+             * Commands Sampled At
+             * Format: date-time
+             */
+            commands_sampled_at: string;
             /** Control Rtt Ms */
             control_rtt_ms: number | null;
             /** Free Slots */

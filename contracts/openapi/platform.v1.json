@@ -4113,13 +4113,21 @@
             "title": "Events",
             "type": "array"
           },
+          "final_ranks": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Final Ranks",
+            "type": "array"
+          },
           "initial": {
             "$ref": "#/components/schemas/ContestStandings"
           }
         },
         "required": [
           "initial",
-          "events"
+          "events",
+          "final_ranks"
         ],
         "title": "ContestResolver",
         "type": "object"
@@ -11869,6 +11877,11 @@
             "title": "Commands",
             "type": "array"
           },
+          "commands_sampled_at": {
+            "format": "date-time",
+            "title": "Commands Sampled At",
+            "type": "string"
+          },
           "control_rtt_ms": {
             "anyOf": [
               {
@@ -11955,6 +11968,7 @@
           "free_slots",
           "nodes",
           "recent_faults",
+          "commands_sampled_at",
           "outstanding",
           "control_rtt_ms",
           "commands"

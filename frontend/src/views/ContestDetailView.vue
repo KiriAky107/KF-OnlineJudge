@@ -32,6 +32,7 @@ import {
 import { displayTime } from '../lib/presentation'
 import ContestRegistrationList from '../components/ContestRegistrationList.vue'
 import ContestRatingChanges from '../components/ContestRatingChanges.vue'
+import { standingsPoll } from '../lib/standings'
 import ContestResolver from '../components/ContestResolver.vue'
 import ContestStandingsTable from '../components/ContestStandingsTable.vue'
 import JudgementStatus from '../components/JudgementStatus.vue'
@@ -145,6 +146,7 @@ const panelError = useFeedback()
 const boardError = useFeedback()
 const panelLoading = ref(false)
 const boardLoading = ref(false)
+const boardPaused = ref(false)
 const unfreezing = ref(false)
 const resolverLoading = ref(false)
 const sequence = shallowRef<components['schemas']['ContestResolver']>()
@@ -370,12 +372,18 @@ watch(
 watch(
   [tab, boardScope, visible, revision, () => Boolean(contest.value), () => Boolean(sequence.value)],
   (_, __, cleanup) => {
-    boardLoading.value = false
+    boardLoading.value = boardPaused.value = false
     if (!contest.value || tab.value !== 'standings' || !visible.value || sequence.value) return
     const request = new AbortController()
     const { signal } = request
     let timer: number | undefined
     let failures = 0
+    const nextPoll = standingsPoll()
+    function schedule(result?: typeof board.value) {
+      const delay = nextPoll(ended.value, admin.value && live.value, result, failures)
+      if (delay === 'paused') boardPaused.value = true
+      else if (delay !== undefined) timer = window.setTimeout(refresh, delay)
+    }
     cleanup(() => {
       request.abort()
       window.clearTimeout(timer)
@@ -401,8 +409,7 @@ watch(
         updated.value = new Date().toISOString()
         boardError.value = ''
         failures = 0
-        if (!ended.value || result.frozen)
-          timer = window.setTimeout(refresh, ended.value ? 60000 : realTime ? 15000 : 30000)
+        schedule(result)
       } catch (cause) {
         if (signal.aborted) return
         reportPanelError(cause, boardError)
@@ -411,7 +418,8 @@ watch(
           updated.value = ''
           return
         }
-        timer = window.setTimeout(refresh, Math.min(60000, 5000 * 2 ** failures++))
+        schedule()
+        failures++
       } finally {
         if (!signal.aborted) boardLoading.value = false
       }
@@ -1194,6 +1202,9 @@ async function unfreeze() {
               }}</el-button>
               <el-button :disabled="boardLoading" @click="revision++">{{ t('刷新') }}</el-button>
             </div>
+            <p v-if="boardPaused" role="status">
+              {{ t('仍有提交待评测，自动刷新已暂停。请手动刷新榜单。') }}
+            </p>
             <p v-if="boardError" role="alert">{{ boardError }}</p>
             <p v-if="updated" class="small muted">{{ t('上次刷新 {0}', displayTime(updated)) }}</p>
             <p v-if="boardLoading && !board" role="status">{{ t('正在读取榜单…') }}</p>

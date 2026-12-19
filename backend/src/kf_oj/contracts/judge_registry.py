@@ -241,6 +241,7 @@ class ReservationView(WireModel):
 
 
 class NodeSnapshot(ShadowCluster):
+    commands_sampled_at: datetime
     outstanding: list[ReservationView]
     control_rtt_ms: int | None
     commands: list[CommandView]

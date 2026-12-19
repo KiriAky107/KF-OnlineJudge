@@ -160,6 +160,22 @@ SQL
     fi
     "${compose[@]}" run --rm --no-deps setup kf-accounts bootstrap-admin "$admin"
 fi
+# Keep just the last deployed Vite assets for tabs still using its lazy imports.
+web=$("${compose[@]}" ps -a -q web)
+new_image=$(docker image inspect -f '{{.Id}}' kf-oj-web:prod)
+old_image=
+if [[ -n $web ]]; then old_image=$(docker inspect -f '{{.Image}}' "$web"); fi
+if [[ -n $old_image && $old_image != "$new_image" ]]; then
+    tmp=$(mktemp -d data/previous-assets.XXXXXX)
+    trap 'rm -rf -- "$tmp"' EXIT
+    docker cp "$web:/usr/share/nginx/html/assets/." "$tmp/"
+    chmod 0755 "$tmp"
+    rm -rf -- data/previous-assets
+    mv -T -- "$tmp" data/previous-assets
+    trap - EXIT
+else
+    mkdir -p -m 0755 data/previous-assets
+fi
 "${compose[@]}" up -d --no-build --wait --wait-timeout 180
 printf '%s\n' \
     'Platform services started. See deploy/README.md for HTTPS, node registration and timers.' \

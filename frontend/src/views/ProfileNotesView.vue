@@ -34,6 +34,7 @@ const error = useFeedback()
 const expanded = ref<string[]>([])
 const editingArchived = ref('')
 const requestedMistakes = new Set<string>()
+const failedVersions = ref<string[]>([])
 let request: AbortController | undefined
 
 async function load(cursor: string | null = null) {
@@ -47,6 +48,7 @@ async function load(cursor: string | null = null) {
     items.value = []
     versionMistakes.value = {}
     requestedMistakes.clear()
+    failedVersions.value = []
     after.value = null
     expanded.value = []
     editingArchived.value = ''
@@ -67,19 +69,30 @@ async function load(cursor: string | null = null) {
       (id) => !requestedMistakes.has(id),
     )
     versionIds.forEach((id) => requestedMistakes.add(id))
-    void relatedMistakes('problem', versionIds, signal).then((findings) => {
-      if (!signal.aborted && findings.length) {
-        versionMistakes.value = {
-          ...versionMistakes.value,
-          ...Object.fromEntries(findings.map((finding) => [finding.problem_version_id, finding])),
-        }
-      }
-    })
+    void loadMistakes(versionIds, signal)
   } catch (cause) {
     if (!signal.aborted) error.value = () => errorText(cause)
   } finally {
     if (!signal.aborted) pending.value = false
   }
+}
+
+async function loadMistakes(ids: string[], signal: AbortSignal) {
+  try {
+    const findings = await relatedMistakes('problem', ids, signal)
+    if (!signal.aborted) {
+      Object.assign(
+        versionMistakes.value,
+        Object.fromEntries(findings.map((finding) => [finding.problem_version_id, finding])),
+      )
+    }
+  } catch {
+    if (!signal.aborted) failedVersions.value.push(...ids)
+  }
+}
+
+function retryMistakes() {
+  if (request) void loadMistakes(failedVersions.value.splice(0, 24), request.signal)
 }
 
 function submitSearch() {
@@ -104,6 +117,7 @@ watch(
     items.value = expanded.value = []
     editingArchived.value = ''
     versionMistakes.value = {}
+    failedVersions.value = []
     after.value = null
     pending.value = false
     if (ownerId) void load()
@@ -132,6 +146,10 @@ watch(
     <p v-if="error" role="alert">
       {{ error }}
       <el-button text @click="load(after)">{{ t('重试读取') }}</el-button>
+    </p>
+    <p v-if="failedVersions.length" role="alert">
+      {{ t('关联错题暂时无法读取。') }}
+      <el-button text @click="retryMistakes">{{ t('重试读取') }}</el-button>
     </p>
     <EmptyState
       v-if="!items.length && !after && !error && !pending"

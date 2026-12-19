@@ -62,6 +62,8 @@ sudo deploy/install-platform.sh --domain oj.example.com --caddy --admin site_adm
 重复执行沿用原密钥。会话使用每次登录独立生成的随机令牌。备份时单独保管
 `.env.prod`，恢复已加密的模型、SMTP 和批量账号设置需要原 Fernet 密钥。
 
+安装脚本更换 Web 镜像时会将上版的哈希静态文件保存在 `deploy/data/previous-assets/`。Nginx 仅在新版缺少对应的 `/assets/` 文件时读取上版，下一次换版时覆盖。自行部署静态站点时也应保留上一版资源，避免已打开的页面无法加载编辑器。
+
 升级已有部署时重新运行安装脚本，以生成独立的 `KF_OUTBOX_DB_PASSWORD` 并授予发布和重判所需的权限。
 离线部署的数据库连接配置也需单独提供 `database.outbox`，用户名为 `kf_outbox`。
 

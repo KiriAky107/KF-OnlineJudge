@@ -4,6 +4,7 @@ import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue
 import type { components } from '../api/generated/schema'
 import { t } from '../i18n'
 import { contestProblemLabel, standingId } from '../lib/contest'
+import { resolverReplay } from '../lib/standings'
 import ContestStandingsTable from './ContestStandingsTable.vue'
 
 const props = defineProps<{
@@ -13,10 +14,11 @@ const props = defineProps<{
   unfreezing: boolean
 }>()
 const emit = defineEmits<{ close: []; unfreeze: [] }>()
-const board = shallowRef(props.sequence.initial)
+const seekTo = resolverReplay(props.sequence)
+const replay = shallowRef(seekTo(0))
+const board = computed(() => replay.value.board)
 const projecting = ref(false)
-const previousRows: typeof board.value.rows = []
-const index = ref(0)
+const index = computed(() => replay.value.index)
 const speed = ref(1)
 const playing = ref(false)
 const stage = ref<HTMLElement>()
@@ -34,19 +36,7 @@ const reveal = computed(
 
 function seek(target: number, autoplay = false) {
   if (!autoplay) playing.value = false
-  const rows = board.value.rows.slice()
-  // Store only the replaced row for each event. Reverse the move before restoring it.
-  while (index.value > target && index.value > 0) {
-    const event = props.sequence.events[--index.value]!
-    rows.splice(event.to_position - 1, 1)
-    rows.splice(event.from_position - 1, 0, previousRows.pop()!)
-  }
-  while (index.value < target && !finished.value) {
-    const event = props.sequence.events[index.value++]!
-    previousRows.push(rows.splice(event.from_position - 1, 1)[0]!)
-    rows.splice(event.to_position - 1, 0, event.row)
-  }
-  board.value = { ...board.value, rows }
+  replay.value = seekTo(target)
   if (finished.value) playing.value = false
   void nextTick(() => {
     const row =
@@ -168,7 +158,7 @@ onBeforeUnmount(() => (playing.value = false))
         </template>
         <span v-if="finished">{{ t('滚榜完成') }}</span>
       </p>
-      <ContestStandingsTable :board="board" :reveal="reveal" resolving />
+      <ContestStandingsTable :board="board" :reveal="reveal" :resolving="!finished" />
     </section>
   </el-dialog>
 </template>

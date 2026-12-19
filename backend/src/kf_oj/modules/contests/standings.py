@@ -340,7 +340,12 @@ class Board:
                     row=revealed,
                 )
             )
-        return ContestResolver(initial=initial, events=tuple(events))
+        # The sorted keys include OI's last scoring time, which is not on the wire.
+        final_ranks = []
+        for _, tied in groupby(order, key=lambda item: item[0]):
+            rank = len(final_ranks) + 1
+            final_ranks.extend(rank for _ in tied)
+        return ContestResolver(initial=initial, events=tuple(events), final_ranks=final_ranks)
 
 
 def row_id(row: ContestStandingRow) -> UUID:

@@ -451,11 +451,11 @@ async def command_views(db, node_id, command_id=None):
     rows = await db.scalars(query.order_by(Command.created_at.desc()).limit(20))
     views = [await _view(db, node, r, now) for r in rows]
     await db.commit()
-    return views
+    return now, views
 
 
 async def node_snapshot(db, node_id, offset):
-    commands = await command_views(db, node_id)
+    commands_sampled_at, commands = await command_views(db, node_id)
     cluster = await shadow_cluster(db, node_id, offset)
     if not cluster.nodes:
         raise NodeConflict
@@ -478,6 +478,7 @@ async def node_snapshot(db, node_id, offset):
     )
     return NodeSnapshot(
         **cluster.model_dump(),
+        commands_sampled_at=commands_sampled_at,
         commands=commands,
         outstanding=list(outstanding.mappings()),
         control_rtt_ms=rtt,

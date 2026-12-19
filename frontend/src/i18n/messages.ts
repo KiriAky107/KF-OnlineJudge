@@ -69,6 +69,9 @@ export const enUS = {
   确认复位: 'Confirm reset',
   '权重仅在动态评分时生效。': 'Weights apply only with dynamic scoring.',
 
+  '容量采样 {0}': 'Capacity sampled at {0}',
+  '指令采样 {0}': 'Commands sampled at {0}',
+  审计记录暂不可用: 'Audit log unavailable',
   调度数据暂不可用: 'Scheduling data unavailable',
   '限制立即生效。在途任务继续执行，恢复接单需节点确认。':
     'Restrictions take effect immediately. Active jobs continue. Resuming dispatch requires node confirmation.',
@@ -956,7 +959,9 @@ export const enUS = {
   '排位 {0} → {1}': 'Position {0} → {1}',
   滚榜完成: 'All cells revealed',
   比赛榜单: 'Contest standings',
-  当前排位: 'Position',
+  当前顺序: 'Current order',
+  '仍有提交待评测，自动刷新已暂停。请手动刷新榜单。':
+    'Judging is still pending. Automatic updates paused. Refresh the standings manually.',
   总分: 'Total score',
   通过题数: 'Solved',
   '总罚时（分钟）': 'Penalty (min)',
@@ -2153,6 +2158,14 @@ export const enUS = {
   查看复习题单: 'View review set',
   查看复盘依据: 'View review evidence',
   提交源码: 'Submission source',
+  '代码编辑器加载失败。可继续编辑纯文本，重试会保留草稿。':
+    'The code editor failed to load. Continue editing in plain text or retry without losing your draft.',
+  保存草稿并刷新页面: 'Save draft and reload',
+  '请先下载代码，刷新页面会丢失未保存的草稿。':
+    'Download your code first. Reloading discards unsaved drafts.',
+  '关联错题暂时无法读取。': 'Related mistakes are temporarily unavailable.',
+  '正在读取关联错题…': 'Loading related mistakes…',
+  '最近提交暂无关联错题。': 'No related mistakes for recent submissions.',
   代码编辑器: 'Code editor',
   '正在使用编辑器内置高亮。': 'Using built-in syntax highlighting.',
   入门: 'Beginner',

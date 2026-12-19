@@ -339,6 +339,8 @@ class ContestReveal(WireModel):
 class ContestResolver(WireModel):
     initial: ContestStandings
     events: tuple[ContestReveal, ...]
+    # Indexed by final display position, including entrants without reveal events.
+    final_ranks: tuple[int, ...]
 
 
 class ContestUnfreeze(WireModel):

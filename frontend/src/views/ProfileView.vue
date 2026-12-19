@@ -9,7 +9,8 @@ import { ElMessage } from 'element-plus'
 import { api } from '../api/client'
 import { ApiError, errorText, unwrap } from '../api/transport'
 import type { components } from '../api/generated/schema'
-import { relatedMistakes, type MistakeLink } from '../api/relatedMistakes'
+import { useRetryable } from '../composables/useRetryable'
+import { relatedMistakes } from '../api/relatedMistakes'
 import { useSession } from '../composables/useSession'
 import { confirmedMistakeReview } from '../lib/assistantNavigation'
 import { difficultyName, displayTime } from '../lib/presentation'
@@ -33,7 +34,6 @@ const owner = computed(() => {
 })
 const showingContests = computed(() => route.query.tab === 'contests')
 const showingSolved = computed(() => route.query.records === 'solved')
-const submissionMistakes = ref<Record<string, MistakeLink>>({})
 const page = ref<components['schemas']['SubmissionPage'] | null>(null)
 const versions = computed(() => page.value?.problem_versions ?? {})
 const error = useFeedback()
@@ -49,6 +49,17 @@ let resumeRequest: AbortController | undefined
 const limit = 8
 const languages = { c17: 'C17', cpp20: 'C++20', python313: 'Python 3.13', java21: 'Java 21' }
 const records = computed(() => page.value?.items ?? [])
+const {
+  data: submissionMistakes,
+  failed: mistakesFailed,
+  pending: mistakesPending,
+  retry: loadMistakes,
+  reset: resetMistakes,
+} = useRetryable(async (signal) => {
+  const ids = records.value.map((item) => item.submission_id)
+  const findings = await relatedMistakes('submission', ids, signal)
+  return Object.fromEntries(findings.map((finding) => [finding.submission_id, finding]))
+})
 const solved = computed(() => profile.value?.recent_solved ?? [])
 const submissionCount = computed(() =>
   activity.value?.days.reduce((total, day) => total + day.count, 0),
@@ -183,7 +194,7 @@ watch(
   () => owner.value?.id,
   async (ownerId, _, onCleanup) => {
     page.value = null
-    submissionMistakes.value = {}
+    resetMistakes()
     error.value = ''
     resumingTraining.value = false
     if (!ownerId) return
@@ -203,16 +214,7 @@ watch(
       )
       if (signal.aborted) return
       page.value = result
-      const findings = await relatedMistakes(
-        'submission',
-        result.items.slice(0, 8).map((item) => item.submission_id),
-        signal,
-      )
-      if (!signal.aborted) {
-        submissionMistakes.value = Object.fromEntries(
-          findings.map((finding) => [finding.submission_id, finding]),
-        )
-      }
+      if (result.items.length) void loadMistakes()
     } catch (cause) {
       if (!signal.aborted && page.value === null) error.value = () => errorText(cause)
     }
@@ -496,7 +498,20 @@ watch(
             <p v-else-if="!page" role="status">{{ t('正在读取记录…') }}</p>
             <template v-else>
               <p v-if="!records.length" class="profile-record-empty muted">{{ t('暂无提交') }}</p>
-              <ul v-else class="profile-record-list" :aria-label="t('最近提交')">
+              <p v-else-if="mistakesFailed" role="alert">
+                {{ t('关联错题暂时无法读取。') }}
+                <el-button text @click="loadMistakes">{{ t('重试读取') }}</el-button>
+              </p>
+              <p v-else-if="mistakesPending" class="small muted" role="status">
+                {{ t('正在读取关联错题…') }}
+              </p>
+              <p
+                v-else-if="submissionMistakes && !Object.keys(submissionMistakes).length"
+                class="small muted"
+              >
+                {{ t('最近提交暂无关联错题。') }}
+              </p>
+              <ul v-if="records.length" class="profile-record-list" :aria-label="t('最近提交')">
                 <li
                   v-for="row in records.slice(0, 8)"
                   :key="row.submission_id"
@@ -507,7 +522,7 @@ watch(
                       {{ problemTitle(row.problem_version_id) }}
                     </RouterLink>
                     <RouterLink
-                      v-if="submissionMistakes[row.submission_id]"
+                      v-if="submissionMistakes?.[row.submission_id]"
                       :to="confirmedMistakeReview(submissionMistakes[row.submission_id]!)"
                       class="small text-link mistake-link"
                     >

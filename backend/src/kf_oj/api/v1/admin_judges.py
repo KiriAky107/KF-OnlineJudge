@@ -389,7 +389,7 @@ async def command_view(
     _administrator(principal)
     response.headers["Cache-Control"] = "no-store"
     async with _registry(request) as db:
-        rows = await cluster.commands.command_views(db, node_id, command_id)
+        _, rows = await cluster.commands.command_views(db, node_id, command_id)
         if not rows:
             raise HTTPException(404, "command not found")
         return rows[0]

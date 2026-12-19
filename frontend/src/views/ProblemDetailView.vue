@@ -68,16 +68,17 @@ import ProblemDock from '../components/ProblemDock.vue'
 import FloatingAssistant from '../components/FloatingAssistant.vue'
 import { useSiteTheme } from '../composables/useSiteTheme'
 
+import { useRetryable } from '../composables/useRetryable'
 import EditorSkeleton from '../components/EditorSkeleton.vue'
 
 const props = defineProps<{ versionId?: string; trainingId?: string; contestKey?: string }>()
 const emit = defineEmits<{ submissionCompleted: [] }>()
 const submissionRevision = ref(0)
-const CodeEditor = defineAsyncComponent({
-  loader: () => import('../components/CodeEditor.vue'),
-  loadingComponent: EditorSkeleton,
-  delay: 0,
-})
+const {
+  data: CodeEditor,
+  failed: editorFailed,
+  retry: loadEditor,
+} = useRetryable(async () => (await import('../components/CodeEditor.vue')).default)
 const ProblemSubmissionList = defineAsyncComponent(
   () => import('../components/ProblemSubmissionList.vue'),
 )
@@ -105,6 +106,11 @@ const { language, code, state, save, restoreTemplate, edited } = useCodeDraft(
     return wire ? problem.value?.code_templates?.[wire] : undefined
   },
 )
+function reloadEditorPage() {
+  if (!draftOwner()) return
+  save()
+  if (state.value === 'saved') window.location.reload()
+}
 const { blocked: contestBlocked, checking: contestChecking } = useContestAgentAccess()
 const assistantAvailable = computed(() => !contestBlocked.value && !contestChecking.value)
 const contestKey = props.contestKey
@@ -404,6 +410,7 @@ async function load() {
     )
     if (alive) {
       problem.value = data
+      void loadEditor()
       if (
         !contestKey &&
         !props.versionId &&
@@ -883,7 +890,27 @@ onBeforeUnmount(() => {
           <p class="notice-strip" role="status">{{ completionIssue }}</p>
         </div>
         <div class="editor-area">
+          <div v-if="editorFailed" class="editor-fallback">
+            <div role="alert">
+              {{ t('代码编辑器加载失败。可继续编辑纯文本，重试会保留草稿。') }}
+              <el-button size="small" @click="loadEditor">{{ t('重试') }}</el-button>
+              <el-button v-if="draftOwner()" size="small" @click="reloadEditorPage">{{
+                t('保存草稿并刷新页面')
+              }}</el-button>
+              <span v-if="!draftOwner() || state === 'unavailable'">{{
+                t('请先下载代码，刷新页面会丢失未保存的草稿。')
+              }}</span>
+            </div>
+            <textarea
+              v-model="code"
+              :aria-label="t('代码编辑器')"
+              spellcheck="false"
+              autocapitalize="off"
+            />
+          </div>
+          <EditorSkeleton v-else-if="!CodeEditor" />
           <KeepAlive
+            v-else
             :key="(session.user.value?.id ?? 'guest') + ':' + problem.version_id"
             :max="contestKey ? 2 : 1"
           >
@@ -1206,6 +1233,22 @@ onBeforeUnmount(() => {
   min-height: 95px;
   flex: 1;
   overflow: hidden;
+}
+.editor-fallback {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  gap: 8px;
+  padding: 8px;
+}
+.editor-fallback textarea {
+  flex: 1;
+  min-height: 6rem;
+  resize: none;
+  font-family: monospace;
+  white-space: pre;
+  tab-size: 4;
 }
 .editor-buttons {
   border-top: 1px solid var(--line);
