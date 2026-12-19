@@ -32,6 +32,10 @@ health() {
     return 1
 }
 
+# Do not take a worker offline if the installed unit cannot confirm readiness.
+[[ $(systemctl show -p Type --value kf-worker.service) == notify ]] ||
+    fail 'upgrade the worker and its notify unit together before renewal'
+
 shopt -s nullglob
 archives=("$factory"/cycles/cycle-*.requests)
 if [[ ! -e $pending ]]; then
@@ -79,7 +83,8 @@ jq -e --arg digest "$digest" --argjson reserve "$rotation_reserve" --argjson lif
     .remaining_requests > $reserve and .remaining_lifetime_seconds > $lifetime
 ' <<<"$status" >/dev/null || fail 'renewed factory did not pass readiness'
 rm -- "$pending"
-if ! systemctl start kf-worker.service; then
+# Type=notify waits for the restarted worker's own heartbeat and (v2) policy ack.
+if ! systemctl start kf-worker.service || ! systemctl is-active --quiet kf-worker.service; then
     touch -- "$pending"
-    fail 'worker restart failed'
+    fail 'worker restart or heartbeat confirmation failed'
 fi

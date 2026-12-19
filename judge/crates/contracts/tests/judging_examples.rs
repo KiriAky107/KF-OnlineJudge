@@ -52,6 +52,10 @@ fn shared_judging_examples_match_python() {
         }
         if name.starts_with("judge-node-register.") {
             roundtrip::<NodeRegister>(&bytes, invalid, &name);
+        } else if name.starts_with("judge-registration-expired.") {
+            roundtrip::<RegistrationExpired>(&bytes, invalid, &name);
+        } else if name.starts_with("judge-router-abandon.") {
+            roundtrip::<RouterAbandon>(&bytes, invalid, &name);
         } else if name.starts_with("judge-node-registered.") {
             roundtrip::<NodeRegistered>(&bytes, invalid, &name);
         } else if name.starts_with("judge-node-pulse.") {

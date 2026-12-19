@@ -21,10 +21,12 @@ from conftest import ready_consumer
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import create_async_engine
 from test_problems import import_fixture, platform_role
+from test_worker_registration import registry_admin
 
 from kf_oj.api.app import create_app
 from kf_oj.contracts.submissions import CreateSubmission
 from kf_oj.core.settings import Settings
+from kf_oj.modules.submissions.public import NodeAdministrator, NodeConflict
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -1014,12 +1016,21 @@ def test_managed_node_timeout_reassigns_once_and_drain_preserves_current_lease(
             heartbeat = NodeHeartbeat.model_validate_json(
                 (ROOT / "tests/fixtures/contracts/judge-node-heartbeat.valid.json").read_bytes()
             )
+            admin = NodeAdministrator(
+                app.state.identity, await registry_admin(app.state.identity, connection)
+            )
             async with app.state.sessions() as session:
                 first = await create_node(
-                    session, CreateJudgeNode(display_name="First node", max_concurrency=1)
+                    session,
+                    admin,
+                    CreateJudgeNode(display_name="First node", max_concurrency=1),
+                    uuid4(),
                 )
                 second = await create_node(
-                    session, CreateJudgeNode(display_name="Second node", max_concurrency=1)
+                    session,
+                    admin,
+                    CreateJudgeNode(display_name="Second node", max_concurrency=1),
+                    uuid4(),
                 )
 
             def worker(node):
@@ -1092,10 +1103,39 @@ def test_managed_node_timeout_reassigns_once_and_drain_preserves_current_lease(
                 json=synthetic_report(old, old_manifest),
             )
             assert stale.status_code == 409
+            async with app.state.sessions() as session:
+                with pytest.raises(NodeConflict) as blocked:
+                    await change_node(session, admin, first.node_id, "delete", uuid4())
+                assert blocked.value.pending_cleanup == 1
+            proof = dict(
+                schema_version=1,
+                kind="judge.stopped",
+                binding=old["binding"],
+                cleanup_complete=True,
+            )
+            assert (
+                await client.post(
+                    "/internal/stopped", headers=worker_headers(first_worker), json=proof
+                )
+            ).status_code == 204
+            async with app.state.sessions() as session:
+                await change_node(session, admin, first.node_id, "delete", uuid4())
+            history = await connection.fetch(
+                "SELECT actor_id,action,request_id,details FROM judge_node_audit WHERE node_id=$1",
+                first.node_id,
+            )
+            assert {row["action"] for row in history} == {"legacy_create", "legacy_delete"}
+            assert all(
+                row["actor_id"] == admin.principal.account_id and row["request_id"]
+                for row in history
+            )
+            assert all(
+                key not in str(history) for key in (first.node_token, "token_hash", "Authorization")
+            )
 
             another = await create()
             async with app.state.sessions() as session:
-                await change_node(session, second.node_id, "drain")
+                await change_node(session, admin, second.node_id, "drain", uuid4())
             assert (await claim_next(second_worker)).status_code == 204
             assert (
                 await client.post(
@@ -1150,9 +1190,14 @@ def test_priority_dispatch_quota_and_managed_language_route(postgres_url, tmp_pa
             heartbeat = NodeHeartbeat.model_validate_json(
                 (ROOT / "tests/fixtures/contracts/judge-node-heartbeat.valid.json").read_bytes()
             )
+            identity = client.fixture_app.state.identity
+            admin = NodeAdministrator(identity, await registry_admin(identity, connection))
             async with client.fixture_app.state.sessions() as session:
                 node = await create_node(
-                    session, CreateJudgeNode(display_name="C++ only", max_concurrency=1)
+                    session,
+                    admin,
+                    CreateJudgeNode(display_name="C++ only", max_concurrency=1),
+                    uuid4(),
                 )
                 await record_heartbeat(
                     session,
@@ -1245,7 +1290,6 @@ def test_dynamic_pull_reserves_each_node_and_fences_policy(
 
     central = scenario == "central"
     from kf_oj.api.dependencies import current_principal, unsafe_principal
-    from kf_oj.modules.identity.public import Principal
 
     async def run():
         async with fixture(postgres_url, tmp_path, monkeypatch) as (
@@ -1275,9 +1319,7 @@ def test_dynamic_pull_reserves_each_node_and_fences_policy(
             config = client.coordinator_config.read_bytes()
             admission = json.loads(config)["admission"]
             assert admission["max_concurrent_jobs"] == 1
-            admin = Principal(
-                client.fixture_account.account_id, "coordinator_fixture", role="admin"
-            )
+            admin = await registry_admin(app.state.identity, db)
             app.dependency_overrides[current_principal] = lambda: admin
             app.dependency_overrides[unsafe_principal] = lambda: admin
             owner = await app.state.identity.create_account(
@@ -1332,8 +1374,10 @@ def test_dynamic_pull_reserves_each_node_and_fences_policy(
                         multi["capabilities"] = multi["capabilities"][:2]
                         multi["checker_modes"] = []
                         cap.update(
-                            admission=multi,
-                            manifest_versions=[2],
+                            admission=dict(
+                                schema_version=2, legacy=cap["admission"], multi_runtime=multi
+                            ),
+                            manifest_versions=[1, 2],
                             supported_actions=["sandbox_smoke", "config_summary"],
                         )
                     if small:
@@ -1380,6 +1424,7 @@ def test_dynamic_pull_reserves_each_node_and_fences_policy(
                     )
                     pulse.update(
                         heartbeat_seq=seq,
+                        session_epoch=int(h["X-Judge-Session-Epoch"]),
                         applied_policy_revision=rev,
                         instance_id=p["instance_id"],
                         capability_digest=p["capability_digest"],
@@ -1586,6 +1631,39 @@ def test_dynamic_pull_reserves_each_node_and_fences_policy(
                 assert old["free_memory_bytes"] == old["free_cpu_millicores"] == 0
                 assert (await api.get(manifest_url, headers=access)).status_code == 404
                 await policy(c, 2, "disabled")
+                # With no stage started, revoke only an acknowledged, bound
+                # grant. Cleanup still needs the ordinary stopped report.
+                grant = second.json()
+                headers = b[0] | {"X-Lease-Token": grant["lease_token"]}
+                abandon = dict(
+                    control_version=2, binding=grant["binding"], reason="manifest_unavailable"
+                )
+                endpoint = "/internal/router/abandon"
+                assert (
+                    await client.post(endpoint, headers=headers, json=abandon)
+                ).status_code == 409
+                assert (
+                    await client.post("/internal/renew", headers=headers, json=grant["binding"])
+                ).status_code == 200
+                assert (
+                    await client.post(
+                        endpoint, headers=headers | {"X-Judge-Session-Epoch": "2"}, json=abandon
+                    )
+                ).status_code == 409
+                for _ in range(2):
+                    assert (
+                        await client.post(endpoint, headers=headers, json=abandon)
+                    ).status_code == 204
+                assert (
+                    await client.post("/internal/renew", headers=headers, json=grant["binding"])
+                ).status_code == 409
+                row = await db.fetchrow(
+                    """SELECT state,failure_code,health_event,cleanup_complete IS TRUE
+                    FROM evaluations e JOIN judge_attempts a ON a.id=e.current_attempt_id
+                    WHERE a.id=$1""",
+                    UUID(grant["binding"]["attempt_id"]),
+                )
+                assert tuple(row) == ("cancelling", "artifact_unavailable", "shared", False)
                 for node, response in ((a, first), (b, second), (c, third)):
                     binding = response.json()["binding"]
                     assert (
@@ -1825,8 +1903,16 @@ async def _remote_controls(client, db, api, enroll, heartbeat, pull, policy):
         cleanup=target["target"],
         expected_expiry=target["expires_at"],
     )
+    coordinator = client.fixture_app.state.coordinator
+    client.fixture_app.state.coordinator = None
+    assert (await api.post(base + "/commands", json=cleanup)).status_code == 503
+    client.fixture_app.state.coordinator = coordinator
+    lookup = base + "/commands/" + cleanup["request_id"]
+    assert (await api.get(lookup)).json()["status"] == "accepted"
     res = await api.post(base + "/commands", json=cleanup)
-    assert res.status_code == 202, res.text
+    assert res.status_code == 200, res.text
+    assert (await api.post(base + "/commands", json=cleanup)).json() == res.json()
+    assert len((await snapshot(legacy))["commands"]) == 1
     assert res.json()["status"] == "running"
     assert (await snapshot(legacy))["nodes"][0]["reservations"] == 1
     stop = dict(
@@ -1960,11 +2046,61 @@ async def _remote_controls(client, db, api, enroll, heartbeat, pull, policy):
     view = await snapshot(node)
     assert view["nodes"][0]["blocked_by"] == "diagnostic_busy" and view["ready_slots"] == 0
     assert (await client.get("/internal/diagnostics/pending", headers=headers)).json() == cmd
+    # Recover solely from the server with a fresh session and diagnostics off.
+    # No old receipt, command journal or execution permit is available.
+    registration = json.loads(
+        (ROOT / "tests/fixtures/contracts/judge-node-register.valid.json").read_text()
+    )
+    del registration["new_token_hash"]
+    registration.update(
+        worker_id=worker,
+        auth_mode="resume",
+        instance_id=str(uuid4()),
+        registration_id=str(uuid4()),
+        previous_epoch=1,
+        capabilities=view["nodes"][0]["capabilities"] | {"supported_actions": []},
+    )
+    await db.execute(
+        "UPDATE judge_node_sessions SET heartbeat_at=now()-interval '16 seconds' WHERE node_id=$1",
+        UUID(worker),
+    )
+    takeover = await api.post(
+        "/api/v1/internal/judge-nodes/register", headers=headers, json=registration
+    )
+    assert takeover.status_code == 200, takeover.text
+    fresh = headers | {"X-Judge-Session-Epoch": "2"}
+    restarted = (
+        fresh,
+        p
+        | dict(
+            instance_id=registration["instance_id"],
+            capability_digest=takeover.json()["capability_digest"],
+            applied_policy_revision=3,
+        ),
+    )
+    await heartbeat(restarted, 1, 3)
+    assert (await snapshot(restarted))["ready_slots"] == 0
+    assert (await client.get("/internal/diagnostics/pending", headers=fresh)).json() == cmd
+    assert (
+        await client.post("/internal/diagnostics/start", headers=fresh, json=cmd)
+    ).status_code == 409
     proof["cleanup_complete"] = True
     assert (
         await client.post("/internal/diagnostics/finish", headers=headers, json=proof)
+    ).status_code == 409
+    assert (
+        await client.post(
+            "/internal/diagnostics/finish",
+            headers=fresh,
+            json=proof | {"factory_config_digest": "a" * 64},
+        )
+    ).status_code == 409
+    assert (await snapshot(restarted))["ready_slots"] == 0
+    assert (
+        await client.post("/internal/diagnostics/finish", headers=fresh, json=proof)
     ).status_code == 204
-    assert (await snapshot(node))["ready_slots"] == 1
+    assert (await snapshot(restarted))["ready_slots"] == 1
+    assert (await pull(restarted)).status_code == 200
     assert (await api.post(channel + "/receipts", headers=sender, json=receipt)).status_code == 409
     audit = await api.get(base + "/audit")
     assert "shell" not in audit.text and headers["Authorization"].split()[1] not in audit.text

@@ -359,6 +359,7 @@ watch(
     request?.abort()
     cluster.value = undefined
     editing.value = undefined
+    inspecting.value = undefined
     routing.value = undefined
     shadow.value = undefined
     shadowUnavailable.value = false
@@ -470,9 +471,17 @@ async function change(node: JudgeNode, action: Action) {
   const params = { path: { node_id: node.node_id } }
   try {
     if (action === 'delete') {
-      assertResponse(
-        await api.DELETE('/api/v1/admin/judge-nodes/{node_id}', { params, headers: csrfHeaders() }),
-      )
+      const result = await api.DELETE('/api/v1/admin/judge-nodes/{node_id}', {
+        params,
+        headers: csrfHeaders(),
+      })
+      const detail = (result.error as { detail?: { pending_cleanup?: number } } | undefined)?.detail
+      if (result.response.status === 409 && detail?.pending_cleanup) {
+        dialogError.value = () =>
+          t('还有 {0} 个预留等待停止证明，请先恢复原节点完成清理。', detail.pending_cleanup)
+        return
+      }
+      assertResponse(result)
     } else {
       const result = unwrap(
         await api.POST('/api/v1/admin/judge-nodes/{node_id}/actions', {

@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { api } from '../api/client'
+import { useSession } from '../composables/useSession'
+import { commandJournal, reconcileCommand } from './nodeCommand'
 import type { components } from '../api/generated/schema'
 import { ApiError, csrfHeaders, errorText, unwrap } from '../api/transport'
 import { t } from '../i18n'
@@ -23,6 +25,12 @@ const sending = ref(false)
 const problem = ref('')
 const unavailable = ref(false)
 const confirm = ref<Request>()
+const { user } = useSession()
+const owner = user.value?.id
+const unresolved = ref<Request>()
+const journal = () => commandJournal(owner ?? '', props.nodeId, sessionStorage)
+const commands = new AbortController()
+const current = () => !!owner && user.value?.id === owner && !commands.signal.aborted
 const language = ref<Request['language']>()
 const languages = computed(() => {
   const policy = node.value?.capabilities.admission
@@ -106,6 +114,10 @@ async function refresh() {
     ])
     if (signal.aborted) return
     snapshot.value = unwrap(s)
+    const existing = snapshot.value.commands.find(
+      (row) => row.command.command_id === unresolved.value?.request_id,
+    )
+    if (existing && current() && !sending.value) settle(existing)
     audit.value = unwrap(a)
     unavailable.value = false
   } catch {
@@ -117,11 +129,18 @@ function visible() {
   if (!document.hidden && !sending.value) void refresh()
 }
 onMounted(() => {
+  try {
+    unresolved.value = journal().read()
+    if (unresolved.value) selectAudit(unresolved.value.request_id)
+  } catch {
+    problem.value = t('无法读取或保存指令，请检查浏览器会话存储。')
+  }
   visible()
   timer = setInterval(visible, 5000)
   document.addEventListener('visibilitychange', visible)
 })
 onBeforeUnmount(() => {
+  commands.abort()
   clearInterval(timer)
   active?.abort()
   document.removeEventListener('visibilitychange', visible)
@@ -133,7 +152,7 @@ function selectAudit(id: string) {
 }
 function request(action: Request['action'], row?: Reservation) {
   const n = node.value
-  if (!n) return
+  if (!n || unresolved.value) return
   const body: Request = {
     action,
     reason: reason.value.trim(),
@@ -153,29 +172,65 @@ function request(action: Request['action'], row?: Reservation) {
   if (action === 'runtime_mount' || action === 'sandbox_smoke') body.language = language.value
   void send(body)
 }
-async function send(body: Request) {
-  if (sending.value || !body.reason) return
+function forget() {
+  if (unresolved.value && current()) journal().clear(unresolved.value.request_id)
+  unresolved.value = confirm.value = undefined
+  problem.value = reason.value = ''
+}
+function settle(view: Models['CommandView']) {
+  if (!current() || view.command.command_id !== unresolved.value?.request_id) return
+  if (['succeeded', 'failed', 'expired', 'rejected'].includes(view.status)) forget()
+}
+async function lookup(command_id: string) {
+  const result = await api.GET('/api/v1/admin/judge-nodes/{node_id}/commands/{command_id}', {
+    params: { path: { ...path, command_id } },
+    signal: commands.signal,
+  })
+  if (result.response.status === 404) return
+  return unwrap(result)
+}
+async function post(body: Request) {
+  if (!current() || journal().read()?.request_id !== body.request_id)
+    throw new Error(t('状态已变化，请关闭后重新确认。'))
+  return unwrap(
+    await api.POST('/api/v1/admin/judge-nodes/{node_id}/commands', {
+      params: { path },
+      headers: csrfHeaders(),
+      body,
+      signal: commands.signal,
+    }),
+  )
+}
+async function send(body: Request, retry = false) {
+  if (sending.value || !body.reason || !current()) return
   problem.value = ''
   sending.value = true
   try {
-    const result = unwrap(
-      await api.POST('/api/v1/admin/judge-nodes/{node_id}/commands', {
-        params: { path },
-        headers: csrfHeaders(),
-        body,
-      }),
-    )
-    selectAudit(result.command.command_id)
+    if (!retry) {
+      journal().save(body)
+      unresolved.value = body
+      confirm.value = undefined
+      selectAudit(body.request_id)
+    }
+    const result = retry ? await reconcileCommand(body, lookup, post) : await post(body)
+    if (!current()) return
+    settle(result)
     reason.value = ''
   } catch (cause) {
+    if (!current()) return
     problem.value =
       cause instanceof ApiError && cause.status === 409
         ? t('状态已变化或指令仍在处理，请刷新后核对。')
-        : errorText(cause)
+        : cause instanceof DOMException
+          ? t('无法读取或保存指令，请检查浏览器会话存储。')
+          : errorText(cause)
+    if (unresolved.value && !retry) {
+      const view = await lookup(body.request_id).catch(() => undefined)
+      if (view) settle(view)
+    }
   } finally {
-    confirm.value = undefined
     sending.value = false
-    void refresh()
+    if (current()) void refresh()
   }
 }
 </script>
@@ -238,7 +293,7 @@ async function send(body: Request) {
         <div class="inputs">
           <el-input
             v-model="reason"
-            :disabled="sending || !!confirm"
+            :disabled="sending || !!confirm || !!unresolved"
             maxlength="200"
             :placeholder="t('填写操作原因，请勿输入敏感信息')"
             :aria-label="t('变更原因')"
@@ -255,6 +310,7 @@ async function send(body: Request) {
                 unavailable ||
                 sending ||
                 !!confirm ||
+                !!unresolved ||
                 !reason.trim() ||
                 pending
               "
@@ -265,6 +321,24 @@ async function send(body: Request) {
         </div>
         <p>{{ t('健康检查不证明隔离。自检完成后仍需手动恢复接单。') }}</p>
         <p v-if="problem" role="alert">{{ problem }}</p>
+        <article v-if="unresolved" role="status">
+          <b>{{ t('待核对指令') }} · {{ unresolved.action }} · {{ unresolved.request_id }}</b>
+          <p>
+            {{ unresolved.reason }} · epoch {{ unresolved.session_epoch }} / v{{
+              unresolved.expected_revision
+            }}
+          </p>
+          <pre v-if="unresolved.cleanup"
+            >{{ JSON.stringify(unresolved.cleanup, null, 2) }} · {{
+              unresolved.expected_expiry
+            }}</pre>
+          <el-button :disabled="sending" @click="send(unresolved, true)">{{
+            t('查询并按原请求重试')
+          }}</el-button>
+          <el-button :disabled="sending" @click="forget">{{
+            t('放弃重试，不撤销已受理指令')
+          }}</el-button>
+        </article>
         <section v-if="snapshot.outstanding.length || confirm">
           <h3>{{ t('活跃租约与清理') }}</h3>
           <article v-for="r in snapshot.outstanding" :key="r.target.binding.attempt_id">
@@ -286,6 +360,7 @@ async function send(body: Request) {
                 node.desired_mode === 'online' ||
                 sending ||
                 !!confirm ||
+                !!unresolved ||
                 pending ||
                 !reason.trim()
               "

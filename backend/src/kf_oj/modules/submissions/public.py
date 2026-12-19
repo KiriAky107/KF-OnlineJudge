@@ -18,6 +18,7 @@ from kf_oj.contracts.submissions import SubmissionActivity
 
 from . import commands as commands
 from .cluster import HEARTBEAT_TTL as HEARTBEAT_TTL
+from .cluster import NodeAdministrator as NodeAdministrator
 from .cluster import NodeConflict as NodeConflict
 from .cluster import NodeRejected as NodeRejected
 from .cluster import change_node as change_node

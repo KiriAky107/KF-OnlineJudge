@@ -170,14 +170,25 @@ impl Repository {
     ) -> Result<Option<NodeCommand>> {
         let mut db = self.database.session().await?;
         let t = db.client.transaction().await?;
-        auth.lock(&t, worker).await?;
+        let current = auth.lock(&t, worker).await?;
         let row = t
             .query_opt(
-                "SELECT command FROM judge_node_commands WHERE node_id=$1
-            AND started_at IS NOT NULL AND stopped_at IS NULL",
+                "SELECT d.command, s.snapshot->>'factory_config_digest' AS digest
+                 FROM judge_node_commands d JOIN judge_node_sessions s
+                   ON s.node_id=d.node_id AND s.epoch=d.session_epoch
+                 WHERE d.node_id=$1 AND d.started_at IS NOT NULL AND d.stopped_at IS NULL",
                 &[&worker.as_uuid()],
             )
             .await?;
-        row.map(|r| as_wire(r.get(0))).transpose()
+        row.map(|r| {
+            let digest = r
+                .get::<_, Option<String>>("digest")
+                .ok_or(Error::Rejected)?;
+            if current.get::<_, Value>("snapshot")["factory_config_digest"] != digest {
+                return Err(Error::Rejected);
+            }
+            as_wire(r.get("command"))
+        })
+        .transpose()
     }
 }

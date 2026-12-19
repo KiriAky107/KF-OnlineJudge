@@ -10020,6 +10020,34 @@ export interface components {
             /** Username */
             username: string;
         };
+        /**
+         * RegistrationExpired
+         * @description Exact, authenticated replay of the current registration after its TTL.
+         */
+        RegistrationExpired: {
+            /**
+             * Control Version
+             * @constant
+             */
+            control_version: 2;
+            /**
+             * Instance Id
+             * Format: uuid
+             */
+            instance_id: string;
+            /**
+             * Node Id
+             * Format: uuid
+             */
+            node_id: string;
+            /**
+             * Registration Id
+             * Format: uuid
+             */
+            registration_id: string;
+            /** Session Epoch */
+            session_epoch: number;
+        };
         /** RegistrationPolicy */
         RegistrationPolicy: {
             /** Email Verification Required */
@@ -18980,6 +19008,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NodeRegistered"];
+                };
+            };
+            /** @description Gone */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegistrationExpired"];
                 };
             };
             /** @description Validation Error */

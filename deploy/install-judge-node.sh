@@ -302,7 +302,9 @@ Wants=network-online.target kf-sandbox-factory.service
 After=network-online.target kf-sandbox-factory.service
 
 [Service]
-Type=exec
+Type=notify
+NotifyAccess=main
+TimeoutStartSec=60s
 User=kf-worker
 Group=kf-worker
 Slice=kfonlinejudge.slice
@@ -321,6 +323,7 @@ UNIT
 install -m 0644 "$tmp/kf-worker.service" "$units/kf-worker.service"
 systemctl daemon-reload
 systemctl enable --now kf-sandbox-factory.service kf-worker.service
+systemctl is-active --quiet kf-worker.service || die 'Worker heartbeat not confirmed'
 systemctl enable --now kf-sandbox-factory-maintenance.timer
 if [[ -n $ticket_file ]]; then
     if [[ $pull_enabled == true ]]; then
@@ -328,7 +331,7 @@ if [[ -n $ticket_file ]]; then
     else
         echo 'Shadow observation only. No jobs will be claimed.'
     fi
-    echo "Verify the session, policy and diagnostic scope ($diagnostics) in the administrator snapshot."
+    echo "Session heartbeat and policy confirmed. Verify diagnostic scope ($diagnostics) in the administrator snapshot."
     exit 0
 fi
 echo 'Judge services started. Confirm ready status and run the isolated acceptance checks for this host.'

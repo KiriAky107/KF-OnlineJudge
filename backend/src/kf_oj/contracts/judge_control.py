@@ -140,6 +140,15 @@ class NodeRegister(Control):
         return self
 
 
+class RegistrationExpired(Control):
+    """Exact, authenticated replay of the current registration after its TTL."""
+
+    node_id: Identifier
+    registration_id: Identifier
+    instance_id: Identifier
+    session_epoch: Counter
+
+
 class PolicyBinding(Control):
     node_id: Identifier
     session_epoch: Counter
@@ -206,6 +215,13 @@ class RouterPull(Control):
     slot_index: int = Field(strict=True, ge=0, lt=64)
     claim_request_id: Identifier
     wait_ms: int = Field(strict=True, ge=0, le=500)
+
+
+class RouterAbandon(Control):
+    """Revoke an acknowledged grant before the first stage. No stop proof."""
+
+    binding: v1.LeaseBinding
+    reason: Literal["manifest_unavailable", "admission_rejected"]
 
 
 class RouterReconcile(Control):
@@ -360,6 +376,8 @@ CONTROL_MODELS = {
     "judge-diagnostic-stop": DiagnosticStop,
     "judge-node-register": NodeRegister,
     "judge-node-registered": NodeRegistered,
+    "judge-registration-expired": RegistrationExpired,
+    "judge-router-abandon": RouterAbandon,
     "judge-node-pulse": NodePulse,
     "judge-node-pulse-reply": PulseReply,
     "judge-node-policy": NodePolicy,

@@ -1,6 +1,13 @@
 // Chinese source messages form the zh-CN catalog. Each key has an en-US translation.
 export const enUS = {
   远程自检: 'Remote checks',
+  '还有 {0} 个预留等待停止证明，请先恢复原节点完成清理。':
+    'Restore the original worker to supply stop proofs for {0} pending reservations.',
+  '无法读取或保存指令，请检查浏览器会话存储。':
+    'Cannot load or save the command. Check browser session storage.',
+  待核对指令: 'Command awaiting confirmation',
+  查询并按原请求重试: 'Check status and retry original request',
+  '放弃重试，不撤销已受理指令': 'Discard retry and leave accepted commands in place',
   远程诊断: 'Remote diagnostics',
   不支持: 'Unsupported',
   '独占诊断，等待停止证明': 'Exclusive probe awaiting stop proof',

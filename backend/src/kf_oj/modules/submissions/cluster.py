@@ -4,6 +4,7 @@ import hashlib
 import hmac
 import re
 import secrets
+from dataclasses import dataclass
 from datetime import timedelta
 from uuid import UUID, uuid4
 
@@ -19,7 +20,8 @@ from kf_oj.contracts.judge_nodes import (
     NodeHeartbeat,
     NodeHeartbeatReply,
 )
-from kf_oj.modules.submissions.models import Evaluation, JudgeAttempt, JudgeNode
+from kf_oj.modules.identity.public import AdministrationPort, Principal
+from kf_oj.modules.submissions.models import Evaluation, JudgeAttempt, JudgeNode, JudgeNodeAudit
 
 ACTIVE = ("claimed", "compiling", "running", "cancelling")
 HEARTBEAT_TTL = 15
@@ -30,7 +32,22 @@ class NodeRejected(Exception):
 
 
 class NodeConflict(Exception):
-    pass
+    def __init__(self, *, pending_cleanup=0):
+        self.pending_cleanup = pending_cleanup
+
+
+@dataclass(frozen=True)
+class NodeAdministrator:
+    identity: AdministrationPort
+    principal: Principal
+
+    async def authorize(self, db) -> UUID:
+        # Take the target lock (node, ticket or router) first. Revocation that
+        # committed while waiting must be visible to this transaction.
+        if not db.in_transaction():
+            await db.begin()
+        await self.identity.require_administrator(db, self.principal)
+        return self.principal.account_id
 
 
 def token_digest(token: str | None) -> str | None:
@@ -126,22 +143,57 @@ async def group_available(session, group, requirements):
     )
 
 
-async def create_node(session, body: CreateJudgeNode):
+def _legacy_state(node):
+    return {
+        "desired_mode": "deleted" if node.deleted_at else node.desired_mode,
+        "status": node.status,
+        "max_concurrency": node.max_concurrency,
+        "drain_requested": node.drain_requested,
+    }
+
+
+def _legacy_audit(session, node, actor, action, request_id, before):
+    session.add(
+        JudgeNodeAudit(
+            id=uuid4(),
+            actor_id=actor,
+            action=f"legacy_{action}",
+            node_id=node.node_id,
+            epoch=node.session_epoch,
+            request_id=request_id,
+            details={
+                "operation": action,
+                "revision": node.policy_revision,
+                "before": before,
+                "after": _legacy_state(node),
+            },
+        )
+    )
+
+
+async def create_node(session, admin: NodeAdministrator, body: CreateJudgeNode, request_id: UUID):
+    actor = await admin.authorize(session)
     node = JudgeNode(node_id=uuid4(), **body.model_dump())
     result = _issue(node)
     session.add(node)
+    await session.flush()
+    _legacy_audit(session, node, actor, "create", request_id, None)
     await session.commit()
     return result
 
 
-async def change_node(session, node_id: UUID, action: str):
+async def change_node(
+    session, admin: NodeAdministrator, node_id: UUID, action: str, request_id: UUID
+):
     node = await _locked(session, node_id)
+    actor = await admin.authorize(session)
     if node is None:
         raise NodeRejected
     now = await session.scalar(select(func.clock_timestamp()))
     if node.control_version != 1:
         # Session policies require a revision and audited administrator identity.
         raise NodeConflict
+    before = _legacy_state(node)
     result = None
     if action == "rotate":
         result = _issue(node)
@@ -160,6 +212,13 @@ async def change_node(session, node_id: UUID, action: str):
         node.drain_requested = True
         node.status = "draining"
     elif action == "delete":
+        pending = await session.scalar(
+            select(func.count())
+            .select_from(JudgeAttempt)
+            .where(JudgeAttempt.worker_id == node_id, JudgeAttempt.cleanup_complete.is_not(True))
+        )
+        if pending:
+            raise NodeConflict(pending_cleanup=pending)
         active = await session.scalar(
             select(func.count())
             .select_from(Evaluation)
@@ -178,6 +237,7 @@ async def change_node(session, node_id: UUID, action: str):
         node.desired_mode = {"enable": "online", "disable": "disabled", "drain": "drain"}[action]
         node.policy_revision += 1
     node.updated_at = now
+    _legacy_audit(session, node, actor, action, request_id, before)
     await session.commit()
     return result
 

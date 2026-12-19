@@ -143,7 +143,7 @@ Worker 保持原有安全取消、请求超时和重试次数，不再把所有�
 
 Worker 每 5 秒上报心跳。已启用 Redis 时，平台写入 15 秒 TTL 的节点心跳键。PostgreSQL 保存节点和任务权威状态，Redis 故障时心跳与任务继续工作。注册节点每 10 秒尝试续租，续租期限至少 30 秒。Coordinator 在节点心跳超时且租约到期后作废旧领取，同一评测最多重派两次。原节点恢复时仍要取得本地停止与清理证明，才能释放该节点原占用的槽位。
 
-后台排空立即关闭领取。轮换会吊销正在使用的 Token，应先排空并等待在途数归零。Worker 可以用 `SIGUSR1` 停止领取，用 `SIGUSR2` 恢复本地领取许可。后台设置的排空或禁用继续由管理员解除。启用注册模式的 Worker 收到 `SIGTERM` 后先等待在途评测收尾。后台删除只对离线且无在途评测的节点开放，历史归属保留。更换节点 ID 时使用独立 staging 和对应的 factory。
+后台排空立即关闭领取。轮换会吊销正在使用的 Token，应先排空并等待在途数归零。Worker 可以用 `SIGUSR1` 停止领取，用 `SIGUSR2` 恢复本地领取许可。后台设置的排空或禁用继续由管理员解除。启用注册模式的 Worker 收到 `SIGTERM` 后先等待在途评测收尾。后台删除要求节点离线、无在途评测，且该 worker 的所有历史 attempt 均已证明清理完成。遇到 409 和 `pending_cleanup` 计数时，保留原身份并恢复原工厂补交停止证明。兼容节点变更的响应头 `X-Request-ID` 可用于查询节点审计中的操作者和变更前后状态。更换节点 ID 时使用独立 staging 和对应的 factory。
 
 ## 控制协议 v2 的影子节点
 
@@ -169,6 +169,12 @@ Worker 每 5 秒上报心跳。已启用 Redis 时，平台写入 15 秒 TTL 的
 4. 安装器把票据复制至 `/var/lib/kf-judge/identity/ticket`。部署系统应及时移除原注入文件。Worker 在该独立目录内以 0600 原子保存 `identity.json`，注册成功后删除工作票据。保留身份目录用于重启恢复，禁止复制给第二台机器。当前实例心跳失效前，其他实例无法接管。
 5. 在管理端查看影子容量，或读取 `GET /api/v1/admin/judge-nodes/v2` 和 `GET /api/v1/admin/judge-nodes/{node_id}/snapshot`。心跳周期 5 秒，15 秒过期。等待首份策略确认、未绑定模板或有未清理预留时均不计容。预建身份只有显式通过 resume 切换后才使用新心跳，缺少授权模板时只显示遥测。切换前先排空旧进程。观测就绪不证明隔离通过。
 
+### 注册恢复与续期
+
+先升级平台、Coordinator 和内网代理，再配套发布 Worker、`Type=notify` 单元和续期脚本。安装和续期等待本次进程收到心跳回执，v2 还要求就绪采样已确认当前策略。影子节点只需完成观测，无需领取作业。若工厂刚被探测，能力采样遇到明确的 Busy 最多退避两次。启动超时应检查服务日志、节点快照和清理占用。
+
+注册日志包含上次确认的代次和待确认的完整请求。必须保留该文件和原密钥。只有匹配已提交请求的长期凭据可取得 410 过期回执，普通 409 不推进代次。心跳暂时失败时暂停新领取，在原有效期内重发相同样本。首次续租后若读取清单或准入失败，Worker 通过 `router/abandon` 撤销未启动的授权，仍须通过 `stopped` 完成清理。
+
 ### Worker 内网代理白名单
 
 在两处受信 HTTPS 入口按方法和路径放行，其余默认拒绝。下表使用生产 Compose 的回环上游。花括号代表单个路径参数。保留 `Authorization`、`X-Judge-Node-ID`、`X-Judge-Instance-ID`、`X-Judge-Session-Epoch`、`X-Worker-ID`、`X-Fencing-Version`、`X-Node-Token`、`X-Lease-Token` 和 `X-Judge-Consumer-Ready`，禁止记录认证头和请求正文。
@@ -177,7 +183,7 @@ Worker 每 5 秒上报心跳。已启用 Redis 时，平台写入 15 秒 TTL 的
 |---|---|---|
 | 平台 `127.0.0.1:18882` | POST | `/api/v1/internal/judge-nodes/register` 和 `/api/v1/internal/judge-nodes/{node_id}/` 下的 `heartbeat-v2`、`control/poll`、`control/receipts` |
 | 平台 | GET | `/api/v1/internal/evaluations/{evaluation_id}/attempts/{attempt_id}/` 下的 `manifest`、`artifacts/{digest}` |
-| Coordinator `127.0.0.1:18881` | POST | `/internal/` 下的 `router/pull`、`router/reconcile`、`renew`、`stage`、`progress`、`report`、`stopped`、`diagnostics/start`、`diagnostics/finish` |
+| Coordinator `127.0.0.1:18881` | POST | `/internal/` 下的 `router/pull`、`router/reconcile`、`router/abandon`、`renew`、`stage`、`progress`、`report`、`stopped`、`diagnostics/start`、`diagnostics/finish` |
 | Coordinator | GET | `/internal/pending-stops`、`/internal/diagnostics/pending` |
 
 兼容消费者按需另放行平台 `POST /api/v1/internal/judge-nodes/{node_id}/heartbeat` 和 Coordinator `POST /internal/claim`、`POST /internal/claim-next`。动态切换后关闭旧领取路径，保留在途收尾。Worker 入口禁止访问 `/internal/operations/*`、`/internal/cancel`、管理 API 和数据库。
@@ -231,5 +237,5 @@ Worker 每 5 秒上报心跳。已启用 Redis 时，平台写入 15 秒 TTL 的
 
 - 只经受信 HTTPS 出站访问平台的 `heartbeat-v2`、同节点下的 `control/poll` 和 `control/receipts`。保留 Bearer 和 `X-Judge-Instance-ID`，代理读超时应大于 4 秒的等待上限。轮询不续心跳。对 Coordinator 仅增加 `POST /internal/diagnostics/start`、`GET /internal/diagnostics/pending` 和 `POST /internal/diagnostics/finish`，保留节点身份与会话头。禁止向 Worker 暴露平台操作接口。
 - 在节点列表打开「远程诊断」，填写无敏感信息的原因。配置读取用当前配置重算能力摘要，一致时展示注册值和模板。factory 健康响应不授予执行权。挂载校验和固定样例要求维护策略已应用、无任务或遗留预留，且具备对应语言的 v2 镜像身份。挂载检查由本机 root factory 复核已注册镜像和只读属性。冒烟编译和运行仍分别通过沙箱隔离门禁，结果不进入评测或评分。自检后须单独恢复上线。
-- 平台受理后按请求 ID 查看回执与审计。超时或断线时先对账，禁止自动换 ID 重跑。保留身份目录中的 `control.json` 用于去重和重启对账。独占探针必须清空 staging，并通过原配置绑定的 factory 停止检查。证明缺失时即使换代或切回在线也不会恢复容量。回退时先停发，保留心跳、回执和清理接口直至占用归零。
+- 管理员权限在受理事务内复核。撤权阻止后续写入和重放，已受理指令按原有效期和绑定继续处理。浏览器在当前标签页中暂存原请求 5 分钟，结果不明时先按 ID 查询，仅在查无记录或清理尚未转发时按原请求重试。保留身份目录中的 `control.json` 用于去重。新会话即使关闭诊断或日志丢失，也会从 Coordinator 查询待清理命令，只补交停止证明。独占探针必须清空 staging，并通过原配置绑定的 factory 停止检查。证明缺失时即使换代或切回在线也不会恢复容量。回退时先停发，保留心跳、回执和清理接口直至占用归零。
 - 强制清理前先停止派单，核对原评测、attempt、代次、fence 与到期时间，再二次确认。续租或目标变化时刷新重查。Coordinator 只撤销该绑定并沿用停止对账流程。管理员确认不构成停止证明，未清理的原预留继续保留。

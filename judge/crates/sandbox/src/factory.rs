@@ -147,7 +147,7 @@ impl WireMessage for Allocation {
     }
 }
 #[derive(Debug)]
-pub(crate) struct FactoryBusy;
+pub struct FactoryBusy;
 impl std::fmt::Display for FactoryBusy {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("helper factory busy")
@@ -220,6 +220,7 @@ impl FactoryClient {
         })?;
         match channel.receive::<Allocation>()? {
             Allocation::Health { status } => Ok(status),
+            Allocation::Busy {} => Err(io::Error::new(io::ErrorKind::WouldBlock, FactoryBusy)),
             _ => Err(denied()),
         }
     }

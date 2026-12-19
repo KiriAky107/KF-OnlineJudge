@@ -268,6 +268,19 @@ impl NodeRegister {
     }
 }
 
+validated_struct!(RegistrationExpired {
+    control_version: ControlVersion,
+    node_id: Identifier,
+    registration_id: Identifier,
+    instance_id: Identifier,
+    session_epoch: u64
+});
+impl RegistrationExpired {
+    fn validate(&self) -> Validation {
+        positive(self.session_epoch)
+    }
+}
+
 validated_struct!(NodeRegistered {
     control_version: ControlVersion,
     node_id: Identifier,
@@ -396,6 +409,18 @@ impl RouterPull {
         bounded(self.wait_ms.into(), 0, 500)
     }
 }
+enumeration!(AbandonReason {
+    ManifestUnavailable,
+    AdmissionRejected
+});
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RouterAbandon {
+    pub control_version: ControlVersion,
+    pub binding: LeaseBinding,
+    pub reason: AbandonReason,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RouterReconcile {

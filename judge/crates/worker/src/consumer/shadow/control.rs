@@ -20,6 +20,7 @@ pub(super) struct Channel<'a> {
     pub gate: &'a RwLock<()>,
     pub stop: &'a AtomicBool,
     pub drain: &'a AtomicBool,
+    pub recovered: AtomicBool,
     pub url: &'a str,
 }
 
@@ -102,6 +103,7 @@ impl Channel<'_> {
 
     fn current(&self, cmd: &NodeCommand) -> bool {
         !self.stop.load(Ordering::Acquire)
+            && self.managed.session_live()
             && valid_until(cmd, 0)
             && self.settings.supported_actions.contains(&cmd.action)
             && self
@@ -154,7 +156,7 @@ impl Channel<'_> {
         Ok(())
     }
 
-    fn recover(&self, cmd: &NodeCommand) -> io::Result<()> {
+    fn recover(&self) -> io::Result<()> {
         let response = self
             .remote
             .control_headers(
@@ -169,11 +171,17 @@ impl Channel<'_> {
         }
         let pending: NodeCommand =
             decode_wire(&Remote::bytes(response, 4096)?).map_err(|_| error())?;
-        if &pending != cmd {
+        // Only the Coordinator knows which original command still owns the
+        // allocation. Never pass it through the execution/receipt path.
+        let session = self.managed.session.get().ok_or_else(error)?;
+        if !exclusive(&pending)
+            || pending.node_id != session.node_id
+            || pending.session_epoch > session.session_epoch
+        {
             return Err(error());
         }
         let _idle = self.gate.try_write().map_err(|_| error())?;
-        self.finish(cmd)
+        self.finish(&pending)
     }
 
     fn inspect(&self, cmd: &NodeCommand, d: &mut NodeDiagnostic) -> io::Result<()> {
@@ -336,32 +344,36 @@ impl Channel<'_> {
         let dir = &self.settings.identity_dir;
         let journal = dir.join("control.json");
         let mut seq = 0;
-        let mut pending = None;
         if journal.exists() {
-            let Ok(cmd) =
-                private(&journal).and_then(|b| decode_wire::<NodeCommand>(&b).map_err(|_| error()))
-            else {
-                return;
-            };
-            if self
-                .managed
-                .session
-                .get()
-                .is_some_and(|s| s.session_epoch == cmd.session_epoch)
+            match private(&journal)
+                .and_then(|b| decode_wire::<NodeCommand>(&b).map_err(|_| error()))
             {
-                seq = cmd.command_seq;
-            }
-            if exclusive(&cmd) {
-                pending = Some(cmd);
+                Ok(cmd) if cmd.node_id == self.c.worker_id => {
+                    if self
+                        .managed
+                        .session
+                        .get()
+                        .is_some_and(|s| s.session_epoch == cmd.session_epoch)
+                    {
+                        seq = cmd.command_seq;
+                    }
+                }
+                _ => eprintln!("invalid control journal; reconciling with Coordinator"),
             }
         }
+        let mut warned = false;
         while !self.stop.load(Ordering::Acquire) {
-            if let Some(cmd) = &pending {
-                if self.recover(cmd).is_err() {
+            if !self.recovered.load(Ordering::Acquire) {
+                if self.recover().is_err() {
+                    if !warned {
+                        eprintln!("diagnostic recovery pending; admission suspended");
+                        warned = true;
+                    }
                     std::thread::sleep(Duration::from_secs(1));
                     continue;
                 }
-                pending = None;
+                warned = false;
+                self.recovered.store(true, Ordering::Release);
             }
             if self.settings.supported_actions.is_empty() {
                 break;
@@ -392,7 +404,8 @@ impl Channel<'_> {
                 let _ = self.receipt(&cmd, Status::Rejected, None);
             }
             if exclusive(&cmd) {
-                pending = Some(cmd);
+                self.recovered.store(false, Ordering::Release);
+                self.managed.online.store(false, Ordering::Release);
             }
         }
     }

@@ -9,7 +9,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
-use kf_contracts::judge_control::{Action, NodeCommand};
+use kf_contracts::judge_control::{Action, NodeCommand, RouterAbandon};
 use kf_contracts::judging_versions::{JudgementReport, StageReport, StoppedReport};
 use kf_contracts::{JudgeTaskNotification, judging::*};
 use serde_json::{Value, json};
@@ -324,6 +324,17 @@ async fn reconcile(State(app): State<App>, h: HeaderMap, b: Bytes) -> ApiResult<
     )
     .into_response())
 }
+async fn abandon(State(app): State<App>, h: HeaderMap, b: Bytes) -> ApiResult<StatusCode> {
+    let request: RouterAbandon = decode(&b)?;
+    if node_credentials(&h)?.0 != request.binding.worker_id {
+        return Err(ApiError(Error::Rejected));
+    }
+    app.repository
+        .abandon(&request, lease(&h)?, session(&h)?)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 async fn renew(State(app): State<App>, h: HeaderMap, b: Bytes) -> ApiResult<Json<Value>> {
     let binding: LeaseBinding = decode(&b)?;
     let auth = bound_worker(&app, &h, &binding).await?;
@@ -420,6 +431,7 @@ pub fn application(app: App) -> Router {
         .route("/internal/diagnostics/finish", post(diagnostic_finish))
         .route("/internal/router/pull", post(pull))
         .route("/internal/router/reconcile", post(reconcile))
+        .route("/internal/router/abandon", post(abandon))
         .route("/internal/renew", post(renew))
         .route("/internal/stage", post(stage))
         .route("/internal/progress", post(progress))

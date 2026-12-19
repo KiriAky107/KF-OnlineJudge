@@ -18,6 +18,7 @@ from kf_oj.contracts.judge_control import (
     NodeRegister,
     NodeRegistered,
     PulseReply,
+    RegistrationExpired,
 )
 from kf_oj.contracts.judge_nodes import (
     CreateJudgeNode,
@@ -43,7 +44,7 @@ from kf_oj.contracts.judge_status import JudgeStatus
 from kf_oj.contracts.judging import decode_wire
 from kf_oj.contracts.judging_v2 import AdmissionRegistry
 from kf_oj.infra.coordinator import JudgeStatusUnavailable
-from kf_oj.modules.identity.public import Principal
+from kf_oj.modules.identity.public import AdministrationDenied, Principal
 from kf_oj.modules.submissions import public as cluster
 
 router = APIRouter(prefix="/admin", tags=["admin-judges"])
@@ -82,6 +83,10 @@ def _administrator(principal: Principal):
         raise HTTPException(403, "administrator required")
 
 
+def _admin(request: Request, principal: Principal):
+    return cluster.NodeAdministrator(request.app.state.identity, principal)
+
+
 def _sessions(request: Request):
     sessions = getattr(request.app.state, "sessions", None)
     if sessions is None:
@@ -115,18 +120,30 @@ async def create_judge_node(
 ):
     _administrator(principal)
     response.headers["Cache-Control"] = "no-store"
-    async with _sessions(request)() as session:
-        return await cluster.create_node(session, body)
+    key = uuid4()
+    response.headers["X-Request-ID"] = str(key)
+    async with _registry(request) as session:
+        return await cluster.create_node(session, _admin(request, principal), body, key)
 
 
-async def _change(request: Request, node_id: UUID, action: str):
-    async with _sessions(request)() as session:
+async def _change(
+    request: Request, response: Response, principal: Principal, node_id: UUID, action: str
+):
+    key = uuid4()
+    response.headers["X-Request-ID"] = str(key)
+    async with _registry(request) as session:
         try:
-            return await cluster.change_node(session, node_id, action)
+            return await cluster.change_node(
+                session, _admin(request, principal), node_id, action, key
+            )
         except cluster.NodeRejected:
             raise HTTPException(404, "judge node not found") from None
-        except cluster.NodeConflict:
-            raise HTTPException(409, "judge node state conflict") from None
+        except cluster.NodeConflict as exc:
+            if exc.pending_cleanup:
+                raise HTTPException(
+                    409, {"code": "cleanup_pending", "pending_cleanup": exc.pending_cleanup}
+                ) from None
+            raise
 
 
 @router.post("/judge-nodes/{node_id}/actions", response_model=JudgeNodeToken | None)
@@ -139,15 +156,18 @@ async def change_judge_node(
 ):
     _administrator(principal)
     response.headers["Cache-Control"] = "no-store"
-    return await _change(request, node_id, body.action)
+    return await _change(request, response, principal, node_id, body.action)
 
 
 @router.delete("/judge-nodes/{node_id}", status_code=204)
 async def delete_judge_node(
-    request: Request, node_id: UUID, principal: Annotated[Principal, Depends(unsafe_principal)]
+    request: Request,
+    response: Response,
+    node_id: UUID,
+    principal: Annotated[Principal, Depends(unsafe_principal)],
 ):
     _administrator(principal)
-    await _change(request, node_id, "delete")
+    await _change(request, response, principal, node_id, "delete")
 
 
 @worker_router.post("/{node_id}/heartbeat", response_model=NodeHeartbeatReply)
@@ -182,6 +202,8 @@ async def _registry(request: Request):
         raise HTTPException(401, "judge node credential rejected") from None
     except cluster.NodeConflict:
         raise HTTPException(409, "judge node state conflict") from None
+    except AdministrationDenied:
+        raise HTTPException(403, "administrator required") from None
     except cluster.UnauthorizedConfiguration:
         raise HTTPException(422, "unauthorized node configuration") from None
     except (SQLAlchemyError, OSError, TimeoutError):
@@ -196,7 +218,7 @@ async def issue_enrollment(
 ):
     _administrator(principal)
     async with _registry(request) as db:
-        return await cluster.issue_enrollment(db, principal.account_id, body)
+        return await cluster.issue_enrollment(db, _admin(request, principal), body)
 
 
 @router.delete("/judge-node-enrollments/{enrollment_id}", status_code=204)
@@ -207,7 +229,7 @@ async def revoke_enrollment(
 ):
     _administrator(principal)
     async with _registry(request) as db:
-        await cluster.revoke_enrollment(db, principal.account_id, enrollment_id)
+        await cluster.revoke_enrollment(db, _admin(request, principal), enrollment_id)
 
 
 @router.patch("/judge-nodes/{node_id}/policy", response_model=NodePolicy)
@@ -221,7 +243,7 @@ async def update_node_policy(
     _administrator(principal)
     response.headers["Cache-Control"] = "no-store"
     async with _registry(request) as db:
-        return await cluster.update_node_policy(db, principal.account_id, node_id, body)
+        return await cluster.update_node_policy(db, _admin(request, principal), node_id, body)
 
 
 @router.patch("/judge-router/strategy", status_code=204)
@@ -232,7 +254,7 @@ async def update_router_strategy(
 ):
     _administrator(principal)
     async with _registry(request) as db:
-        await cluster.update_strategy(db, principal.account_id, body)
+        await cluster.update_strategy(db, _admin(request, principal), body)
     return Response(status_code=204, headers={"Cache-Control": "no-store"})
 
 
@@ -245,7 +267,7 @@ async def reset_circuit(
 ):
     _administrator(principal)
     async with _registry(request) as db:
-        command = await cluster.prepare_reset(db, principal.account_id, node_id, body)
+        command = await cluster.prepare_reset(db, _admin(request, principal), node_id, body)
     await _operate(request, command)
     return Response(status_code=204, headers={"Cache-Control": "no-store"})
 
@@ -320,7 +342,7 @@ async def _command_actor(
             if isinstance(exc.body, dict):
                 with suppress(ValueError):
                     key = UUID(str(exc.body.get("request_id")))
-            await cluster.commands.invalid_command(db, node_id, principal.account_id, key)
+            await cluster.commands.invalid_command(db, node_id, _admin(request, principal), key)
         raise HTTPException(422, "invalid node command") from None
 
 
@@ -338,10 +360,14 @@ async def issue_command(
             decode_wire(RequestCommand, await request.body(), max_bytes=4096)
         except ValueError:
             await cluster.commands.invalid_command(
-                db, node_id, principal.account_id, body.request_id
+                db, node_id, _admin(request, principal), body.request_id
             )
             raise HTTPException(422, "invalid node command") from None
-        row, created = await cluster.commands.issue_command(db, principal.account_id, node_id, body)
+        row, created = await cluster.commands.issue_command(
+            db, _admin(request, principal), node_id, body
+        )
+    # Acceptance commits the authorization decision. Later revocation blocks
+    # new submissions and replays, not the completion of an accepted operation.
     if body.action == "force_cleanup" and row.status == "accepted":
         await _operate(request, NodeCommand.model_validate(row.command))
     if not created:
@@ -382,7 +408,9 @@ async def _wire(request, body, credentials):
 
 
 @worker_router.post(
-    "/register", response_model=NodeRegistered, responses={201: {"model": NodeRegistered}}
+    "/register",
+    response_model=NodeRegistered,
+    responses={201: {"model": NodeRegistered}, 410: {"model": RegistrationExpired}},
 )
 async def register_node(
     request: Request,
@@ -396,6 +424,13 @@ async def register_node(
             "judge-register", str(body.worker_id), limit=10, seconds=60
         )
         result, created = await cluster.register_node(db, token, body)
+        if isinstance(result, RegistrationExpired):
+            return Response(
+                result.model_dump_json(),
+                status_code=410,
+                media_type="application/json",
+                headers={"Cache-Control": "no-store"},
+            )
         response.status_code = 201 if created else 200
         return result
 

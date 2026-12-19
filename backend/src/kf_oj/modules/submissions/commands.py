@@ -11,7 +11,15 @@ from sqlalchemy.exc import IntegrityError
 from kf_oj.contracts.judge_control import NodeCommand, NodeReceipt
 from kf_oj.contracts.judge_registry import AuditEntry, CommandView, NodeSnapshot, RequestCommand
 
-from .cluster import HEARTBEAT_TTL, NodeConflict, NodeRejected, _fresh, _locked, token_digest
+from .cluster import (
+    HEARTBEAT_TTL,
+    NodeAdministrator,
+    NodeConflict,
+    NodeRejected,
+    _fresh,
+    _locked,
+    token_digest,
+)
 from .models import JudgeAttempt, JudgeNodeAudit, JudgeNodeSession
 from .models import JudgeNodeCommand as Command
 from .shadow import shadow_cluster
@@ -146,8 +154,9 @@ async def _eligible(db, node, s, now, action, language):
     return None
 
 
-async def issue_command(db, actor, node_id, body: RequestCommand):
+async def issue_command(db, admin: NodeAdministrator, node_id, body: RequestCommand):
     node = await _locked(db, node_id)
+    actor = await admin.authorize(db)
     if not node:
         raise NodeConflict
     if node.control_version != 2:
@@ -515,8 +524,9 @@ async def audit_log(db, node_id, request_id, offset):
     return entries
 
 
-async def invalid_command(db, node_id, actor, request_id=None):
+async def invalid_command(db, node_id, admin: NodeAdministrator, request_id=None):
     if node := await _locked(db, node_id):
+        actor = await admin.authorize(db)
         audit_event(
             db,
             node,
