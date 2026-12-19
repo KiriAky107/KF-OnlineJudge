@@ -249,6 +249,14 @@ int main(int argc, char* argv[]) {
       </div>
       <div class="admin-fields">
         <label>
+          {{ t('OI 部分分单位（退出码 7）') }}
+          <select v-model="checker.scoreUnit" :disabled="disabled">
+            <option disabled value="">{{ t('请选择') }}</option>
+            <option value="ratio">{{ t('比例制（0 到 1）') }}</option>
+            <option value="percent">{{ t('百分制（0 到 100）') }}</option>
+          </select>
+        </label>
+        <label>
           {{ t('{0} 时间限制（ms）', judgeProgram) }}
           <input
             v-model.number="checker.time"

@@ -6157,6 +6157,8 @@ export interface components {
             checker_language?: "cpp20" | null;
             /** Checker Memory Limit Mb */
             checker_memory_limit_mb?: number | null;
+            /** Checker Score Unit */
+            checker_score_unit?: ("ratio" | "percent") | null;
             /** Checker Source */
             checker_source?: string | null;
             /** Checker Time Limit Ms */
@@ -8962,6 +8964,8 @@ export interface components {
             checker_language?: "cpp20" | null;
             /** Checker Memory Limit Mb */
             checker_memory_limit_mb?: number | null;
+            /** Checker Score Unit */
+            checker_score_unit?: ("ratio" | "percent") | null;
             /** Checker Source */
             checker_source?: string | null;
             /** Checker Time Limit Ms */
@@ -10253,6 +10257,8 @@ export interface components {
             checker_language?: "cpp20" | null;
             /** Checker Memory Limit Mb */
             checker_memory_limit_mb?: number | null;
+            /** Checker Score Unit */
+            checker_score_unit?: ("ratio" | "percent") | null;
             /** Checker Source */
             checker_source?: string | null;
             /** Checker Time Limit Ms */

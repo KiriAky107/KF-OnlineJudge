@@ -28,6 +28,16 @@ class ContestAccessDenied(PermissionError):
     pass
 
 
+async def lock_rating_settlement(db: AsyncSession, *, shared: bool = False) -> None:
+    """Rejudge writers take the shared side before admission, settlements take it exclusively."""
+    lock = func.pg_advisory_xact_lock_shared if shared else func.pg_advisory_xact_lock
+    await db.execute(select(lock(0x4B465243)))
+
+
+def contest_is_settled(key):
+    return select(RatedContest.key).where(RatedContest.key == key).exists()
+
+
 def freeze_at(contest: ScheduledContest) -> datetime | None:
     if contest.freeze_minutes == 0 or contest.unfrozen_at is not None:
         return None

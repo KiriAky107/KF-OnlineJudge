@@ -5100,6 +5100,21 @@
             ],
             "title": "Checker Memory Limit Mb"
           },
+          "checker_score_unit": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ratio",
+                  "percent"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checker Score Unit"
+          },
           "checker_source": {
             "anyOf": [
               {
@@ -13124,6 +13139,21 @@
             ],
             "title": "Checker Memory Limit Mb"
           },
+          "checker_score_unit": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ratio",
+                  "percent"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checker Score Unit"
+          },
           "checker_source": {
             "anyOf": [
               {
@@ -16520,6 +16550,21 @@
               }
             ],
             "title": "Checker Memory Limit Mb"
+          },
+          "checker_score_unit": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ratio",
+                  "percent"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checker Score Unit"
           },
           "checker_source": {
             "anyOf": [

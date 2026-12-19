@@ -63,7 +63,13 @@ const memory = ref<number | ''>('')
 const ioMode = ref<NonNullable<components['schemas']['ReviseProblem']['io_mode']>>('stdio')
 const inputFile = ref('')
 const extras = ref(createProblemExtras())
-const checker = ref<CheckerSettings>({ mode: 'standard', source: '', time: '', memory: '' })
+const checker = ref<CheckerSettings>({
+  mode: 'standard',
+  source: '',
+  scoreUnit: 'ratio',
+  time: '',
+  memory: '',
+})
 const outputFile = ref('')
 const draftGeneration = ref(0)
 const autoRejudge =
@@ -127,6 +133,7 @@ async function load() {
     checker.value = {
       mode: value.detail.judge_mode ?? 'standard',
       source: value.checker_source ?? '',
+      scoreUnit: value.checker_score_unit ?? (value.checker_source ? '' : 'ratio'),
       time: value.checker_time_limit_ms ?? '',
       memory: value.checker_memory_limit_mb ?? '',
     }
@@ -447,7 +454,7 @@ onUnmounted(() => controller.abort())
       <p v-if="error" class="admin-feedback" role="alert">{{ error }}</p>
       <div class="admin-actions">
         <label v-if="isAdmin">
-          {{ t('发布后自动重评既有提交') }}
+          {{ t('发布后自动重评（不含正式比赛提交）') }}
           <select v-model="autoRejudge" :disabled="!editable">
             <option value="none">{{ t('不重评') }}</option>
             <option value="all">{{ t('全部提交') }}</option>

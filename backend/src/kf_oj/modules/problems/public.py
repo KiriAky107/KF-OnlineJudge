@@ -145,6 +145,7 @@ class JudgingVersion:
             judge_extra_files=self.judge_extra_files,
             code_templates=self.code_templates,
             checker_language=self.checker.language if self.checker else None,
+            checker_score_unit=self.checker.score_unit if self.checker else None,
             checker_artifact_digest=self.checker.source.digest if self.checker else None,
             checker_toolchain=self.checker.toolchain.model_dump(mode="json")
             if self.checker

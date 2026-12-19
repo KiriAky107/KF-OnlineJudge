@@ -444,6 +444,12 @@ export const enUS = {
   '交互题 (Interactive)': 'Interactive',
   '交互题每次输出后需刷新缓冲区。': 'Flush your output after each reply.',
   '部分分：{0}': 'Partial score: {0}',
+  请选择: 'Select a unit',
+  'OI 部分分单位（退出码 7）': 'OI partial score unit (exit code 7)',
+  '比例制（0 到 1）': 'Ratio (0 to 1)',
+  '百分制（0 到 100）': 'Percent (0 to 100)',
+  '请核对旧版判题程序并选择部分分单位。':
+    'Check the legacy judge program and choose its score unit.',
   人工单条: 'Manual single',
   人工批量: 'Manual batch',
   题目版本发布: 'Problem version published',
@@ -490,7 +496,8 @@ export const enUS = {
   '已入队 {0}': '{0} queued',
   '跳过 {0}': '{0} skipped',
   查看重评任务: 'View rejudge jobs',
-  发布后自动重评既有提交: 'Rejudge existing submissions after publishing',
+  '发布后自动重评（不含正式比赛提交）':
+    'Rejudge after publishing (excludes official contest submissions)',
   不重评: 'No rejudge',
   '仅 AC': 'Accepted only',
   '仅非 AC': 'Non-accepted only',

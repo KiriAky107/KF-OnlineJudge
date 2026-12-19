@@ -1,6 +1,33 @@
 # 多节点部署与 Worker 路由
 
-当前版本先备份并通过 Backend Alembic 升级到 `0126_node_commands`，再部署同版 Backend、单活动 Coordinator、管理端、factory、Worker 和巡检脚本。下文的早期迁移号仅标识功能首次引入的版本。默认 `compat`，升级不会自动切换派单模式。使用生产安装器时见[票据入网](#控制协议-v2-的影子节点)和[切换与回退](#动态领取与回退)。
+当前版本先备份并通过 Backend Alembic 升级到 `0127_contest_results`，再部署同版 Backend、Outbox、单活动 Coordinator、管理端、factory、Worker 和巡检脚本。下文的早期迁移号仅标识功能首次引入的版本。默认 `compat`，升级不会自动切换派单模式。使用生产安装器时见[票据入网](#控制协议-v2-的影子节点)和[切换与回退](#动态领取与回退)。
+
+## 比赛成绩升级核查
+
+升级期间暂停发布、重评和结算，待旧进程退出、判题端可读取新版清单后再恢复发布。迁移不会改写历史评测和积分。上线前用只读查询列出正式提交错版、结算后发生重评的比赛，以及尚未声明部分分单位的题版。
+
+```sql
+SELECT s.contest_key, s.id AS submission_id, s.problem_version_id AS original_version,
+       cp.version_id AS contest_version, e.problem_version_id AS current_version, r.settled_at
+FROM submissions s
+LEFT JOIN contest_editor_problems cp
+  ON cp.contest_key = s.contest_key AND cp.version_id = s.problem_version_id
+LEFT JOIN evaluations e ON e.submission_id = s.id AND e.is_current
+LEFT JOIN rated_contests r ON r.key = s.contest_key
+WHERE s.contest_key IS NOT NULL AND NOT s.upsolving
+  AND (cp.version_id IS NULL OR e.problem_version_id IS DISTINCT FROM s.problem_version_id
+       OR (e.rejudge_operation_id IS NOT NULL AND e.updated_at > r.settled_at));
+
+SELECT p.slug, v.id, v.revision, v.judge_mode, cp.contest_key
+FROM problem_versions v JOIN problems p ON p.id = v.problem_id
+LEFT JOIN contest_editor_problems cp ON cp.version_id = v.id
+WHERE v.published_at IS NOT NULL AND v.judge_mode IN ('spj', 'interactive')
+  AND v.checker_score_unit IS NULL;
+```
+
+对第一份名单保留各次评测，逐场复核。未结算的正式提交可经审核后按比赛绑定版本重评，待任务完成并核对官方榜和滚榜终态后再结算。已结算比赛需另行审核积分纠偏，常规重评入口已关闭。
+
+对第二份名单核对 Checker 或 Interactor 退出码 7 输出的 `points` 数值。旧版沿用大于 1 时除以 100 的规则。发布新版时确认 `checker_score_unit`，HOJ 题包在 `problem.checkerScoreUnit` 声明相同值。比例制 `ratio`（新题默认）取 0 到 1，百分制 `percent` 取 0 到 100。百分制的 1 只得该测试点的 1%。超出范围按判题错误处理。已绑定旧题版的比赛仍使用原规则，有歧义时暂停结算并复核。
 
 ## 固定双 Worker 拓扑
 

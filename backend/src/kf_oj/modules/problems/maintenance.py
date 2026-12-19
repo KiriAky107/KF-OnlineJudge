@@ -287,6 +287,7 @@ class ProblemMaintenance:
                 checker = dict(
                     checker_source=source.decode("utf-8"),
                     checker_language=version.checker_language,
+                    checker_score_unit=version.checker_score_unit,
                     checker_time_limit_ms=version.checker_time_limit_ms,
                     checker_memory_limit_mb=version.checker_memory_limit_mb,
                 )

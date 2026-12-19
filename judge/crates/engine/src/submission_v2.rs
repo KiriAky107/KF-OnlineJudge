@@ -105,6 +105,7 @@ fn checker_result(
     kind: ExecutionKind,
     stderr: &[u8],
     oi: bool,
+    unit: Option<ScoreUnit>,
 ) -> (Verdict, &'static str, Option<ScoreRatio>) {
     use ExecutionKind::Exited;
     match kind {
@@ -125,7 +126,14 @@ fn checker_result(
                 .and_then(|rest| rest.split(|byte| byte.is_ascii_whitespace()).next())
                 .filter(|token| token.len() <= 32)
                 .and_then(|token| std::str::from_utf8(token).ok()?.parse::<f64>().ok())
-                .map(|score| if score > 1.0 { score / 100.0 } else { score })
+                .filter(|score| *score >= 0.0)
+                .map(|score| match unit {
+                    Some(ScoreUnit::Percent) => score / 100.0,
+                    Some(ScoreUnit::Ratio) => score,
+                    // Only pre-unit checker versions used mixed testlib conventions.
+                    None if score > 1.0 => score / 100.0,
+                    None => score,
+                })
                 .and_then(|score| ScoreRatio::try_from(score).ok());
             match ratio {
                 Some(ratio) => (
@@ -148,7 +156,11 @@ fn checker_result(
         _ => (Verdict::SystemError, "Checker failed", None),
     }
 }
-fn interaction_result(interaction: &Interaction, oi: bool) -> (Verdict, Option<ScoreRatio>) {
+fn interaction_result(
+    interaction: &Interaction,
+    oi: bool,
+    unit: Option<ScoreUnit>,
+) -> (Verdict, Option<ScoreRatio>) {
     use ExecutionKind::{Cancelled, Exited, InfrastructureFailure};
     use InteractionEnd::*;
     let user = interaction.contestant.kind;
@@ -169,7 +181,8 @@ fn interaction_result(interaction: &Interaction, oi: bool) -> (Verdict, Option<S
         // An interactor may reject the protocol without a reference output to compare.
         _ if judge == (Exited { code: 2 }) => Verdict::WrongAnswer,
         _ => {
-            let (verdict, _, ratio) = checker_result(judge, &interaction.interactor.stderr, oi);
+            let (verdict, _, ratio) =
+                checker_result(judge, &interaction.interactor.stderr, oi, unit);
             return (verdict, ratio);
         }
     };
@@ -347,7 +360,11 @@ pub fn judge_submission<P: PreparationPort + RunPort + ExpectedPort + ControlPor
                             (Verdict::SystemError, None)
                         }
                         Ok(true) => (Verdict::Cancelled, None),
-                        Ok(false) => interaction_result(&interaction, m.oi_scoring),
+                        Ok(false) => interaction_result(
+                            &interaction,
+                            m.oi_scoring,
+                            m.checker.as_ref().and_then(|checker| checker.score_unit),
+                        ),
                     };
                     if verdict == Verdict::SystemError && failure_code.is_none() {
                         failure_code = Some(FailureCode::SandboxUnavailable);
@@ -431,6 +448,7 @@ pub fn judge_submission<P: PreparationPort + RunPort + ExpectedPort + ControlPor
                                             observed.kind,
                                             &observed.stderr,
                                             m.oi_scoring,
+                                            checker.score_unit,
                                         );
                                         checker_message = Some(message.to_owned());
                                         score_ratio = ratio;
@@ -595,25 +613,50 @@ mod tests {
             (ExecutionKind::TimeLimit, Verdict::SystemError),
         ] {
             let (verdict, message, ratio) =
-                checker_result(kind, b"\x00private test content", false);
+                checker_result(kind, b"\x00private test content", false, None);
             assert_eq!(verdict, expected);
             assert!(message.len() <= 256 && !message.contains("private"));
             assert_eq!(ratio, None);
         }
         let points = ExecutionKind::Exited { code: 7 };
         let (verdict, _, ratio) =
-            checker_result(points, b"points 37.5 private test content\n", true);
+            checker_result(points, b"points 37.5 private test content\n", true, None);
         assert_eq!(verdict, Verdict::WrongAnswer);
         assert_eq!(ratio.unwrap().value(), 0.375);
-        let (verdict, _, ratio) = checker_result(points, b"points 0.99999", true);
+        let (verdict, _, ratio) = checker_result(points, b"points 0.99999", true, None);
         assert_eq!(verdict, Verdict::WrongAnswer);
         assert_eq!(ratio.unwrap().value(), 0.99999);
-        assert_eq!(checker_result(points, b"points 37.5", false).2, None);
+        assert_eq!(checker_result(points, b"points 37.5", false, None).2, None);
         assert_eq!(
-            checker_result(points, b"points inf", true).0,
+            checker_result(points, b"points inf", true, None).0,
             Verdict::SystemError
         );
     }
+    #[test]
+    fn checker_points_follow_the_version_unit_across_one() {
+        use ScoreUnit::{Percent, Ratio};
+        use Verdict::{Accepted, SystemError, WrongAnswer};
+        for (unit, token, expected, ratio) in [
+            (Percent, "0", WrongAnswer, Some(0.0)),
+            (Percent, "1", WrongAnswer, Some(0.01)),
+            (Percent, "1.01", WrongAnswer, Some(0.0101)),
+            (Percent, "100", Accepted, Some(1.0)),
+            (Percent, "100.01", SystemError, None),
+            (Ratio, "-0.1", SystemError, None),
+            (Ratio, "1", Accepted, Some(1.0)),
+            (Ratio, "1.01", SystemError, None),
+            (Ratio, "100", SystemError, None),
+        ] {
+            let (verdict, _, score) = checker_result(
+                ExecutionKind::Exited { code: 7 },
+                format!("points {token}").as_bytes(),
+                true,
+                Some(unit),
+            );
+            assert_eq!((verdict, score.map(ScoreRatio::value)), (expected, ratio));
+        }
+    }
+
     #[test]
     fn interactive_verdict_follows_terminal_evidence_without_exposing_transcript() {
         use ExecutionKind::{Cancelled, Exited, MemoryLimit, OutputLimit, Signaled, TimeLimit};
@@ -716,7 +759,10 @@ mod tests {
                 contestant_sigpipe: sigpipe,
                 transcript: None,
             };
-            assert_eq!(interaction_result(&interaction, false), (verdict, None));
+            assert_eq!(
+                interaction_result(&interaction, false, None),
+                (verdict, None)
+            );
         }
         let points = Interaction {
             contestant: observe(ok, b""),
@@ -726,12 +772,14 @@ mod tests {
             transcript: None,
         };
         assert_eq!(
-            interaction_result(&points, false),
+            interaction_result(&points, false, None),
             (Verdict::WrongAnswer, None)
         );
-        let (verdict, ratio) = interaction_result(&points, true);
+        let (verdict, ratio) = interaction_result(&points, true, None);
         assert_eq!(verdict, Verdict::WrongAnswer);
         assert_eq!(ratio.unwrap().value(), 0.375);
+        let (_, ratio) = interaction_result(&points, true, Some(ScoreUnit::Percent));
+        assert_eq!(ratio.unwrap().value(), 0.00375);
     }
 
     struct Port {

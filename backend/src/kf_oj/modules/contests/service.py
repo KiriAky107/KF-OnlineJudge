@@ -25,7 +25,7 @@ from kf_oj.modules.contests.models import (
     ScheduledContest,
     TeamRatingChange,
 )
-from kf_oj.modules.contests.public import freeze_at, profile_rating
+from kf_oj.modules.contests.public import freeze_at, lock_rating_settlement, profile_rating
 from kf_oj.modules.contests.rating import INITIAL_RATING, PROMOTIONS, rating_deltas
 from kf_oj.modules.contests.standings import Board
 from kf_oj.modules.identity.public import (
@@ -33,6 +33,7 @@ from kf_oj.modules.identity.public import (
     Principal,
     submission_account_names,
 )
+from kf_oj.modules.submissions.public import contest_settlement_blocker
 from kf_oj.modules.teams.public import team_profiles, update_team_rating
 
 from .team_entries import team_rankings
@@ -143,7 +144,7 @@ class ContestRatings:
             if not acquired:
                 raise SettlementConflict("contest settlement in progress")
             # One settlement order across all API processes.
-            await db.execute(select(func.pg_advisory_xact_lock(0x4B465243)))
+            await lock_rating_settlement(db)
             scheduled = await db.get(ScheduledContest, body.key, with_for_update=True)
             existing = await db.get(RatedContest, body.key)
             now = datetime.now(UTC)
@@ -154,6 +155,8 @@ class ContestRatings:
                     raise SettlementConflict("contest_not_rated")
                 if scheduled.ends_at > now:
                     raise ValueError("contest has not ended")
+                if blocker := await contest_settlement_blocker(db, body.key):
+                    raise SettlementConflict(blocker)
                 board = await Board.load(db, scheduled, now, settlement=True)
                 if board.teams is not None:
                     return await self._settle_teams(db, principal, board, now)

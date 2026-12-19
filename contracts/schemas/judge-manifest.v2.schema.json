@@ -39,6 +39,22 @@
         "run_limits": {
           "$ref": "#/$defs/RunLimits"
         },
+        "score_unit": {
+          "anyOf": [
+            {
+              "enum": [
+                "ratio",
+                "percent"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Score Unit"
+        },
         "source": {
           "$ref": "#/$defs/ArtifactReference"
         },

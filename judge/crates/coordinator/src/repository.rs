@@ -83,7 +83,7 @@ impl Repository {
         let eid: Uuid = e.get("id");
         let vid: Uuid = e.get("problem_version_id");
         // Execution envelopes share the queue, but self-tests never become submissions.
-        let h=t.query_opt("SELECT s.language,s.source_digest,a.bytes,v.judging_schema_version,v.languages,v.language_configurations,v.toolchain,v.compile_limits,v.run_limits,v.job_wall_time_us,v.io_mode,v.input_file,v.output_file,v.judge_mode,v.judge_case_mode,v.user_extra_files,v.judge_extra_files,v.checker_artifact_digest,v.checker_toolchain,v.checker_time_limit_ms,v.checker_memory_limit_mb,ca.bytes checker_bytes,COALESCE(sc.format='oi', v.oi_case_points IS NOT NULL) oi_scoring FROM (SELECT language,source_digest,contest_key FROM submissions WHERE id=$1 AND NOT $2 UNION ALL SELECT language,source_digest,NULL FROM self_tests WHERE id=$1 AND $2) s JOIN problem_versions v ON v.id=$3 JOIN artifacts a ON a.digest=s.source_digest AND a.state='ready' LEFT JOIN artifacts ca ON ca.digest=v.checker_artifact_digest AND ca.state='ready' LEFT JOIN scheduled_contests sc ON sc.key=s.contest_key WHERE v.published_at IS NOT NULL",&[&sid,&is_self_test,&vid]).await?.ok_or(Error::Invalid)?;
+        let h=t.query_opt("SELECT s.language,s.source_digest,a.bytes,v.judging_schema_version,v.languages,v.language_configurations,v.toolchain,v.compile_limits,v.run_limits,v.job_wall_time_us,v.io_mode,v.input_file,v.output_file,v.judge_mode,v.judge_case_mode,v.user_extra_files,v.judge_extra_files,v.checker_artifact_digest,v.checker_toolchain,v.checker_score_unit,v.checker_time_limit_ms,v.checker_memory_limit_mb,ca.bytes checker_bytes,COALESCE(sc.format='oi', v.oi_case_points IS NOT NULL) oi_scoring FROM (SELECT language,source_digest,contest_key FROM submissions WHERE id=$1 AND NOT $2 UNION ALL SELECT language,source_digest,NULL FROM self_tests WHERE id=$1 AND $2) s JOIN problem_versions v ON v.id=$3 JOIN artifacts a ON a.digest=s.source_digest AND a.state='ready' LEFT JOIN artifacts ca ON ca.digest=v.checker_artifact_digest AND ca.state='ready' LEFT JOIN scheduled_contests sc ON sc.key=s.contest_key WHERE v.published_at IS NOT NULL",&[&sid,&is_self_test,&vid]).await?.ok_or(Error::Invalid)?;
         let rows = if is_self_test {
             // No hidden-case query or hidden artifact enters a self-test grant.
             t.query("SELECT s.id,0::integer position,s.stdin_digest input_digest,o.digest expected_digest,i.bytes input_bytes,o.bytes expected_bytes FROM self_tests s JOIN artifacts i ON i.digest=s.stdin_digest AND i.state='ready' JOIN artifacts o ON o.digest='e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855' AND o.state='ready' AND o.bytes=0 WHERE s.id=$1 AND s.stdin_bytes=i.bytes", &[&sid]).await?
@@ -189,6 +189,7 @@ impl Repository {
                     )?,
                     h.get::<_, i32>("checker_time_limit_ms") as u64,
                     h.get::<_, i32>("checker_memory_limit_mb") as u64,
+                    as_wire(json!(h.get::<_, Option<String>>("checker_score_unit")))?,
                 )))
             };
             let job_wall_time_us = checker.as_ref().map_or(config.job_wall_time_us, |checker| {

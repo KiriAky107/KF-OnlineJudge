@@ -14,6 +14,7 @@ from kf_oj.contracts.judging_v2 import (
     JudgeCaseMode,
     JudgeMode,
     Language,
+    ScoreUnit,
 )
 from kf_oj.contracts.problem_io import ProblemIO
 from kf_oj.contracts.problem_learning import LearningMetadataUpdate
@@ -60,6 +61,7 @@ class ExchangeProblem:
     manifest: KFManifest | None = None
     case_names: tuple[tuple[str, str], ...] = ()
     checker_source: str | None = field(default=None, repr=False)
+    checker_score_unit: ScoreUnit | None = None
     checker_time_limit_ms: CheckerTime | None = None
     checker_memory_limit_mb: CheckerMemory | None = None
 
@@ -82,6 +84,7 @@ class ExchangeProblem:
             code_templates=self.code_templates,
             checker_language="cpp20" if self.checker_source is not None else None,
             checker_source=self.checker_source,
+            checker_score_unit=self.checker_score_unit,
             checker_time_limit_ms=self.checker_time_limit_ms,
             checker_memory_limit_mb=self.checker_memory_limit_mb,
         )

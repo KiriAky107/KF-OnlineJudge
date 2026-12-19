@@ -390,6 +390,7 @@ class ProblemExchange:
                             judge_extra_files=projection.judge_extra_files,
                             code_templates=projection.code_templates,
                             checker_source=checker_source,
+                            checker_score_unit=version.checker_score_unit,
                             checker_time_limit_ms=version.checker_time_limit_ms
                             if checker_source
                             else None,

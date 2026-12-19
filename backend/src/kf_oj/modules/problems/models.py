@@ -79,6 +79,11 @@ class ProblemVersion(CreatedAt, Base):
             name="checker_configuration",
         ),
         CheckConstraint(
+            "checker_score_unit IS NULL OR "
+            "(judge_mode <> 'standard' AND checker_score_unit IN ('ratio', 'percent'))",
+            name="checker_score_unit",
+        ),
+        CheckConstraint(
             "checker_time_limit_ms BETWEEN 500 AND 20000 "
             "AND checker_memory_limit_mb BETWEEN 64 AND 1024",
             name="checker_limits",
@@ -153,6 +158,7 @@ class ProblemVersion(CreatedAt, Base):
     code_templates: Mapped[dict] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
     judge_mode: Mapped[str] = mapped_column(String(16), server_default="standard")
     checker_language: Mapped[str | None] = mapped_column(String(16))
+    checker_score_unit: Mapped[str | None] = mapped_column(String(7))
     checker_artifact_digest: Mapped[str | None] = mapped_column(String(64))
     checker_artifact_state: Mapped[str] = mapped_column(String(8), server_default="ready")
     checker_toolchain: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))

@@ -127,6 +127,7 @@ def configure_judging(version, request, policy, store, blobs):
     if mode == v2.JudgeMode.STANDARD:
         if (
             request.checker_source is not None
+            or request.checker_score_unit is not None
             or request.checker_language is not None
             or (
                 request.checker_time_limit_ms is not None
@@ -142,6 +143,9 @@ def configure_judging(version, request, policy, store, blobs):
     if limits is None:
         raise TestDataError("This judging mode is unavailable in the configured node policy.")
     previous = version.checker
+    score_unit = request.checker_score_unit or (previous.score_unit if previous else "ratio")
+    if score_unit is None:
+        raise TestDataError("Confirm the legacy checker's score unit before publishing.")
     if request.checker_source is not None:
         raw = request.checker_source.encode("utf-8")
         if not raw.strip() or len(raw) > v1.MAX_SOURCE_BYTES or b"\0" in raw:
@@ -159,6 +163,7 @@ def configure_judging(version, request, policy, store, blobs):
         or (previous.run_limits.cpu_time_us // 1000 if previous else limits.default_time_ms),
         request.checker_memory_limit_mb
         or (previous.run_limits.memory_bytes // v1.MIB if previous else limits.default_memory_mb),
+        score_unit,
     )
     if not checker.compile_limits.fits(cpp.compile_ceiling) or not checker.run_limits.fits(
         cpp.run_ceiling

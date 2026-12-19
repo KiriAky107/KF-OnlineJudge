@@ -457,6 +457,13 @@ class ContestAttempt:
     team_id: UUID | None = None
 
 
+async def contest_settlement_blocker(session, key: str) -> str | None:
+    """Caller holds the exclusive rating settlement lock through the standings snapshot."""
+    from .rejudge import settlement_blocker
+
+    return await settlement_blocker(session, key)
+
+
 async def queue_problem_version_rejudge(session, actor, problem_id, version_id, scope):
     """Snapshot the affected submissions within the publishing transaction."""
     from .rejudge import create_problem_version_rejudge
